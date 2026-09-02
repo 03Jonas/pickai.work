@@ -13,6 +13,7 @@
 | B-003 | build-orchestrator 启动即崩：找不到 C3 模块 | require 相对路径深度错（`../c3-build/...` → 应为上两级） | 修正为 `../../engines/c3-build/src/index` | 联调 |
 | B-004 | `GET /api/build/:id` 返回 HTML fallback 而非 JSON | GET 分支写在 `if (req.method !== 'POST') return next()` 之后，被 Vite SPA fallback 截走 | GET 路由移到 method 守卫之前 | 手动 curl |
 | B-005 | 预览页出现未替换占位符 `{{heroCta}}`（实际共 40+ key 遗漏） | COPY_TEMPLATES 未覆盖脚手架全部占位符，inject 保留缺值占位符 | 新增 COPY_COMMON 通用文案层 + 测试加「全量扫描无 `{{xxx}}` 残留」断言 | S1.2 浏览器 E2E |
+| B-107 | C2→C3 site 场景：service 页丢失 + 导航"动态"死链 | C3 `pickPages` pageMap 只认 `home/about/service/contact` 页面名，**不认 C2 输出的骨架 ID `P10-P13`**；且 site 脚手架 5 页（含 activity）与 C2 site 骨架 4 页（无 activity）历史错位。旧 c3-build.test.js 用手写 PRD 直接用 `home`/`activity` 掩盖了两层不一致 | C3 `pickPages` 改为「按脚手架结构固定页」哲学：`site` 固定 5 页（home/about/service/contact/activity）、`content` 仍 3 页、`form` 仍 3 页；消除旧 pageMap 裁剪死代码 | S1.3-E 端到端 dogfooding（第一次走「C1 site 对话 → C2 → C3 → C6」全链路） |
 
 ## 二、待修复（截至 2026-09-02 健康检查）
 

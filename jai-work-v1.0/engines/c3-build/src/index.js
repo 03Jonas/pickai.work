@@ -481,32 +481,18 @@ async function build({ prd, answerJson, scaffoldRoot, workdirRoot, projectId, po
   };
 }
 
-/** 选保留页面（按 prd.pages 列表映射到脚手架文件名） */
+/** 选保留页面：按脚手架类型返回固定页清单（结构与导航自洽，不做按页裁剪） */
 function pickPages(prd, type) {
-  // content 类型三页固定（home/list/detail），不接 prd.pages 裁剪——内容站结构是确定的
+  // site 固定 5 页：脚手架 home/about/service/contact/activity 与导航 5 链接自洽。
+  // 不按 prd.pages 裁剪——C2 site 骨架仅 4 页（P10-P13），且若裁剪掉 activity 会导致
+  // 各页导航「动态」死链（S1.3-E dogfooding 暴露）；C2 骨架 ID 与脚手架页名本就两套体系。
+  if (type === 'site') return ['home.html', 'about.html', 'service.html', 'contact.html', 'activity.html'];
+  // content 类型三页固定（home/list/detail）——内容站结构是确定的
   if (type === 'content') return ['home.html', 'list.html', 'detail.html'];
-  // form 类型三页固定（home/form/thanks）—— 表单收集站结构也是确定的
+  // form 类型三页固定（home/form/thanks）—— 表单收集站结构是确定的
   if (type === 'form') return ['home.html', 'form.html', 'thanks.html'];
-  if (type !== 'site') return ['home.html'];
-  const pageMap = {
-    home: 'home.html',
-    about: 'about.html',
-    service: 'service.html',
-    contact: 'contact.html',
-    activity: 'activity.html',
-  };
-  const pages = prd.pages || [];
-  const wanted = new Set();
-  // home 必保留
-  wanted.add('home.html');
-  for (const p of pages) {
-    const id = (p.id || p.key || '').toLowerCase();
-    const file = pageMap[id];
-    if (file) wanted.add(file);
-  }
-  // 关于/联系至少保留一个（基础可访问性）
-  if (wanted.size < 3) { wanted.add('about.html'); wanted.add('contact.html'); }
-  return [...wanted];
+  // 其余类型（portal/tool 未接脚手架时）保底只出首页
+  return ['home.html'];
 }
 
 /** slug 化（用于路径/email/包名） */
