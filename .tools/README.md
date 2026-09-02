@@ -5,7 +5,7 @@
 ## 存放边界
 
 - ✅ **放**：dev server 启动脚本、端口清理脚本、vite 缓存清理、一键全量测试 runner、部署脚本、环境相关配置。
-- ❌ **不放**：产品文档（→ `docs/jai-work-vX/`）、测试用例（→ `QA/jai-work-vX/tests/`）、缺陷清单（→ `QA/jai-work-vX/bugs/`）、业务代码（→ `jai-work/`）。
+- ❌ **不放**：产品文档（→ `docs/jai-work-vX/`）、测试用例（→ `QA/jai-work-vX/tests/`）、缺陷清单（→ `QA/jai-work-vX/bugs/`）、业务代码（→ `jai-work-vX/`）。
 
 ## 判定规则
 

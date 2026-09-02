@@ -8,7 +8,7 @@ const assert = require('node:assert');
 const path = require('node:path');
 const http = require('node:http');
 
-const c3 = require(path.join(__dirname, '../../../jai-work/engines/c3-build/src/index'));
+const c3 = require(path.join(__dirname, '../../../jai-work-v1.0/engines/c3-build/src/index'));
 
 // ---- 构造 PRD（与 C2 输出 schema v0.1 一致）----
 const prd = {

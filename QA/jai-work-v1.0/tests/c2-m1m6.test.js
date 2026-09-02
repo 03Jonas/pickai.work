@@ -7,7 +7,7 @@
 
 const assert = require('assert');
 const path = require('path');
-const { m1, m6, prepareAnswerJson } = require(path.join(__dirname, '../../..', 'jai-work', 'engines', 'c2-prd', 'src', 'index.js'));
+const { m1, m6, prepareAnswerJson } = require(path.join(__dirname, '../../..', 'jai-work-v1.0', 'engines', 'c2-prd', 'src', 'index.js'));
 const { yogaAnswer, swapAnswer } = require(path.join(__dirname, 'fixtures', 'c2-answers.js'));
 
 // ============ 测试用例 ============

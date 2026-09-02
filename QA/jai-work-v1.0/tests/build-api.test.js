@@ -40,7 +40,7 @@ function req(method, url, body) {
 
 async function pollTask(taskId, timeoutMs = 15000) {
   // 直接调 buildMod.getTask（不走 HTTP，绕过 dev server 缓存）
-  const buildMod = require(path.join(__dirname, '../../../jai-work/app/server/build-orchestrator.cjs'));
+  const buildMod = require(path.join(__dirname, '../../../jai-work-v1.0/app/server/build-orchestrator.cjs'));
   const start = Date.now();
   let last = null;
   while (Date.now() - start < timeoutMs) {
@@ -60,8 +60,8 @@ async function run() {
   // 简化：用 type=tool 也能通过 C3（虽然 C3 当前只支持 site，会 reject）
   // 所以：本测试用 type=site 简化对话（直接构造 answerJson 走 C2）
   console.log('步骤 1: 启动 build（直接传 prd + answerJson，绕过对话）');
-  const c3 = require(path.join(__dirname, '../../../jai-work/engines/c3-build/src/index'));
-  const c2 = require(path.join(__dirname, '../../../jai-work/engines/c2-prd'));
+  const c3 = require(path.join(__dirname, '../../../jai-work-v1.0/engines/c3-build/src/index'));
+  const c2 = require(path.join(__dirname, '../../../jai-work-v1.0/engines/c2-prd'));
 
   // 构造 site 类型的 answerJson
   const siteAnswer = {
@@ -98,7 +98,7 @@ async function run() {
   console.log(`   C2 完成：L${locked.prdStatus} 版本 ${locked.version}`);
 
   // 直接调 build orchestrator 启任务
-  const buildMod = require(path.join(__dirname, '../../../jai-work/app/server/build-orchestrator.cjs'));
+  const buildMod = require(path.join(__dirname, '../../../jai-work-v1.0/app/server/build-orchestrator.cjs'));
   const start = await buildMod.startBuild({ prd: locked.lockedPrd, answerJson: siteAnswer });
   assert.strictEqual(start.ok, true, `startBuild 应成功: ${start.error}`);
   const taskId = start.taskId;

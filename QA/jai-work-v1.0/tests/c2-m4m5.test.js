@@ -8,7 +8,7 @@
 
 const assert = require('assert');
 const path = require('path');
-const { m1, m2, m3, m4, m5, m6, buildPrd } = require(path.join(__dirname, '../../..', 'jai-work', 'engines', 'c2-prd', 'src', 'index.js'));
+const { m1, m2, m3, m4, m5, m6, buildPrd } = require(path.join(__dirname, '../../..', 'jai-work-v1.0', 'engines', 'c2-prd', 'src', 'index.js'));
 const { yogaAnswer, swapAnswer, siteAnswer, toolNoLogin, portalAnswer } = require(path.join(__dirname, 'fixtures', 'c2-answers.js'));
 
 // ============ 测试框架 ============

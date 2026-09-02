@@ -6,7 +6,7 @@
  */
 const assert = require('assert');
 const path = require('path');
-const { buildPrd, m7, STATUS } = require(path.join(__dirname, '../../..', 'jai-work', 'engines', 'c2-prd', 'src', 'index.js'));
+const { buildPrd, m7, STATUS } = require(path.join(__dirname, '../../..', 'jai-work-v1.0', 'engines', 'c2-prd', 'src', 'index.js'));
 const { yogaAnswer } = require(path.join(__dirname, 'fixtures', 'c2-answers.js'));
 
 let passed = 0;
