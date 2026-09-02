@@ -1,0 +1,20 @@
+# WorkBuddy 系统数据（含工作记忆，绝不入库）
+.workbuddy/
+
+# Node
+node_modules/
+dist/
+*.log
+npm-debug.log*
+
+# Vite 临时产物
+*.timestamp-*.mjs
+.vite/
+
+# 沙箱临时目录
+jai-gen/
+jai-c4/
+
+# 系统文件
+.DS_Store
+Thumbs.db

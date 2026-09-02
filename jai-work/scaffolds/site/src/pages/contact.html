@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>联系我们 · {{siteName}}</title>
+  <meta name="description" content="联系 {{siteName}}，我们随时准备好回答你的问题">
+  <link rel="stylesheet" href="assets/styles.css">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='10' fill='{{primaryColor}}'/%3E%3C/svg%3E">
+</head>
+<body>
+  <header class="nav">
+    <div class="nav-inner">
+      <a href="home.html" class="nav-brand">
+        <span class="nav-brand-dot"></span>
+        {{siteName}}
+      </a>
+      <button class="nav-toggle" aria-label="菜单" aria-expanded="false"><span></span><span></span><span></span></button>
+      <ul class="nav-links">
+        <li><a href="home.html">首页</a></li>
+        <li><a href="about.html">关于</a></li>
+        <li><a href="service.html">服务</a></li>
+        <li><a href="activity.html">动态</a></li>
+        <li><a href="contact.html">联系</a></li>
+        <li><a href="contact.html" class="nav-cta">{{heroCta}}</a></li>
+      </ul>
+    </div>
+  </header>
+
+  <main>
+    <section class="page-hero">
+      <div class="container">
+        <h1>联系我们</h1>
+        <p>{{contactIntro}}</p>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <div class="contact-grid">
+          <div>
+            <div class="contact-info">
+              <div class="contact-row">
+                <div class="contact-row-icon">📞</div>
+                <div>
+                  <div class="contact-row-text">{{contactPhone}}</div>
+                  <div class="contact-row-sub">工作日 {{contactHours}}</div>
+                </div>
+              </div>
+              <div class="contact-row">
+                <div class="contact-row-icon">✉</div>
+                <div>
+                  <div class="contact-row-text">{{contactEmail}}</div>
+                  <div class="contact-row-sub">通常 24 小时内回复</div>
+                </div>
+              </div>
+              <div class="contact-row">
+                <div class="contact-row-icon">📍</div>
+                <div>
+                  <div class="contact-row-text">{{contactAddress}}</div>
+                  <div class="contact-row-sub">欢迎到访，建议提前预约</div>
+                </div>
+              </div>
+              <div class="contact-row">
+                <div class="contact-row-icon">💬</div>
+                <div>
+                  <div class="contact-row-text">{{contactWechat}}</div>
+                  <div class="contact-row-sub">扫码添加，请备注来意</div>
+                </div>
+              </div>
+            </div>
+            <div class="map-placeholder">地图位置</div>
+          </div>
+
+          <div class="form-card">
+            <h3>给我们留言</h3>
+            <p style="color: var(--color-text-muted); font-size: 0.9rem; margin-bottom: 16px;">填好下面信息，我们会在 1 个工作日内联系你</p>
+            <form class="contact-form">
+              <div class="form-row">
+                <label for="name">姓名 *</label>
+                <input type="text" id="name" name="name" required placeholder="请输入你的姓名">
+              </div>
+              <div class="form-row">
+                <label for="phone">手机号 *</label>
+                <input type="tel" id="phone" name="phone" required placeholder="请输入手机号">
+              </div>
+              <div class="form-row">
+                <label for="email">邮箱</label>
+                <input type="email" id="email" name="email" placeholder="可选">
+              </div>
+              <div class="form-row">
+                <label for="message">留言 *</label>
+                <textarea id="message" name="message" required placeholder="想聊点什么？"></textarea>
+              </div>
+              <button type="submit" class="btn btn-primary" style="width: 100%;">提交留言</button>
+              <div class="form-notice"></div>
+            </form>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <div class="cta-band">
+          <h2>欢迎来坐坐</h2>
+          <p>无论是一杯咖啡还是一场深度合作，我们都非常欢迎</p>
+          <a href="tel:{{contactPhone}}" class="btn">拨打 {{contactPhone}}</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <h4>{{siteName}}</h4>
+          <p style="color: var(--color-text-muted); font-size: 0.9rem; max-width: 320px;">{{tagline}}</p>
+        </div>
+        <div>
+          <h4>了解</h4>
+          <ul>
+            <li><a href="about.html">关于我们</a></li>
+            <li><a href="service.html">服务项目</a></li>
+            <li><a href="activity.html">最新动态</a></li>
+          </ul>
+        </div>
+        <div>
+          <h4>导航</h4>
+          <ul>
+            <li><a href="home.html">首页</a></li>
+            <li><a href="contact.html">联系</a></li>
+          </ul>
+        </div>
+        <div>
+          <h4>联系</h4>
+          <ul>
+            <li><a href="tel:{{contactPhone}}">{{contactPhone}}</a></li>
+            <li><a href="mailto:{{contactEmail}}">{{contactEmail}}</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-bottom">© {{currentYear}} {{siteName}}. 保留所有权利。</div>
+    </div>
+  </footer>
+
+  <script src="assets/main.js"></script>
+</body>
+</html>

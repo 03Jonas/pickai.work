@@ -1,0 +1,160 @@
+/**
+ * JAI-work · S1.1/S1.2 前端 · 主框架
+ * 闭环：向导 → 对话 → 摘要 → PRD 确认 → 自动开发交付（A5 BuildPage）
+ */
+import React, { useState } from 'react';
+import { Box, AppBar, Toolbar, Typography, Stepper, Step, StepLabel, Container, Chip, Alert } from '@mui/material';
+import { api } from './api';
+import WizardPage from './pages/WizardPage';
+import ChatPage from './pages/ChatPage';
+import SummaryPage from './pages/SummaryPage';
+import PrdPage from './pages/PrdPage';
+import BuildPage from './pages/BuildPage';
+
+const STEPS = [
+  { label: '告诉我你想做什么', phase: 'wizard' },
+  { label: '和 AI 理清需求', phase: 'chat' },
+  { label: '确认需求摘要', phase: 'summary' },
+  { label: '查看需求书并确认', phase: 'prd' },
+  { label: '自动开发交付', phase: 'build' },
+];
+
+export default function App() {
+  const [phase, setPhase] = useState('wizard');
+  const [wizard, setWizard] = useState(null);       // 向导数据
+  const [sessionId, setSessionId] = useState(null); // 对话会话
+  const [answerJson, setAnswerJson] = useState(null); // 收敛后的答案字典
+  const [prdData, setPrdData] = useState(null);     // { prd, userFacingText }
+  const [confirmInfo, setConfirmInfo] = useState(null); // 确认锁定结果
+  const [buildTaskId, setBuildTaskId] = useState(null); // 开发任务 ID（A5）
+  const [error, setError] = useState(null);
+  const [chatSeq, setChatSeq] = useState(0);        // 对话页重置令牌
+
+  const stepIndex = STEPS.findIndex((s) => s.phase === phase);
+  const activeStep = stepIndex === -1 ? STEPS.length - 1 : stepIndex;
+
+  const startChat = (w) => {
+    setWizard(w);
+    setChatSeq((n) => n + 1);
+    setPhase('chat');
+  };
+
+  // 对话收敛 → 进摘要
+  const onChatDone = (json, sid) => {
+    setAnswerJson(json);
+    setSessionId(sid);
+    setPhase('summary');
+  };
+
+  // 摘要提交 → 生成 PRD
+  const onSummaryNext = async (edits) => {
+    setError(null);
+    try {
+      const res = await api.generatePrd(sessionId, edits);
+      if (!res.ok) throw new Error(res.errors ? `需求书生成校验未通过：${res.errors.join('；')}` : '需求书生成失败');
+      setPrdData(res);
+      setPhase('prd');
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+
+  // PRD 确认（关键点①）→ 锁定 + 启动开发任务 → 跳 A5 进度页
+  const onPrdConfirm = async () => {
+    setError(null);
+    try {
+      const res = await api.confirmPrd(sessionId);
+      if (!res.ok) throw new Error(res.error || '需求确认失败');
+      setConfirmInfo(res);
+      // 确认后立即启动 build 任务
+      const b = await api.startBuild(sessionId);
+      if (!b.ok) throw new Error(b.error || '启动开发失败');
+      setBuildTaskId(b.taskId);
+      setPhase('build');
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+
+  // 重新开始（A5 终态）
+  const restart = () => {
+    setPhase('wizard');
+    setWizard(null);
+    setSessionId(null);
+    setAnswerJson(null);
+    setPrdData(null);
+    setConfirmInfo(null);
+    setBuildTaskId(null);
+    setError(null);
+    setChatSeq((n) => n + 1);
+  };
+
+  return (
+    <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
+      <AppBar position="static" color="transparent" elevation={0} sx={{ borderBottom: '1px solid', borderColor: 'divider', bgcolor: 'background.paper' }}>
+        <Toolbar sx={{ px: { xs: 2, md: 4 } }}>
+          <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1 }}>
+            <Typography variant="h6" component="span" sx={{ color: 'primary.main', fontWeight: 800, letterSpacing: '-0.5px' }}>
+              JAI-work
+            </Typography>
+            <Typography variant="body2" component="span" sx={{ color: 'text.secondary' }}>
+              说人话，做应用
+            </Typography>
+          </Box>
+          <Box sx={{ flex: 1 }} />
+          {wizard && (
+            <Chip size="small" label={`${wizard.projectName || '新项目'} · ${wizard.typeName}`} color="primary" variant="outlined" />
+          )}
+        </Toolbar>
+      </AppBar>
+
+      <Container maxWidth="lg" sx={{ py: { xs: 2, md: 3 } }}>
+        <Stepper activeStep={activeStep} alternativeLabel sx={{ mb: 3, maxWidth: 900, mx: 'auto' }}>
+          {STEPS.map((s) => (
+            <Step key={s.label}>
+              <StepLabel>{s.label}</StepLabel>
+            </Step>
+          ))}
+        </Stepper>
+
+        {error && (
+          <Alert severity="error" sx={{ maxWidth: 900, mx: 'auto', mb: 2 }} onClose={() => setError(null)}>
+            {error}
+          </Alert>
+        )}
+
+        {phase === 'wizard' && <WizardPage onStart={startChat} />}
+        {phase === 'chat' && (
+          <ChatPage
+            key={chatSeq}
+            wizard={wizard}
+            onDone={onChatDone}
+            onBack={() => setPhase('wizard')}
+          />
+        )}
+        {phase === 'summary' && (
+          <SummaryPage
+            wizard={wizard}
+            answerJson={answerJson}
+            onBack={() => setPhase('chat')}
+            onNext={onSummaryNext}
+          />
+        )}
+        {phase === 'prd' && (
+          <PrdPage
+            prdData={prdData}
+            onBack={() => setPhase('summary')}
+            onConfirm={onPrdConfirm}
+            confirmInfo={confirmInfo}
+          />
+        )}
+        {phase === 'build' && (
+          <BuildPage
+            taskId={buildTaskId}
+            onRestart={restart}
+          />
+        )}
+      </Container>
+    </Box>
+  );
+}

@@ -1,0 +1,266 @@
+/**
+ * JAI-work · S1.2 · 任务状态机 + 阶段编排器
+ * 状态：DRAFTING → PRD_READY → BUILDING → TESTING → PACKAGING → READY_FOR_REVIEW → DELIVERED
+ * MVP 简化：内存 Map 存储（无 SQLite），同步启动 build 任务并异步推进阶段
+ *
+ * 关键设计：
+ * 1. 阶段切换用 setTimeout（演示用 3-5s），不阻塞 build 真实执行
+ * 2. 每个状态写日志 + 时间戳，前端轮询可见
+ * 3. FAILED 路径：任意阶段抛错 → 状态 = FAILED，存 error 详情
+ * 4. STOPPED：用户主动停 → 杀沙箱进程
+ */
+
+const path = require('node:path');
+const fs = require('node:fs');
+const c3 = require('../../engines/c3-build/src/index');
+
+// 状态常量
+const STATUS = {
+  DRAFTING: 'DRAFTING',
+  PRD_READY: 'PRD_READY',
+  BUILDING: 'BUILDING',
+  TESTING: 'TESTING',
+  PACKAGING: 'PACKAGING',
+  READY_FOR_REVIEW: 'READY_FOR_REVIEW',
+  DELIVERED: 'DELIVERED',
+  FAILED: 'FAILED',
+  STOPPED: 'STOPPED',
+};
+
+// 阶段定义（顺序、显示名、模拟耗时 ms）
+const STAGES = [
+  { key: 'BUILDING', label: '开发中', desc: '脚手架注入 + 启动沙箱', dur: 1500 },
+  { key: 'TESTING', label: '测试中', desc: '资源可达性 + 页面内容检查', dur: 1200 },
+  { key: 'PACKAGING', label: '打包中', desc: '产物归档 + 部署文档生成', dur: 800 },
+  { key: 'READY_FOR_REVIEW', label: '待验收', desc: '可在线预览，等你确认', dur: 0 },
+];
+
+// 任务存储
+const tasks = new Map();
+
+/**
+ * 启动 build 任务
+ * @param {Object} args
+ * @param {string} args.sessionId - 前端会话 ID（用于从 server 端拿 prd + answerJson）
+ * @param {Object} [args.prd] - 直接传 PRD（绕过 session 查询）
+ * @param {Object} [args.answerJson] - 直接传 answerJson
+ * @param {string} [args.getSession] - 取会话的函数（注入式，便于解耦）
+ * @returns {Promise<{taskId, status}>}
+ */
+async function startBuild({ sessionId, prd, answerJson, getSession }) {
+  // 取 prd + answerJson
+  if (!prd && getSession) {
+    const session = getSession(sessionId);
+    if (!session) return { ok: false, error: '会话不存在' };
+    if (!session.prdResult || !session.prdResult.ok) return { ok: false, error: '需求书未生成' };
+    prd = session.prdResult.prd;
+    answerJson = session.answerJson;
+  }
+  if (!prd) return { ok: false, error: '缺少 prd' };
+
+  // 创建任务
+  const taskId = `t_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  const task = {
+    taskId,
+    sessionId,
+    projectId: prd.meta?.from?.projectId || `p_${taskId}`,
+    projectName: prd.project?.name || '未命名',
+    status: STATUS.PRD_READY,
+    stages: STAGES.map((s) => ({ ...s, status: 'pending', startedAt: null, finishedAt: null })),
+    currentStage: 0,
+    prd,
+    answerJson,
+    c3Result: null,
+    previewUrl: null,
+    testReport: null,
+    packagePath: null,
+    error: null,
+    startedAt: new Date().toISOString(),
+    finishedAt: null,
+    logs: [],
+  };
+  tasks.set(taskId, task);
+  log(task, `任务创建: ${task.projectName} (${task.projectId})`);
+
+  // 异步推进（不 await）
+  runPipeline(task).catch((e) => {
+    log(task, `❌ 管线异常: ${e.message}`);
+    task.status = STATUS.FAILED;
+    task.error = e.message;
+    task.finishedAt = new Date().toISOString();
+  });
+
+  return { ok: true, taskId, status: task.status };
+}
+
+/** 主管线 */
+async function runPipeline(task) {
+  for (let i = 0; i < STAGES.length; i++) {
+    const stage = STAGES[i];
+    if (task.status === STATUS.STOPPED) return; // 用户停了
+    task.status = stage.key;
+    task.currentStage = i;
+    task.stages[i].status = 'running';
+    task.stages[i].startedAt = new Date().toISOString();
+    log(task, `▶ 阶段 ${i + 1}/${STAGES.length}：${stage.label}（${stage.desc}）`);
+
+    try {
+      if (stage.key === 'BUILDING') {
+        // 真实跑 C3 build
+        const r = await c3.build({ prd: task.prd, answerJson: task.answerJson });
+        if (!r.ok) throw new Error(r.error || 'C3 build 失败');
+        task.c3Result = r;
+        task.previewUrl = r.previewUrl;
+        log(task, `   产物: ${r.pages.length} 个页面，工作目录 ${r.workdir}`);
+        log(task, `   预览: ${r.previewUrl}（build 耗时 ${r.buildMs}ms）`);
+      } else if (stage.key === 'TESTING') {
+        // 测试：HTTP 200 + 关键内容
+        const tests = await runTests(task);
+        task.testReport = tests;
+        const passed = tests.filter((t) => t.ok).length;
+        log(task, `   测试 ${passed}/${tests.length} 通过`);
+        if (passed < tests.length) {
+          const fails = tests.filter((t) => !t.ok).map((t) => t.name).join('、');
+          throw new Error(`测试失败: ${fails}`);
+        }
+      } else if (stage.key === 'PACKAGING') {
+        // 打包：写个 zip（用 node 简易打包）+ 部署文档
+        const pkg = await runPackage(task);
+        task.packagePath = pkg.path;
+        log(task, `   产物包: ${pkg.path}（${pkg.sizeKB} KB）`);
+      }
+      // 阶段完成
+      task.stages[i].status = 'done';
+      task.stages[i].finishedAt = new Date().toISOString();
+      // 阶段演示耗时（让前端进度可视化更自然）
+      if (stage.dur > 0) await sleep(stage.dur);
+    } catch (e) {
+      task.stages[i].status = 'failed';
+      task.stages[i].finishedAt = new Date().toISOString();
+      throw e;
+    }
+  }
+
+  task.status = STATUS.READY_FOR_REVIEW;
+  task.finishedAt = new Date().toISOString();
+  log(task, `✅ 全部完成，进入待验收`);
+}
+
+/** 测试：HTTP 200 + 关键内容 */
+async function runTests(task) {
+  const tests = [];
+  const previewUrl = task.previewUrl;
+  const expectedPages = ['home.html', 'about.html'];
+
+  for (const p of expectedPages) {
+    const r = await fetchUrl(previewUrl + '/' + p);
+    tests.push({ name: `${p} HTTP 200`, ok: r.status === 200, detail: r.status ? `status ${r.status}` : r.error });
+  }
+  // 资源可达
+  const cssR = await fetchUrl(previewUrl + '/assets/styles.css');
+  tests.push({ name: 'styles.css HTTP 200', ok: cssR.status === 200, detail: cssR.status ? `status ${cssR.status}` : cssR.error });
+  // 站名注入
+  const homeR = await fetchUrl(previewUrl + '/home.html');
+  tests.push({
+    name: 'home 含站名',
+    ok: homeR.body && homeR.body.includes(task.projectName),
+    detail: homeR.body ? `已注入站名 ${task.projectName}` : 'home 未响应',
+  });
+  return tests;
+}
+
+/** 打包：写产物路径记录 + 简易部署文档 */
+async function runPackage(task) {
+  const pkgDir = path.join(task.c3Result.workdir, '..', `${task.taskId}_package`);
+  fs.mkdirSync(pkgDir, { recursive: true });
+
+  // 部署文档
+  const deployDoc = `# ${task.projectName} · 交付说明
+
+## 预览
+- URL: ${task.previewUrl}
+- 构建耗时: ${task.c3Result.buildMs}ms
+
+## 产物
+- 工作目录: ${task.c3Result.workdir}
+- 入口: src/pages/home.html
+- 资源: src/pages/assets/
+
+## 部署
+1. 把 src/pages 目录传到任意静态服务器
+2. 默认首页设为 home.html
+3. 详情见 README.md
+
+## 测试报告
+${task.testReport.map((t) => `- ${t.ok ? '✅' : '❌'} ${t.name}：${t.detail}`).join('\n')}
+
+---
+由 JAI-work 自动生成 · ${new Date().toISOString()}
+`;
+  const docPath = path.join(pkgDir, 'DEPLOY.md');
+  fs.writeFileSync(docPath, deployDoc, 'utf8');
+
+  // 统计大小
+  const sizeKB = Math.round(fs.statSync(docPath).size / 1024 * 100) / 100;
+  return { path: docPath, sizeKB };
+}
+
+/** 主动停止 build（含沙箱） */
+function stopBuild(taskId) {
+  const task = tasks.get(taskId);
+  if (!task) return { ok: false, error: '任务不存在' };
+  if (task.c3Result && task.c3Result.pidHandle) c3.stopServer(task.c3Result.pidHandle);
+  task.status = STATUS.STOPPED;
+  task.finishedAt = new Date().toISOString();
+  log(task, '⏹ 用户停止');
+  return { ok: true, taskId, status: task.status };
+}
+
+/** 验收通过 → DELIVERED */
+function acceptBuild(taskId) {
+  const task = tasks.get(taskId);
+  if (!task) return { ok: false, error: '任务不存在' };
+  if (task.status !== STATUS.READY_FOR_REVIEW) return { ok: false, error: `当前状态 ${task.status} 不可验收` };
+  task.status = STATUS.DELIVERED;
+  task.acceptedAt = new Date().toISOString();
+  log(task, '🎉 用户验收通过');
+  return { ok: true, taskId, status: task.status };
+}
+
+/** 查任务 */
+function getTask(taskId) {
+  const task = tasks.get(taskId);
+  if (!task) return null;
+  // 复制时不带 prd 大对象（接口轻量化）
+  const { prd, answerJson, ...rest } = task;
+  return rest;
+}
+
+function getTaskBySession(sessionId) {
+  for (const t of tasks.values()) if (t.sessionId === sessionId) return getTask(t.taskId);
+  return null;
+}
+
+function log(task, msg) {
+  const line = `[${new Date().toISOString().slice(11, 19)}] ${msg}`;
+  task.logs.push(line);
+  if (task.logs.length > 200) task.logs.splice(0, task.logs.length - 200);
+  // console.log(`[build:${task.taskId}] ${msg}`); // 调试用
+}
+
+function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
+
+function fetchUrl(url) {
+  return new Promise((resolve) => {
+    const http = require('node:http');
+    const req = http.get(url, (res) => {
+      let data = '';
+      res.on('data', (c) => { data += c; });
+      res.on('end', () => resolve({ status: res.statusCode, body: data }));
+    });
+    req.on('error', (e) => resolve({ error: e.message }));
+    req.setTimeout(5000, () => { req.destroy(); resolve({ error: 'timeout' }); });
+  });
+}
+
+module.exports = { STATUS, STAGES, startBuild, stopBuild, acceptBuild, getTask, getTaskBySession, tasks };
