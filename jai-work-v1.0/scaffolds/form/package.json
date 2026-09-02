@@ -1,0 +1,13 @@
+{
+  "name": "{{siteNameSlug}}",
+  "version": "1.0.0",
+  "description": "{{siteName}} · 由 JAI-work 自动生成",
+  "private": true,
+  "scripts": {
+    "start": "http-server src/pages -p 8080 -c-1 --cors",
+    "dev": "http-server src/pages -p 8080 -c-1 --cors -o"
+  },
+  "devDependencies": {
+    "http-server": "^14.1.1"
+  }
+}

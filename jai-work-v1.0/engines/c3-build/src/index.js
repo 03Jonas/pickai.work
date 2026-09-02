@@ -232,8 +232,113 @@ const COPY_TEMPLATES = {
       svc6Tag: '增值', svc6Name: '咨询服务', svc6Desc: '拿不准的时候，可以来听听我们的建议。', svc6Price: '按需报价',
     },
   },
+  // C 类：表单收集站（联系咨询/活动报名/意见反馈/订阅等）—— 三页固定（home/form/thanks）
+  // 命中：C2 输出 type=tool 且 F10=form（C3 引擎在 build 内做 type→scaffoldType 映射）
+  // 表单提交暂不接后端，JS 拦截后跳 thanks.html（README 给出三扩展路径：第三方表单/webhook CRM/自建 submit）
+  form: {
+    business: {
+      heroEyebrow: '专业咨询 · 快速响应',
+      heroSubtitle: '留下你的需求与联系方式，1 个工作日内安排专属顾问对接。',
+      ctaTitle: '准备开始合作？',
+      ctaSub: '填写需求表单，顾问会在 1 个工作日内主动联系你',
+      ctaButton: '立即咨询',
+      benefit1Title: '专业团队', benefit1Desc: '核心成员拥有 10 年以上行业经验，懂你的业务场景。',
+      benefit2Title: '高效响应', benefit2Desc: '提交后 1 个工作日内必有回复，绝不让你等。',
+      benefit3Title: '信息安全', benefit3Desc: '严格的数据保护体系，你的信息只用于本次咨询。',
+      faq1Q: '提交后多久能收到回复？',
+      faq1A: '1 个工作日内会有专属顾问通过你留下的电话或邮箱主动联系。',
+      faq2Q: '咨询是否收费？',
+      faq2A: '首次咨询完全免费，达成合作意向后再确认具体的服务方案与报价。',
+      faq3Q: '能当面沟通吗？',
+      faq3A: '可以。联系确认后可以预约线下到访或视频会议，时间灵活安排。',
+      formNameLabel: '你的称呼', formPhoneLabel: '联系电话', formEmailLabel: '电子邮箱（选填）',
+      formMessageLabel: '想了解什么', formSubmitButton: '提交咨询', formAgreeText: '我已阅读并同意《隐私政策》，授权处理我的提交信息。',
+      formPrivacyText: '我们仅将你填写的信息用于本次咨询，不会用于其他用途或分享给第三方。',
+      thanksTitle: '已收到你的咨询',
+      thanksSub: '感谢你的信任，我们已收到提交的信息。',
+      thanksNextTitle: '接下来会这样推进',
+      thanksStep1: '我们会在 1 个工作日内通过你留下的电话或邮箱主动联系。',
+      thanksStep2: '专属顾问与你确认具体需求，给出初步方案。',
+      thanksStep3: '达成合作意向后启动正式服务。',
+    },
+    vivid: {
+      heroEyebrow: '一起来玩 · 报名',
+      heroSubtitle: '想加入我们的活动或体验？填好下面几项就能完成报名。',
+      ctaTitle: '想参加下一场？',
+      ctaSub: '留下信息，我们会第一时间通知你后续活动',
+      ctaButton: '立即报名',
+      benefit1Title: '报名超快', benefit1Desc: '3 个字段，30 秒搞定，不繁琐。',
+      benefit2Title: '优先通知', benefit2Desc: '提交后第一时间收到新活动消息，不错过。',
+      benefit3Title: '专属福利', benefit3Desc: '报名成功即可获得活动专属福利与小礼物。',
+      faq1Q: '报名后能改时间吗？',
+      faq1A: '可以，活动开始前 24 小时都可以联系客服改时间或取消。',
+      faq2Q: '活动是免费的吗？',
+      faq2A: '基础场免费，部分深度场会有小额成本费，报名后会详细说明。',
+      faq3Q: '可以带朋友一起来吗？',
+      faq3A: '非常欢迎，替朋友一起报名即可，备注里写上他的姓名。',
+      formNameLabel: '你的昵称', formPhoneLabel: '手机号', formEmailLabel: '邮箱（选填）',
+      formMessageLabel: '想说的话', formSubmitButton: '提交报名', formAgreeText: '我同意主办方通过我的联系方式发送活动通知。',
+      formPrivacyText: '你填写的所有信息仅用于本次活动通知，不会做其他用途。',
+      thanksTitle: '报名成功！',
+      thanksSub: '期待和你在现场见面！',
+      thanksNextTitle: '接下来的事',
+      thanksStep1: '我们会通过短信/微信发送活动确认与提醒。',
+      thanksStep2: '活动当天凭手机号签到入场。',
+      thanksStep3: '活动后邀请你加入我们的社群，认识更多同好。',
+    },
+    professional: {
+      heroEyebrow: '专业咨询 · 权威',
+      heroSubtitle: '面向专业人士的深度咨询服务，留下信息将由资深顾问对接。',
+      ctaTitle: '需要专业支持？',
+      ctaSub: '提交需求，资深专家会在 24 小时内对接',
+      ctaButton: '联系专家',
+      benefit1Title: '资深专家', benefit1Desc: '对接的顾问均拥有 10 年以上行业经验。',
+      benefit2Title: '合规可靠', benefit2Desc: '严格遵守行业规范，所有合作流程合规可追溯。',
+      benefit3Title: '深度方案', benefit3Desc: '不止是回答问题，更给出可落地的完整方案。',
+      faq1Q: '咨询的流程是怎样的？',
+      faq1A: '提交需求 → 24 小时内对接 → 初步评估 → 确认合作 → 深度方案输出。',
+      faq2Q: '咨询成果会保密吗？',
+      faq2A: '全程签署保密协议（NDA），所有沟通与产出物受法律保护。',
+      faq3Q: '如何收费？',
+      faq3A: '按项目复杂度与周期报价，达成合作前会出具明确的方案与报价单。',
+      formNameLabel: '姓名', formPhoneLabel: '联系电话', formEmailLabel: '工作邮箱',
+      formMessageLabel: '需求描述', formSubmitButton: '提交咨询申请', formAgreeText: '我同意《隐私政策》与《咨询服务协议》，并确认所填信息真实有效。',
+      formPrivacyText: '本表信息按行业合规要求加密保存，授权专人查阅，不会泄露给第三方。',
+      thanksTitle: '申请已提交',
+      thanksSub: '我们已收到你的专业咨询申请。',
+      thanksNextTitle: '我们的处理流程',
+      thanksStep1: '24 小时内，资深专家会主动联系你确认需求细节。',
+      thanksStep2: '基于需求输出初步评估与方案框架。',
+      thanksStep3: '确认合作意向后启动正式项目，签署协议与保密条款。',
+    },
+    fresh: {
+      heroEyebrow: '聊聊 · 分享',
+      heroSubtitle: '想和我们说点什么？填好下面几项就能把你的想法送到我们耳边。',
+      ctaTitle: '想说点啥？',
+      ctaSub: '不管是建议、想法还是单纯想聊天，都欢迎你填一下',
+      ctaButton: '写点什么',
+      benefit1Title: '我们认真看', benefit1Desc: '每一条留言我们都会认真读，必要时直接回复。',
+      benefit2Title: '会认真回', benefit2Desc: '不是机器人自动回复，是真的人在认真对待。',
+      benefit3Title: '纯交流', benefit3Desc: '不打扰、不推销，单纯想听听你的声音。',
+      faq1Q: '多久会回复？',
+      faq1A: '工作日 1-2 天内会回复，节假日可能稍晚一些。',
+      faq2Q: '留言会被公开吗？',
+      faq2A: '不会，留言只用于我们的内部阅读，征得同意才会公开。',
+      faq3Q: '能匿名吗？',
+      faq3A: '可以，姓名随便起一个，电话邮箱填你的就行，我们不核对身份。',
+      formNameLabel: '怎么称呼你', formPhoneLabel: '联系方式', formEmailLabel: '邮箱（选填）',
+      formMessageLabel: '想说啥', formSubmitButton: '送出去', formAgreeText: '我同意把这则留言送到你们这里。',
+      formPrivacyText: '你写的内容只有我们看，会认真对待，不会转发给任何人。',
+      thanksTitle: '已收到，谢谢你',
+      thanksSub: '你的留言已送到，我们会认真读。',
+      thanksNextTitle: '接下来',
+      thanksStep1: '我们会认真读你的每一句话。',
+      thanksStep2: '如果想回复，会通过你留的联系方式找你。',
+      thanksStep3: '期待下一次相遇。',
+    },
+  },
   // B 类：信息展示站（公告/动态/新手必读等几乎不更新的内容）—— 三页固定（home/list/detail）
-  // 不接 LLM 内容生成，内容由 data.js 静态示例填充（未来 C 类再升级为内容后台）
+  // 不接 LLM 内容生成，内容由 data.js 静态示例填充（未来扩展再升级为内容后台）
   content: {
     business: {
       heroEyebrow: '动态 · 公告',
@@ -265,7 +370,6 @@ const COPY_TEMPLATES = {
     },
   },
 };
-
 /**
  * 选风格 → 选模板 → 注入数据 → 启沙箱
  * @param {Object} args
@@ -291,22 +395,24 @@ async function build({ prd, answerJson, scaffoldRoot, workdirRoot, projectId, po
   const pid = projectId || prd.meta?.from?.projectId || `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   log(`项目 ID: ${pid}`);
 
-  // 2. 选脚手架
+  // 2. 选脚手架（type='tool' + F10='form' 兼容映射到 scaffolds/form/）
   const type = prd.project.type || 'site';
+  let scaffoldType = type;
+  if (type === 'tool' && answerJson?.func?.F10?.label === 'form') scaffoldType = 'form';
   const sRoot = scaffoldRoot || path.join(__dirname, '../../../scaffolds');
-  const scaffoldDir = path.join(sRoot, type);
+  const scaffoldDir = path.join(sRoot, scaffoldType);
   if (!fs.existsSync(scaffoldDir)) {
     return { ok: false, error: `脚手架不存在: ${scaffoldDir}`, logs };
   }
-  log(`脚手架: ${scaffoldDir}`);
+  log(`脚手架: ${scaffoldDir}（scaffoldType=${scaffoldType}）`);
 
   // 3. 选风格（U5 → preset）
   const styleKey = (answerJson?.user?.U5?.label || 'business').toLowerCase();
   const preset = STYLE_PRESETS[styleKey] || DEFAULT_STYLE;
   log(`风格: ${styleKey}（${preset.primaryColor}）`);
 
-  // 4. 选文案模板（type + style）
-  const copy = COPY_TEMPLATES[type]?.[styleKey] || COPY_TEMPLATES.site.business;
+  // 4. 选文案模板（scaffoldType + style；type='tool'→form 走 form 模板，不落空到 site）
+  const copy = COPY_TEMPLATES[scaffoldType]?.[styleKey] || COPY_TEMPLATES.site.business;
   const siteName = prd.project.name;
   const tagline = (prd.project.desc || '').slice(0, 60) || `${siteName} · 为你而来`;
 
@@ -331,8 +437,8 @@ async function build({ prd, answerJson, scaffoldRoot, workdirRoot, projectId, po
     ctaButton: copy.ctaButton || COPY_COMMON.heroCta,
   };
 
-  // 6. 选页面（按 prd.pages 裁剪）
-  const wantedPages = pickPages(prd, type);
+  // 6. 选页面（按 scaffoldType 走脚手架适配的裁剪——type='tool'+F10='form' 经映射后走 form 分支）
+  const wantedPages = pickPages(prd, scaffoldType);
   log(`保留页面: ${wantedPages.join(', ')}`);
 
   // 7. 拷贝脚手架到 workdir
@@ -379,6 +485,8 @@ async function build({ prd, answerJson, scaffoldRoot, workdirRoot, projectId, po
 function pickPages(prd, type) {
   // content 类型三页固定（home/list/detail），不接 prd.pages 裁剪——内容站结构是确定的
   if (type === 'content') return ['home.html', 'list.html', 'detail.html'];
+  // form 类型三页固定（home/form/thanks）—— 表单收集站结构也是确定的
+  if (type === 'form') return ['home.html', 'form.html', 'thanks.html'];
   if (type !== 'site') return ['home.html'];
   const pageMap = {
     home: 'home.html',
