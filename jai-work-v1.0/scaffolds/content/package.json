@@ -1,0 +1,14 @@
+{
+  "name": "{{siteNameSlug}}",
+  "version": "1.0.0",
+  "description": "{{tagline}}",
+  "scripts": {
+    "start": "http-server src/pages -p {{port}} -c-1 --silent",
+    "dev": "http-server src/pages -p {{port}} -c-1"
+  },
+  "dependencies": {
+    "http-server": "^14.1.1"
+  },
+  "author": "JAI-work 自动生成",
+  "license": "MIT"
+}

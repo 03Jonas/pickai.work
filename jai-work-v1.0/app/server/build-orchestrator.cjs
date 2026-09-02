@@ -12,6 +12,7 @@
 
 const path = require('node:path');
 const fs = require('node:fs');
+const { execFileSync } = require('node:child_process');
 const c3 = require('../../engines/c3-build/src/index');
 const db = require('./db.cjs');
 
@@ -144,10 +145,15 @@ async function runPipeline(task) {
           throw new Error(`测试失败: ${fails}`);
         }
       } else if (stage.key === 'PACKAGING') {
-        // 打包：写个 zip（用 node 简易打包）+ 部署文档
-        const pkg = await runPackage(task);
+        // 打包：拷贝 workdir 产物 + 部署文档 + PowerShell Compress-Archive 生成真 zip
+        const pkg = await runPackage({
+          c3Result: task.c3Result,
+          projectName: task.projectName,
+          testReport: task.testReport,
+          taskId: task.taskId,
+        });
         task.packagePath = pkg.path;
-        log(task, `   产物包: ${pkg.path}（${pkg.sizeKB} KB）`);
+        log(task, `   产物包: ${pkg.path}（${pkg.sizeKB} KB）${pkg.fileCount ? `，含 ${pkg.fileCount} 个文件` : ''}`);
         db.saveTask(task); // 打包产物落库
       }
       // 阶段完成
@@ -193,40 +199,114 @@ async function runTests(task) {
   return tests;
 }
 
-/** 打包：写产物路径记录 + 简易部署文档 */
-async function runPackage(task) {
-  const pkgDir = path.join(task.c3Result.workdir, '..', `${task.taskId}_package`);
+/**
+ * 打包：拷贝 workdir 产物到 pkgDir + 写 DEPLOY.md + PowerShell Compress-Archive 生成 zip
+ * @param {Object} args
+ * @param {Object} args.c3Result - C3 build 返回值（含 workdir/previewUrl/buildMs）
+ * @param {string} args.projectName - 项目名（用于 DEPLOY.md 标题）
+ * @param {Array}  args.testReport - 测试报告（嵌入 DEPLOY.md）
+ * @param {string} args.taskId - 任务 ID（用于 zip 文件命名）
+ * @returns {Promise<{path: string, sizeKB: number, fileCount: number, pkgDir: string}>}
+ */
+async function runPackage({ c3Result, projectName, testReport, taskId }) {
+  const workdir = c3Result.workdir;
+  const previewUrl = c3Result.previewUrl;
+  const buildMs = c3Result.buildMs;
+
+  // 1) 准备解压目录（与 zip 同级，便于校验）
+  const pkgDir = path.join(workdir, '..', `${taskId}_package`);
+  // 旧的可能残留先清掉
+  if (fs.existsSync(pkgDir)) fs.rmSync(pkgDir, { recursive: true, force: true });
   fs.mkdirSync(pkgDir, { recursive: true });
 
-  // 部署文档
-  const deployDoc = `# ${task.projectName} · 交付说明
+  // 2) 拷贝 workdir/src（整个静态站点）
+  copyDir(path.join(workdir, 'src'), path.join(pkgDir, 'src'));
+
+  // 3) 拷贝脚手架的 package.json（如果有）+ README（如果有）
+  for (const f of ['package.json', 'README.md']) {
+    const src = path.join(workdir, f);
+    if (fs.existsSync(src)) fs.copyFileSync(src, path.join(pkgDir, f));
+  }
+
+  // 4) 写 DEPLOY.md
+  const tests = (testReport || []).map((t) => `- ${t.ok ? '✅' : '❌'} ${t.name}：${t.detail}`).join('\n');
+  const deployDoc = `# ${projectName} · 交付说明
 
 ## 预览
-- URL: ${task.previewUrl}
-- 构建耗时: ${task.c3Result.buildMs}ms
+- URL: ${previewUrl}
+- 构建耗时: ${buildMs}ms
 
 ## 产物
-- 工作目录: ${task.c3Result.workdir}
+- 工作目录: ${workdir}
 - 入口: src/pages/home.html
 - 资源: src/pages/assets/
 
 ## 部署
-1. 把 src/pages 目录传到任意静态服务器
-2. 默认首页设为 home.html
-3. 详情见 README.md
+1. 解压 \`${taskId}_package.zip\` 到任意目录
+2. 把 \`src/pages\` 目录部署到任意静态服务器（Nginx / Apache / CDN / 对象存储 / 宝塔均可）
+3. 默认首页设为 \`home.html\`
+4. 详情见 README.md
 
 ## 测试报告
-${task.testReport.map((t) => `- ${t.ok ? '✅' : '❌'} ${t.name}：${t.detail}`).join('\n')}
+${tests || '- 未运行测试'}
 
 ---
 由 JAI-work 自动生成 · ${new Date().toISOString()}
 `;
-  const docPath = path.join(pkgDir, 'DEPLOY.md');
-  fs.writeFileSync(docPath, deployDoc, 'utf8');
+  fs.writeFileSync(path.join(pkgDir, 'DEPLOY.md'), deployDoc, 'utf8');
 
-  // 统计大小
-  const sizeKB = Math.round(fs.statSync(docPath).size / 1024 * 100) / 100;
-  return { path: docPath, sizeKB };
+  // 5) 统计解压目录文件数 + 总大小
+  let fileCount = 0;
+  let totalBytes = 0;
+  for (const fp of walkAllFiles(pkgDir)) {
+    fileCount += 1;
+    totalBytes += fs.statSync(fp).size;
+  }
+  const sizeKB = Math.round(totalBytes / 1024 * 100) / 100;
+
+  // 6) 调用 PowerShell Compress-Archive 生成真 zip（Windows native，零依赖）
+  const zipPath = pkgDir + '.zip';
+  if (fs.existsSync(zipPath)) fs.unlinkSync(zipPath);
+  try {
+    execFileSync('powershell', [
+      '-NoProfile', '-NonInteractive', '-Command',
+      `Compress-Archive -Path '${pkgDir}/*' -DestinationPath '${zipPath}' -Force`,
+    ], { stdio: 'pipe', timeout: 30000 });
+  } catch (e) {
+    throw new Error(`PowerShell Compress-Archive 失败: ${e.message}`);
+  }
+  if (!fs.existsSync(zipPath)) {
+    throw new Error(`zip 文件未生成: ${zipPath}`);
+  }
+
+  // 7) 清理解压目录（zip 已生成，源不需要保留）
+  fs.rmSync(pkgDir, { recursive: true, force: true });
+
+  const zipSizeKB = Math.round(fs.statSync(zipPath).size / 1024 * 100) / 100;
+  return { path: zipPath, sizeKB: zipSizeKB, fileCount, pkgDir };
+}
+
+/** 递归拷贝目录（与 c3 引擎同款，但放在这里给 runPackage 用） */
+function copyDir(src, dst) {
+  fs.mkdirSync(dst, { recursive: true });
+  for (const name of fs.readdirSync(src)) {
+    const sp = path.join(src, name);
+    const dp = path.join(dst, name);
+    const stat = fs.statSync(sp);
+    if (stat.isDirectory()) copyDir(sp, dp);
+    else fs.copyFileSync(sp, dp);
+  }
+}
+
+/** 递归收集所有文件路径（用于统计 fileCount/总大小） */
+function walkAllFiles(dir) {
+  const out = [];
+  for (const n of fs.readdirSync(dir)) {
+    const p = path.join(dir, n);
+    if (fs.statSync(p).isDirectory()) out.push(...walkAllFiles(p));
+    else out.push(p);
+  }
+  return out;
 }
 
 /** 主动停止 build（含沙箱） */
@@ -311,4 +391,4 @@ for (const t of db.loadTasks()) {
   tasks.set(t.taskId, t);
 }
 
-module.exports = { STATUS, STAGES, startBuild, stopBuild, acceptBuild, getTask, getTaskBySession, tasks };
+module.exports = { STATUS, STAGES, startBuild, stopBuild, acceptBuild, getTask, getTaskBySession, runPackage, tasks };

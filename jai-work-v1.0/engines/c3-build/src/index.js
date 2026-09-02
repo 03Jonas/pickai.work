@@ -3,7 +3,7 @@
  * 职责：schema（PRD JSON）→ 选脚手架 → 注入数据 → 启动 C4 沙箱 → 返回预览 URL
  *
  * MVP 简化边界：
- * 1. 脚手架按"类型 + 复杂度"选：当前只支持 type=site（仅 scaffolds/site 一套）
+ * 1. 脚手架按"类型 + 复杂度"选：type=site（5 页 site 脚手架） / type=content（3 页 content 脚手架）
  * 2. LLM 填充暂用模板预置 + 字段映射，预留 llmCaller 接口
  * 3. 沙箱用 child_process 启内嵌静态 server（不用 Docker，本机可跑）
  * 4. 端口分配 3001-3999 范围（避开前端 5175 / API 默认 3000）
@@ -232,6 +232,38 @@ const COPY_TEMPLATES = {
       svc6Tag: '增值', svc6Name: '咨询服务', svc6Desc: '拿不准的时候，可以来听听我们的建议。', svc6Price: '按需报价',
     },
   },
+  // B 类：信息展示站（公告/动态/新手必读等几乎不更新的内容）—— 三页固定（home/list/detail）
+  // 不接 LLM 内容生成，内容由 data.js 静态示例填充（未来 C 类再升级为内容后台）
+  content: {
+    business: {
+      heroEyebrow: '动态 · 公告',
+      heroSubtitle: '了解我们的最新动态、官方公告与实用信息，所有重要消息都在这里。',
+      ctaTitle: '想了解更多信息？',
+      ctaSub: '订阅我们的内容，第一时间获取最新消息与官方公告',
+      ctaButton: '联系我们',
+    },
+    vivid: {
+      heroEyebrow: '新鲜事 · 好物',
+      heroSubtitle: '发现我们最近在玩的新东西、遇到的有趣故事，欢迎一起围观。',
+      ctaTitle: '一起玩点什么？',
+      ctaSub: '加入我们，一起分享和发现更多有趣的内容与好物',
+      ctaButton: '一起加入',
+    },
+    professional: {
+      heroEyebrow: '资讯 · 政策',
+      heroSubtitle: '汇集行业最新政策、权威动态与深度分析，为你提供专业的行业洞察。',
+      ctaTitle: '获取更多行业资讯？',
+      ctaSub: '订阅我们的专业内容，获取深度行业洞察与权威分析',
+      ctaButton: '联系专家',
+    },
+    fresh: {
+      heroEyebrow: '日常 · 故事',
+      heroSubtitle: '记录我们每天的小日子，和你分享那些温柔的小事。',
+      ctaTitle: '来坐坐聊聊？',
+      ctaSub: '关注我们，每天都有一点新东西和你分享',
+      ctaButton: '联系博主',
+    },
+  },
 };
 
 /**
@@ -345,6 +377,8 @@ async function build({ prd, answerJson, scaffoldRoot, workdirRoot, projectId, po
 
 /** 选保留页面（按 prd.pages 列表映射到脚手架文件名） */
 function pickPages(prd, type) {
+  // content 类型三页固定（home/list/detail），不接 prd.pages 裁剪——内容站结构是确定的
+  if (type === 'content') return ['home.html', 'list.html', 'detail.html'];
   if (type !== 'site') return ['home.html'];
   const pageMap = {
     home: 'home.html',
