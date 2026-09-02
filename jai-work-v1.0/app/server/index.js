@@ -13,11 +13,21 @@ import { createRequire } from 'node:module';
 const require2 = createRequire(import.meta.url);
 const c2 = require2('../../engines/c2-prd');
 const qb = require2('./question-bank.cjs');
+const db = require2('./db.cjs');
 
 const { createSession, handleAnswer, nextQuestion, undo } = require2('./c1-mock.cjs');
 const build = require2('./build-orchestrator.cjs');
 
-const sessions = new Map(); // sessionId → session（MVP 内存态，S1.2 落库 conversation 表）
+// B-101：sessions 落库。Map 为运行时缓存，miss 时从 db 惰性加载回填
+const sessions = new Map(); // sessionId → session
+
+/** 取会话：缓存 miss → db 加载回填（支持重启后旧会话继续） */
+function getSessionSafe(sessionId) {
+  if (sessions.has(sessionId)) return sessions.get(sessionId);
+  const s = db.loadSession(sessionId);
+  if (s) sessions.set(sessionId, s);
+  return s || null;
+}
 
 const readBody = (req) =>
   new Promise((resolve, reject) => {
@@ -61,28 +71,32 @@ export function jaiApiPlugin() {
           if (req.url === '/session') {
             const session = createSession(body.meta || {});
             sessions.set(session.id, session);
+            db.saveSession(session); // 创建即落库
             const first = nextQuestion(session, []);
             return sendJson(res, { sessionId: session.id, ...first });
           }
 
           // 2) 对话回答
           if (req.url === '/chat') {
-            const session = sessions.get(body.sessionId);
+            const session = getSessionSafe(body.sessionId);
             if (!session) return sendJson(res, { error: '会话不存在或已过期，请重新开始' }, 404);
             const result = handleAnswer(session, body.answer || {});
+            db.saveSession(session); // handleAnswer 原地改 session，操作后写回
             return sendJson(res, result);
           }
 
           // 2.5) 回退上一步（A2）
           if (req.url === '/chat/undo') {
-            const session = sessions.get(body.sessionId);
+            const session = getSessionSafe(body.sessionId);
             if (!session) return sendJson(res, { error: '会话不存在' }, 404);
-            return sendJson(res, undo(session));
+            const result = undo(session);
+            db.saveSession(session); // undo 原地改 session
+            return sendJson(res, result);
           }
 
           // 3) PRD 生成（C2 引擎；body.edits 可选：摘要页改名 → m7.applyEdits 应用）
           if (req.url === '/prd') {
-            const session = sessions.get(body.sessionId);
+            const session = getSessionSafe(body.sessionId);
             if (!session) return sendJson(res, { error: '会话不存在' }, 404);
             if (!session.answerJson) return sendJson(res, { error: '对话尚未收敛，不能生成需求书' }, 400);
             let result = c2.buildPrd(session.answerJson);
@@ -94,12 +108,13 @@ export function jaiApiPlugin() {
               }
             }
             session.prdResult = result;
+            db.saveSession(session); // prdResult 落库
             return sendJson(res, result);
           }
 
           // 4) PRD 确认（双锁定 + 状态推进）
           if (req.url === '/prd/confirm') {
-            const session = sessions.get(body.sessionId);
+            const session = getSessionSafe(body.sessionId);
             if (!session) return sendJson(res, { error: '会话不存在' }, 404);
             if (!session.prdResult || !session.prdResult.ok) {
               return sendJson(res, { error: '需求书未生成或生成失败，请先返回确认' }, 400);
@@ -111,6 +126,7 @@ export function jaiApiPlugin() {
             });
             // 锁定成功后写回带版本戳的 PRD → 重复确认幂等
             if (locked.ok && locked.lockedPrd) session.prdResult.prd = locked.lockedPrd;
+            db.saveSession(session); // 锁定态落库
             return sendJson(res, locked);
           }
 
@@ -119,7 +135,7 @@ export function jaiApiPlugin() {
           if (req.url === '/build') {
             const r = await build.startBuild({
               sessionId: body.sessionId,
-              getSession: (sid) => sessions.get(sid),
+              getSession: (sid) => getSessionSafe(sid),
             });
             return sendJson(res, r, r.ok ? 200 : 400);
           }

@@ -1,11 +1,11 @@
 /**
  * JAI-work · S1.2 · 任务状态机 + 阶段编排器
  * 状态：DRAFTING → PRD_READY → BUILDING → TESTING → PACKAGING → READY_FOR_REVIEW → DELIVERED
- * MVP 简化：内存 Map 存储（无 SQLite），同步启动 build 任务并异步推进阶段
+ * 存储：db.cjs（SQLite）持久化 + Map 运行时缓存；重启后终态任务可查，中间态标 FAILED
  *
  * 关键设计：
  * 1. 阶段切换用 setTimeout（演示用 3-5s），不阻塞 build 真实执行
- * 2. 每个状态写日志 + 时间戳，前端轮询可见
+ * 2. 每个状态写日志 + 时间戳，前端轮询可见（logs 随任务 JSON 持久化，阶段粒度）
  * 3. FAILED 路径：任意阶段抛错 → 状态 = FAILED，存 error 详情
  * 4. STOPPED：用户主动停 → 杀沙箱进程
  */
@@ -13,6 +13,7 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const c3 = require('../../engines/c3-build/src/index');
+const db = require('./db.cjs');
 
 // 状态常量
 const STATUS = {
@@ -35,8 +36,22 @@ const STAGES = [
   { key: 'READY_FOR_REVIEW', label: '待验收', desc: '可在线预览，等你确认', dur: 0 },
 ];
 
-// 任务存储
+// 任务存储：Map 为运行时缓存，db 为持久层（重启恢复见文件底部）
 const tasks = new Map();
+
+/** 写库快照（Map 与 db 双向一致） */
+function persist(task) {
+  db.saveTask(task);
+  tasks.set(task.taskId, task);
+}
+
+/** 取任务：缓存 miss → db 惰性加载回填 */
+function getTaskRaw(taskId) {
+  if (tasks.has(taskId)) return tasks.get(taskId);
+  const t = db.loadTask(taskId);
+  if (t) tasks.set(t.taskId, t);
+  return t || null;
+}
 
 /**
  * 启动 build 任务
@@ -81,6 +96,7 @@ async function startBuild({ sessionId, prd, answerJson, getSession }) {
   };
   tasks.set(taskId, task);
   log(task, `任务创建: ${task.projectName} (${task.projectId})`);
+  db.saveTask(task); // 创建即落库
 
   // 异步推进（不 await）
   runPipeline(task).catch((e) => {
@@ -88,6 +104,7 @@ async function startBuild({ sessionId, prd, answerJson, getSession }) {
     task.status = STATUS.FAILED;
     task.error = e.message;
     task.finishedAt = new Date().toISOString();
+    db.saveTask(task);
   });
 
   return { ok: true, taskId, status: task.status };
@@ -103,6 +120,7 @@ async function runPipeline(task) {
     task.stages[i].status = 'running';
     task.stages[i].startedAt = new Date().toISOString();
     log(task, `▶ 阶段 ${i + 1}/${STAGES.length}：${stage.label}（${stage.desc}）`);
+    db.saveTask(task); // 阶段进入即落库（前端轮询可见 running）
 
     try {
       if (stage.key === 'BUILDING') {
@@ -113,12 +131,14 @@ async function runPipeline(task) {
         task.previewUrl = r.previewUrl;
         log(task, `   产物: ${r.pages.length} 个页面，工作目录 ${r.workdir}`);
         log(task, `   预览: ${r.previewUrl}（build 耗时 ${r.buildMs}ms）`);
+        db.saveTask(task); // previewUrl 就绪即落库
       } else if (stage.key === 'TESTING') {
         // 测试：HTTP 200 + 关键内容
         const tests = await runTests(task);
         task.testReport = tests;
         const passed = tests.filter((t) => t.ok).length;
         log(task, `   测试 ${passed}/${tests.length} 通过`);
+        db.saveTask(task); // 测试报告落库
         if (passed < tests.length) {
           const fails = tests.filter((t) => !t.ok).map((t) => t.name).join('、');
           throw new Error(`测试失败: ${fails}`);
@@ -128,15 +148,18 @@ async function runPipeline(task) {
         const pkg = await runPackage(task);
         task.packagePath = pkg.path;
         log(task, `   产物包: ${pkg.path}（${pkg.sizeKB} KB）`);
+        db.saveTask(task); // 打包产物落库
       }
       // 阶段完成
       task.stages[i].status = 'done';
       task.stages[i].finishedAt = new Date().toISOString();
+      db.saveTask(task); // 阶段完成落库
       // 阶段演示耗时（让前端进度可视化更自然）
       if (stage.dur > 0) await sleep(stage.dur);
     } catch (e) {
       task.stages[i].status = 'failed';
       task.stages[i].finishedAt = new Date().toISOString();
+      db.saveTask(task); // 阶段失败落库
       throw e;
     }
   }
@@ -144,6 +167,7 @@ async function runPipeline(task) {
   task.status = STATUS.READY_FOR_REVIEW;
   task.finishedAt = new Date().toISOString();
   log(task, `✅ 全部完成，进入待验收`);
+  db.saveTask(task); // 待验收终态落库
 }
 
 /** 测试：HTTP 200 + 关键内容 */
@@ -207,37 +231,40 @@ ${task.testReport.map((t) => `- ${t.ok ? '✅' : '❌'} ${t.name}：${t.detail}`
 
 /** 主动停止 build（含沙箱） */
 function stopBuild(taskId) {
-  const task = tasks.get(taskId);
+  const task = getTaskRaw(taskId);
   if (!task) return { ok: false, error: '任务不存在' };
   if (task.c3Result && task.c3Result.pidHandle) c3.stopServer(task.c3Result.pidHandle);
   task.status = STATUS.STOPPED;
   task.finishedAt = new Date().toISOString();
   log(task, '⏹ 用户停止');
+  db.saveTask(task);
   return { ok: true, taskId, status: task.status };
 }
 
 /** 验收通过 → DELIVERED */
 function acceptBuild(taskId) {
-  const task = tasks.get(taskId);
+  const task = getTaskRaw(taskId);
   if (!task) return { ok: false, error: '任务不存在' };
   if (task.status !== STATUS.READY_FOR_REVIEW) return { ok: false, error: `当前状态 ${task.status} 不可验收` };
   task.status = STATUS.DELIVERED;
   task.acceptedAt = new Date().toISOString();
   log(task, '🎉 用户验收通过');
+  db.saveTask(task);
   return { ok: true, taskId, status: task.status };
 }
 
-/** 查任务 */
+/** 查任务（对外；轻量：剥离 prd/answerJson 大对象） */
 function getTask(taskId) {
-  const task = tasks.get(taskId);
+  const task = getTaskRaw(taskId);
   if (!task) return null;
-  // 复制时不带 prd 大对象（接口轻量化）
   const { prd, answerJson, ...rest } = task;
   return rest;
 }
 
 function getTaskBySession(sessionId) {
+  // 先查缓存，再查库（按 session 索引）
   for (const t of tasks.values()) if (t.sessionId === sessionId) return getTask(t.taskId);
+  for (const t of db.loadTasksBySession(sessionId)) return getTask(t.taskId);
   return null;
 }
 
@@ -261,6 +288,27 @@ function fetchUrl(url) {
     req.on('error', (e) => resolve({ error: e.message }));
     req.setTimeout(5000, () => { req.destroy(); resolve({ error: 'timeout' }); });
   });
+}
+
+// ---- 启动恢复（B-101）----
+// DELIVERED / FAILED / STOPPED 原样回填缓存（历史档案）；
+// READY_FOR_REVIEW 与中间态任务的服务进程已随重启消亡（预览不可靠）→
+// 停掉可能残留的沙箱子进程 + 标 FAILED，避免僵尸预览任务
+for (const t of db.loadTasks()) {
+  const keep = t.status === 'DELIVERED' || t.status === 'FAILED' || t.status === 'STOPPED';
+  if (keep) {
+    tasks.set(t.taskId, t);
+    continue;
+  }
+  const wasReady = t.status === 'READY_FOR_REVIEW';
+  try {
+    if (t.c3Result && t.c3Result.pidHandle) c3.stopServer(t.c3Result.pidHandle);
+  } catch { /* 进程可能已死 */ }
+  t.status = STATUS.FAILED;
+  t.error = t.error || (wasReady ? '服务重启，预览已失效，请重新构建' : '服务重启中断，任务未完成');
+  t.finishedAt = new Date().toISOString();
+  db.saveTask(t);
+  tasks.set(t.taskId, t);
 }
 
 module.exports = { STATUS, STAGES, startBuild, stopBuild, acceptBuild, getTask, getTaskBySession, tasks };
