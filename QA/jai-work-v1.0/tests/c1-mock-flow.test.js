@@ -7,7 +7,7 @@
 const assert = require('node:assert');
 const path = require('node:path');
 
-const c1 = require(path.join(__dirname, '../../../jai-work-v1.0/app/server/c1-mock.cjs'));
+const c1 = require(path.join(__dirname, '../../../jai-work-v1.0/server/c1-mock.cjs'));
 const c2 = require(path.join(__dirname, '../../../jai-work-v1.0/engines/c2-prd'));
 
 // 预设答案表：questionId → value（单选 string / 多选 array / 自由输入 {free}）

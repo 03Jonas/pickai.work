@@ -1,12 +1,18 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
-import { jaiApiPlugin } from './server/index.js';
 
 export default defineConfig({
-  plugins: [react(), jaiApiPlugin()],
+  plugins: [react()],
   server: {
     port: 5175,
     host: true,
+    // 用户端纯前端：/api 转发给独立共享服务（server/，端口 3101）
+    proxy: {
+      '/api': {
+        target: 'http://localhost:3101',
+        changeOrigin: true,
+      },
+    },
   },
   build: {
     outDir: 'dist',

@@ -13,7 +13,7 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const { execFileSync } = require('node:child_process');
-const c3 = require('../../engines/c3-build/src/index');
+const c3 = require('../engines/c3-build/src/index');
 const db = require('./db.cjs');
 
 // 状态常量

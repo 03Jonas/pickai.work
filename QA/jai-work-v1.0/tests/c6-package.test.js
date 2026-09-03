@@ -21,7 +21,7 @@ const os = require('node:os');
 const { execFileSync } = require('node:child_process');
 
 const c3 = require(path.join(__dirname, '../../../jai-work-v1.0/engines/c3-build/src/index'));
-const orch = require(path.join(__dirname, '../../../jai-work-v1.0/app/server/build-orchestrator.cjs'));
+const orch = require(path.join(__dirname, '../../../jai-work-v1.0/server/build-orchestrator.cjs'));
 
 /** 解压 zip 到临时目录，返回解压目录路径（用 PowerShell Expand-Archive，跨分隔符兼容） */
 function extractZip(zipPath) {

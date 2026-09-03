@@ -40,7 +40,7 @@ function req(method, url, body) {
 
 async function pollTask(taskId, timeoutMs = 15000) {
   // 直接调 buildMod.getTask（不走 HTTP，绕过 dev server 缓存）
-  const buildMod = require(path.join(__dirname, '../../../jai-work-v1.0/app/server/build-orchestrator.cjs'));
+  const buildMod = require(path.join(__dirname, '../../../jai-work-v1.0/server/build-orchestrator.cjs'));
   const start = Date.now();
   let last = null;
   while (Date.now() - start < timeoutMs) {
@@ -98,7 +98,7 @@ async function run() {
   console.log(`   C2 完成：L${locked.prdStatus} 版本 ${locked.version}`);
 
   // 直接调 build orchestrator 启任务
-  const buildMod = require(path.join(__dirname, '../../../jai-work-v1.0/app/server/build-orchestrator.cjs'));
+  const buildMod = require(path.join(__dirname, '../../../jai-work-v1.0/server/build-orchestrator.cjs'));
   const start = await buildMod.startBuild({ prd: locked.lockedPrd, answerJson: siteAnswer });
   assert.strictEqual(start.ok, true, `startBuild 应成功: ${start.error}`);
   const taskId = start.taskId;
