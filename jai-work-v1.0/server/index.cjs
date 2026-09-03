@@ -20,10 +20,15 @@ const http = require('node:http');
 const c2 = require('../engines/c2-prd');
 const qb = require('./question-bank.cjs');
 const db = require('./db.cjs');
+const auth = require('./auth.cjs');
+const admin = require('./admin-api.cjs');
 const { createSession, handleAnswer, nextQuestion, undo } = require('./c1-mock.cjs');
 const build = require('./build-orchestrator.cjs');
 
 const PORT = process.env.JAI_SERVER_PORT || 3101;
+
+// 首次启动建种子管理员
+auth.ensureAdminSeed();
 
 // B-101：sessions 落库。Map 为运行时缓存，miss 时从 db 惰性加载回填
 const sessions = new Map();
@@ -89,6 +94,42 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, { appTypes: qb.APP_TYPES, templates: qb.TEMPLATES });
     }
 
+    // GET /api/auth/me（token 校验，返回当前用户）
+    if (p === '/auth/me' && req.method === 'GET') {
+      const a = auth.requireAuth(req);
+      if (!a.ok) return sendJson(res, { error: a.error }, 401);
+      return sendJson(res, { ok: true, user: db.publicUser(a.user) });
+    }
+
+    // ---- 中台管理 API（admin token）----
+    // GET /api/admin/tasks 任务总览
+    if (p === '/admin/tasks' && req.method === 'GET') {
+      const a = admin.requireAdmin(req);
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      return sendJson(res, { ok: true, tasks: admin.listTasks() });
+    }
+    // GET /api/admin/tasks/:id 详情
+    const adminTaskGet = /^\/admin\/tasks\/([^/]+)$/.exec(p);
+    if (adminTaskGet && req.method === 'GET') {
+      const a = admin.requireAdmin(req);
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const detail = admin.taskDetail(adminTaskGet[1]);
+      if (!detail) return sendJson(res, { error: '任务不存在' }, 404);
+      return sendJson(res, { ok: true, task: detail });
+    }
+    // GET /api/admin/users 用户列表
+    if (p === '/admin/users' && req.method === 'GET') {
+      const a = admin.requireAdmin(req);
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      return sendJson(res, { ok: true, users: db.listUsers().map(db.publicUser) });
+    }
+    // GET /api/admin/templates 模板库
+    if (p === '/admin/templates' && req.method === 'GET') {
+      const a = admin.requireAdmin(req);
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      return sendJson(res, { ok: true, templates: admin.listTemplates() });
+    }
+
     // GET /api/build/:id（前端轮询）
     const buildGetMatch = /^\/build\/([^/]+)$/.exec(p);
     if (buildGetMatch && req.method === 'GET') {
@@ -107,6 +148,65 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method !== 'POST') return sendJson(res, { error: `不支持的请求方法 ${req.method}` }, 405);
     const body = await readBody(req);
+
+    // POST /api/auth/login（用户名密码 → token）
+    if (p === '/auth/login') {
+      const username = String(body.username || '').trim();
+      const password = String(body.password || '');
+      const user = db.findUserByUsername(username);
+      if (!user || !auth.verifyPassword(password, user.password_hash)) {
+        return sendJson(res, { error: '用户名或密码不正确' }, 401);
+      }
+      if (user.status !== 'active') return sendJson(res, { error: '账号已停用，请联系管理员' }, 403);
+      const token = auth.createToken(user);
+      return sendJson(res, { ok: true, token, user: db.publicUser(user) });
+    }
+
+    // POST /api/admin/users 代开账号（仅 admin）
+    if (p === '/admin/users') {
+      const a = admin.requireAdmin(req);
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const username = String(body.username || '').trim();
+      const password = String(body.password || '');
+      const nickname = String(body.nickname || username);
+      if (!username || password.length < 6) {
+        return sendJson(res, { error: '用户名必填，密码至少 6 位' }, 400);
+      }
+      if (db.findUserByUsername(username)) return sendJson(res, { error: '用户名已存在' }, 409);
+      const user = {
+        id: `u_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+        username,
+        password_hash: auth.hashPassword(password),
+        nickname,
+        role: body.role === 'admin' ? 'admin' : 'user',
+        status: 'active',
+        created_at: new Date().toISOString(),
+      };
+      db.saveUser(user);
+      return sendJson(res, { ok: true, user: db.publicUser(user) });
+    }
+    // POST /api/admin/users/:id/toggle 启停（仅 admin）
+    const userToggle = /^\/admin\/users\/([^/]+)\/toggle$/.exec(p);
+    if (userToggle) {
+      const a = admin.requireAdmin(req);
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const target = db.findUserById(userToggle[1]);
+      if (!target) return sendJson(res, { error: '用户不存在' }, 404);
+      if (target.username === 'admin' && a.user.username === 'admin') {
+        return sendJson(res, { error: '不能停用主管理员账号' }, 400);
+      }
+      const next = body.status === 'disabled' ? 'disabled' : 'active';
+      db.saveUser({ ...target, status: next });
+      return sendJson(res, { ok: true, user: db.publicUser({ ...target, status: next }) });
+    }
+    // POST /api/admin/tasks/:id/retry 失败重试（仅 admin）
+    const taskRetry = /^\/admin\/tasks\/([^/]+)\/retry$/.exec(p);
+    if (taskRetry) {
+      const a = admin.requireAdmin(req);
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const r = await admin.retryTask(taskRetry[1]);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
 
     // POST /api/session
     if (p === '/session') {

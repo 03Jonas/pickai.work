@@ -33,6 +33,15 @@ db.exec(`
     updated_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_tasks_session ON tasks(session_id);
+  CREATE TABLE IF NOT EXISTS users (
+    id            TEXT PRIMARY KEY,
+    username      TEXT UNIQUE NOT NULL,
+    password_hash TEXT NOT NULL,
+    nickname      TEXT,
+    role          TEXT NOT NULL DEFAULT 'user',
+    status        TEXT NOT NULL DEFAULT 'active',
+    created_at    TEXT NOT NULL
+  );
 `);
 
 const upsertSession = db.prepare(`
@@ -91,4 +100,45 @@ function loadTasksBySession(sessionId) {
   return out;
 }
 
-module.exports = { saveSession, loadSession, saveTask, loadTask, loadTasks, loadTasksBySession, db };
+// ---- 用户（users 表）----
+const upsertUser = db.prepare(`
+  INSERT INTO users (id, username, password_hash, nickname, role, status, created_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?)
+  ON CONFLICT(id) DO UPDATE SET password_hash = excluded.password_hash,
+                                nickname = excluded.nickname,
+                                role = excluded.role,
+                                status = excluded.status
+`);
+const getUserByUsername = db.prepare('SELECT * FROM users WHERE username = ?');
+const getUserById = db.prepare('SELECT * FROM users WHERE id = ?');
+const allUsers = db.prepare('SELECT * FROM users ORDER BY created_at DESC');
+
+function saveUser(user) {
+  if (!user || !user.id) return;
+  upsertUser.run(String(user.id), String(user.username), user.password_hash,
+    user.nickname || null, user.role || 'user', user.status || 'active', user.created_at || now());
+}
+
+function findUserByUsername(username) {
+  return getUserByUsername.get(String(username)) || null;
+}
+
+function findUserById(id) {
+  return getUserById.get(String(id)) || null;
+}
+
+function listUsers() {
+  return allUsers.all();
+}
+
+// 对外字段裁剪（绝不带 password_hash）
+function publicUser(row) {
+  if (!row) return null;
+  return { id: row.id, username: row.username, nickname: row.nickname, role: row.role, status: row.status, created_at: row.created_at };
+}
+
+module.exports = {
+  saveSession, loadSession, saveTask, loadTask, loadTasks, loadTasksBySession,
+  saveUser, findUserByUsername, findUserById, listUsers, publicUser,
+  db,
+};
