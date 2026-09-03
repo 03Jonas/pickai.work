@@ -37,6 +37,7 @@ function listTasks() {
       return {
         taskId: t.taskId,
         projectName: t.projectName || '未命名',
+        projectType: t.prd?.project?.type || null,
         status: t.status,
         username,
         nickname,

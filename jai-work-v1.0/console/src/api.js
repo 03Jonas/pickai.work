@@ -1,0 +1,58 @@
+/**
+ * JAI-work 业务中台 · API 层（对齐 server/index.cjs 中台接口契约）
+ * token 存 localStorage：jai_console_token / jai_console_user
+ */
+const BASE = '/api';
+const TOKEN_KEY = 'jai_console_token';
+const USER_KEY = 'jai_console_user';
+
+export function getToken() { return localStorage.getItem(TOKEN_KEY) || ''; }
+export function getStoredUser() {
+  try { return JSON.parse(localStorage.getItem(USER_KEY) || 'null'); } catch { return null; }
+}
+export function clearAuth() {
+  localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(USER_KEY);
+}
+
+async function req(method, path, body) {
+  const headers = { 'Content-Type': 'application/json' };
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(`${BASE}${path}`, {
+    method,
+    headers,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.error || `请求失败（${res.status}）`);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+export const api = {
+  // 登录：POST /api/auth/login → { ok, token, user }
+  async login(username, password) {
+    const data = await req('POST', '/auth/login', { username, password });
+    localStorage.setItem(TOKEN_KEY, data.token);
+    localStorage.setItem(USER_KEY, JSON.stringify(data.user));
+    return data;
+  },
+  // 校验当前 token：GET /api/auth/me
+  async me() {
+    return req('GET', '/auth/me');
+  },
+  // ---- 任务管理 ----
+  listTasks() { return req('GET', '/admin/tasks'); },
+  taskDetail(taskId) { return req('GET', `/admin/tasks/${taskId}`); },
+  retryTask(taskId) { return req('POST', `/admin/tasks/${taskId}/retry`, {}); },
+  // ---- 用户管理 ----
+  listUsers() { return req('GET', '/admin/users'); },
+  createUser(payload) { return req('POST', '/admin/users', payload); },
+  toggleUser(userId, status) { return req('POST', `/admin/users/${userId}/toggle`, { status }); },
+  // ---- 模板库 ----
+  listTemplates() { return req('GET', '/admin/templates'); },
+};

@@ -1,0 +1,160 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  Box, Paper, Typography, Table, TableHead, TableBody, TableRow, TableCell,
+  Chip, IconButton, Button, CircularProgress, Alert, Drawer, Stack, Divider, Tooltip,
+} from '@mui/material';
+import RefreshIcon from '@mui/icons-material/Refresh';
+import ReplayIcon from '@mui/icons-material/Replay';
+import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
+import { api } from '../api';
+
+const STATUS_META = {
+  BUILDING: { label: '开发中', color: 'primary' },
+  TESTING: { label: '测试中', color: 'info' },
+  PACKAGING: { label: '打包中', color: 'warning' },
+  READY_FOR_REVIEW: { label: '待验收', color: 'success' },
+  DELIVERED: { label: '已交付', color: 'success' },
+  FAILED: { label: '失败', color: 'error' },
+  STOPPED: { label: '已停止', color: 'default' },
+  DRAFTING: { label: '需求中', color: 'default' },
+  PRD_READY: { label: '已出方案', color: 'default' },
+};
+const statusMeta = (s) => STATUS_META[s] || { label: s || '未知', color: 'default' };
+
+export default function TasksPage() {
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [detail, setDetail] = useState(null);   // 详情抽屉任务
+  const [detailData, setDetailData] = useState(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const d = await api.listTasks();
+      setRows(d.tasks || []);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  const openDetail = async (taskId) => {
+    setDetail(taskId);
+    setDetailData(null);
+    try {
+      const d = await api.taskDetail(taskId);
+      setDetailData(d.task || null);
+    } catch (err) {
+      setDetailData({ error: err.message });
+    }
+  };
+
+  const retry = async (taskId) => {
+    try {
+      await api.retryTask(taskId);
+      alert('已重新发起，请刷新查看新任务');
+      load();
+    } catch (err) {
+      alert(`重试失败：${err.message}`);
+    }
+  };
+
+  return (
+    <Box>
+      <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 2 }}>
+        <Typography variant="h6" sx={{ fontWeight: 700 }}>任务总览</Typography>
+        <IconButton onClick={load} disabled={loading}><RefreshIcon /></IconButton>
+      </Stack>
+      {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+      <Paper variant="outlined" sx={{ overflow: 'hidden' }}>
+        <Table size="small">
+          <TableHead>
+            <TableRow>
+              <TableCell>项目名</TableCell>
+              <TableCell>用户</TableCell>
+              <TableCell>类型</TableCell>
+              <TableCell>状态</TableCell>
+              <TableCell>页面</TableCell>
+              <TableCell>开始时间</TableCell>
+              <TableCell align="right">操作</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {rows.length === 0 && !loading && (
+              <TableRow><TableCell colSpan={7} align="center" sx={{ py: 5, color: 'text.secondary' }}>
+                暂无任务——用户端开始做第一个应用后，会实时出现在这里
+              </TableCell></TableRow>
+            )}
+            {rows.map((t) => {
+              const sm = statusMeta(t.status);
+              return (
+                <TableRow key={t.taskId} hover>
+                  <TableCell sx={{ fontWeight: 600 }}>{t.projectName}</TableCell>
+                  <TableCell>{t.nickname}{t.username ? `（${t.username}）` : ''}</TableCell>
+                  <TableCell>{t.projectType || '-'}</TableCell>
+                  <TableCell><Chip size="small" label={sm.label} color={sm.color} variant="outlined" /></TableCell>
+                  <TableCell>{t.c3Pages ? `${t.c3Pages} 页` : '-'}</TableCell>
+                  <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
+                    {t.createdAt ? new Date(t.createdAt).toLocaleString('zh-CN') : '-'}
+                  </TableCell>
+                  <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                    <Tooltip title="详情"><IconButton size="small" onClick={() => openDetail(t.taskId)}><VisibilityOutlinedIcon fontSize="small" /></IconButton></Tooltip>
+                    {(t.status === 'FAILED' || t.status === 'STOPPED') && (
+                      <Tooltip title="重新构建"><IconButton size="small" color="primary" onClick={() => retry(t.taskId)}><ReplayIcon fontSize="small" /></IconButton></Tooltip>
+                    )}
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+        {loading && <Box sx={{ p: 4, textAlign: 'center' }}><CircularProgress size={24} /></Box>}
+      </Paper>
+
+      {/* 详情抽屉 */}
+      <Drawer anchor="right" open={!!detail} onClose={() => setDetail(null)} PaperProps={{ sx: { width: 520 } }}>
+        <Box sx={{ p: 3 }}>
+          <Typography variant="h6" sx={{ fontWeight: 700, mb: 1 }}>任务详情</Typography>
+          {!detailData && <CircularProgress size={22} sx={{ my: 3 }} />}
+          {detailData?.error && <Alert severity="error">{detailData.error}</Alert>}
+          {detailData && !detailData.error && (
+            <Stack spacing={1.5} divider={<Divider />}>
+              <DetailRow k="任务 ID" v={detailData.taskId} mono />
+              <DetailRow k="项目" v={`${detailData.projectName}（${detailData.projectType || '未知类型'}）`} />
+              <DetailRow k="用户" v={`${detailData.nickname || '-'}${detailData.username ? `（${detailData.username}）` : ''}`} />
+              <DetailRow k="状态" v={<Chip size="small" label={statusMeta(detailData.status).label} color={statusMeta(detailData.status).color} variant="outlined" />} />
+              <DetailRow k="页面" v={detailData.prdSummary ? `${detailData.prdSummary.pages} 页 / ${detailData.prdSummary.features} 个功能` : '-'} />
+              <DetailRow k="创建时间" v={detailData.createdAt ? new Date(detailData.createdAt).toLocaleString('zh-CN') : '-'} />
+              {detailData.previewUrl && (
+                <DetailRow k="预览" v={<Button size="small" href={detailData.previewUrl} target="_blank" variant="outlined">打开预览</Button>} />
+              )}
+              <DetailRow k="交付包" v={detailData.packagePath ? <span style={{ wordBreak: 'break-all', fontSize: 12 }}>{detailData.packagePath}</span> : '（未生成）'} mono />
+              {detailData.error && <DetailRow k="失败原因" v={detailData.error} />}
+              <Typography variant="subtitle2" sx={{ pt: 1 }}>最近日志</Typography>
+              <Box sx={{ bgcolor: '#F6F7FA', borderRadius: 1, p: 1.5, maxHeight: 180, overflow: 'auto', fontSize: 12, fontFamily: 'monospace' }}>
+                {(detailData.logs || []).map((l, i) => <Box key={i}>{l}</Box>)}
+              </Box>
+              <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+                <Button onClick={() => setDetail(null)}>关闭</Button>
+              </Box>
+            </Stack>
+          )}
+        </Box>
+      </Drawer>
+    </Box>
+  );
+}
+
+function DetailRow({ k, v, mono }) {
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'flex-start' }}>
+      <Typography variant="body2" color="text.secondary" sx={{ width: 76, flexShrink: 0 }}>{k}</Typography>
+      <Box sx={{ flexGrow: 1, fontSize: mono ? 12 : 14, fontFamily: mono ? 'monospace' : 'inherit' }}>{v}</Box>
+    </Box>
+  );
+}
