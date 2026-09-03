@@ -130,6 +130,25 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, { ok: true, templates: admin.listTemplates() });
     }
 
+    // GET /api/my/tasks（登录用户自己的任务：session.meta.username 匹配）
+    if (p === '/my/tasks' && req.method === 'GET') {
+      const a = auth.requireAuth(req);
+      if (!a.ok) return sendJson(res, { error: a.error }, 401);
+      const mine = db.loadTasks()
+        .filter((t) => t.sessionId && db.loadSession(t.sessionId)?.meta?.username === a.user.username)
+        .map((t) => ({
+          taskId: t.taskId,
+          projectName: t.projectName || '未命名',
+          status: t.status,
+          createdAt: t.startedAt || t.createdAt || null,
+          previewUrl: t.previewUrl || null,
+          packagePath: t.packagePath || null,
+          error: t.error || null,
+        }))
+        .sort((x, y) => String(y.createdAt).localeCompare(String(x.createdAt) || ''));
+      return sendJson(res, { ok: true, tasks: mine });
+    }
+
     // GET /api/build/:id（前端轮询）
     const buildGetMatch = /^\/build\/([^/]+)$/.exec(p);
     if (buildGetMatch && req.method === 'GET') {

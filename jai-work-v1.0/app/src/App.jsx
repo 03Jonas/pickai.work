@@ -3,8 +3,15 @@
  * 闭环：向导 → 对话 → 摘要 → PRD 确认 → 自动开发交付（A5 BuildPage）
  */
 import React, { useState } from 'react';
-import { Box, AppBar, Toolbar, Typography, Stepper, Step, StepLabel, Container, Chip, Alert } from '@mui/material';
-import { api } from './api';
+import {
+  Box, AppBar, Toolbar, Typography, Stepper, Step, StepLabel,
+  Container, Chip, Alert, Button, IconButton, Menu, MenuItem, Avatar,
+} from '@mui/material';
+import FolderOpenOutlinedIcon from '@mui/icons-material/FolderOpenOutlined';
+import LogoutIcon from '@mui/icons-material/Logout';
+import { api, getStoredUser, clearAuth } from './api';
+import LoginDialog from './components/LoginDialog';
+import MyAppsDrawer from './components/MyAppsDrawer';
 import WizardPage from './pages/WizardPage';
 import ChatPage from './pages/ChatPage';
 import SummaryPage from './pages/SummaryPage';
@@ -29,6 +36,13 @@ export default function App() {
   const [buildTaskId, setBuildTaskId] = useState(null); // 开发任务 ID（A5）
   const [error, setError] = useState(null);
   const [chatSeq, setChatSeq] = useState(0);        // 对话页重置令牌
+  // 登录态（S1.4 双端：用户端登录 + 我的应用）
+  const [user, setUser] = useState(getStoredUser());
+  const [loginOpen, setLoginOpen] = useState(false);
+  const [myAppsOpen, setMyAppsOpen] = useState(false);
+  const [userMenu, setUserMenu] = useState(null);
+
+  const handleLogout = () => { clearAuth(); setUser(null); setUserMenu(null); };
 
   const stepIndex = STEPS.findIndex((s) => s.phase === phase);
   const activeStep = stepIndex === -1 ? STEPS.length - 1 : stepIndex;
@@ -102,8 +116,32 @@ export default function App() {
             </Typography>
           </Box>
           <Box sx={{ flex: 1 }} />
+          {user && (
+            <IconButton size="small" sx={{ mr: 1 }} title="我的应用" onClick={() => setMyAppsOpen(true)}>
+              <FolderOpenOutlinedIcon fontSize="small" color="primary" />
+            </IconButton>
+          )}
+          {user ? (
+            <>
+              <IconButton onClick={(e) => setUserMenu(e.currentTarget)}>
+                <Avatar sx={{ width: 30, height: 30, bgcolor: 'primary.main', fontSize: 14 }}>
+                  {(user.nickname || user.username || '友').slice(0, 1)}
+                </Avatar>
+              </IconButton>
+              <Menu anchorEl={userMenu} open={!!userMenu} onClose={() => setUserMenu(null)}>
+                <MenuItem disabled sx={{ minWidth: 140 }}>
+                  {user.nickname || user.username}（{user.username}）
+                </MenuItem>
+                <MenuItem onClick={handleLogout}>
+                  <LogoutIcon fontSize="small" sx={{ mr: 1 }} />退出登录
+                </MenuItem>
+              </Menu>
+            </>
+          ) : (
+            <Button variant="outlined" size="small" onClick={() => setLoginOpen(true)}>登录</Button>
+          )}
           {wizard && (
-            <Chip size="small" label={`${wizard.projectName || '新项目'} · ${wizard.typeName}`} color="primary" variant="outlined" />
+            <Chip size="small" label={`${wizard.projectName || '新项目'} · ${wizard.typeName}`} color="primary" variant="outlined" sx={{ ml: 1 }} />
           )}
         </Toolbar>
       </AppBar>
@@ -155,6 +193,9 @@ export default function App() {
           />
         )}
       </Container>
+
+      <LoginDialog open={loginOpen} onClose={() => setLoginOpen(false)} onLogin={setUser} />
+      <MyAppsDrawer open={myAppsOpen} onClose={() => setMyAppsOpen(false)} />
     </Box>
   );
 }

@@ -2,11 +2,25 @@
  * JAI-work · S1.1 前端 · API 层（对齐 server/index.js 接口契约）
  */
 const BASE = '/api';
+const TOKEN_KEY = 'jai_app_token';
+const USER_KEY = 'jai_app_user';
+
+export function getToken() { return localStorage.getItem(TOKEN_KEY) || ''; }
+export function getStoredUser() {
+  try { return JSON.parse(localStorage.getItem(USER_KEY) || 'null'); } catch { return null; }
+}
+export function clearAuth() {
+  localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(USER_KEY);
+}
 
 async function post(path, body) {
+  const headers = { 'Content-Type': 'application/json' };
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
   const res = await fetch(`${BASE}${path}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify(body || {}),
   });
   const data = await res.json().catch(() => ({}));
@@ -16,13 +30,34 @@ async function post(path, body) {
   return data;
 }
 
+async function get(path) {
+  const headers = {};
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(`${BASE}${path}`, { headers });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `请求失败（${res.status}）`);
+  return data;
+}
+
 export const api = {
+  // 登录：POST /api/auth/login → 存 token + user
+  async login(username, password) {
+    const data = await post('/auth/login', { username, password });
+    localStorage.setItem(TOKEN_KEY, data.token);
+    localStorage.setItem(USER_KEY, JSON.stringify(data.user));
+    return data;
+  },
+  // 校验当前 token：GET /api/auth/me
+  me() { return get('/auth/me'); },
+  // 我的历史任务：GET /api/my/tasks
+  myTasks() { return get('/my/tasks'); },
   // GET /api/meta：应用类型 + 行业模板
   async meta() {
     const res = await fetch(`${BASE}/meta`);
     return res.json();
   },
-  // POST /api/session：创建对话会话
+  // POST /api/session：创建对话会话（meta 可带 username，登录后任务归属账号）
   createSession(meta) {
     return post('/session', { meta });
   },

@@ -9,7 +9,7 @@ import {
 } from '@mui/material';
 import UndoRounded from '@mui/icons-material/UndoRounded';
 import RefreshRounded from '@mui/icons-material/RefreshRounded';
-import { api } from '../api';
+import { api, getStoredUser } from '../api';
 
 const SECTION_NAME = { func: '功能需求', user: '用户画像', tech: '技术架构' };
 
@@ -33,6 +33,8 @@ export default function ChatPage({ wizard, onDone, onBack }) {
           type: wizard.type,
           template_id: wizard.template_id,
           type_name: wizard.typeName,
+          // 登录后任务归属账号（server 侧 /api/my/tasks 按此过滤）
+          username: getStoredUser()?.username || undefined,
         });
         if (!alive) return;
         setSessionId(res.sessionId);

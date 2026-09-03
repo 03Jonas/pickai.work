@@ -19,6 +19,7 @@ function createSession(meta) {
       type: meta.type,
       template_id: meta.template_id || null,
       type_name: meta.type_name || '',
+      username: meta.username || null, // S1.4：登录用户归属（/api/my/tasks 按此过滤）
     },
     answers: { func: {}, user: {}, tech: {} },
     defaults: [],
