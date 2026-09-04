@@ -22,13 +22,15 @@ const qb = require('./question-bank.cjs');
 const db = require('./db.cjs');
 const auth = require('./auth.cjs');
 const admin = require('./admin-api.cjs');
+const adminB = require('./admin-b.cjs');
 const { createSession, handleAnswer, nextQuestion, undo } = require('./c1-mock.cjs');
 const build = require('./build-orchestrator.cjs');
 
 const PORT = process.env.JAI_SERVER_PORT || 3101;
 
-// 首次启动建种子管理员
+// 首次启动建种子管理员 + 内置敏感词基础词库
 auth.ensureAdminSeed();
+adminB.seedDefaultWordsIfEmpty();
 
 // B-101：sessions 落库。Map 为运行时缓存，miss 时从 db 惰性加载回填
 const sessions = new Map();
@@ -130,6 +132,38 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, { ok: true, templates: admin.listTemplates() });
     }
 
+    // ---- 中台 B 系列（B1 邀请码 / B2 统计 / B3 模型 / B5 监控 / B12 敏感词）----
+    // GET /api/admin/invites 邀请码列表
+    if (p === '/admin/invites' && req.method === 'GET') {
+      const a = admin.requireAdmin(req);
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      return sendJson(res, { ok: true, invites: adminB.listInvites() });
+    }
+    // GET /api/admin/stats 用量统计
+    if (p === '/admin/stats' && req.method === 'GET') {
+      const a = admin.requireAdmin(req);
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      return sendJson(res, { ok: true, stats: adminB.getStats() });
+    }
+    // GET /api/admin/models 模型列表
+    if (p === '/admin/models' && req.method === 'GET') {
+      const a = admin.requireAdmin(req);
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      return sendJson(res, { ok: true, models: db.listModels().map(adminB.modelPublic) });
+    }
+    // GET /api/admin/monitor 任务监控（运行中任务 + 最近失败）
+    if (p === '/admin/monitor' && req.method === 'GET') {
+      const a = admin.requireAdmin(req);
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      return sendJson(res, { ok: true, monitor: adminB.getMonitor() });
+    }
+    // GET /api/admin/words 敏感词列表
+    if (p === '/admin/words' && req.method === 'GET') {
+      const a = admin.requireAdmin(req);
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      return sendJson(res, { ok: true, words: db.listWords() });
+    }
+
     // GET /api/my/tasks（登录用户自己的任务：session.meta.username 匹配）
     if (p === '/my/tasks' && req.method === 'GET') {
       const a = auth.requireAuth(req);
@@ -225,6 +259,110 @@ const server = http.createServer(async (req, res) => {
       if (!a.ok) return sendJson(res, { error: a.error }, a.status);
       const r = await admin.retryTask(taskRetry[1]);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+
+    // ---- B1 邀请码 ----
+    // POST /api/admin/invites 生成邀请码（{ count?, note?, code? }）
+    if (p === '/admin/invites') {
+      const a = admin.requireAdmin(req);
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const count = Math.min(Math.max(parseInt(body.count, 10) || 1, 1), 50);
+      const note = body.note ? String(body.note).trim() : null;
+      const out = [];
+      if (body.code && String(body.code).trim()) {
+        const row = adminB.createInvite(note, String(body.code).trim());
+        out.push({ code: row.code, note: row.note, status: 'unused' });
+      } else {
+        for (let i = 0; i < count; i += 1) {
+          const row = adminB.createInvite(note);
+          out.push({ code: row.code, note: row.note, status: 'unused' });
+        }
+      }
+      return sendJson(res, { ok: true, invites: out });
+    }
+    // POST /api/admin/invites/:code/delete 删除邀请码
+    const inviteDel = /^\/admin\/invites\/([^/]+)\/delete$/.exec(p);
+    if (inviteDel) {
+      const a = admin.requireAdmin(req);
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      adminB.removeInvite(decodeURIComponent(inviteDel[1]));
+      return sendJson(res, { ok: true });
+    }
+
+    // ---- B1 补：重置密码 ----
+    // POST /api/admin/users/:id/reset-password（{ password }）
+    const userReset = /^\/admin\/users\/([^/]+)\/reset-password$/.exec(p);
+    if (userReset) {
+      const a = admin.requireAdmin(req);
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const target = db.findUserById(userReset[1]);
+      if (!target) return sendJson(res, { error: '用户不存在' }, 404);
+      const newPwd = String(body.password || '');
+      if (newPwd.length < 6) return sendJson(res, { error: '新密码至少 6 位' }, 400);
+      db.saveUser({ ...target, password_hash: auth.hashPassword(newPwd) });
+      return sendJson(res, { ok: true });
+    }
+
+    // ---- B3 模型管理 ----
+    // POST /api/admin/models 新增/编辑模型
+    if (p === '/admin/models') {
+      const a = admin.requireAdmin(req);
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const r = adminB.saveModel(body);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // POST /api/admin/models/:id/status 启停
+    const modelStatus = /^\/admin\/models\/([^/]+)\/status$/.exec(p);
+    if (modelStatus) {
+      const a = admin.requireAdmin(req);
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const row = db.findModel(modelStatus[1]);
+      if (!row) return sendJson(res, { error: '模型不存在' }, 404);
+      const m = db.saveModel({ ...row, status: body.status === 'disabled' ? 'disabled' : 'active', id: row.id });
+      return sendJson(res, { ok: true, model: adminB.modelPublic(m) });
+    }
+    // POST /api/admin/models/:id/default 设为默认
+    const modelDefault = /^\/admin\/models\/([^/]+)\/default$/.exec(p);
+    if (modelDefault) {
+      const a = admin.requireAdmin(req);
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const m = db.setDefaultModel(modelDefault[1], body.isDefault !== false);
+      if (!m) return sendJson(res, { error: '模型不存在' }, 404);
+      return sendJson(res, { ok: true, model: adminB.modelPublic(m) });
+    }
+    // POST /api/admin/models/:id/delete 删除
+    const modelDel = /^\/admin\/models\/([^/]+)\/delete$/.exec(p);
+    if (modelDel) {
+      const a = admin.requireAdmin(req);
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      db.deleteModel(modelDel[1]);
+      return sendJson(res, { ok: true });
+    }
+
+    // ---- B12 敏感词 ----
+    // POST /api/admin/words 新增词条
+    if (p === '/admin/words') {
+      const a = admin.requireAdmin(req);
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const r = adminB.saveWord(body);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // POST /api/admin/words/:id 更新（level/category/enabled/note）
+    const wordUpd = /^\/admin\/words\/([^/]+)$/.exec(p);
+    if (wordUpd) {
+      const a = admin.requireAdmin(req);
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const w = db.updateWord(wordUpd[1], body);
+      if (!w) return sendJson(res, { error: '词条不存在' }, 404);
+      return sendJson(res, { ok: true, word: w });
+    }
+    // POST /api/admin/words/:id/delete 删除
+    const wordDel = /^\/admin\/words\/([^/]+)\/delete$/.exec(p);
+    if (wordDel) {
+      const a = admin.requireAdmin(req);
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      db.deleteWord(wordDel[1]);
+      return sendJson(res, { ok: true });
     }
 
     // POST /api/session

@@ -6,6 +6,8 @@ import {
 import RefreshIcon from '@mui/icons-material/Refresh';
 import ReplayIcon from '@mui/icons-material/Replay';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
+import SyncOutlinedIcon from '@mui/icons-material/SyncOutlined';
+import ReportProblemOutlinedIcon from '@mui/icons-material/ReportProblemOutlined';
 import { api } from '../api';
 
 const STATUS_META = {
@@ -27,6 +29,8 @@ export default function TasksPage() {
   const [error, setError] = useState('');
   const [detail, setDetail] = useState(null);   // 详情抽屉任务
   const [detailData, setDetailData] = useState(null);
+  const [monitor, setMonitor] = useState(null); // B5 执行器监控
+  const [failedOpen, setFailedOpen] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -34,6 +38,8 @@ export default function TasksPage() {
     try {
       const d = await api.listTasks();
       setRows(d.tasks || []);
+      // B5：并行拉监控
+      api.monitor().then((m) => setMonitor(m.monitor)).catch(() => {});
     } catch (err) {
       setError(err.message);
     } finally {
@@ -70,6 +76,28 @@ export default function TasksPage() {
         <Typography variant="h6" sx={{ fontWeight: 700 }}>任务总览</Typography>
         <IconButton onClick={load} disabled={loading}><RefreshIcon /></IconButton>
       </Stack>
+
+      {/* B5 监控横幅：运行中任务 + 失败告警 */}
+      {monitor && (monitor.runningTasks.length > 0 || monitor.failedRecent.length > 0) && (
+        <Paper variant="outlined" sx={{ mb: 2, p: 1.5, bgcolor: monitor.failedRecent.length > 0 ? '#FEF6F6' : '#F5F9FF' }}>
+          <Stack direction="row" spacing={2} alignItems="center" sx={{ flexWrap: 'wrap', gap: 1 }}>
+            {monitor.runningTasks.length > 0 && (
+              <Chip icon={<SyncOutlinedIcon />} color="primary" variant="outlined"
+                label={`运行中 ${monitor.runningTasks.length} 个：${monitor.runningTasks.map((t) => t.projectName).join('、')}`} />
+            )}
+            {monitor.failedRecent.length > 0 && (
+              <Chip icon={<ReportProblemOutlinedIcon />} color="error" variant="filled"
+                label={`${monitor.failedRecent.length} 个任务最近失败`} onClick={() => setFailedOpen(true)} />
+            )}
+            <Box sx={{ flex: 1 }} />
+            {monitor.failedRecent.length > 0 && (
+              <Typography variant="body2" color="error" sx={{ cursor: 'pointer' }} onClick={() => setFailedOpen(true)}>
+                点击查看失败详情 →
+              </Typography>
+            )}
+          </Stack>
+        </Paper>
+      )}
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
       <Paper variant="outlined" sx={{ overflow: 'hidden' }}>
         <Table size="small">
@@ -143,6 +171,32 @@ export default function TasksPage() {
                 <Button onClick={() => setDetail(null)}>关闭</Button>
               </Box>
             </Stack>
+          )}
+        </Box>
+      </Drawer>
+
+      {/* B5 失败告警弹窗 */}
+      <Drawer anchor="right" open={failedOpen} onClose={() => setFailedOpen(false)} PaperProps={{ sx: { width: 460 } }}>
+        <Box sx={{ p: 2.5 }}>
+          <Typography variant="h6" sx={{ fontWeight: 700, mb: 2 }}>失败任务告警</Typography>
+          {monitor?.failedRecent.map((f) => (
+            <Paper key={f.taskId} variant="outlined" sx={{ p: 1.5, mb: 1.5, bgcolor: '#FEF6F6' }}>
+              <Stack direction="row" alignItems="center" justifyContent="space-between">
+                <Typography sx={{ fontWeight: 600, fontSize: 14 }}>{f.projectName}</Typography>
+                <Button size="small" color="primary" onClick={() => { setFailedOpen(false); retry(f.taskId); }}>
+                  重试
+                </Button>
+              </Stack>
+              <Typography variant="caption" color="text.secondary">
+                {f.nickname || '未登录'}{f.finishedAt ? ` · ${new Date(f.finishedAt).toLocaleString('zh-CN')}` : ''}
+              </Typography>
+              <Box sx={{ mt: 0.5, fontSize: 12, color: 'error.main', bgcolor: '#FFF', borderRadius: 1, p: 1, fontFamily: 'monospace', wordBreak: 'break-all' }}>
+                {f.error}
+              </Box>
+            </Paper>
+          ))}
+          {monitor?.failedRecent.length === 0 && (
+            <Typography color="text.secondary" sx={{ py: 4, textAlign: 'center' }}>没有失败任务 🎉</Typography>
           )}
         </Box>
       </Drawer>

@@ -6,18 +6,27 @@ import {
 import AssignmentOutlinedIcon from '@mui/icons-material/AssignmentOutlined';
 import PeopleOutlineIcon from '@mui/icons-material/PeopleOutline';
 import FolderOpenOutlinedIcon from '@mui/icons-material/FolderOpenOutlined';
+import InsightsOutlinedIcon from '@mui/icons-material/InsightsOutlined';
+import SmartToyOutlinedIcon from '@mui/icons-material/SmartToyOutlined';
+import GppGoodOutlinedIcon from '@mui/icons-material/GppGoodOutlined';
 import LogoutIcon from '@mui/icons-material/Logout';
 import { api, getStoredUser, clearAuth } from './api';
 import LoginPage from './pages/LoginPage';
 import TasksPage from './pages/TasksPage';
 import UsersPage from './pages/UsersPage';
+import StatsPage from './pages/StatsPage';
+import ModelsPage from './pages/ModelsPage';
+import WordsPage from './pages/WordsPage';
 import TemplatesPage from './pages/TemplatesPage';
 
 const DRAWER_W = 220;
 
 const MENUS = [
+  { key: 'stats', label: '用量统计', icon: <InsightsOutlinedIcon /> },
   { key: 'tasks', label: '任务总览', icon: <AssignmentOutlinedIcon /> },
   { key: 'users', label: '用户管理', icon: <PeopleOutlineIcon /> },
+  { key: 'models', label: '模型管理', icon: <SmartToyOutlinedIcon /> },
+  { key: 'words', label: '敏感词库', icon: <GppGoodOutlinedIcon /> },
   { key: 'templates', label: '模板库', icon: <FolderOpenOutlinedIcon /> },
 ];
 
@@ -88,8 +97,11 @@ export default function App() {
 
       {/* 主区 */}
       <Box component="main" sx={{ flexGrow: 1, p: 3, mt: 8 }}>
+        {page === 'stats' && <StatsPage />}
         {page === 'tasks' && <TasksPage />}
         {page === 'users' && <UsersPage />}
+        {page === 'models' && <ModelsPage />}
+        {page === 'words' && <WordsPage />}
         {page === 'templates' && <TemplatesPage />}
       </Box>
     </Box>

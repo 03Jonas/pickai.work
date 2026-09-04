@@ -11,6 +11,9 @@ npm-debug.log*
 *.timestamp-*.mjs
 .vite/
 
+# 浏览器自动化临时产物（playwright snapshot/console 日志）
+.playwright-cli/
+
 # 沙箱临时目录
 jai-gen/
 jai-c4/

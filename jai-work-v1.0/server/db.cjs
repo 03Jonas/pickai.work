@@ -42,6 +42,37 @@ db.exec(`
     status        TEXT NOT NULL DEFAULT 'active',
     created_at    TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS invite_codes (
+    code        TEXT PRIMARY KEY,
+    note        TEXT,
+    used_by     TEXT,
+    used_at     TEXT,
+    created_at  TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS model_configs (
+    id          TEXT PRIMARY KEY,
+    provider    TEXT NOT NULL,          -- 供应商：openai / deepseek / moonshot / custom…
+    model       TEXT NOT NULL,          -- 模型名：gpt-4o / deepseek-chat / kimi…
+    display_name TEXT,
+    api_base    TEXT,
+    api_key     TEXT,                   -- 平台兜底 Key（BYOK 用户的 Key 存用户侧）
+    is_default  INTEGER DEFAULT 0,      -- 1=当前兜底模型
+    status      TEXT NOT NULL DEFAULT 'active',  -- active / disabled
+    note        TEXT,
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS sensitive_words (
+    id         TEXT PRIMARY KEY,
+    level      TEXT NOT NULL DEFAULT 'warn',  -- block 拦截 / warn 警告 / hint 提示
+    word       TEXT NOT NULL,
+    category   TEXT,                          -- 广告法 / 医疗 / 金融 / 自定义…
+    enabled    INTEGER DEFAULT 1,
+    note       TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_invite_used ON invite_codes(used_by);
+  CREATE INDEX IF NOT EXISTS idx_words_level ON sensitive_words(level, enabled);
 `);
 
 const upsertSession = db.prepare(`
@@ -137,8 +168,101 @@ function publicUser(row) {
   return { id: row.id, username: row.username, nickname: row.nickname, role: row.role, status: row.status, created_at: row.created_at };
 }
 
+// ---- 邀请码（invite_codes）----
+const insInvite = db.prepare('INSERT OR REPLACE INTO invite_codes (code, note, created_at) VALUES (?, ?, ?)');
+const getInvite = db.prepare('SELECT * FROM invite_codes WHERE code = ?');
+const allInvites = db.prepare('SELECT * FROM invite_codes ORDER BY created_at DESC');
+const markInviteUsed = db.prepare('UPDATE invite_codes SET used_by = ?, used_at = ? WHERE code = ?');
+const delInvite = db.prepare('DELETE FROM invite_codes WHERE code = ?');
+
+function createInvite(code, note) {
+  insInvite.run(String(code), note || null, now());
+  return getInvite.get(String(code));
+}
+function listInvites() { return allInvites.all(); }
+function consumeInvite(code, username) {
+  const row = getInvite.get(String(code));
+  if (!row) return { ok: false, error: '邀请码不存在' };
+  if (row.used_by) return { ok: false, error: '邀请码已被使用' };
+  markInviteUsed.run(String(username), now(), String(code));
+  return { ok: true };
+}
+function deleteInvite(code) { delInvite.run(String(code)); return true; }
+
+// ---- 模型配置（model_configs）----
+const insModel = db.prepare(`
+  INSERT OR REPLACE INTO model_configs (id, provider, model, display_name, api_base, api_key, is_default, status, note, created_at, updated_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+const getModel = db.prepare('SELECT * FROM model_configs WHERE id = ?');
+const allModels = db.prepare('SELECT * FROM model_configs ORDER BY is_default DESC, created_at DESC');
+const setModelDefault = db.prepare('UPDATE model_configs SET is_default = ?, updated_at = ? WHERE id = ?');
+const delModel = db.prepare('DELETE FROM model_configs WHERE id = ?');
+const getDefaultModel = db.prepare("SELECT * FROM model_configs WHERE is_default = 1 AND status = 'active' LIMIT 1");
+
+function saveModel(m) {
+  insModel.run(String(m.id), m.provider, m.model, m.display_name || null, m.api_base || null,
+    m.api_key || null, m.is_default ? 1 : 0, m.status || 'active', m.note || null,
+    m.created_at || now(), m.updated_at || now());
+  // 设默认时清掉其它默认
+  if (m.is_default) {
+    db.exec(`UPDATE model_configs SET is_default = 0 WHERE id <> '${String(m.id).replace(/'/g, "''")}'`);
+  }
+  return getModel.get(String(m.id));
+}
+function findModel(id) { return getModel.get(String(id)) || null; }
+function listModels() { return allModels.all(); }
+function setDefaultModel(id, isDefault) {
+  const row = getModel.get(String(id));
+  if (!row) return null;
+  if (isDefault) db.exec('UPDATE model_configs SET is_default = 0, updated_at = ?', [now()]);
+  setModelDefault.run(isDefault ? 1 : 0, now(), String(id));
+  return getModel.get(String(id));
+}
+function deleteModel(id) { delModel.run(String(id)); return true; }
+function defaultModel() { return getDefaultModel.get() || null; }
+// 对外裁剪（api_key 半掩码）
+function publicModel(row) {
+  if (!row) return null;
+  const key = row.api_key ? `${row.api_key.slice(0, 6)}***${row.api_key.slice(-4)}` : null;
+  return { ...row, api_key: key };
+}
+
+// ---- 敏感词（sensitive_words）----
+const insWord = db.prepare(`
+  INSERT OR REPLACE INTO sensitive_words (id, level, word, category, enabled, note, created_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?)`);
+const getWord = db.prepare('SELECT * FROM sensitive_words WHERE id = ?');
+const allWords = db.prepare('SELECT * FROM sensitive_words ORDER BY level, created_at DESC');
+const updWord = db.prepare('UPDATE sensitive_words SET level = ?, category = ?, enabled = ?, note = ? WHERE id = ?');
+const delWord = db.prepare('DELETE FROM sensitive_words WHERE id = ?');
+const wordByText = db.prepare('SELECT * FROM sensitive_words WHERE word = ?');
+
+function saveWord(w) {
+  insWord.run(String(w.id), w.level || 'warn', String(w.word), w.category || null,
+    w.enabled === false ? 0 : 1, w.note || null, w.created_at || now());
+  return getWord.get(String(w.id));
+}
+function findWordById(id) { return getWord.get(String(id)) || null; }
+function findWordByText(word) { return wordByText.get(String(word)) || null; }
+function listWords() { return allWords.all(); }
+function updateWord(id, patch) {
+  const row = getWord.get(String(id));
+  if (!row) return null;
+  updWord.run(patch.level || row.level, patch.category ?? row.category,
+    patch.enabled === undefined ? row.enabled : (patch.enabled ? 1 : 0),
+    patch.note ?? row.note, String(id));
+  return getWord.get(String(id));
+}
+function deleteWord(id) { delWord.run(String(id)); return true; }
+function wordsByLevel(level) {
+  return db.prepare('SELECT * FROM sensitive_words WHERE level = ? AND enabled = 1').all(String(level));
+}
+
 module.exports = {
   saveSession, loadSession, saveTask, loadTask, loadTasks, loadTasksBySession,
   saveUser, findUserByUsername, findUserById, listUsers, publicUser,
+  createInvite, listInvites, consumeInvite, deleteInvite,
+  saveModel, findModel, listModels, setDefaultModel, deleteModel, defaultModel, publicModel,
+  saveWord, findWordById, findWordByText, listWords, updateWord, deleteWord, wordsByLevel,
   db,
 };

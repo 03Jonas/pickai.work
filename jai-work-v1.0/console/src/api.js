@@ -53,6 +53,26 @@ export const api = {
   listUsers() { return req('GET', '/admin/users'); },
   createUser(payload) { return req('POST', '/admin/users', payload); },
   toggleUser(userId, status) { return req('POST', `/admin/users/${userId}/toggle`, { status }); },
+  resetPassword(userId, password) { return req('POST', `/admin/users/${userId}/reset-password`, { password }); },
+  // ---- B1 邀请码 ----
+  listInvites() { return req('GET', '/admin/invites'); },
+  createInvites(payload) { return req('POST', '/admin/invites', payload); },
+  deleteInvite(code) { return req('POST', `/admin/invites/${encodeURIComponent(code)}/delete`, {}); },
+  // ---- B2 用量统计 ----
+  stats() { return req('GET', '/admin/stats'); },
+  // ---- B3 模型管理 ----
+  listModels() { return req('GET', '/admin/models'); },
+  saveModel(payload) { return req('POST', '/admin/models', payload); },
+  toggleModel(id, status) { return req('POST', `/admin/models/${id}/status`, { status }); },
+  setDefaultModel(id, isDefault) { return req('POST', `/admin/models/${id}/default`, { isDefault }); },
+  deleteModel(id) { return req('POST', `/admin/models/${id}/delete`, {}); },
+  // ---- B5 任务监控 ----
+  monitor() { return req('GET', '/admin/monitor'); },
+  // ---- B12 敏感词 ----
+  listWords() { return req('GET', '/admin/words'); },
+  createWord(payload) { return req('POST', '/admin/words', payload); },
+  updateWord(id, payload) { return req('POST', `/admin/words/${id}`, payload); },
+  deleteWord(id) { return req('POST', `/admin/words/${id}/delete`, {}); },
   // ---- 模板库 ----
   listTemplates() { return req('GET', '/admin/templates'); },
 };

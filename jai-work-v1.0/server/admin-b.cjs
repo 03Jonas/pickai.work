@@ -1,0 +1,183 @@
+/**
+ * JAI-work · 中台 B 系列管理模块（B1 邀请码 / B2 用量统计 / B3 模型 / B5 监控 / B12 敏感词）
+ * 路由（由 index.cjs 挂载，prefix /api/admin，全需 admin token）：
+ *   邀请码：POST /admin/invites   GET /admin/invites   DELETE /admin/invites/:code
+ *   统计：   GET /admin/stats
+ *   模型：   GET /admin/models   POST /admin/models
+ *            POST /admin/models/:id/status   POST /admin/models/:id/default   DELETE /admin/models/:id
+ *   监控：   GET /admin/monitor（执行器状态 + 失败告警清单）
+ *   敏感词： GET /admin/words   POST /admin/words   PATCH /admin/words/:id
+ *            DELETE /admin/words/:id
+ */
+const crypto = require('node:crypto');
+const db = require('./db.cjs');
+
+// ---------- B1 邀请码 ----------
+function genCode(len = 10) {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // 去易混淆字符
+  let out = '';
+  for (let i = 0; i < len; i += 1) out += alphabet[crypto.randomInt(alphabet.length)];
+  return out;
+}
+function createInvite(note, customCode) {
+  const code = customCode && customCode.trim() ? customCode.trim().toUpperCase() : genCode();
+  const row = db.createInvite(code, note || null);
+  return row;
+}
+function listInvites() {
+  return db.listInvites().map((r) => ({
+    code: r.code, note: r.note, used_by: r.used_by, used_at: r.used_at, created_at: r.created_at,
+    status: r.used_by ? 'used' : 'unused',
+  }));
+}
+function removeInvite(code) { db.deleteInvite(code); return true; }
+
+// ---------- B2 用量统计 ----------
+function getStats() {
+  const tasks = db.loadTasks();
+  const users = db.listUsers();
+  const statusCount = {};
+  const failReasons = {};    // 失败原因归类（取 error 主干）
+  const typeCount = {};      // 按 projectType
+  const dayCount = {};       // 近 14 天按日任务数
+  let ok = 0;
+
+  for (const t of tasks) {
+    const st = t.status || 'UNKNOWN';
+    statusCount[st] = (statusCount[st] || 0) + 1;
+    const type = t.prd?.project?.type || 'unknown';
+    typeCount[type] = (typeCount[type] || 0) + 1;
+    const day = (t.startedAt || t.createdAt || '').slice(0, 10);
+    if (day) dayCount[day] = (dayCount[day] || 0) + 1;
+    if (st === 'DELIVERED' || st === 'READY_FOR_REVIEW') ok += 1;
+    if (st === 'FAILED' && t.error) {
+      const m = /(?:Error|异常|失败|error):?\s*(.{0,40})/i.exec(t.error);
+      const key = m ? m[1].trim() : t.error.slice(0, 40);
+      failReasons[key] = (failReasons[key] || 0) + 1;
+    }
+  }
+
+  const total = tasks.length;
+  return {
+    totals: {
+      users: users.length,
+      tasks: total,
+      activeUsers: users.filter((u) => u.status === 'active').length,
+      delivered: statusCount.DELIVERED || 0,
+      failed: statusCount.FAILED || 0,
+      running: (statusCount.BUILDING || 0) + (statusCount.TESTING || 0) + (statusCount.PACKAGING || 0),
+      waiting: statusCount.READY_FOR_REVIEW || 0,
+      successRate: total ? Math.round((ok / total) * 100) : 0,
+    },
+    statusCount,
+    typeCount,
+    failReasons: Object.entries(failReasons).sort((a, b) => b[1] - a[1]).slice(0, 10)
+      .map(([reason, count]) => ({ reason, count })),
+    // 近 14 天序列（含零）
+    daily: Array.from({ length: 14 }, (_, i) => {
+      const d = new Date(Date.now() - (13 - i) * 86400000);
+      const key = d.toISOString().slice(0, 10);
+      return { day: key, count: dayCount[key] || 0 };
+    }),
+  };
+}
+
+// ---------- B3 模型配置 ----------
+const KNOWN_PROVIDERS = ['openai', 'deepseek', 'moonshot', 'zhipu', 'qwen', 'custom'];
+function modelPublic(row) { return db.publicModel(row); }
+
+function saveModel(body) {
+  const provider = String(body.provider || 'custom').trim();
+  const model = String(body.model || '').trim();
+  if (!model) return { ok: false, status: 400, error: '模型名必填' };
+  if (!KNOWN_PROVIDERS.includes(provider)) return { ok: false, status: 400, error: `供应商需为：${KNOWN_PROVIDERS.join('/')}` };
+  const existing = body.id ? db.findModel(body.id) : null;
+  const m = db.saveModel({
+    id: body.id || `m_${Date.now().toString(36)}${crypto.randomBytes(2).toString('hex')}`,
+    provider, model,
+    display_name: String(body.display_name || body.model).trim(),
+    api_base: body.api_base ? String(body.api_base).trim() : null,
+    api_key: body.api_key ? String(body.api_key).trim() : (existing?.api_key || null), // 编辑时留空=不变
+    is_default: body.is_default ? 1 : (existing?.is_default || 0),
+    status: body.status === 'disabled' ? 'disabled' : 'active',
+    note: body.note ? String(body.note).trim() : null,
+  });
+  return { ok: true, model: db.publicModel(m) };
+}
+
+// ---------- B5 任务监控（执行器状态 + 失败清单） ----------
+function getMonitor() {
+  const running = [];
+  const tasks = db.loadTasks();
+  for (const t of tasks) {
+    if (t.status === 'BUILDING' || t.status === 'TESTING' || t.status === 'PACKAGING') {
+      running.push({
+        taskId: t.taskId, projectName: t.projectName, status: t.status,
+        stage: t.stages?.find((s) => s.status === 'running')?.label || null,
+        startedAt: t.startedAt || t.createdAt,
+      });
+    }
+  }
+  const failedRecent = tasks
+    .filter((t) => t.status === 'FAILED')
+    .sort((a, b) => String(b.finishedAt || '').localeCompare(String(a.finishedAt || '')))
+    .slice(0, 10)
+    .map((t) => {
+      const session = t.sessionId ? db.loadSession(t.sessionId) : null;
+      return {
+        taskId: t.taskId, projectName: t.projectName,
+        nickname: session?.meta?.nickname || null,
+        error: t.error || '未知错误',
+        finishedAt: t.finishedAt || null,
+      };
+    });
+  return { runningTasks: running, failedRecent };
+}
+
+// ---------- B12 敏感词库 ----------
+const WORD_LEVELS = ['block', 'warn', 'hint'];
+const DEFAULT_WORDS = [
+  // 广告法极限词（block）
+  ['block', '最好', '广告法'], ['block', '国家级', '广告法'], ['block', '世界级', '广告法'],
+  ['block', '顶级', '广告法'], ['block', '第一品牌', '广告法'], ['block', '绝对', '广告法'],
+  ['block', '全网第一', '广告法'], ['block', '史上最低价', '广告法'], ['block', '治愈', '医疗'],
+  ['block', '根治', '医疗'], ['block', '包治百病', '医疗'],
+  // 通用违规（warn）
+  ['warn', '免费领取', '诱导'], ['warn', '点击有奖', '诱导'], ['warn', '跳楼价', '价格'],
+];
+
+function saveWord(body) {
+  const word = String(body.word || '').trim();
+  const level = WORD_LEVELS.includes(body.level) ? body.level : 'warn';
+  if (!word) return { ok: false, status: 400, error: '敏感词必填' };
+  if (db.findWordByText(word)) return { ok: false, status: 409, error: '该词已存在' };
+  const w = db.saveWord({
+    id: `w_${Date.now().toString(36)}${crypto.randomBytes(2).toString('hex')}`,
+    level, word,
+    category: body.category ? String(body.category).trim() : '自定义',
+    enabled: body.enabled === false ? 0 : 1,
+    note: body.note ? String(body.note).trim() : null,
+  });
+  return { ok: true, word: w };
+}
+
+function seedDefaultWordsIfEmpty() {
+  if (db.listWords().length > 0) return;
+  for (const [level, word, category] of DEFAULT_WORDS) {
+    db.saveWord({
+      id: `w_${crypto.randomBytes(4).toString('hex')}`,
+      level, word, category,
+      enabled: 1, note: '内置基础词库',
+    });
+  }
+  console.log(`[敏感词] 已内置基础词库 ${DEFAULT_WORDS.length} 条`);
+}
+
+module.exports = {
+  createInvite, listInvites, removeInvite,
+  getStats,
+  modelPublic, saveModel,
+  getMonitor,
+  saveWord, seedDefaultWordsIfEmpty,
+  WORD_LEVELS,
+};
