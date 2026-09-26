@@ -21,7 +21,7 @@ const { spawn } = require('node:child_process');
 const PORT_MIN = 3001;
 const PORT_MAX = 3999;
 
-// 端口分配器（递增 + 占用检查）
+// 端口分配器（B-109：纯递增不查占用，已废弃不再被引擎使用；保留导出仅为兼容旧引用）
 const defaultPorts = {
   _next: PORT_MIN,
   next() {
@@ -60,7 +60,13 @@ const MIME = {
 };
 
 const server = http.createServer((req, res) => {
-  const urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
+  // 畸形 URL（如 /%）会让 decodeURIComponent 抛异常 → uncaughtException 打挂整个沙箱（B-110）
+  let urlPath;
+  try {
+    urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
+  } catch (e) {
+    res.writeHead(400); res.end('Bad Request'); return;
+  }
   // 防止目录穿越
   const safe = path.normalize(urlPath).replace(/^[\\\\/]+/, '');
   let filePath = path.join(ROOT, safe);
@@ -94,7 +100,7 @@ process.on('SIGINT', () => process.exit(0));
  * 启静态 server
  * @param {Object} args
  * @param {string} args.workdir - 静态文件根目录（一般是 src/pages）
- * @param {number} [args.port] - 端口（不传则用 defaultPorts.next）
+ * @param {number} [args.port] - 端口（不传则自动探测 findFreePort；指定时占用即报错）
  * @returns {Promise<{pid, port, proc}>}
  */
 async function startServer({ workdir, port }) {
@@ -112,7 +118,8 @@ async function startServer({ workdir, port }) {
     if (!free) throw new Error(`端口 ${usePort} 已被占用`);
   }
 
-  // 3) spawn
+  // 3) spawn（B-113：脚本用完即删，不再在 tmp/jai-c4 堆积 server-<ts>.cjs）
+  const cleanupScript = () => { try { fs.unlinkSync(scriptPath); } catch { /* 可能已被清理 */ } };
   return new Promise((resolve, reject) => {
     const proc = spawn('node', [scriptPath, '--root', workdir, '--port', String(usePort)], {
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -121,7 +128,7 @@ async function startServer({ workdir, port }) {
 
     let started = false;
     const timeout = setTimeout(() => {
-      if (!started) { proc.kill('SIGTERM'); reject(new Error('沙箱启动超时（5s）')); }
+      if (!started) { cleanupScript(); proc.kill('SIGTERM'); reject(new Error('沙箱启动超时（5s）')); }
     }, 5000);
 
     proc.stdout.on('data', (d) => {
@@ -129,6 +136,7 @@ async function startServer({ workdir, port }) {
       if (s.includes('listening on')) {
         started = true;
         clearTimeout(timeout);
+        cleanupScript();
         resolve({ pid: proc.pid, port: usePort, proc });
       }
     });
@@ -136,12 +144,13 @@ async function startServer({ workdir, port }) {
       const s = d.toString();
       if (!started && s.trim()) {
         clearTimeout(timeout);
+        cleanupScript();
         proc.kill('SIGTERM');
         reject(new Error(`沙箱启动失败: ${s}`));
       }
     });
-    proc.on('error', (e) => { if (!started) { clearTimeout(timeout); reject(e); } });
-    proc.on('exit', (code) => { if (!started) { clearTimeout(timeout); reject(new Error(`沙箱进程异常退出 code=${code}`)); } });
+    proc.on('error', (e) => { if (!started) { clearTimeout(timeout); cleanupScript(); reject(e); } });
+    proc.on('exit', (code) => { if (!started) { clearTimeout(timeout); cleanupScript(); reject(new Error(`沙箱进程异常退出 code=${code}`)); } });
   });
 }
 

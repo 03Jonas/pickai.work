@@ -37,6 +37,10 @@ const STAGES = [
   { key: 'READY_FOR_REVIEW', label: '待验收', desc: '可在线预览，等你确认', dur: 0 },
 ];
 
+// 演示节奏开关：阶段间演示等待默认开启（前端进度更自然）；
+// 测试 / CI / 真实交付设 JAI_DEMO_DELAY=0 关闭，全管线提速 ~2.7s
+const DEMO_DELAY = process.env.JAI_DEMO_DELAY !== '0';
+
 // 任务存储：Map 为运行时缓存，db 为持久层（重启恢复见文件底部）
 const tasks = new Map();
 
@@ -73,6 +77,18 @@ async function startBuild({ sessionId, prd, answerJson, getSession }) {
     answerJson = session.answerJson;
   }
   if (!prd) return { ok: false, error: '缺少 prd' };
+
+  // 同项目防互踩（B-112）：workdir 按 projectId 命名且 build 前会 rmSync 重建，
+  // 同 projectId 重复构建会踩掉活跃任务的预览目录 → 有进行中/待验收任务时拒绝
+  const projId = prd.meta?.from?.projectId;
+  if (projId) {
+    const ACTIVE_STATUSES = [STATUS.BUILDING, STATUS.TESTING, STATUS.PACKAGING, STATUS.READY_FOR_REVIEW];
+    for (const t of tasks.values()) {
+      if (t.projectId === projId && ACTIVE_STATUSES.includes(t.status)) {
+        return { ok: false, error: `项目「${t.projectName}」已有进行中的构建（任务 ${t.taskId}，状态 ${t.status}），请先停止或验收后再构建` };
+      }
+    }
+  }
 
   // 创建任务
   const taskId = `t_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -160,8 +176,8 @@ async function runPipeline(task) {
       task.stages[i].status = 'done';
       task.stages[i].finishedAt = new Date().toISOString();
       db.saveTask(task); // 阶段完成落库
-      // 阶段演示耗时（让前端进度可视化更自然）
-      if (stage.dur > 0) await sleep(stage.dur);
+      // 阶段演示耗时（让前端进度可视化更自然；JAI_DEMO_DELAY=0 可关）
+      if (DEMO_DELAY && stage.dur > 0) await sleep(stage.dur);
     } catch (e) {
       task.stages[i].status = 'failed';
       task.stages[i].finishedAt = new Date().toISOString();
@@ -176,20 +192,31 @@ async function runPipeline(task) {
   db.saveTask(task); // 待验收终态落库
 }
 
-/** 测试：HTTP 200 + 关键内容 */
+/** 测试：HTTP 200 + 占位符残留 + 关键内容 */
 async function runTests(task) {
   const tests = [];
   const previewUrl = task.previewUrl;
-  const expectedPages = ['home.html', 'about.html'];
+  // 期望页面从 C3 实际生成结果动态取（B-108：写死 home/about 是 site 假设，content/form 类型必挂）
+  let expectedPages = (task.c3Result?.pages || []).map((p) => path.basename(p));
+  if (!expectedPages.length) expectedPages = ['home.html'];
 
   for (const p of expectedPages) {
     const r = await fetchUrl(previewUrl + '/' + p);
     tests.push({ name: `${p} HTTP 200`, ok: r.status === 200, detail: r.status ? `status ${r.status}` : r.error });
+    // 占位符残留（对齐 QA 的「无 {{xxx}} 残留」断言，注入遗漏在线上任务也能被发现）
+    if (r.body) {
+      const leftover = r.body.match(/\{\{[a-zA-Z0-9_]+\}\}/);
+      tests.push({
+        name: `${p} 无占位符残留`,
+        ok: !leftover,
+        detail: leftover ? `残留 ${leftover[0]}` : '已全量注入',
+      });
+    }
   }
   // 资源可达
   const cssR = await fetchUrl(previewUrl + '/assets/styles.css');
   tests.push({ name: 'styles.css HTTP 200', ok: cssR.status === 200, detail: cssR.status ? `status ${cssR.status}` : cssR.error });
-  // 站名注入
+  // 站名注入（用首页响应体，各类脚手架 heroTitle 均注入站名）
   const homeR = await fetchUrl(previewUrl + '/home.html');
   tests.push({
     name: 'home 含站名',
@@ -265,15 +292,30 @@ ${tests || '- 未运行测试'}
   const sizeKB = Math.round(totalBytes / 1024 * 100) / 100;
 
   // 6) 调用 PowerShell Compress-Archive 生成真 zip（Windows native，零依赖）
+  //    B-114：Windows spawnSync 偶发 EBUSY（前面刚做完大量文件操作，句柄未释放即 spawn），
+  //    实测稳定复现 → EBUSY 时退避重试，其他错误直接抛
   const zipPath = pkgDir + '.zip';
   if (fs.existsSync(zipPath)) fs.unlinkSync(zipPath);
-  try {
-    execFileSync('powershell', [
-      '-NoProfile', '-NonInteractive', '-Command',
-      `Compress-Archive -Path '${pkgDir}/*' -DestinationPath '${zipPath}' -Force`,
-    ], { stdio: 'pipe', timeout: 30000 });
-  } catch (e) {
-    throw new Error(`PowerShell Compress-Archive 失败: ${e.message}`);
+  // PowerShell 单引号字符串转义（路径含 ' 时不会破命令）
+  const psq = (s) => String(s).replace(/'/g, "''");
+  const psArgs = [
+    '-NoProfile', '-NonInteractive', '-Command',
+    `Compress-Archive -Path '${psq(pkgDir)}/*' -DestinationPath '${psq(zipPath)}' -Force`,
+  ];
+  let lastErr = null;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      await execFileAsync('powershell', psArgs, 30000);
+      lastErr = null;
+      break;
+    } catch (e) {
+      lastErr = e;
+      if (!/EBUSY/i.test(String(e.message))) break;
+      await sleep(attempt * 400);
+    }
+  }
+  if (lastErr) {
+    throw new Error(`PowerShell Compress-Archive 失败: ${lastErr.message}`);
   }
   if (!fs.existsSync(zipPath)) {
     throw new Error(`zip 文件未生成: ${zipPath}`);
@@ -313,12 +355,34 @@ function walkAllFiles(dir) {
 function stopBuild(taskId) {
   const task = getTaskRaw(taskId);
   if (!task) return { ok: false, error: '任务不存在' };
-  if (task.c3Result && task.c3Result.pidHandle) c3.stopServer(task.c3Result.pidHandle);
+  safeStopSandbox(task);
   task.status = STATUS.STOPPED;
   task.finishedAt = new Date().toISOString();
   log(task, '⏹ 用户停止');
   db.saveTask(task);
   return { ok: true, taskId, status: task.status };
+}
+
+/**
+ * 安全停沙箱（B-111）：pid 是持久化在 db 里的历史值，进程退出后 pid 可能被系统
+ * 重用给无关进程，直接 kill 会误杀。kill 前校验该进程命令行含 jai-c4 标识。
+ * 沙箱脚本路径固定在 tmp/jai-c4/server-*.cjs，命令行必然带 "jai-c4"。
+ */
+function isJaiSandboxProc(pid) {
+  try {
+    const out = execFileSync('powershell', [
+      '-NoProfile', '-NonInteractive', '-Command',
+      `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`,
+    ], { stdio: 'pipe', timeout: 8000 }).toString();
+    return /jai-c4/i.test(out);
+  } catch { return false; } // 进程已死 / 查询失败 → 视为无需处理
+}
+
+function safeStopSandbox(task) {
+  const pid = task.c3Result && task.c3Result.pidHandle;
+  if (!pid) return false;
+  if (!isJaiSandboxProc(pid)) return false;
+  return c3.stopServer(pid);
 }
 
 /** 验收通过 → DELIVERED */
@@ -342,10 +406,10 @@ function getTask(taskId) {
 }
 
 function getTaskBySession(sessionId) {
-  // 先查缓存，再查库（按 session 索引）
+  // 先查缓存，再查库（B-115：db 侧只取 id，避免 JSON.parse 全部大对象只为拿第一条）
   for (const t of tasks.values()) if (t.sessionId === sessionId) return getTask(t.taskId);
-  for (const t of db.loadTasksBySession(sessionId)) return getTask(t.taskId);
-  return null;
+  const id = db.firstTaskIdBySession(sessionId);
+  return id ? getTask(id) : null;
 }
 
 function log(task, msg) {
@@ -356,6 +420,31 @@ function log(task, msg) {
 }
 
 function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
+
+/**
+ * async 包装 spawn（B-114）：部分 Node runtime（如 WorkBuddy 托管版）spawnSync 稳定
+ * 报 EBUSY 而异步 spawn 正常，统一走异步；失败时错误信息带 stderr 便于排查。
+ */
+function execFileAsync(cmd, args, timeoutMs = 30000) {
+  return new Promise((resolve, reject) => {
+    const { spawn } = require('node:child_process');
+    const proc = spawn(cmd, args, { stdio: 'pipe' });
+    let stdout = '';
+    let stderr = '';
+    const timer = setTimeout(() => {
+      try { proc.kill(); } catch { /* 已退出 */ }
+      reject(new Error(`${cmd} 执行超时（${timeoutMs}ms）`));
+    }, timeoutMs);
+    proc.stdout.on('data', (d) => { stdout += d; });
+    proc.stderr.on('data', (d) => { stderr += d; });
+    proc.on('error', (e) => { clearTimeout(timer); reject(e); });
+    proc.on('exit', (code) => {
+      clearTimeout(timer);
+      if (code === 0) resolve({ stdout, stderr });
+      else reject(new Error(`${cmd} 退出码 ${code}：${stderr.slice(0, 500) || stdout.slice(0, 500)}`));
+    });
+  });
+}
 
 function fetchUrl(url) {
   return new Promise((resolve) => {
@@ -382,7 +471,7 @@ for (const t of db.loadTasks()) {
   }
   const wasReady = t.status === 'READY_FOR_REVIEW';
   try {
-    if (t.c3Result && t.c3Result.pidHandle) c3.stopServer(t.c3Result.pidHandle);
+    safeStopSandbox(t); // B-111：kill 前校验 pid 归属，防重用误杀
   } catch { /* 进程可能已死 */ }
   t.status = STATUS.FAILED;
   t.error = t.error || (wasReady ? '服务重启，预览已失效，请重新构建' : '服务重启中断，任务未完成');

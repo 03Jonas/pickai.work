@@ -13,7 +13,7 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const { injectAll } = require('./inject');
-const { startServer, stopServer, defaultPorts } = require('./sandbox');
+const { startServer, stopServer } = require('./sandbox');
 
 // ---- 默认主题映射（按 U5 风格）----
 const STYLE_PRESETS = {
@@ -461,9 +461,9 @@ async function build({ prd, answerJson, scaffoldRoot, workdirRoot, projectId, po
   log(`注入完成: ${filesWritten} 个文件`);
   log(`生成的页面: ${pageFiles.map((p) => path.basename(p)).join(', ')}`);
 
-  // 9. 启沙箱
-  const usePort = port || defaultPorts.next();
-  const server = await startServer({ workdir: path.join(workdir, 'src/pages'), port: usePort });
+  // 9. 启沙箱（B-109：端口交给沙箱 findFreePort 自动探测，替换掉不查占用的 defaultPorts.next）
+  const server = await startServer({ workdir: path.join(workdir, 'src/pages'), port });
+  const usePort = server.port;
   log(`沙箱已起: http://localhost:${usePort}`);
 
   return {

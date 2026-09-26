@@ -18,19 +18,26 @@ const assert = require('node:assert');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
-const { execFileSync } = require('node:child_process');
+const { execFileSync } = require('node:child_process'); // eslint-disable-line — B-114 后不再用 spawnSync 跑 powershell，保留 import 仅为兼容
 
 const c3 = require(path.join(__dirname, '../../../jai-work-v1.0/engines/c3-build/src/index'));
 const orch = require(path.join(__dirname, '../../../jai-work-v1.0/server/build-orchestrator.cjs'));
 
-/** 解压 zip 到临时目录，返回解压目录路径（用 PowerShell Expand-Archive，跨分隔符兼容） */
-function extractZip(zipPath) {
+/** 解压 zip 到临时目录，返回解压目录路径（PowerShell Expand-Archive；
+ *  B-114：改异步 spawn——spawnSync 在部分 node runtime 下对任意 exe 稳定 EBUSY） */
+async function extractZip(zipPath) {
+  const { spawn } = require('node:child_process');
   const dest = path.join(os.tmpdir(), `c6-extract-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
   fs.mkdirSync(dest, { recursive: true });
-  execFileSync('powershell', [
-    '-NoProfile', '-NonInteractive', '-Command',
-    `Expand-Archive -Path '${zipPath}' -DestinationPath '${dest}' -Force`,
-  ], { stdio: 'pipe', timeout: 30000 });
+  await new Promise((resolve, reject) => {
+    const proc = spawn('powershell', [
+      '-NoProfile', '-NonInteractive', '-Command',
+      `Expand-Archive -Path '${zipPath}' -DestinationPath '${dest}' -Force`,
+    ], { stdio: 'pipe' });
+    const timer = setTimeout(() => { try { proc.kill(); } catch { /* 已退出 */ } reject(new Error('Expand-Archive 超时（30s）')); }, 30000);
+    proc.on('error', (e) => { clearTimeout(timer); reject(e); });
+    proc.on('exit', (code) => { clearTimeout(timer); if (code === 0) resolve(); else reject(new Error(`Expand-Archive 退出码 ${code}`)); });
+  });
   return dest;
 }
 
@@ -98,7 +105,7 @@ async function run() {
   console.log('✅ zip 文件存在且大小合理（> 1KB）');
 
   // 4) 解压 zip 验证内容（PowerShell Expand-Archive 跨平台分隔符兼容）
-  const extracted = extractZip(pkg.path);
+  const extracted = await extractZip(pkg.path);
   const requiredFiles = [
     'src/pages/home.html',
     'src/pages/assets/styles.css',
