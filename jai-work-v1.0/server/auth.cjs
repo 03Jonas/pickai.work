@@ -68,19 +68,26 @@ function requireAuth(req) {
   return { ok: true, user, payload };
 }
 
-/** 种子管理员（首次启动自动创建 admin/<weak-default-pwd>，仅当 users 表为空时） */
+/**
+ * 种子管理员（仅当 users 表为空时创建）。
+ * 口令可用环境变量覆盖（生产部署务必设置）：JAI_ADMIN_USER / JAI_ADMIN_PASS，
+ * 默认 admin/<weak-default-pwd> 仅用于本地开发。
+ */
 function ensureAdminSeed() {
   if (db.listUsers().length > 0) return;
+  const username = process.env.JAI_ADMIN_USER || 'admin';
+  const password = process.env.JAI_ADMIN_PASS || '<weak-default-pwd>';
   db.saveUser({
     id: `u_${Date.now().toString(36)}`,
-    username: 'admin',
-    password_hash: hashPassword('<weak-default-pwd>'),
+    username,
+    password_hash: hashPassword(password),
     nickname: '平台管理员',
     role: 'admin',
     status: 'active',
     created_at: new Date().toISOString(),
   });
-  console.log('[auth] 已创建种子管理员 admin（密码 <weak-default-pwd>，请尽快在中台修改）');
+  const hint = process.env.JAI_ADMIN_PASS ? '' : '（默认密码，请尽快在中台修改或设 JAI_ADMIN_PASS）';
+  console.log(`[auth] 已创建种子管理员 ${username}${hint}`);
 }
 
 module.exports = {

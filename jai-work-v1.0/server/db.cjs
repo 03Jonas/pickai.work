@@ -131,6 +131,13 @@ function loadTasksBySession(sessionId) {
   return out;
 }
 
+/** 只查某 session 最新任务的 id（不 JSON.parse 大对象，供 getTaskBySession 用） */
+const latestTaskIdBySession = db.prepare('SELECT id FROM tasks WHERE session_id = ? ORDER BY updated_at DESC LIMIT 1');
+function firstTaskIdBySession(sessionId) {
+  const row = latestTaskIdBySession.get(String(sessionId));
+  return row ? row.id : null;
+}
+
 // ---- 用户（users 表）----
 const upsertUser = db.prepare(`
   INSERT INTO users (id, username, password_hash, nickname, role, status, created_at)
@@ -259,7 +266,7 @@ function wordsByLevel(level) {
 }
 
 module.exports = {
-  saveSession, loadSession, saveTask, loadTask, loadTasks, loadTasksBySession,
+  saveSession, loadSession, saveTask, loadTask, loadTasks, loadTasksBySession, firstTaskIdBySession,
   saveUser, findUserByUsername, findUserById, listUsers, publicUser,
   createInvite, listInvites, consumeInvite, deleteInvite,
   saveModel, findModel, listModels, setDefaultModel, deleteModel, defaultModel, publicModel,

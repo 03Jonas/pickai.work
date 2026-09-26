@@ -58,8 +58,12 @@ const sendJson = (res, obj, status = 200) => {
   res.end(JSON.stringify(obj));
 };
 
-// CORS：允许前端 dev server（5175 app / 5180 console）跨端口访问
-const CORS_ORIGINS = new Set(['http://localhost:5175', 'http://localhost:5180', 'http://127.0.0.1:5175', 'http://127.0.0.1:5180']);
+// CORS：默认允许前端 dev server（5175 app / 5180 console）跨端口访问；
+// 部署到服务器时用 JAI_CORS_ORIGINS 追加（逗号分隔，如 https://erp.example.com,https://center.example.com）
+const CORS_ORIGINS = new Set([
+  'http://localhost:5175', 'http://localhost:5180', 'http://127.0.0.1:5175', 'http://127.0.0.1:5180',
+  ...(process.env.JAI_CORS_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean),
+]);
 function applyCors(req, res) {
   const origin = req.headers.origin;
   if (origin && CORS_ORIGINS.has(origin)) {

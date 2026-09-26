@@ -39,7 +39,7 @@ function injectAll({ workdir, fieldMap, style, wantedPages, pagesDir }) {
     }
   }
 
-  // 3) 页面裁剪：移除不在 wantedPages 的 HTML
+  // 3) 页面裁剪：移除不在 wantedPages 的 HTML（删除不计入 filesWritten，它只统计实际写入）
   const pagesAbs = path.join(workdir, pagesDir);
   const pageFiles = [];
   if (fs.existsSync(pagesAbs)) {
@@ -49,7 +49,6 @@ function injectAll({ workdir, fieldMap, style, wantedPages, pagesDir }) {
         pageFiles.push(path.join(pagesAbs, name));
       } else {
         fs.unlinkSync(path.join(pagesAbs, name));
-        filesWritten += 1;
       }
     }
   }

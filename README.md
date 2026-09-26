@@ -27,9 +27,13 @@
 │       ├── tests/                 #   测试用例 + fixtures/ + screenshots/
 │       └── bugs/                  #   BUGS.md 缺陷清单
 ├── jai-work-v1.0/                   # 代码层 · v1.0 正式版完整源代码（可直接部署）
-│   ├── app/                       #   Vite+React 前端 + server 中间件（5175）
-│   ├── engines/                   #   c2-prd / c3-build 引擎
-│   └── scaffolds/                 #   脚手架模板库（site 等）
+│   ├── server/                    #   共享后端（3101）：C1 对话 / build 编排 / SQLite 落库 / 鉴权 / 中台 API
+│   ├── app/                       #   用户端前端（5175）：向导 / 对话 / PRD 确认 / 构建进度
+│   ├── console/                   #   业务中台前端（5180）：用户 / 任务 / 模型配置 / 敏感词管理
+│   ├── engines/                   #   c2-prd / c3-build 引擎（CommonJS，零框架依赖）
+│   ├── scaffolds/                 #   脚手架模板库（site / content / form）
+│   ├── start-jai-work.cjs         #   本地一键启动（同时拉起三端，Ctrl+C 全停）
+│   └── start-jai-work.bat
 ├── .gitignore
 └── README.md                      # 本文件（目录规范权威源）
 ```
@@ -67,15 +71,26 @@
 ## 常用命令
 
 ```bash
-# 启动 dev server（5175）
-cd jai-work-v1.0/app && node node_modules/vite/bin/vite.js --port 5175
+# 本地一键启动三端（后端 3101 / 用户端 5175 / 中台 5180，中台登录 admin / <weak-default-pwd>）
+cd jai-work-v1.0 && node start-jai-work.cjs
+# 或直接双击 start-jai-work.bat
 
 # 跑某套测试（模块级，独立可跑）
 node QA/jai-work-v1.0/tests/c3-build.test.js
+node QA/jai-work-v1.0/tests/c6-package.test.js
 
 # 清理沙箱残留进程（3001-3999）
 # 见 .tools/（待固化为脚本）
 ```
+
+### 环境变量（部署时按需设置，均有本地开发默认值）
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `JAI_SERVER_PORT` | `3101` | 共享后端端口 |
+| `JAI_ADMIN_USER` / `JAI_ADMIN_PASS` | `admin` / `<weak-default-pwd>` | 种子管理员（仅 users 表为空时创建；生产部署务必覆盖） |
+| `JAI_CORS_ORIGINS` | 本地 5175/5180 | 额外允许的跨域来源，逗号分隔 |
+| `JAI_DEMO_DELAY` | 开 | 设为 `0` 关闭构建阶段间演示等待（测试/CI/真实交付提速） |
 
 ## 产品与设计文档入口
 
