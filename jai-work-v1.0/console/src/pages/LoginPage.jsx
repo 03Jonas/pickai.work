@@ -13,8 +13,8 @@ export default function LoginPage({ onLogin, brand, mode = 'light', onToggleMode
   const [captcha, setCaptcha] = useState(null);   // { id, svg }
   const [captchaInput, setCaptchaInput] = useState('');
   const loginBg = brand?.console_login_bg || null;
-  const pageTitle = brand?.console_page_title || 'JAI work 中台管理平台';
-  const sub = '业务管理后台';
+  const pageTitle = brand?.console_page_title || 'JAI·work 业务中台';
+  const sub = brand?.console_slogan || '业务管理后台';
 
   // 图形验证码：进入/失败后刷新
   const loadCaptcha = useCallback(() => {

@@ -125,6 +125,12 @@ function BrandSection({ title, desc, settings, onChange, keys, defaults = {}, on
         placeholder={defaults.browserTitle || ''}
         value={settings[keys.browserTitle] || ''}
         onChange={(e) => onChange({ ...settings, [keys.browserTitle]: e.target.value })} />
+      {keys.slogan && (
+        <TextField label="Slogan（品牌标语，显示在顶栏与登录页）" size="small" fullWidth sx={{ mb: 2 }}
+          placeholder={defaults.slogan || ''}
+          value={settings[keys.slogan] || ''}
+          onChange={(e) => onChange({ ...settings, [keys.slogan]: e.target.value })} />
+      )}
       <ImageField label="系统 Logo" value={settings[keys.logo]}
         onChange={(v) => onChange({ ...settings, [keys.logo]: v })} />
       <ImageField label="登录页背景图" value={settings[keys.loginBg]}
@@ -164,16 +170,16 @@ export default function BrandPage({ onSaved }) {
         title="中台端（业务管理后台）"
         desc="作用于中台登录页、侧栏品牌区与浏览器标签页"
         settings={settings} onChange={setSettings}
-        keys={{ title: 'console_page_title', browserTitle: 'console_browser_title', logo: 'console_logo', loginBg: 'console_login_bg' }}
-        defaults={{ title: 'JAI work 中台管理平台', browserTitle: 'JAI work 中台管理平台' }}
+        keys={{ title: 'console_page_title', browserTitle: 'console_browser_title', slogan: 'console_slogan', logo: 'console_logo', loginBg: 'console_login_bg' }}
+        defaults={{ title: 'JAI·work 业务中台', browserTitle: 'JAI·work 业务中台', slogan: '业务管理后台' }}
         onSaved={onSaved}
       />
       <BrandSection
         title="用户端（做应用入口）"
         desc="作用于用户端顶栏品牌区、登录弹窗与浏览器标签页"
         settings={settings} onChange={setSettings}
-        keys={{ title: 'app_page_title', browserTitle: 'app_browser_title', logo: 'app_logo', loginBg: 'app_login_bg' }}
-        defaults={{ title: 'JAI · work', browserTitle: 'JAI · work' }}
+        keys={{ title: 'app_page_title', browserTitle: 'app_browser_title', slogan: 'app_slogan', logo: 'app_logo', loginBg: 'app_login_bg' }}
+        defaults={{ title: 'JAI · work', browserTitle: 'JAI · work', slogan: '不着一码，尽得风流' }}
         onSaved={onSaved}
       />
     </Box>

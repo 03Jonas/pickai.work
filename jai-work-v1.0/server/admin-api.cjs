@@ -24,8 +24,8 @@ const CONSOLE_MENUS = ['stats', 'tasks', 'users', 'invites', 'accounts', 'models
 
 /** 品牌配置 key 白名单 */
 const BRAND_KEYS = [
-  'console_page_title', 'console_browser_title', 'console_logo', 'console_login_bg',
-  'app_page_title', 'app_browser_title', 'app_logo', 'app_login_bg',
+  'console_page_title', 'console_browser_title', 'console_slogan', 'console_logo', 'console_login_bg',
+  'app_page_title', 'app_browser_title', 'app_slogan', 'app_logo', 'app_login_bg',
 ];
 
 /** admin 权限守卫：从 req 解析用户并校验 role=admin */

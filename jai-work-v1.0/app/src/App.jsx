@@ -271,7 +271,7 @@ export default function App({ mode = 'light', onToggleMode }) {
               {brand?.app_page_title || 'JAI · work'}
             </Typography>
             <Typography variant="body2" component="span" sx={{ color: 'text.secondary' }}>
-              说人话，做应用
+              {brand?.app_slogan || '不着一码，尽得风流'}
             </Typography>
           </Box>
           <Box sx={{ flex: 1 }} />

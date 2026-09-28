@@ -81,7 +81,7 @@ async function main() {
   // 3. 品牌保存 + 公开读取
   const save = await post('/admin/brand', {
     settings: {
-      console_page_title: 'JAI work 中台管理平台', console_browser_title: 'JAI work 中台管理平台',
+      console_page_title: 'JAI·work 业务中台', console_browser_title: 'JAI·work 业务中台',
       app_page_title: 'JAI · work', app_browser_title: 'JAI · work',
       evil_key: 'should-be-ignored',
     },
@@ -89,7 +89,7 @@ async function main() {
   assert.strictEqual(save.status, 200, `品牌保存应成功: ${JSON.stringify(save.data)}`);
   const pub = await get('/brand');
   assert.strictEqual(pub.status, 200, '品牌公开读取应 200');
-  assert.strictEqual(pub.data.settings.console_page_title, 'JAI work 中台管理平台', '保存值应可读回');
+  assert.strictEqual(pub.data.settings.console_page_title, 'JAI·work 业务中台', '保存值应可读回');
   assert.strictEqual(pub.data.settings.evil_key, undefined, '白名单外 key 应被忽略');
   console.log('✅ 品牌：保存/公开读取正常，白名单外 key 被忽略');
 
@@ -131,7 +131,7 @@ async function main() {
   assert.strictEqual(upd.status, 200, `编辑应成功: ${JSON.stringify(upd.data)}`);
   assert.strictEqual(upd.data.user.nickname, '运营主管', '昵称应更新');
   const b2 = newLogin.data.token;
-  const nowBrand = await post('/admin/brand', { settings: { console_page_title: 'JAI work 中台管理平台' } }, b2);
+  const nowBrand = await post('/admin/brand', { settings: { console_page_title: 'JAI·work 业务中台' } }, b2);
   assert.strictEqual(nowBrand.status, 200, '放宽权限后应可保存品牌');
   console.log('✅ 编辑账号：昵称与权限即时生效，权限放宽后接口放行');
 

@@ -106,7 +106,7 @@ export default function LoginPage({ brand, onLogin, mode = 'light', onToggleMode
             {title}
           </Typography>
         </Box>
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>说人话，做应用</Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{brand?.app_slogan || '不着一码，尽得风流'}</Typography>
         <Tabs value={tab} onChange={(_, v) => { setTab(v); setError(''); setCodeHint(null); }} sx={{ mb: 2 }}>
           <Tab label="登录" />
           <Tab label="邀请码注册" />
