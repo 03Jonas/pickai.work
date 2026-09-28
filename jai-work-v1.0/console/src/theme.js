@@ -1,12 +1,12 @@
 /**
- * JAI-work 业务中台 · MUI 主题（参考 Workplace 设计：橙色主调 + 米色背景 + 深色侧栏）
+ * JAI-work 业务中台 · MUI 主题（深色侧栏 + 米色背景 + 青色操作主色 #06B6D4）
  */
 import { createTheme } from '@mui/material/styles';
 
 const theme = createTheme({
   palette: {
     mode: 'light',
-    primary: { main: '#F97316', light: '#FB923C', dark: '#EA580C' },       // 橙（品牌主色）
+    primary: { main: '#06B6D4', light: '#22D3EE', dark: '#0891B2' },      // 青（操作按钮主色，cyan-500）
     secondary: { main: '#14B8A6', light: '#2DD4BF', dark: '#0F766E' },     // 青绿（次级）
     background: { default: '#FAF7F1', paper: '#FFFFFF' },                 // 米色背景
     text: { primary: '#1F2937', secondary: '#6B7280' },
@@ -36,9 +36,12 @@ const theme = createTheme({
   components: {
     MuiButton: {
       styleOverrides: {
-        root: { borderRadius: 10, padding: '6px 18px' },
-        containedPrimary: { boxShadow: 'none', '&:hover': { boxShadow: '0 2px 6px rgba(249,115,22,0.32)' } },
-        outlined: { borderRadius: 10 },
+        root: { borderRadius: 9, padding: '6px 18px' },
+        containedPrimary: {
+          boxShadow: '0px 3px 5px -1px rgba(6, 182, 212, 0.2), 0px 6px 10px 0px rgba(6, 182, 212, 0.14), 0px 1px 18px 0px rgba(6, 182, 212, 0.12)',
+          '&:hover': { boxShadow: '0 2px 8px rgba(6, 182, 212, 0.4)' },
+        },
+        outlined: { borderRadius: 9 },
       },
     },
     MuiPaper: {
@@ -71,7 +74,7 @@ const theme = createTheme({
     MuiChip: {
       styleOverrides: {
         root: { fontWeight: 500, borderRadius: 8 },
-        filledPrimary: { backgroundColor: '#F97316', color: '#FFFFFF' },
+        filledPrimary: { backgroundColor: '#06B6D4', color: '#FFFFFF' },
         filledSecondary: { backgroundColor: '#14B8A6', color: '#FFFFFF' },
         filled: { backgroundColor: '#F4ECD9', color: '#1F2937' },
       },
