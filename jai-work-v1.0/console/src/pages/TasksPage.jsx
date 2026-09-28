@@ -99,7 +99,7 @@ export default function TasksPage() {
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
       <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 2, flexShrink: 0 }}>
-        {/* 状态筛选：全部 / 进行中 / 待验收 / 已交付 / 已停止 / 失败 */}
+        {/* 状态筛选：全部 / 进行中 / 待验收 / 已交付 / 已停止 / 失败（样式对齐敏感词库筛选） */}
         <Stack direction="row" spacing={0.5}>
           {STATUS_FILTERS.map((f) => {
             const active = filter === f.key;
@@ -107,12 +107,10 @@ export default function TasksPage() {
               <Chip
                 key={f.key}
                 label={f.label}
-                size="small"
                 clickable
                 onClick={() => { setFilter(f.key); setPagerPage(0); }}
                 color={active ? 'primary' : 'default'}
                 variant={active ? 'filled' : 'outlined'}
-                sx={{ borderRadius: 1.5 }}
               />
             );
           })}
