@@ -12,22 +12,24 @@ import StopCircleRounded from '@mui/icons-material/StopCircleRounded';
 import CheckCircleRounded from '@mui/icons-material/CheckCircleRounded';
 import RefreshRounded from '@mui/icons-material/RefreshRounded';
 import { api } from '../api';
+import { useT } from '../i18n';
 
-// 状态中文映射
+// 状态 → i18n key / 颜色
 const STATUS_META = {
-  DRAFTING: { label: '起草中', color: 'default' },
-  PRD_READY: { label: '需求就绪', color: 'info' },
-  BUILDING: { label: '开发中', color: 'primary' },
-  TESTING: { label: '测试中', color: 'secondary' },
-  PACKAGING: { label: '打包中', color: 'warning' },
-  READY_FOR_REVIEW: { label: '待验收', color: 'success' },
-  DELIVERED: { label: '已交付', color: 'success' },
-  FAILED: { label: '失败', color: 'error' },
-  STOPPED: { label: '已停止', color: 'default' },
+  DRAFTING: { labelKey: 'st_drafting', color: 'default' },
+  PRD_READY: { labelKey: 'st_prd_ready', color: 'info' },
+  BUILDING: { labelKey: 'st_building', color: 'primary' },
+  TESTING: { labelKey: 'st_testing', color: 'secondary' },
+  PACKAGING: { labelKey: 'st_packaging', color: 'warning' },
+  READY_FOR_REVIEW: { labelKey: 'st_review', color: 'success' },
+  DELIVERED: { labelKey: 'st_delivered', color: 'success' },
+  FAILED: { labelKey: 'st_failed', color: 'error' },
+  STOPPED: { labelKey: 'st_stopped', color: 'default' },
 };
 const TERMINAL = new Set(['DELIVERED', 'FAILED', 'STOPPED']);
 
 export default function BuildPage({ taskId, onRestart }) {
+  const t = useT();
   const [task, setTask] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -45,7 +47,7 @@ export default function BuildPage({ taskId, onRestart }) {
           setTask(res.task);
           if (TERMINAL.has(res.task.status)) { clearInterval(timer); return; }
         } else {
-          setError(res.error || '任务不存在');
+          setError(res.error || t('build_notfound'));
           clearInterval(timer);
         }
       } catch (e) {
@@ -67,7 +69,7 @@ export default function BuildPage({ taskId, onRestart }) {
     setBusy(true); setError(null);
     try {
       const r = await api.acceptBuild(taskId);
-      if (!r.ok) throw new Error(r.error || '验收失败');
+      if (!r.ok) throw new Error(r.error || t('build_accept'));
       const fresh = await api.getBuild(taskId);
       if (fresh.task) setTask(fresh.task);
     } catch (e) { setError(e.message); }
@@ -79,7 +81,7 @@ export default function BuildPage({ taskId, onRestart }) {
     setBusy(true); setError(null);
     try {
       const r = await api.stopBuild(taskId);
-      if (!r.ok) throw new Error(r.error || '停止失败');
+      if (!r.ok) throw new Error(r.error || t('build_stop_btn'));
       const fresh = await api.getBuild(taskId);
       if (fresh.task) setTask(fresh.task);
     } catch (e) { setError(e.message); }
@@ -92,14 +94,14 @@ export default function BuildPage({ taskId, onRestart }) {
         {error ? <Alert severity="error">{error}</Alert> : (
           <>
             <LinearProgress sx={{ mb: 3, maxWidth: 400, mx: 'auto', borderRadius: 3 }} />
-            <Typography color="text.secondary">正在启动开发任务…</Typography>
+            <Typography color="text.secondary">{t('build_starting')}</Typography>
           </>
         )}
       </Box>
     );
   }
 
-  const meta = STATUS_META[task.status] || { label: task.status, color: 'default' };
+  const meta = STATUS_META[task.status] || { labelKey: null, color: 'default' };
   const doneCount = (task.stages || []).filter((s) => s.status === 'done').length;
   const total = (task.stages || []).length || 4;
   const progress = Math.round((doneCount / total) * 100);
@@ -110,25 +112,25 @@ export default function BuildPage({ taskId, onRestart }) {
     return (
       <Box sx={{ maxWidth: 720, mx: 'auto', textAlign: 'center', py: 4 }}>
         <CheckCircleRounded sx={{ fontSize: 72, color: 'success.main', mb: 2 }} />
-        <Typography variant="h5" sx={{ mb: 1 }}>🎉 交付完成！</Typography>
+        <Typography variant="h5" sx={{ mb: 1 }}>🎉 {t('build_accept')}</Typography>
         <Typography variant="body1" color="text.secondary" sx={{ mb: 3 }}>
           「{task.projectName}」已通过自动开发、测试与打包，正式交付。
         </Typography>
         <Paper variant="outlined" sx={{ p: 3, mb: 3, textAlign: 'left' }}>
-          <Typography variant="subtitle2" color="primary" sx={{ mb: 1.5 }}>交付信息</Typography>
+          <Typography variant="subtitle2" color="primary" sx={{ mb: 1.5 }}>{t('build_info_t')}</Typography>
           <Stack spacing={1}>
-            <Typography variant="body2">在线预览：<a href={task.previewUrl} target="_blank" rel="noreferrer">{task.previewUrl}</a></Typography>
-            <Typography variant="body2">测试通过：{task.testReport?.filter((t) => t.ok).length || 0}/{task.testReport?.length || 0} 项</Typography>
-            {task.packagePath && <Typography variant="body2">交付文档：{task.packagePath}</Typography>}
-            {task.acceptedAt && <Typography variant="body2" color="text.secondary">验收时间：{new Date(task.acceptedAt).toLocaleString('zh-CN')}</Typography>}
+            <Typography variant="body2">{t('build_info_preview')}<a href={task.previewUrl} target="_blank" rel="noreferrer">{task.previewUrl}</a></Typography>
+            <Typography variant="body2">{t('build_info_test', { ok: task.testReport?.filter((x) => x.ok).length || 0, all: task.testReport?.length || 0 })}</Typography>
+            {task.packagePath && <Typography variant="body2">{t('build_info_pkg')}{task.packagePath}</Typography>}
+            {task.acceptedAt && <Typography variant="body2" color="text.secondary">{t('build_info_accepted')}{new Date(task.acceptedAt).toLocaleString('zh-CN')}</Typography>}
           </Stack>
         </Paper>
         <Stack direction="row" spacing={2} justifyContent="center">
           <Button variant="contained" onClick={() => window.open(task.previewUrl, '_blank')} startIcon={<OpenInNewRounded />}>
-            打开预览
+            {t('build_open')}
           </Button>
           <Button variant="outlined" onClick={onRestart} startIcon={<RefreshRounded />}>
-            再做一单
+            {t('build_again')}
           </Button>
         </Stack>
       </Box>
@@ -143,12 +145,12 @@ export default function BuildPage({ taskId, onRestart }) {
       <Paper sx={{ p: 3, mb: 2 }}>
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={1} alignItems={{ md: 'center' }} justifyContent="space-between">
           <Box>
-            <Typography variant="h5">⚙️ 正在为「{task.projectName}」开发</Typography>
+            <Typography variant="h5">{t('build_dev', { name: task.projectName })}</Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-              任务 {task.taskId} · 全程自动，无需你操作
+              {t('build_task_line', { id: task.taskId })}
             </Typography>
           </Box>
-          <Chip label={meta.label} color={meta.color} variant={task.status === 'READY_FOR_REVIEW' ? 'filled' : 'outlined'} />
+          <Chip label={meta.labelKey ? t(meta.labelKey) : task.status} color={meta.color} variant={task.status === 'READY_FOR_REVIEW' ? 'filled' : 'outlined'} />
         </Stack>
       </Paper>
 
@@ -160,7 +162,7 @@ export default function BuildPage({ taskId, onRestart }) {
               <Stack direction="row" spacing={0.8} alignItems="center">
                 <Chip
                   size="small"
-                  label={s.label}
+                  label={s.labelKey ? t(s.labelKey) : s.label}
                   color={s.status === 'done' ? 'success' : s.status === 'running' ? 'primary' : s.status === 'failed' ? 'error' : 'default'}
                   variant={s.status === 'pending' ? 'outlined' : 'filled'}
                   icon={s.status === 'running' ? <RefreshRounded sx={{ fontSize: 14, animation: 'spin 1.2s linear infinite' }} /> : undefined}
@@ -178,12 +180,12 @@ export default function BuildPage({ taskId, onRestart }) {
         />
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
           {task.status === 'READY_FOR_REVIEW'
-            ? '开发、测试、打包全部完成，请验收。'
+            ? t('build_all_done')
             : task.status === 'FAILED'
-              ? '开发管线出错，请查看日志。'
+              ? t('build_pipe_err')
               : task.status === 'STOPPED'
-                ? '任务已手动停止。'
-                : `已完成 ${doneCount}/${total} 个阶段（${progress}%）…`}
+                ? t('build_stopped')
+                : t('build_prog', { done: doneCount, total, progress })}
         </Typography>
       </Paper>
 
@@ -191,8 +193,8 @@ export default function BuildPage({ taskId, onRestart }) {
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ mb: 2 }}>
         <Paper sx={{ p: 2, flex: 1, minWidth: 0 }}>
           <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1 }}>
-            <Typography variant="subtitle2" color="primary">实时日志</Typography>
-            <Chip size="small" label={`${task.logs?.length || 0} 行`} variant="outlined" />
+            <Typography variant="subtitle2" color="primary">{t('build_logs')}</Typography>
+            <Chip size="small" label={t('build_rows', { n: task.logs?.length || 0 })} variant="outlined" />
           </Stack>
           <Box
             ref={logRef}
@@ -205,15 +207,15 @@ export default function BuildPage({ taskId, onRestart }) {
             {(task.logs || []).map((line, i) => (
               <div key={i} style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>{line}</div>
             ))}
-            {!task.logs?.length && <div style={{ color: '#64748B' }}>等待日志…</div>}
+            {!task.logs?.length && <div style={{ color: '#64748B' }}>{t('build_waiting')}</div>}
           </Box>
         </Paper>
 
         <Paper sx={{ p: 2, flex: 1.2, minWidth: 0 }}>
           <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1 }}>
-            <Typography variant="subtitle2" color="primary">在线预览</Typography>
+            <Typography variant="subtitle2" color="primary">{t('build_preview')}</Typography>
             {task.previewUrl && (
-              <IconButton size="small" onClick={() => window.open(task.previewUrl, '_blank')} title="新窗口打开">
+              <IconButton size="small" onClick={() => window.open(task.previewUrl, '_blank')} title={t('build_newwin')}>
                 <OpenInNewRounded fontSize="small" />
               </IconButton>
             )}
@@ -226,7 +228,7 @@ export default function BuildPage({ taskId, onRestart }) {
             />
           ) : (
             <Box sx={{ height: 260, display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px dashed', borderColor: 'divider', borderRadius: 2 }}>
-              <Typography color="text.secondary" variant="body2">沙箱启动后显示预览…</Typography>
+              <Typography color="text.secondary" variant="body2">{t('build_soon')}</Typography>
             </Box>
           )}
         </Paper>
@@ -235,13 +237,13 @@ export default function BuildPage({ taskId, onRestart }) {
       {/* 测试报告 */}
       {task.testReport && (
         <Paper sx={{ p: 2.5, mb: 2 }}>
-          <Typography variant="subtitle2" color="primary" sx={{ mb: 1 }}>自动测试报告</Typography>
+          <Typography variant="subtitle2" color="primary" sx={{ mb: 1 }}>{t('build_test')}</Typography>
           <Stack spacing={0.6}>
-            {task.testReport.map((t, i) => (
+            {task.testReport.map((tr, i) => (
               <Stack key={i} direction="row" spacing={1} alignItems="center">
-                <Chip size="small" label={t.ok ? '通过' : '失败'} color={t.ok ? 'success' : 'error'} sx={{ height: 20, fontSize: 11 }} />
-                <Typography variant="body2">{t.name}</Typography>
-                <Typography variant="body2" color="text.secondary">— {t.detail}</Typography>
+                <Chip size="small" label={tr.ok ? t('build_pass') : t('build_fail')} color={tr.ok ? 'success' : 'error'} sx={{ height: 20, fontSize: 11 }} />
+                <Typography variant="body2">{tr.name}</Typography>
+                <Typography variant="body2" color="text.secondary">— {tr.detail}</Typography>
               </Stack>
             ))}
           </Stack>
@@ -250,27 +252,27 @@ export default function BuildPage({ taskId, onRestart }) {
 
       {/* 失败/停止提示 */}
       {task.status === 'FAILED' && (
-        <Alert severity="error" sx={{ mb: 2 }}>开发管线失败：{task.error || '未知错误'}。可在日志中查看详情后重试。</Alert>
+        <Alert severity="error" sx={{ mb: 2 }}>{t('build_fail_alert', { err: task.error || '?' })}</Alert>
       )}
       {task.status === 'STOPPED' && (
-        <Alert severity="warning" sx={{ mb: 2 }}>任务已停止，如需继续可重新发起开发。</Alert>
+        <Alert severity="warning" sx={{ mb: 2 }}>{t('build_stop_alert')}</Alert>
       )}
 
       {/* 操作区 */}
       <Stack direction="row" spacing={2} justifyContent="flex-end" sx={{ pb: 4 }}>
         {task.status === 'READY_FOR_REVIEW' && (
           <Button variant="contained" color="success" size="large" disabled={busy} onClick={onAccept} startIcon={<CheckCircleRounded />}>
-            验收交付
+            {t('build_accept')}
           </Button>
         )}
         {!TERMINAL.has(task.status) && task.status !== 'READY_FOR_REVIEW' && (
           <Button variant="outlined" color="error" disabled={busy} onClick={onStop} startIcon={<StopCircleRounded />}>
-            停止任务
+            {t('build_stop_btn')}
           </Button>
         )}
         {TERMINAL.has(task.status) && (
           <Button variant="outlined" onClick={onRestart} startIcon={<RefreshRounded />}>
-            重新开始
+            {t('build_restart')}
           </Button>
         )}
       </Stack>

@@ -6,14 +6,16 @@
 import React, { useMemo, useState } from 'react';
 import { Box, Paper, Typography, TextField, Button, Stack, Chip, Divider, Alert } from '@mui/material';
 import EditNoteRounded from '@mui/icons-material/EditNoteRounded';
+import { useT } from '../i18n';
 
 export default function SummaryPage({ wizard, answerJson, onBack, onNext }) {
+  const t = useT();
   const [name, setName] = useState(wizard?.project_name || '');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
 
-  const items = useMemo(() => buildItems(answerJson), [answerJson]);
+  const items = useMemo(() => buildItems(t, answerJson), [t, answerJson]);
 
   const submit = async () => {
     setBusy(true);
@@ -35,24 +37,24 @@ export default function SummaryPage({ wizard, answerJson, onBack, onNext }) {
       <Paper sx={{ p: 3, mb: 2 }}>
         <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
           <EditNoteRounded color="primary" />
-          <Typography variant="h6">这个应用的名字</Typography>
+          <Typography variant="h6">{t('sum_name_t')}</Typography>
         </Stack>
         <TextField
           value={name}
           onChange={(e) => setName(e.target.value)}
           fullWidth
           size="small"
-          placeholder="给应用起个名字"
+          placeholder={t('sum_name_ph')}
           sx={{ maxWidth: 420 }}
         />
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
-          名字会用在你的需求书和交付物上，随时可改。
+          {t('sum_name_hint')}
         </Typography>
       </Paper>
 
       {/* 摘要分节 */}
       <Paper sx={{ p: 3, mb: 2 }}>
-        <Typography variant="h6" sx={{ mb: 2 }}>我理解的需求是这样，看看对不对</Typography>
+        <Typography variant="h6" sx={{ mb: 2 }}>{t('sum_t')}</Typography>
         {items.map((sec, i) => (
           <Box key={sec.title} sx={{ mb: i === items.length - 1 ? 0 : 2 }}>
             <Typography variant="subtitle2" color="primary" sx={{ mb: 1, mt: i === 0 ? 0 : 1 }}>
@@ -75,25 +77,25 @@ export default function SummaryPage({ wizard, answerJson, onBack, onNext }) {
 
       {/* 补充说明 */}
       <Paper sx={{ p: 3, mb: 2 }}>
-        <Typography variant="h6" sx={{ mb: 1 }}>还有想补充的吗？（可选）</Typography>
+        <Typography variant="h6" sx={{ mb: 1 }}>{t('sum_note_t')}</Typography>
         <TextField
           value={note}
           onChange={(e) => setNote(e.target.value)}
           fullWidth
           multiline
           minRows={3}
-          placeholder="比如：需要支持微信小程序端、希望首页有大的图片轮播……"
+          placeholder={t('sum_note_ph')}
         />
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
-          补充内容会作为开发参考一并交给 AI。
+          {t('sum_note_hint')}
         </Typography>
       </Paper>
 
       {/* 操作 */}
       <Stack direction="row" spacing={2} justifyContent="flex-end">
-        <Button variant="text" onClick={onBack} disabled={busy}>← 回去修改</Button>
+        <Button variant="text" onClick={onBack} disabled={busy}>{t('sum_back')}</Button>
         <Button variant="contained" size="large" onClick={submit} disabled={busy || !name.trim()}>
-          没问题，生成需求书 →
+          {t('sum_next')}
         </Button>
       </Stack>
     </Box>
@@ -101,39 +103,39 @@ export default function SummaryPage({ wizard, answerJson, onBack, onNext }) {
 }
 
 // ---- answerJson → 摘要分节 ----
-function buildItems(a) {
+function buildItems(t, a) {
   const f = a?.func || {};
   const u = a?.user || {};
-  const t = a?.tech || {};
+  const tech = a?.tech || {};
   const raw = (x) => (x ? x.raw || x.label || x.labels?.join('、') || '' : '');
   return [
     {
-      title: '这个应用',
+      title: t('sum_sec_app'),
       rows: [
-        { label: '应用类型', value: a?.meta?.type_name || '' },
-        { label: '核心功能', value: raw(f.F2) },
-        { label: '页面清单', value: raw(f.F3) },
-        { label: '内容来源', value: raw(f.F4) },
+        { label: t('sum_l_type'), value: a?.meta?.type_name || '' },
+        { label: t('sum_l_core'), value: raw(f.F2) },
+        { label: t('sum_l_pages'), value: raw(f.F3) },
+        { label: t('sum_l_content'), value: raw(f.F4) },
       ],
     },
     {
-      title: '给谁用',
+      title: t('sum_sec_user'),
       rows: [
-        { label: '目标使用者', value: raw(u.U1) },
-        { label: '使用规模', value: raw(u.U2) },
-        { label: '使用者水平', value: raw(u.U3) },
-        { label: '主要设备', value: raw(u.U4) },
-        { label: '风格偏好', value: raw(u.U5) },
+        { label: t('sum_l_target'), value: raw(u.U1) },
+        { label: t('sum_l_scale'), value: raw(u.U2) },
+        { label: t('sum_l_level'), value: raw(u.U3) },
+        { label: t('sum_l_device'), value: raw(u.U4) },
+        { label: t('sum_l_style'), value: raw(u.U5) },
       ],
     },
     {
-      title: '技术说明（大白话）',
+      title: t('sum_sec_tech'),
       rows: [
-        { label: '放哪', value: raw(t.T1) },
-        { label: '登录', value: raw(f.F11) || raw(t.T3) },
-        { label: '敏感数据', value: raw(t.T2) },
-        { label: '时间预期', value: raw(t.T4) },
-        { label: '域名/服务器', value: raw(t.T5) },
+        { label: t('sum_l_host'), value: raw(tech.T1) },
+        { label: t('sum_l_login'), value: raw(f.F11) || raw(tech.T3) },
+        { label: t('sum_l_sensitive'), value: raw(tech.T2) },
+        { label: t('sum_l_time'), value: raw(tech.T4) },
+        { label: t('sum_l_domain'), value: raw(tech.T5) },
       ],
     },
   ].filter((s) => s.rows.some((r) => r.value));

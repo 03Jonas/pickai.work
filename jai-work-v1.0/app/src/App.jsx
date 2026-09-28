@@ -177,8 +177,17 @@ export default function App({ mode = 'light', onToggleMode }) {
   useEffect(() => {
     api.brand().then((s) => setBrand(s || {})).catch(() => {});
   }, []);
+  // 品牌生效：浏览器标签页标题 + 图标（favicon 跟随品牌 logo，未配置用内置默认）
   useEffect(() => {
     document.title = brand?.app_browser_title || 'JAI · work';
+    const logo = brand?.app_logo || '/api/uploads/logo.png';
+    let link = document.querySelector('link[rel="icon"]');
+    if (!link) {
+      link = document.createElement('link');
+      link.rel = 'icon';
+      document.head.appendChild(link);
+    }
+    if (link.getAttribute('href') !== logo) link.setAttribute('href', logo);
   }, [brand]);
 
   const needsByok = (u) => !!(u && u.byokRequired && !u.apiKeyVerified);

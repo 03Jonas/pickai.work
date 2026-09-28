@@ -9,8 +9,10 @@ import {
 } from '@mui/material';
 import RocketLaunchRounded from '@mui/icons-material/RocketLaunchRounded';
 import CheckCircleRounded from '@mui/icons-material/CheckCircleRounded';
+import { useT } from '../i18n';
 
 export default function PrdPage({ prdData, onBack, onConfirm, confirmInfo }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -23,27 +25,25 @@ export default function PrdPage({ prdData, onBack, onConfirm, confirmInfo }) {
     return (
       <Box sx={{ maxWidth: 720, mx: 'auto', textAlign: 'center', py: 4 }}>
         <CheckCircleRounded sx={{ fontSize: 72, color: 'success.main', mb: 2 }} />
-        <Typography variant="h5" sx={{ mb: 1 }}>需求已锁定，开工！</Typography>
+        <Typography variant="h5" sx={{ mb: 1 }}>{t('prd_locked_t')}</Typography>
         <Typography variant="body1" color="text.secondary" sx={{ mb: 3 }}>
-          「{prd?.project?.name}」的需求书已锁定（版本 {confirmInfo.version}），
-          项目状态已推进到「开发中」。
+          {t('prd_locked_desc', { name: prd?.project?.name, version: confirmInfo.version })}
         </Typography>
         <Paper variant="outlined" sx={{ p: 3, mb: 3, textAlign: 'left' }}>
-          <Typography variant="subtitle2" color="primary" sx={{ mb: 1.5 }}>当前进度</Typography>
+          <Typography variant="subtitle2" color="primary" sx={{ mb: 1.5 }}>{t('prd_progress')}</Typography>
           <Stack direction="row" spacing={1} sx={{ mb: 2 }}>
-            <Chip size="small" color="success" label="需求确认 ✓" />
-            <Chip size="small" color="primary" label="开发中（下一阶段自动开始）" />
-            <Chip size="small" variant="outlined" label="测试" />
-            <Chip size="small" variant="outlined" label="打包交付" />
+            <Chip size="small" color="success" label={t('prd_c_prd')} />
+            <Chip size="small" color="primary" label={t('prd_c_building')} />
+            <Chip size="small" variant="outlined" label={t('prd_c_test')} />
+            <Chip size="small" variant="outlined" label={t('prd_c_pack')} />
           </Stack>
           <LinearProgress variant="indeterminate" sx={{ mb: 2, borderRadius: 3 }} />
           <Typography variant="body2" color="text.secondary">
-            预计生成耗时约 <b>{prd?.project?.estMinutes} 分钟</b>。开发管线将在下一迭代（S1.2）接入：
-            自动开发 → 自动测试 → 打包交付，全程无人值守，这里不需要你再操作。
+            {t('prd_est_hint', { n: prd?.project?.estMinutes })}
           </Typography>
         </Paper>
         <Button variant="contained" size="large" onClick={onBack}>
-          返回查看需求书
+          {t('prd_back_review')}
         </Button>
       </Box>
     );
@@ -57,15 +57,15 @@ export default function PrdPage({ prdData, onBack, onConfirm, confirmInfo }) {
       <Paper sx={{ p: 3, mb: 2 }}>
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={1} alignItems={{ md: 'center' }} justifyContent="space-between">
           <Box>
-            <Typography variant="h5">📄 需求书：{prd?.project?.name}</Typography>
+            <Typography variant="h5">{t('prd_title', { name: prd?.project?.name })}</Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-              以下内容由 AI 根据刚才的对话自动生成，确认后即锁定，开始开发。
+              {t('prd_title_desc')}
             </Typography>
           </Box>
           <Stack direction="row" spacing={1}>
-            <Chip size="small" color="primary" variant="outlined" label={`复杂度 ${prd?.project?.complexity || '-'}`} />
-            <Chip size="small" color="primary" variant="outlined" label={`预计 ${prd?.project?.estMinutes || '-'} 分钟`} />
-            <Chip size="small" color="secondary" variant="outlined" label={`功能 ${prd?.features?.length || 0} 项`} />
+            <Chip size="small" color="primary" variant="outlined" label={t('prd_c_complexity', { n: prd?.project?.complexity || '-' })} />
+            <Chip size="small" color="primary" variant="outlined" label={t('prd_c_est', { n: prd?.project?.estMinutes || '-' })} />
+            <Chip size="small" color="secondary" variant="outlined" label={t('prd_c_features', { n: prd?.features?.length || 0 })} />
           </Stack>
         </Stack>
       </Paper>
@@ -105,28 +105,28 @@ export default function PrdPage({ prdData, onBack, onConfirm, confirmInfo }) {
 
       {/* 操作 */}
       <Stack direction="row" spacing={2} justifyContent="flex-end" sx={{ mb: 4 }}>
-        <Button variant="text" onClick={onBack} disabled={busy}>← 返回修改</Button>
+        <Button variant="text" onClick={onBack} disabled={busy}>{t('prd_back_edit')}</Button>
         <Button variant="contained" size="large" startIcon={<RocketLaunchRounded />} disabled={busy} onClick={() => setOpen(true)}>
-          确认，开始开发
+          {t('prd_go')}
         </Button>
       </Stack>
 
       {/* 二次确认弹窗（防误触） */}
       <Dialog open={open} onClose={() => setOpen(false)} maxWidth="sm" fullWidth>
-        <DialogTitle sx={{ fontWeight: 700 }}>确认开工？</DialogTitle>
+        <DialogTitle sx={{ fontWeight: 700 }}>{t('prd_d_title')}</DialogTitle>
         <DialogContent dividers>
           <Typography variant="body1" sx={{ mb: 1 }}>
-            确认后，「{prd?.project?.name}」的需求将<b>锁定</b>，开发全程自动进行。
+            {t('prd_d_body', { name: prd?.project?.name })}
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            之后不能直接修改需求；如需改动，可在交付后提出增量升级。
+            {t('prd_d_body2')}
           </Typography>
           <Alert severity="info" icon={false}>
-            预计生成耗时 {prd?.project?.estMinutes || '-'} 分钟，全程无需你操作。
+            {t('prd_d_info', { n: prd?.project?.estMinutes || '-' })}
           </Alert>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={() => setOpen(false)} disabled={busy}>再想想</Button>
+          <Button onClick={() => setOpen(false)} disabled={busy}>{t('prd_think')}</Button>
           <Button
             variant="contained"
             color="success"
@@ -145,7 +145,7 @@ export default function PrdPage({ prdData, onBack, onConfirm, confirmInfo }) {
               }
             }}
           >
-            确认开工
+            {t('prd_d_go')}
           </Button>
         </DialogActions>
       </Dialog>

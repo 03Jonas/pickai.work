@@ -10,10 +10,12 @@ import {
 import UndoRounded from '@mui/icons-material/UndoRounded';
 import RefreshRounded from '@mui/icons-material/RefreshRounded';
 import { api, getStoredUser } from '../api';
+import { useT } from '../i18n';
 
-const SECTION_NAME = { func: '功能需求', user: '用户画像', tech: '技术架构' };
+const SECTION_KEY = { func: 'chat_sec_func', user: 'chat_sec_user', tech: 'chat_sec_tech' };
 
 export default function ChatPage({ wizard, onDone, onBack }) {
+  const t = useT();
   const [sessionId, setSessionId] = useState(null);
   const [messages, setMessages] = useState([]);   // {role, kind, text, question?}
   const [pending, setPending] = useState(null);   // 当前待答问题
@@ -57,7 +59,7 @@ export default function ChatPage({ wizard, onDone, onBack }) {
     const news = [];
     for (const n of res.notices || []) news.push({ role: 'ai', kind: 'notice', text: n });
     if (res.kind === 'done') {
-      news.push({ role: 'ai', kind: 'done', text: '需求我已经理清楚了！去确认一下摘要吧。' });
+      news.push({ role: 'ai', kind: 'done', text: t('chat_done') });
       setMessages((m) => [...m, ...news]);
       setProgress({ total: res.progress.total, done: res.progress.total, section: 'tech' });
       onDone(res.answerJson, sessionId);
@@ -74,7 +76,7 @@ export default function ChatPage({ wizard, onDone, onBack }) {
   const answer = async (value, raw) => {
     const q = pending;
     if (!q || busy) return;
-    const userText = describeAnswer(q, value, raw);
+    const userText = describeAnswer(t, q, value, raw);
     setMessages((m) => [...m, { role: 'user', kind: 'user', text: userText }]);
     setPending(null);
     setBusy(true);
@@ -129,20 +131,20 @@ export default function ChatPage({ wizard, onDone, onBack }) {
       <Paper variant="outlined" sx={{ p: 2, mb: 2, bgcolor: 'background.paper' }}>
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
           <Typography variant="body2" color="text.secondary">
-            当前环节：<b style={{ color: '#FF6633' }}>{SECTION_NAME[progress.section] || '功能需求'}</b>
+            {t('chat_current')}<b style={{ color: '#FF6633' }}>{t(SECTION_KEY[progress.section] || 'chat_sec_func')}</b>
             <span style={{ marginLeft: 12 }}>
-              已问 {Math.min(progress.done, progress.total)} / {progress.total} 题
+              {t('chat_asked', { done: Math.min(progress.done, progress.total), total: progress.total })}
             </span>
           </Typography>
           <Stack direction="row" spacing={1}>
-            <Tooltip title="回退上一步">
+            <Tooltip title={t('chat_tip_undo')}>
               <span>
                 <IconButton size="small" disabled={!canUndo || busy} onClick={goUndo}>
                   <UndoRounded fontSize="small" />
                 </IconButton>
               </span>
             </Tooltip>
-            <Tooltip title="回到向导重新开始">
+            <Tooltip title={t('chat_tip_restart')}>
               <IconButton size="small" onClick={restart}>
                 <RefreshRounded fontSize="small" />
               </IconButton>
@@ -179,18 +181,17 @@ export default function ChatPage({ wizard, onDone, onBack }) {
 }
 
 // ---- 用户答案的展示文本 ----
-function describeAnswer(q, value, raw) {
+function describeAnswer(t, q, value, raw) {
+  const suppl = raw && raw.trim() ? t('chat_suppl', { text: raw.trim() }) : '';
   if (q.value === 'multi') {
     const labels = (q.options || []).filter((o) => (value || []).includes(o.key)).map((o) => o.label);
-    const extra = raw && raw.trim() ? `（补充：${raw.trim()}）` : '';
-    return `${labels.join('、') || '（未选）'}${extra}`;
+    return `${labels.join('、') || t('chat_notchosen')}${suppl}`;
   }
   if (q.value === 'free') {
-    return raw && raw.trim() ? raw.trim() : '（跳过）';
+    return raw && raw.trim() ? raw.trim() : t('chat_skipped');
   }
   const opt = (q.options || []).find((o) => o.key === value);
-  const extra = raw && raw.trim() ? `（补充：${raw.trim()}）` : '';
-  return `${opt ? opt.label : value}${extra}`;
+  return `${opt ? opt.label : value}${suppl}`;
 }
 
 // ---- 单条 AI 消息气泡 ----
@@ -236,6 +237,7 @@ function MessageBubble({ msg, onAnswer, busy }) {
 
 // ---- 当前问题的作答区 ----
 function QuestionBox({ question, onAnswer, busy }) {
+  const t = useT();
   const [typed, setTyped] = useState(false);
   const [selected, setSelected] = useState([]);
   const [extra, setExtra] = useState('');
@@ -305,13 +307,13 @@ function QuestionBox({ question, onAnswer, busy }) {
             <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 1 }}>
               <TextField
                 size="small"
-                placeholder="还有其他想加的？可补充（可选）"
+                placeholder={t('chat_extra_ph')}
                 value={extra}
                 onChange={(e) => setExtra(e.target.value)}
                 fullWidth
               />
               <Button variant="contained" disabled={selected.length === 0 || busy} onClick={() => onAnswer(selected, extra)}>
-                确定
+                {t('chat_ok')}
               </Button>
             </Stack>
           </>
@@ -322,17 +324,17 @@ function QuestionBox({ question, onAnswer, busy }) {
           <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
             <TextField
               size="small"
-              placeholder="直接输入，例如：粉紫"
+              placeholder={t('chat_free_ph')}
               value={freeText}
               onChange={(e) => setFreeText(e.target.value)}
               fullWidth
             />
             <Button variant="contained" disabled={busy || !freeText.trim()} onClick={() => onAnswer(undefined, freeText)}>
-              发送
+              {t('chat_send')}
             </Button>
             {question.optional && (
               <Button variant="text" disabled={busy} onClick={() => onAnswer(undefined, '')}>
-                跳过
+                {t('chat_skip')}
               </Button>
             )}
           </Stack>

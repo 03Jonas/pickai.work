@@ -195,9 +195,11 @@ export default function LoginPage({ brand, onLogin, mode = 'light', onToggleMode
             {loading ? <CircularProgress size={20} color="inherit" /> : (tab === 0 ? t('login_btn') : t('register_btn'))}
           </Button>
         </Box>
-        <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 2, textAlign: 'center' }}>
-          {tab === 0 ? t('login_hint') : t('register_hint')}
-        </Typography>
+        {tab === 1 && (
+          <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 2, textAlign: 'center' }}>
+            {t('register_hint')}
+          </Typography>
+        )}
       </Paper>
     </Box>
   );

@@ -5,13 +5,15 @@ import {
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import { api } from '../api';
+import { useT } from '../i18n';
 
-const STATUS_LABEL = {
-  BUILDING: '开发中', TESTING: '测试中', PACKAGING: '打包中',
-  READY_FOR_REVIEW: '待验收', DELIVERED: '已交付', FAILED: '失败', STOPPED: '已停止',
+const STATUS_KEY = {
+  BUILDING: 'st_building', TESTING: 'st_testing', PACKAGING: 'st_packaging',
+  READY_FOR_REVIEW: 'st_review', DELIVERED: 'st_delivered', FAILED: 'st_failed', STOPPED: 'st_stopped',
 };
 
 export default function MyAppsDrawer({ open, onClose }) {
+  const t = useT();
   const [rows, setRows] = useState(null);
   const [error, setError] = useState('');
 
@@ -32,17 +34,17 @@ export default function MyAppsDrawer({ open, onClose }) {
     <Drawer anchor="right" open={open} onClose={onClose} PaperProps={{ sx: { width: 460 } }}>
       <Box sx={{ p: 2.5 }}>
         <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1 }}>
-          <Typography variant="h6" sx={{ fontWeight: 700 }}>我的应用</Typography>
+          <Typography variant="h6" sx={{ fontWeight: 700 }}>{t('my_apps')}</Typography>
           <IconButton onClick={onClose}><CloseIcon /></IconButton>
         </Stack>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          登录后做的项目都会出现在这里
+          {t('apps_hint')}
         </Typography>
         {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
         {!rows && !error && <Box sx={{ textAlign: 'center', py: 4 }}><CircularProgress size={22} /></Box>}
         {rows && rows.length === 0 && (
           <Typography color="text.secondary" sx={{ py: 4, textAlign: 'center' }}>
-            还没有项目——去做第一个吧
+            {t('apps_empty')}
           </Typography>
         )}
         <List>
@@ -51,7 +53,7 @@ export default function MyAppsDrawer({ open, onClose }) {
               <ListItemText
                 primary={<Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                   <Typography sx={{ fontWeight: 600 }}>{t.projectName}</Typography>
-                  <Chip size="small" label={STATUS_LABEL[t.status] || t.status} variant="outlined" color={t.status === 'FAILED' ? 'error' : 'default'} />
+                  <Chip size="small" label={STATUS_KEY[t.status] ? t(STATUS_KEY[t.status]) : t.status} variant="outlined" color={t.status === 'FAILED' ? 'error' : 'default'} />
                 </Box>}
                 secondary={
                   <Box sx={{ mt: 0.5 }}>
@@ -61,12 +63,12 @@ export default function MyAppsDrawer({ open, onClose }) {
                     {t.error && <Typography variant="caption" color="error">{t.error}</Typography>}
                     <Stack direction="row" spacing={1} sx={{ mt: 0.5 }}>
                       {t.previewUrl && (
-                        <Button size="small" variant="outlined" href={t.previewUrl} target="_blank">在线预览</Button>
+                        <Button size="small" variant="outlined" href={t.previewUrl} target="_blank">{t('apps_preview')}</Button>
                       )}
                       {t.packagePath && (
                         <Button size="small" variant="outlined" href="#"
-                          onClick={(e) => { e.preventDefault(); alert(`交付包位置：\n${t.packagePath}`); }}>
-                          查看交付包
+                          onClick={(e) => { e.preventDefault(); alert(t('apps_pkg_pos', { path: t.packagePath })); }}>
+                          {t('apps_pkg')}
                         </Button>
                       )}
                     </Stack>

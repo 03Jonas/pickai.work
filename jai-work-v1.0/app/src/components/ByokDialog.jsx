@@ -8,13 +8,14 @@ import VisibilityOff from '@mui/icons-material/VisibilityOff';
 import VpnKeyOutlinedIcon from '@mui/icons-material/VpnKeyOutlined';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import { api } from '../api';
+import { useT } from '../i18n';
 
 // 与 server/byok.cjs PROVIDERS 对齐
 const PROVIDERS = [
   { value: 'deepseek', label: 'DeepSeek', model: 'deepseek-chat' },
   { value: 'openai', label: 'OpenAI', model: 'gpt-4o-mini' },
-  { value: 'moonshot', label: 'Moonshot（Kimi）', model: 'moonshot-v1-8k' },
-  { value: 'custom', label: '自定义（OpenAI 兼容）', model: '' },
+  { value: 'moonshot', labelKey: 'byok_moonshot', model: 'moonshot-v1-8k' },
+  { value: 'custom', labelKey: 'byok_custom', model: '' },
 ];
 
 const STATE = {
@@ -31,6 +32,7 @@ const STATE = {
  * 状态机：未绑定(idle) → 验证中(verifying) → 通过(success) / 失败(failed → 改后重试)。
  */
 export default function ByokDialog({ open, mode = 'gate', user, onSaved, onClose, onLogout }) {
+  const t = useT();
   const isGate = mode === 'gate';
   const [provider, setProvider] = useState('deepseek');
   const [model, setModel] = useState('');
@@ -88,13 +90,12 @@ export default function ByokDialog({ open, mode = 'gate', user, onSaved, onClose
     >
       <DialogTitle sx={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: 1 }}>
         <VpnKeyOutlinedIcon color="primary" />
-        {isGate ? '绑定你的 API Key' : 'API Key 管理'}
+        {isGate ? t('byok_gate_t') : t('byok_manage_t')}
       </DialogTitle>
       <DialogContent>
         {isGate && (
           <Alert severity="info" sx={{ mb: 2 }}>
-            新账号需要绑定你自己的模型 API Key 并验证通过后，才能使用对话与自动开发功能。
-            Key 仅用于调用你指定的模型服务，可随时更换。
+            {t('byok_gate_hint')}
           </Alert>
         )}
 
@@ -105,15 +106,18 @@ export default function ByokDialog({ open, mode = 'gate', user, onSaved, onClose
             severity="success"
             sx={{ mb: 2 }}
           >
-            当前已绑定：{user.apiKeyMeta?.provider} · {user.apiKeyMeta?.model}
-            （{user.apiKeyMasked}，{String(user.apiKeyMeta?.verifiedAt || '').slice(0, 10)} 验证通过）。
-            下方重新填写并验证即可更换。
+            {t('byok_bound', {
+              provider: user.apiKeyMeta?.provider,
+              model: user.apiKeyMeta?.model,
+              masked: user.apiKeyMasked,
+              date: String(user.apiKeyMeta?.verifiedAt || '').slice(0, 10),
+            })}
           </Alert>
         )}
 
         {phase === STATE.SUCCESS ? (
           <Alert icon={<CheckCircleIcon fontSize="inherit" />} severity="success" sx={{ mb: 1 }}>
-            API Key 验证通过，绑定成功！
+            {t('byok_ok')}
           </Alert>
         ) : (
           <>
@@ -121,36 +125,36 @@ export default function ByokDialog({ open, mode = 'gate', user, onSaved, onClose
               <Alert severity="error" sx={{ mb: 2 }}>
                 {error}
                 <Typography variant="caption" display="block" sx={{ mt: 0.5 }}>
-                  请修改后重新点击「验证并绑定」，或更换 Key / 模型名再试。
+                  {t('byok_err_hint')}
                 </Typography>
               </Alert>
             )}
             {busy && (
               <Alert severity="warning" sx={{ mb: 2 }} icon={<CircularProgress size={16} />}>
-                正在验证 Key（会真实调用一次模型接口，约 3-10 秒）…
+                {t('byok_verifying')}
               </Alert>
             )}
             <Box component="form" onSubmit={(e) => { e.preventDefault(); if (!busy) submit(); }}>
               <TextField
-                select label="模型服务商" size="small" fullWidth sx={{ mb: 2 }}
+                select label={t('byok_f_provider')} size="small" fullWidth sx={{ mb: 2 }}
                 value={provider} onChange={(e) => pickProvider(e.target.value)} disabled={busy}
               >
-                {PROVIDERS.map((p) => <MenuItem key={p.value} value={p.value}>{p.label}</MenuItem>)}
+                {PROVIDERS.map((p) => <MenuItem key={p.value} value={p.value}>{p.labelKey ? t(p.labelKey) : p.label}</MenuItem>)}
               </TextField>
               <TextField
-                label="模型名" size="small" fullWidth sx={{ mb: 2 }}
-                placeholder="如 deepseek-chat / gpt-4o-mini"
+                label={t('byok_f_model')} size="small" fullWidth sx={{ mb: 2 }}
+                placeholder={t('byok_f_model_ph')}
                 value={model} onChange={(e) => setModel(e.target.value)} disabled={busy} required
               />
               {provider === 'custom' && (
                 <TextField
-                  label="API 地址（OpenAI 兼容，以 /v1 结尾）" size="small" fullWidth sx={{ mb: 2 }}
+                  label={t('byok_f_apibase')} size="small" fullWidth sx={{ mb: 2 }}
                   placeholder="https://your-gateway.com/v1"
                   value={apiBase} onChange={(e) => setApiBase(e.target.value)} disabled={busy} required
                 />
               )}
               <TextField
-                label="API Key" size="small" fullWidth
+                label={t('byok_f_key')} size="small" fullWidth
                 type={showKey ? 'text' : 'password'}
                 placeholder="sk-..."
                 value={apiKey} onChange={(e) => setApiKey(e.target.value)} disabled={busy} required
@@ -165,7 +169,7 @@ export default function ByokDialog({ open, mode = 'gate', user, onSaved, onClose
                 }}
               />
               <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>
-                Key 仅保存在平台数据库用于调用你指定的模型，不会展示给其他人。
+                {t('byok_key_hint')}
               </Typography>
             </Box>
           </>
@@ -174,21 +178,21 @@ export default function ByokDialog({ open, mode = 'gate', user, onSaved, onClose
       <DialogActions sx={{ px: 3, pb: 2 }}>
         {isGate && (
           <Button color="inherit" onClick={onLogout} disabled={busy} sx={{ mr: 'auto' }}>
-            退出登录
+            {t('byok_logout')}
           </Button>
         )}
         {!isGate && (
           <Button onClick={onClose} disabled={busy}>
-            {phase === STATE.SUCCESS ? '关闭' : '取消'}
+            {phase === STATE.SUCCESS ? t('byok_close') : t('byok_cancel')}
           </Button>
         )}
         {phase === STATE.SUCCESS ? (
           <Button variant="contained" onClick={isGate ? onClose : onClose} autoFocus>
-            {isGate ? '开始使用' : '完成'}
+            {isGate ? t('byok_start') : t('byok_done')}
           </Button>
         ) : (
           <Button variant="contained" onClick={submit} disabled={busy}>
-            {busy ? <CircularProgress size={18} color="inherit" /> : (bound ? '重新验证并绑定' : '验证并绑定')}
+            {busy ? <CircularProgress size={18} color="inherit" /> : (bound ? t('byok_reverify') : t('byok_verify'))}
           </Button>
         )}
       </DialogActions>
