@@ -80,7 +80,7 @@ function ImageField({ label, value, onChange }) {
 }
 
 /** 单端品牌配置区块：独立保存（只提交本端的 4 个 key，不影响另一端未保存的修改） */
-function BrandSection({ title, desc, settings, onChange, keys, defaults, onSaved }) {
+function BrandSection({ title, desc, settings, onChange, keys, defaults = {}, onSaved }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -118,11 +118,11 @@ function BrandSection({ title, desc, settings, onChange, keys, defaults, onSaved
       {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>{error}</Alert>}
 
       <TextField label="页面标题（界面中显示的品牌名）" size="small" fullWidth sx={{ mb: 2 }}
-        placeholder={defaults.title}
+        placeholder={defaults.title || ''}
         value={settings[keys.title] || ''}
         onChange={(e) => onChange({ ...settings, [keys.title]: e.target.value })} />
       <TextField label="浏览器标签页标题" size="small" fullWidth sx={{ mb: 2 }}
-        placeholder={defaults.browserTitle}
+        placeholder={defaults.browserTitle || ''}
         value={settings[keys.browserTitle] || ''}
         onChange={(e) => onChange({ ...settings, [keys.browserTitle]: e.target.value })} />
       <ImageField label="系统 Logo" value={settings[keys.logo]}
