@@ -132,7 +132,32 @@ function registerUser({ username, password, inviteCode }) {
   return { ok: true, user: db.findUserByUsername(name) };
 }
 
+/** 密码强度：至少 8 位，且同时包含字母和数字 */
+function checkPasswordStrength(pwd) {
+  const s = String(pwd || '');
+  if (s.length < 8 || !/[a-zA-Z]/.test(s) || !/[0-9]/.test(s)) {
+    return { ok: false, error: '密码需至少 8 位，且同时包含字母和数字' };
+  }
+  return { ok: true };
+}
+
+/** 登录用户自助修改密码：校验原密码 + 新密码强度，成功后返回更新后的用户行 */
+function changePassword(userId, oldPassword, newPassword) {
+  const user = db.findUserById(String(userId));
+  if (!user) return { ok: false, status: 404, error: '用户不存在' };
+  if (!verifyPassword(oldPassword, user.password_hash)) {
+    return { ok: false, status: 400, error: '原密码不正确，请重新输入' };
+  }
+  const strong = checkPasswordStrength(newPassword);
+  if (!strong.ok) return { ok: false, status: 400, error: strong.error };
+  if (verifyPassword(newPassword, user.password_hash)) {
+    return { ok: false, status: 400, error: '新密码不能与原密码相同' };
+  }
+  db.saveUser({ ...user, password_hash: hashPassword(newPassword) });
+  return { ok: true, user: db.findUserById(String(userId)) };
+}
+
 module.exports = {
   hashPassword, verifyPassword, createToken, verifyToken,
-  requireAuth, ensureAdminSeed, registerUser, db,
+  requireAuth, ensureAdminSeed, registerUser, checkPasswordStrength, changePassword, db,
 };

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
   Dialog, DialogTitle, DialogContent, DialogActions, TextField, Button, Alert, Typography,
-  CircularProgress, Tabs, Tab,
+  CircularProgress, Tabs, Tab, Box,
 } from '@mui/material';
 import { api } from '../api';
 
@@ -9,13 +9,14 @@ import { api } from '../api';
  * 登录 / 邀请码注册二合一弹窗。
  * 注册成功即登录；新注册用户 byokRequired=true，App 侧会弹出 API Key 绑定门禁。
  */
-export default function LoginDialog({ open, onClose, onLogin }) {
+export default function LoginDialog({ open, onClose, onLogin, brand }) {
   const [tab, setTab] = useState(0); // 0=登录 1=注册
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [inviteCode, setInviteCode] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const loginBg = brand?.app_login_bg || null; // 登录背景图（品牌管理配置）
 
   const reset = () => { setUsername(''); setPassword(''); setInviteCode(''); setError(''); };
 
@@ -42,7 +43,13 @@ export default function LoginDialog({ open, onClose, onLogin }) {
       <DialogTitle sx={{ fontWeight: 700, pb: 1 }}>
         {tab === 0 ? '登录 JAI-work' : '注册 JAI-work'}
       </DialogTitle>
-      <Tabs value={tab} onChange={(_, v) => { setTab(v); setError(''); }} sx={{ px: 3 }}>
+      {loginBg && (
+        <Box sx={{
+          height: 110, mx: 2, borderRadius: 2,
+          backgroundImage: `url(${loginBg})`, backgroundSize: 'cover', backgroundPosition: 'center',
+        }} />
+      )}
+      <Tabs value={tab} onChange={(_, v) => { setTab(v); setError(''); }} sx={{ px: 3, mt: loginBg ? 1 : 0 }}>
         <Tab label="登录" />
         <Tab label="邀请码注册" />
       </Tabs>

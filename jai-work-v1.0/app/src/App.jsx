@@ -43,9 +43,18 @@ export default function App() {
   const [loginOpen, setLoginOpen] = useState(false);
   const [myAppsOpen, setMyAppsOpen] = useState(false);
   const [userMenu, setUserMenu] = useState(null);
+  const [brand, setBrand] = useState({});   // 品牌配置（公开接口）
   // BYOK 门禁：新注册用户必须绑定并验证 API Key 后才能使用
   const [byokOpen, setByokOpen] = useState(false);
   const [byokMode, setByokMode] = useState('gate'); // gate=强制绑定 manage=主动管理
+
+  // 品牌配置加载 + 浏览器标签页标题生效
+  useEffect(() => {
+    api.brand().then((s) => setBrand(s || {})).catch(() => {});
+  }, []);
+  useEffect(() => {
+    document.title = brand?.app_browser_title || 'JAI-work';
+  }, [brand]);
 
   const needsByok = (u) => !!(u && u.byokRequired && !u.apiKeyVerified);
 
@@ -150,8 +159,12 @@ export default function App() {
       <AppBar position="static" color="transparent" elevation={0} sx={{ borderBottom: '1px solid', borderColor: 'divider', bgcolor: 'background.paper' }}>
         <Toolbar sx={{ px: { xs: 2, md: 4 } }}>
           <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1 }}>
+            {brand?.app_logo && (
+              <Box component="img" src={brand.app_logo} alt="logo"
+                sx={{ width: 26, height: 26, borderRadius: 1, objectFit: 'contain', alignSelf: 'center' }} />
+            )}
             <Typography variant="h6" component="span" sx={{ color: 'primary.main', fontWeight: 800, letterSpacing: '-0.5px' }}>
-              JAI-work
+              {brand?.app_page_title || 'JAI-work'}
             </Typography>
             <Typography variant="body2" component="span" sx={{ color: 'text.secondary' }}>
               说人话，做应用
@@ -242,7 +255,7 @@ export default function App() {
         )}
       </Container>
 
-      <LoginDialog open={loginOpen} onClose={() => setLoginOpen(false)} onLogin={handleAuthed} />
+      <LoginDialog open={loginOpen} onClose={() => setLoginOpen(false)} onLogin={handleAuthed} brand={brand} />
       <ByokDialog
         open={byokOpen}
         mode={byokMode}

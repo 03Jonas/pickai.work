@@ -43,7 +43,8 @@ db.exec(`
     created_at    TEXT NOT NULL,
     byok_required INTEGER NOT NULL DEFAULT 0,
     api_key       TEXT,
-    api_key_meta  TEXT
+    api_key_meta  TEXT,
+    menu_permissions TEXT
   );
   CREATE TABLE IF NOT EXISTS invite_codes (
     code        TEXT PRIMARY KEY,
@@ -76,6 +77,11 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_invite_used ON invite_codes(used_by);
   CREATE INDEX IF NOT EXISTS idx_words_level ON sensitive_words(level, enabled);
+  CREATE TABLE IF NOT EXISTS brand_settings (
+    key        TEXT PRIMARY KEY,
+    value      TEXT,
+    updated_at TEXT NOT NULL
+  );
 `);
 
 // 存量库增量迁移：users 表补 BYOK 三列（幂等；ALTER 对已有行按 DEFAULT 0 填充
@@ -84,6 +90,7 @@ for (const migration of [
   'ALTER TABLE users ADD COLUMN byok_required INTEGER NOT NULL DEFAULT 0',
   'ALTER TABLE users ADD COLUMN api_key TEXT',
   'ALTER TABLE users ADD COLUMN api_key_meta TEXT',
+  'ALTER TABLE users ADD COLUMN menu_permissions TEXT',
 ]) {
   try { db.exec(migration); } catch { /* 列已存在，跳过 */ }
 }
@@ -154,15 +161,16 @@ function firstTaskIdBySession(sessionId) {
 // ---- 用户（users 表）----
 const upsertUser = db.prepare(`
   INSERT INTO users (id, username, password_hash, nickname, role, status, created_at,
-                     byok_required, api_key, api_key_meta)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     byok_required, api_key, api_key_meta, menu_permissions)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT(id) DO UPDATE SET password_hash = excluded.password_hash,
                                 nickname = excluded.nickname,
                                 role = excluded.role,
                                 status = excluded.status,
                                 byok_required = excluded.byok_required,
                                 api_key = excluded.api_key,
-                                api_key_meta = excluded.api_key_meta
+                                api_key_meta = excluded.api_key_meta,
+                                menu_permissions = excluded.menu_permissions
 `);
 const getUserByUsername = db.prepare('SELECT * FROM users WHERE username = ?');
 const getUserById = db.prepare('SELECT * FROM users WHERE id = ?');
@@ -172,9 +180,11 @@ function saveUser(user) {
   if (!user || !user.id) return;
   const meta = user.api_key_meta == null ? null
     : (typeof user.api_key_meta === 'string' ? user.api_key_meta : JSON.stringify(user.api_key_meta));
+  const perms = user.menu_permissions == null ? null
+    : (typeof user.menu_permissions === 'string' ? user.menu_permissions : JSON.stringify(user.menu_permissions));
   upsertUser.run(String(user.id), String(user.username), user.password_hash,
     user.nickname || null, user.role || 'user', user.status || 'active', user.created_at || now(),
-    user.byok_required ? 1 : 0, user.api_key || null, meta);
+    user.byok_required ? 1 : 0, user.api_key || null, meta, perms);
 }
 
 function findUserByUsername(username) {
@@ -198,13 +208,39 @@ function publicUser(row) {
   if (!row) return null;
   let meta = null;
   try { meta = row.api_key_meta ? JSON.parse(row.api_key_meta) : null; } catch { /* 损坏按未存处理 */ }
+  let menuPermissions = null;
+  try { menuPermissions = row.menu_permissions ? JSON.parse(row.menu_permissions) : null; } catch { /* 损坏按全权限 */ }
   return {
     id: row.id, username: row.username, nickname: row.nickname, role: row.role, status: row.status, created_at: row.created_at,
     byokRequired: !!row.byok_required,
     apiKeyMasked: row.api_key ? maskKey(row.api_key) : null,
     apiKeyVerified: !!(row.api_key && meta && meta.verifiedAt),
     apiKeyMeta: meta ? { provider: meta.provider, model: meta.model, verifiedAt: meta.verifiedAt } : null,
+    menuPermissions, // null = 不限制（全部菜单）；数组 = 仅可访问列出的菜单 key
   };
+}
+
+// ---- 品牌设置（brand_settings，key-value 单值表）----
+const upsertBrand = db.prepare(`
+  INSERT INTO brand_settings (key, value, updated_at) VALUES (?, ?, ?)
+  ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+`);
+const allBrand = db.prepare('SELECT key, value FROM brand_settings');
+
+/** 批量保存品牌配置 { key: value } */
+function saveBrandSettings(obj) {
+  if (!obj || typeof obj !== 'object') return;
+  for (const [k, v] of Object.entries(obj)) {
+    if (!k) continue;
+    upsertBrand.run(String(k), v == null ? null : String(v), now());
+  }
+}
+
+/** 读取全部品牌配置 → { key: value } */
+function getBrandSettings() {
+  const out = {};
+  for (const row of allBrand.all()) out[row.key] = row.value;
+  return out;
 }
 
 // ---- 邀请码（invite_codes）----
@@ -310,5 +346,6 @@ module.exports = {
   createInvite, listInvites, consumeInvite, consumeInvitePrecheck, deleteInvite,
   saveModel, findModel, listModels, setDefaultModel, deleteModel, defaultModel, publicModel,
   saveWord, findWordById, findWordByText, listWords, updateWord, deleteWord, wordsByLevel,
+  saveBrandSettings, getBrandSettings,
   db,
 };

@@ -2,11 +2,15 @@ import React, { useState } from 'react';
 import { Box, Paper, Typography, TextField, Button, Alert, CircularProgress } from '@mui/material';
 import { api } from '../api';
 
-export default function LoginPage({ onLogin }) {
+/** 中台登录页：品牌背景图 / 页面标题来自品牌管理配置（brand 可为 null，用默认） */
+export default function LoginPage({ onLogin, brand }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const loginBg = brand?.console_login_bg || null;
+  const pageTitle = brand?.console_page_title || 'JAI-work';
+  const sub = brand?.console_page_title ? '业务管理后台' : '业务中台';
 
   const submit = async (e) => {
     e.preventDefault();
@@ -25,12 +29,19 @@ export default function LoginPage({ onLogin }) {
   return (
     <Box sx={{
       minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center',
-      bgcolor: '#EDF0F7', p: 2,
+      p: 2,
+      ...(loginBg ? {
+        backgroundImage: `url(${loginBg})`,
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
+      } : { bgcolor: '#EDF0F7' }),
     }}>
-      <Paper elevation={0} sx={{ p: 4, width: 380, borderRadius: 3, border: '1px solid #E2E6F0' }}>
-        <Typography variant="h5" sx={{ fontWeight: 700, mb: 0.5 }}>JAI 业务中台</Typography>
+      {/* 背景图上的遮罩，保证登录卡可读 */}
+      {loginBg && <Box sx={{ position: 'absolute', inset: 0, bgcolor: 'rgba(15, 23, 42, 0.45)' }} />}
+      <Paper elevation={0} sx={{ p: 4, width: 380, borderRadius: 3, border: '1px solid #E2E6F0', position: 'relative', zIndex: 1 }}>
+        <Typography variant="h5" sx={{ fontWeight: 700, mb: 0.5 }}>{pageTitle}</Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-          管理入口 · 任务总览 / 用户管理 / 模板库
+          {sub} · 管理入口
         </Typography>
         {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
         <Box component="form" onSubmit={submit}>

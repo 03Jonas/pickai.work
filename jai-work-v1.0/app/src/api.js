@@ -57,6 +57,12 @@ export const api = {
   },
   // 校验当前 token：GET /api/auth/me
   me() { return get('/auth/me'); },
+  // 品牌配置（公开）：页面标题 / 标签页标题 / logo / 登录背景
+  async brand() {
+    const res = await fetch(`${BASE}/brand`);
+    const data = await res.json().catch(() => ({}));
+    return data.settings || {};
+  },
   // 绑定/重绑 API Key：POST /api/byok/verify → 验证通过返回更新后的 user
   async verifyByok(payload) {
     const data = await post('/byok/verify', payload);

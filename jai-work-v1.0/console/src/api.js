@@ -75,4 +75,13 @@ export const api = {
   deleteWord(id) { return req('POST', `/admin/words/${id}/delete`, {}); },
   // ---- 模板库 ----
   listTemplates() { return req('GET', '/admin/templates'); },
+  // ---- 账号管理（中台登录账号）----
+  listAccounts() { return req('GET', '/admin/console-accounts'); },
+  createAccount(payload) { return req('POST', '/admin/console-accounts', payload); },
+  updateAccount(id, payload) { return req('POST', `/admin/console-accounts/${id}`, payload); },
+  changePassword(oldPassword, newPassword) { return req('POST', '/console/change-password', { oldPassword, newPassword }); },
+  // ---- 品牌管理 ----
+  brand() { return req('GET', '/brand'); },
+  saveBrand(settings) { return req('POST', '/admin/brand', { settings }); },
+  async uploadBrandImage(dataUrl) { return req('POST', '/admin/brand/upload', { dataUrl }); },
 };

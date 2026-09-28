@@ -12,7 +12,10 @@ import GppGoodOutlinedIcon from '@mui/icons-material/GppGoodOutlined';
 import LogoutIcon from '@mui/icons-material/Logout';
 import PersonAddAlt1Icon from '@mui/icons-material/PersonAddAlt1';
 import RocketLaunchOutlinedIcon from '@mui/icons-material/RocketLaunchOutlined';
+import ManageAccountsOutlinedIcon from '@mui/icons-material/ManageAccountsOutlined';
+import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined';
 import { api, getStoredUser, clearAuth } from './api';
+import { MENUS, visibleMenus } from './menus';
 import SidePanel from './components/SidePanel';
 import LoginPage from './pages/LoginPage';
 import TasksPage from './pages/TasksPage';
@@ -21,17 +24,22 @@ import StatsPage from './pages/StatsPage';
 import ModelsPage from './pages/ModelsPage';
 import WordsPage from './pages/WordsPage';
 import TemplatesPage from './pages/TemplatesPage';
+import AccountsPage from './pages/AccountsPage';
+import BrandPage from './pages/BrandPage';
 
 const DRAWER_W = 220;
 
-const MENUS = [
-  { key: 'stats', label: '用量统计', icon: <InsightsOutlinedIcon /> },
-  { key: 'tasks', label: '任务总览', icon: <AssignmentOutlinedIcon /> },
-  { key: 'users', label: '用户管理', icon: <PeopleOutlineIcon /> },
-  { key: 'models', label: '模型管理', icon: <SmartToyOutlinedIcon /> },
-  { key: 'words', label: '敏感词库', icon: <GppGoodOutlinedIcon /> },
-  { key: 'templates', label: '模板库', icon: <FolderOpenOutlinedIcon /> },
-];
+// 菜单图标映射（定义与分组见 menus.js，与 server CONSOLE_MENUS 白名单对齐）
+const MENU_ICONS = {
+  stats: <InsightsOutlinedIcon />,
+  tasks: <AssignmentOutlinedIcon />,
+  users: <PeopleOutlineIcon />,
+  models: <SmartToyOutlinedIcon />,
+  words: <GppGoodOutlinedIcon />,
+  templates: <FolderOpenOutlinedIcon />,
+  accounts: <ManageAccountsOutlinedIcon />,
+  brand: <PaletteOutlinedIcon />,
+};
 
 export default function App() {
   const [authed, setAuthed] = useState(!!getStoredUser());
@@ -39,6 +47,17 @@ export default function App() {
   const [page, setPage] = useState('stats');
   const [user, setUser] = useState(getStoredUser());
   const [tasks, setTasks] = useState([]);
+  const [brand, setBrand] = useState(null); // 品牌配置（公开接口，登录页也要用）
+
+  // 品牌配置：登录前后都加载（标题/标签页/登录页背景）
+  useEffect(() => {
+    api.brand().then((d) => setBrand(d.settings || {})).catch(() => {});
+  }, []);
+
+  // 品牌生效：浏览器标签页标题
+  useEffect(() => {
+    document.title = (brand && brand.console_browser_title) || 'JAI 业务中台';
+  }, [brand]);
 
   useEffect(() => {
     if (!getStoredUser()) { setChecking(false); return; }
@@ -57,11 +76,19 @@ export default function App() {
     return () => clearInterval(t);
   }, [authed]);
 
+  const menus = visibleMenus(user?.menuPermissions);
+
+  // 菜单权限守卫：当前页面不在可访问范围内 → 回到第一个有权限的页面
+  useEffect(() => {
+    if (!authed || menus.length === 0) return;
+    if (!menus.some((m) => m.key === page)) setPage(menus[0].key);
+  }, [authed, menus, page]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const handleLogin = (u) => { setUser(u); setAuthed(true); setPage('stats'); };
   const handleLogout = () => { clearAuth(); setUser(null); setAuthed(false); };
 
   if (checking) return null;
-  if (!authed) return <LoginPage onLogin={handleLogin} />;
+  if (!authed) return <LoginPage onLogin={handleLogin} brand={brand} />;
 
   return (
     <Box sx={{ display: 'flex', minHeight: '100vh', bgcolor: 'background.default' }}>
@@ -77,24 +104,31 @@ export default function App() {
           borderRight: 'none',
         },
       }}>
-        {/* 品牌 */}
+        {/* 品牌（标题/logo 来自品牌管理配置，未配置用默认） */}
         <Toolbar sx={{ px: 2, py: 1, display: 'flex', alignItems: 'center', gap: 1.2 }}>
-          <Box sx={{
-            width: 32, height: 32, borderRadius: 2,
-            background: 'linear-gradient(135deg, #F97316 0%, #EA580C 100%)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            fontWeight: 800, color: '#FFFFFF', fontSize: 16,
-          }}>J</Box>
+          {brand?.console_logo ? (
+            <Box component="img" src={brand.console_logo} alt="logo"
+              sx={{ width: 32, height: 32, borderRadius: 2, objectFit: 'contain' }} />
+          ) : (
+            <Box sx={{
+              width: 32, height: 32, borderRadius: 2,
+              background: 'linear-gradient(135deg, #F97316 0%, #EA580C 100%)',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              fontWeight: 800, color: '#FFFFFF', fontSize: 16,
+            }}>J</Box>
+          )}
           <Box>
-            <Typography sx={{ fontWeight: 800, fontSize: 16, color: 'sidebar.text', lineHeight: 1.1 }}>JAI-work</Typography>
+            <Typography sx={{ fontWeight: 800, fontSize: 16, color: 'sidebar.text', lineHeight: 1.1 }}>
+              {brand?.console_page_title || 'JAI-work'}
+            </Typography>
             <Typography sx={{ fontSize: 11, color: 'sidebar.textMuted', lineHeight: 1.2 }}>业务中台</Typography>
           </Box>
         </Toolbar>
         <Divider sx={{ borderColor: 'sidebar.border' }} />
 
-        {/* 菜单 */}
+        {/* 菜单（按账号权限过滤） */}
         <List sx={{ pt: 1.5, px: 1 }}>
-          {MENUS.map((m) => {
+          {menus.map((m) => {
             const active = page === m.key;
             return (
               <ListItemButton key={m.key} onClick={() => setPage(m.key)}
@@ -105,7 +139,7 @@ export default function App() {
                   '&:hover': { bgcolor: active ? 'sidebar.bgActive' : 'sidebar.bgHover', color: 'sidebar.text' },
                   '& .MuiListItemIcon-root': { color: 'inherit', minWidth: 36 },
                 }}>
-                <ListItemIcon>{m.icon}</ListItemIcon>
+                <ListItemIcon>{MENU_ICONS[m.key]}</ListItemIcon>
                 <ListItemText primary={m.label}
                   primaryTypographyProps={{ fontSize: 14, fontWeight: active ? 700 : 500 }} />
               </ListItemButton>
@@ -139,7 +173,7 @@ export default function App() {
         {/* 顶栏（页面标题；账号入口统一收进右侧边栏头像，避免双头像重复） */}
         <Box sx={{ mb: 3 }}>
           <Typography variant="h5" sx={{ fontWeight: 800, color: 'text.primary' }}>
-            {MENUS.find((m) => m.key === page)?.label || 'JAI 业务中台'}
+            {menus.find((m) => m.key === page)?.label || 'JAI 业务中台'}
           </Typography>
           <Typography variant="body2" color="text.secondary">
             平台运营管理 · 共管 {tasks.length} 个任务
@@ -152,6 +186,8 @@ export default function App() {
         {page === 'models' && <ModelsPage />}
         {page === 'words' && <WordsPage />}
         {page === 'templates' && <TemplatesPage />}
+        {page === 'accounts' && <AccountsPage user={user} />}
+        {page === 'brand' && <BrandPage onSaved={(s) => setBrand(s)} />}
       </Box>
 
       {/* 右侧辅助面板（账号菜单整合在头像处） */}

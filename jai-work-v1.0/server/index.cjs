@@ -16,6 +16,8 @@
  */
 
 const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
 
 const c2 = require('../engines/c2-prd');
 const qb = require('./question-bank.cjs');
@@ -169,6 +171,32 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, { ok: true, words: db.listWords() });
     }
 
+    // ---- 账号管理（中台登录账号，menu=accounts）----
+    // GET /api/admin/console-accounts 中台账号列表
+    if (p === '/admin/console-accounts' && req.method === 'GET') {
+      const a = admin.requireMenu(req, 'accounts');
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      return sendJson(res, { ok: true, accounts: admin.listConsoleAccounts(), menus: admin.CONSOLE_MENUS });
+    }
+
+    // ---- 品牌管理（menu=brand；读取公开，保存/上传需权限）----
+    // GET /api/brand 品牌配置（公开：两端前端未登录也要读登录页背景/标题）
+    if (p === '/brand' && req.method === 'GET') {
+      return sendJson(res, admin.getBrand());
+    }
+    // GET /api/uploads/:file 品牌图片等上传文件（公开静态）
+    const uploadGet = /^\/uploads\/([a-z0-9_.-]+)$/i.exec(p);
+    if (uploadGet && req.method === 'GET') {
+      const fp = admin.readUpload(uploadGet[1]);
+      if (!fp) return sendJson(res, { error: '文件不存在' }, 404);
+      const ext = path.extname(fp).toLowerCase();
+      const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml' };
+      res.setHeader('Content-Type', MIME[ext] || 'application/octet-stream');
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.end(fs.readFileSync(fp));
+      return;
+    }
+
     // GET /api/my/tasks（登录用户自己的任务：session.meta.username 匹配）
     if (p === '/my/tasks' && req.method === 'GET') {
       const a = auth.requireAuth(req);
@@ -238,6 +266,48 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, { ok: true, user: db.publicUser(updated) });
     }
 
+    // POST /api/console/change-password（登录账号自助修改密码：校验原密码 + 强度）
+    if (p === '/console/change-password') {
+      const a = auth.requireAuth(req);
+      if (!a.ok) return sendJson(res, { error: a.error }, 401);
+      const r = auth.changePassword(a.user.id, String(body.oldPassword || ''), String(body.newPassword || ''));
+      if (!r.ok) return sendJson(res, { error: r.error }, r.status || 400);
+      return sendJson(res, { ok: true });
+    }
+
+    // ---- 账号管理（menu=accounts）----
+    // POST /api/admin/console-accounts 新增中台账号 {username, password, nickname?, permissions?}
+    if (p === '/admin/console-accounts') {
+      const a = admin.requireMenu(req, 'accounts');
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const r = admin.createConsoleAccount(body);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // POST /api/admin/console-accounts/:id 编辑中台账号 {nickname?, permissions?}
+    const acctUpd = /^\/admin\/console-accounts\/([^/]+)$/.exec(p);
+    if (acctUpd) {
+      const a = admin.requireMenu(req, 'accounts');
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const r = admin.updateConsoleAccount(acctUpd[1], body);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+
+    // ---- 品牌管理（menu=brand）----
+    // POST /api/admin/brand 保存品牌配置 {settings: {key: value}}
+    if (p === '/admin/brand') {
+      const a = admin.requireMenu(req, 'brand');
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const r = admin.saveBrand(body);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // POST /api/admin/brand/upload 上传品牌图片 {dataUrl}
+    if (p === '/admin/brand/upload') {
+      const a = admin.requireMenu(req, 'brand');
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const r = admin.uploadBrandImage(body.dataUrl);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+
     // POST /api/admin/users 代开账号（仅 admin）
     if (p === '/admin/users') {
       const a = admin.requireAdmin(req);
@@ -268,6 +338,7 @@ const server = http.createServer(async (req, res) => {
       if (!a.ok) return sendJson(res, { error: a.error }, a.status);
       const target = db.findUserById(userToggle[1]);
       if (!target) return sendJson(res, { error: '用户不存在' }, 404);
+      if (target.id === a.user.id) return sendJson(res, { error: '不能停用当前登录的账号自己' }, 400);
       if (target.username === 'admin' && a.user.username === 'admin') {
         return sendJson(res, { error: '不能停用主管理员账号' }, 400);
       }

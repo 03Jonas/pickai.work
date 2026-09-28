@@ -17,6 +17,16 @@ const auth = require('./auth.cjs');
 const build = require('./build-orchestrator.cjs');
 
 const SCAFFOLDS_ROOT = path.join(__dirname, '../scaffolds');
+const UPLOADS_DIR = path.join(__dirname, 'data/uploads');
+
+/** 中台菜单白名单（与 console 前端 MENUS 对齐） */
+const CONSOLE_MENUS = ['stats', 'tasks', 'users', 'accounts', 'models', 'words', 'templates', 'brand'];
+
+/** 品牌配置 key 白名单 */
+const BRAND_KEYS = [
+  'console_page_title', 'console_browser_title', 'console_logo', 'console_login_bg',
+  'app_page_title', 'app_browser_title', 'app_logo', 'app_login_bg',
+];
 
 /** admin 权限守卫：从 req 解析用户并校验 role=admin */
 function requireAdmin(req) {
@@ -24,6 +34,18 @@ function requireAdmin(req) {
   if (!a.ok) return { ok: false, status: 401, error: a.error };
   if (a.user.role !== 'admin') return { ok: false, status: 403, error: '需要管理员权限' };
   return { ok: true, user: a.user };
+}
+
+/** 菜单级权限守卫：admin 且（未配置权限 = 全部；或配置了且包含 menuKey） */
+function requireMenu(req, menuKey) {
+  const a = requireAdmin(req);
+  if (!a.ok) return a;
+  let perms = null;
+  try { perms = a.user.menu_permissions ? JSON.parse(a.user.menu_permissions) : null; } catch { perms = null; }
+  if (perms && Array.isArray(perms) && !perms.includes(menuKey)) {
+    return { ok: false, status: 403, error: `当前账号没有「${menuKey}」菜单的访问权限` };
+  }
+  return a;
 }
 
 /** 任务总览：tasks 表 join sessions 表 → 用户名 + 项目名 */
@@ -113,4 +135,108 @@ function listTemplates() {
   return dirs;
 }
 
-module.exports = { requireAdmin, listTasks, taskDetail, retryTask, listTemplates };
+// ---- 账号管理（中台登录账号，role=admin）----
+
+/** 中台账号列表 */
+function listConsoleAccounts() {
+  return db.listUsers().filter((u) => u.role === 'admin').map(db.publicUser);
+}
+
+/** 规范化菜单权限：仅保留白名单 key；空数组视为 null（全部权限） */
+function normalizePermissions(input) {
+  if (input == null) return null;
+  if (!Array.isArray(input)) return null;
+  const clean = [...new Set(input.map((s) => String(s).trim()).filter((s) => CONSOLE_MENUS.includes(s)))];
+  if (clean.length === 0 || clean.length === CONSOLE_MENUS.length) return null;
+  return JSON.stringify(clean);
+}
+
+/** 新增中台账号 {username, password, nickname?, permissions?} */
+function createConsoleAccount(body) {
+  const username = String(body.username || '').trim();
+  const password = String(body.password || '');
+  const nickname = String(body.nickname || username).trim();
+  if (!username || !/^[\w\u4e00-\u9fa5-]{2,24}$/.test(username)) {
+    return { ok: false, status: 400, error: '用户名必填（2-24 位中文/字母/数字/下划线/连字符）' };
+  }
+  const strong = auth.checkPasswordStrength(password);
+  if (!strong.ok) return { ok: false, status: 400, error: strong.error };
+  if (db.findUserByUsername(username)) return { ok: false, status: 409, error: '用户名已存在' };
+  db.saveUser({
+    id: `u_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+    username,
+    password_hash: auth.hashPassword(password),
+    nickname,
+    role: 'admin',
+    status: 'active',
+    created_at: new Date().toISOString(),
+    menu_permissions: normalizePermissions(body.permissions),
+  });
+  return { ok: true, user: db.publicUser(db.findUserByUsername(username)) };
+}
+
+/** 编辑中台账号 {nickname?, permissions?}（不改用户名/密码；密码走重置或自助修改） */
+function updateConsoleAccount(id, body) {
+  const target = db.findUserById(String(id));
+  if (!target || target.role !== 'admin') return { ok: false, status: 404, error: '中台账号不存在' };
+  const patch = { ...target };
+  if (body.nickname !== undefined) {
+    const nickname = String(body.nickname).trim();
+    if (!nickname) return { ok: false, status: 400, error: '昵称不能为空' };
+    patch.nickname = nickname;
+  }
+  if (body.permissions !== undefined) {
+    patch.menu_permissions = normalizePermissions(body.permissions);
+  }
+  db.saveUser(patch);
+  return { ok: true, user: db.publicUser(db.findUserById(String(id))) };
+}
+
+// ---- 品牌管理 ----
+
+/** 读取全部品牌配置（公开） */
+function getBrand() {
+  return { ok: true, settings: db.getBrandSettings(), keys: BRAND_KEYS };
+}
+
+/** 保存品牌配置 {settings: {key: value}}，仅白名单 key 落库 */
+function saveBrand(body) {
+  const settings = body && typeof body.settings === 'object' ? body.settings : null;
+  if (!settings) return { ok: false, status: 400, error: '缺少 settings 对象' };
+  const clean = {};
+  for (const [k, v] of Object.entries(settings)) {
+    if (!BRAND_KEYS.includes(k)) continue; // 未知 key 忽略
+    clean[k] = v == null ? null : String(v);
+  }
+  db.saveBrandSettings(clean);
+  return { ok: true, settings: db.getBrandSettings() };
+}
+
+/** 品牌图片上传：data URL（base64）→ server/data/uploads/，返回可公开访问的 URL */
+function uploadBrandImage(dataUrl) {
+  const m = /^data:image\/(png|jpeg|gif|webp|svg\+xml);base64,([A-Za-z0-9+/=\s]+)$/.exec(String(dataUrl || ''));
+  if (!m) return { ok: false, status: 400, error: '仅支持 png / jpg / gif / webp / svg 图片的 base64 上传' };
+  const ext = m[1] === 'svg+xml' ? 'svg' : (m[1] === 'jpeg' ? 'jpg' : m[1]);
+  const buf = Buffer.from(m[2].replace(/\s+/g, ''), 'base64');
+  if (buf.length === 0) return { ok: false, status: 400, error: '图片内容为空' };
+  if (buf.length > 2 * 1024 * 1024) return { ok: false, status: 400, error: '图片不能超过 2MB，请压缩后再上传' };
+  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+  const file = `brand-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}.${ext}`;
+  fs.writeFileSync(path.join(UPLOADS_DIR, file), buf);
+  return { ok: true, url: `/api/uploads/${file}` };
+}
+
+/** 读取上传图片（公开；文件名白名单防穿越） */
+function readUpload(file) {
+  if (!/^[a-z0-9_-]+\.(png|jpg|gif|webp|svg)$/i.test(String(file || ''))) return null;
+  const fp = path.join(UPLOADS_DIR, file);
+  if (!fs.existsSync(fp)) return null;
+  return fp;
+}
+
+module.exports = {
+  requireAdmin, requireMenu, CONSOLE_MENUS, BRAND_KEYS,
+  listTasks, taskDetail, retryTask, listTemplates,
+  listConsoleAccounts, createConsoleAccount, updateConsoleAccount,
+  getBrand, saveBrand, uploadBrandImage, readUpload,
+};
