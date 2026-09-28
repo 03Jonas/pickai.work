@@ -1,12 +1,26 @@
 @echo off
-chcp 65001 >nul
-title JAI-work 本地启动
+title JAI-work Local
 cd /d "%~dp0"
+
+where node >nul 2>nul
+if errorlevel 1 (
+  echo [ERROR] node not found. Install Node.js or fix PATH first.
+  pause
+  exit /b 1
+)
+
 echo ============================================================
-echo   JAI-work 一键启动（双击即可）
-echo   启动中... 约 5 秒后自动打开浏览器
-echo   关闭本窗口 = 停止所有服务
+echo   JAI-work starting...   (close this window = stop all)
+echo     App:     http://localhost:5175
+echo     Console: http://localhost:5180   (admin / <weak-default-pwd>)
+echo     API:     http://localhost:3101/health
 echo ============================================================
-start "" http://localhost:5175
+
+rem wait 4s for vite, then open browser automatically
+start "" cmd /c "timeout /t 4 /nobreak >nul && start http://localhost:5175"
+
 node start-jai-work.cjs
+
+echo.
+echo [All services stopped]
 pause
