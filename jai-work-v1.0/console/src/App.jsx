@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import {
   Box, Drawer, List, ListItemButton, ListItemIcon, ListItemText,
-  CssBaseline, Typography, Toolbar, Divider,
+  CssBaseline, Typography, Toolbar, Divider, Menu,
 } from '@mui/material';
 import AssignmentOutlinedIcon from '@mui/icons-material/AssignmentOutlined';
 import PeopleOutlineIcon from '@mui/icons-material/PeopleOutline';
@@ -17,8 +17,11 @@ import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined';
 import ConfirmationNumberOutlinedIcon from '@mui/icons-material/ConfirmationNumberOutlined';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
+import LanguageOutlinedIcon from '@mui/icons-material/LanguageOutlined';
+import CheckIcon from '@mui/icons-material/Check';
 import { api, getStoredUser, clearAuth } from './api';
 import { buildMenus, visibleMenus } from './menus';
+import { LANGS, useT, getLang, setLang } from './i18n';
 import SidePanel from './components/SidePanel';
 import LoginPage from './pages/LoginPage';
 import TasksPage from './pages/TasksPage';
@@ -54,7 +57,13 @@ const MENU_ICONS = {
   brand: <PaletteOutlinedIcon />,
 };
 
+// 用户端入口地址（部署不写死）：构建时可用 VITE_APP_URL 覆盖；
+// 默认按「同主机 5180↔5175 相邻端口」推导，适配本地与同机端口部署
+const APP_URL = import.meta.env.VITE_APP_URL
+  || `${window.location.origin.replace(/:5180$/, ':5175')}/`;
+
 export default function App({ mode = 'light', onToggleMode }) {
+  const t = useT();
   const [authed, setAuthed] = useState(!!getStoredUser());
   const [checking, setChecking] = useState(true);
   const [page, setPage] = useState('stats');
@@ -62,6 +71,7 @@ export default function App({ mode = 'light', onToggleMode }) {
   const [tasks, setTasks] = useState([]);
   const [brand, setBrand] = useState(null); // 品牌配置（公开接口，登录页也要用）
   const [menuSettings, setMenuSettings] = useState(null); // 菜单配置（显示名/顺序）
+  const [langAnchor, setLangAnchor] = useState(null); // 语言切换菜单
 
   // 品牌配置：登录前后都加载（标题/标签页/登录页背景）；菜单配置：侧栏名称与顺序
   useEffect(() => {
@@ -129,7 +139,7 @@ export default function App({ mode = 'light', onToggleMode }) {
             <Typography sx={{ fontWeight: 800, fontSize: 16, color: 'sidebar.text', lineHeight: 1.1 }}>
               {brand?.console_page_title || 'JAI·work 业务中台'}
             </Typography>
-            <Typography sx={{ fontSize: 11, color: 'sidebar.textMuted', lineHeight: 1.2 }}>业务中台</Typography>
+            <Typography sx={{ fontSize: 11, color: 'sidebar.textMuted', lineHeight: 1.2 }}>{t('sidebar_sub')}</Typography>
           </Box>
         </Toolbar>
         <Divider sx={{ borderColor: 'sidebar.border' }} />
@@ -148,7 +158,7 @@ export default function App({ mode = 'light', onToggleMode }) {
                   '& .MuiListItemIcon-root': { color: 'inherit', minWidth: 36 },
                 }}>
                 <ListItemIcon>{MENU_ICONS[m.key]}</ListItemIcon>
-                <ListItemText primary={m.label}
+                <ListItemText primary={m.customLabel ? m.label : (t(`menu_${m.key}`) !== `menu_${m.key}` ? t(`menu_${m.key}`) : m.label)}
                   primaryTypographyProps={{ fontSize: 14, fontWeight: active ? 700 : 500 }} />
               </ListItemButton>
             );
@@ -166,17 +176,36 @@ export default function App({ mode = 'light', onToggleMode }) {
               {mode === 'light' ? <DarkModeOutlinedIcon /> : <LightModeOutlinedIcon />}
             </ListItemIcon>
             <ListItemText
-              primary={mode === 'light' ? '深夜模式' : '正常模式'}
+              primary={mode === 'light' ? t('theme_dark_label') : t('theme_light_label')}
               primaryTypographyProps={{ fontSize: 13 }}
             />
           </ListItemButton>
+          <ListItemButton onClick={(e) => setLangAnchor(e.currentTarget)} sx={{
+            borderRadius: 2, px: 1.5, color: 'sidebar.textMuted',
+            '&:hover': { bgcolor: 'sidebar.bgHover', color: 'sidebar.text' },
+            '& .MuiListItemIcon-root': { color: 'inherit', minWidth: 36 },
+          }}>
+            <ListItemIcon><LanguageOutlinedIcon /></ListItemIcon>
+            <ListItemText primary={LANGS.find((l) => l.code === getLang())?.label || '中文'}
+              primaryTypographyProps={{ fontSize: 13 }} />
+          </ListItemButton>
+          <Menu anchorEl={langAnchor} open={!!langAnchor} onClose={() => setLangAnchor(null)}
+            anchorOrigin={{ vertical: 'top', horizontal: 'right' }}
+            transformOrigin={{ vertical: 'bottom', horizontal: 'left' }}>
+            {LANGS.map((l) => (
+              <ListItemButton key={l.code} onClick={() => { setLang(l.code); setLangAnchor(null); }}>
+                <ListItemIcon>{getLang() === l.code ? <CheckIcon fontSize="small" /> : <Box sx={{ width: 20 }} />}</ListItemIcon>
+                <ListItemText primary={l.label} />
+              </ListItemButton>
+            ))}
+          </Menu>
           <ListItemButton sx={{
             borderRadius: 2, px: 1.5, color: 'sidebar.textMuted',
             '&:hover': { bgcolor: 'sidebar.bgHover', color: 'sidebar.text' },
             '& .MuiListItemIcon-root': { color: 'inherit', minWidth: 36 },
-          }} onClick={() => window.open('http://localhost:5175/', '_blank')}>
+          }} onClick={() => window.open(APP_URL, '_blank')}>
             <ListItemIcon><RocketLaunchOutlinedIcon /></ListItemIcon>
-            <ListItemText primary="用户端" primaryTypographyProps={{ fontSize: 13 }} />
+            <ListItemText primary={t('console_entry')} primaryTypographyProps={{ fontSize: 13 }} />
           </ListItemButton>
           <ListItemButton onClick={handleLogout} sx={{
             borderRadius: 2, px: 1.5, color: 'sidebar.textMuted',
@@ -184,7 +213,7 @@ export default function App({ mode = 'light', onToggleMode }) {
             '& .MuiListItemIcon-root': { color: 'inherit', minWidth: 36 },
           }}>
             <ListItemIcon><LogoutIcon /></ListItemIcon>
-            <ListItemText primary="退出登录" primaryTypographyProps={{ fontSize: 13 }} />
+            <ListItemText primary={t('logout')} primaryTypographyProps={{ fontSize: 13 }} />
           </ListItemButton>
         </Box>
       </Drawer>
@@ -200,7 +229,7 @@ export default function App({ mode = 'light', onToggleMode }) {
             {menus.find((m) => m.key === page)?.label || 'JAI 业务中台'}
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ maxWidth: 760 }}>
-            {PAGE_SUBTITLES[page] || `平台运营管理 · 共管 ${tasks.length} 个任务`}
+            {PAGE_SUBTITLES[page] || t('default_sub', { n: tasks.length })}
           </Typography>
         </Box>
 

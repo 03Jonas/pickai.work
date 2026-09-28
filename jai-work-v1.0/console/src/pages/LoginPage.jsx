@@ -1,11 +1,41 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Box, Paper, Typography, TextField, Button, Alert, CircularProgress, IconButton, Tooltip, Stack } from '@mui/material';
+import {
+  Box, Paper, Typography, TextField, Button, Alert, CircularProgress, IconButton,
+  Tooltip, Stack, Menu, ListItemButton, ListItemIcon, ListItemText,
+} from '@mui/material';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
+import LanguageOutlinedIcon from '@mui/icons-material/LanguageOutlined';
+import CheckIcon from '@mui/icons-material/Check';
 import { api } from '../api';
+import { LANGS, useT, getLang, setLang } from '../i18n';
+
+/** 语言切换按钮（右上角，主题切换旁） */
+function LangSwitch() {
+  const t = useT();
+  const [anchor, setAnchor] = useState(null);
+  return (
+    <>
+      <Tooltip title={t('lang_title')}>
+        <IconButton onClick={(e) => setAnchor(e.currentTarget)} sx={{ position: 'absolute', top: 16, right: 56, zIndex: 2 }}>
+          <LanguageOutlinedIcon />
+        </IconButton>
+      </Tooltip>
+      <Menu anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)}>
+        {LANGS.map((l) => (
+          <ListItemButton key={l.code} onClick={() => { setLang(l.code); setAnchor(null); }}>
+            <ListItemIcon>{getLang() === l.code ? <CheckIcon fontSize="small" /> : <Box sx={{ width: 20 }} />}</ListItemIcon>
+            <ListItemText primary={l.label} />
+          </ListItemButton>
+        ))}
+      </Menu>
+    </>
+  );
+}
 
 /** 中台登录页：品牌背景图 / 页面标题来自品牌管理配置（brand 可为 null，用默认） */
 export default function LoginPage({ onLogin, brand, mode = 'light', onToggleMode }) {
+  const t = useT();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -48,8 +78,8 @@ export default function LoginPage({ onLogin, brand, mode = 'light', onToggleMode
         backgroundPosition: 'center',
       } : { bgcolor: 'background.default' }),
     }}>
-      {/* 主题切换（登录页也可一键切换，选择全局持久化） */}
-      <Tooltip title={mode === 'light' ? '切换到深夜模式' : '切换到正常模式'}>
+      {/* 主题/语言切换（登录页也可一键切换，选择全局持久化） */}
+      <Tooltip title={mode === 'light' ? t('theme_to_dark') : t('theme_to_light')}>
         <IconButton
           onClick={onToggleMode}
           sx={{ position: 'absolute', top: 16, right: 16, zIndex: 2 }}
@@ -57,6 +87,7 @@ export default function LoginPage({ onLogin, brand, mode = 'light', onToggleMode
           {mode === 'light' ? <DarkModeOutlinedIcon /> : <LightModeOutlinedIcon />}
         </IconButton>
       </Tooltip>
+      <LangSwitch />
       {/* 背景图上的遮罩，保证登录卡可读 */}
       {loginBg && <Box sx={{ position: 'absolute', inset: 0, bgcolor: 'rgba(15, 23, 42, 0.3)' }} />}
       <Paper elevation={0} sx={{ p: 4, width: 380, borderRadius: 3, border: '1px solid', borderColor: 'divider', position: 'relative', zIndex: 1 }}>
@@ -69,23 +100,23 @@ export default function LoginPage({ onLogin, brand, mode = 'light', onToggleMode
         {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
         <Box component="form" onSubmit={submit}>
           <TextField
-            label="用户名" fullWidth size="small" sx={{ mb: 2 }}
+            label={t('username')} fullWidth size="small" sx={{ mb: 2 }}
             value={username} onChange={(e) => setUsername(e.target.value)}
             autoFocus required
           />
           <TextField
-            label="密码" type="password" fullWidth size="small" sx={{ mb: 2 }}
+            label={t('password')} type="password" fullWidth size="small" sx={{ mb: 2 }}
             value={password} onChange={(e) => setPassword(e.target.value)}
             required
           />
           <Stack direction="row" spacing={1.5} alignItems="center" sx={{ mb: 3 }}>
             <TextField
-              label="图形验证码" fullWidth size="small" required
-              placeholder="不区分大小写"
+              label={t('captcha')} fullWidth size="small" required
+              placeholder={t('captcha_ph')}
               value={captchaInput} onChange={(e) => setCaptchaInput(e.target.value)}
               inputProps={{ maxLength: 4, autoCapitalize: 'characters' }}
             />
-            <Tooltip title="看不清？点击刷新">
+            <Tooltip title={t('captcha_refresh')}>
               <Box onClick={loadCaptcha} sx={{
                 flexShrink: 0, width: 128, height: 44, borderRadius: 2, cursor: 'pointer',
                 overflow: 'hidden', bgcolor: '#EEF1F5',
@@ -94,13 +125,14 @@ export default function LoginPage({ onLogin, brand, mode = 'light', onToggleMode
                 {captcha?.svg && (
                   <Box component="img"
                     src={`data:image/svg+xml;utf8,${encodeURIComponent(captcha.svg)}`}
-                    alt="图形验证码" sx={{ width: '100%', height: '100%', display: 'block' }} />
+                    alt={t('captcha')} sx={{ width: '100%', height: '100%', display: 'block' }} />
                 )}
               </Box>
             </Tooltip>
           </Stack>
-          <Button type="submit" variant="contained" fullWidth disabled={loading} sx={{ py: 1 }}>
-            {loading ? <CircularProgress size={20} color="inherit" /> : '登录'}
+          <Button type="submit" variant="contained" fullWidth disabled={loading}
+            sx={{ py: 1, color: '#fff', '&.Mui-disabled': { color: 'rgba(255,255,255,0.7)' } }}>
+            {loading ? <CircularProgress size={20} color="inherit" /> : t('login_btn')}
           </Button>
         </Box>
       </Paper>

@@ -14,8 +14,11 @@ import LogoutIcon from '@mui/icons-material/Logout';
 import VpnKeyOutlinedIcon from '@mui/icons-material/VpnKeyOutlined';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
+import LanguageOutlinedIcon from '@mui/icons-material/LanguageOutlined';
+import CheckIcon from '@mui/icons-material/Check';
 import Tooltip from '@mui/material/Tooltip';
 import { api, getStoredUser, clearAuth } from './api';
+import { LANGS, useT, getLang, setLang } from './i18n';
 import ByokDialog from './components/ByokDialog';
 import MyAppsDrawer from './components/MyAppsDrawer';
 import LoginPage from './pages/LoginPage';
@@ -26,11 +29,11 @@ import PrdPage from './pages/PrdPage';
 import BuildPage from './pages/BuildPage';
 
 const STEPS = [
-  { label: '告诉我你想做什么', phase: 'wizard' },
-  { label: '和 AI 理清需求', phase: 'chat' },
-  { label: '确认需求摘要', phase: 'summary' },
-  { label: '查看需求书并确认', phase: 'prd' },
-  { label: '自动开发交付', phase: 'build' },
+  { labelKey: 'step1', phase: 'wizard' },
+  { labelKey: 'step2', phase: 'chat' },
+  { labelKey: 'step3', phase: 'summary' },
+  { labelKey: 'step4', phase: 'prd' },
+  { labelKey: 'step5', phase: 'build' },
 ];
 
 /** 自定义步骤圆点：当前=主色渐变+光晕；已完成=主色+对勾；未到=浅灰圆 */
@@ -78,6 +81,7 @@ function WizardStepIcon({ active, completed, icon }) {
 
 /** 向导进度条：胶囊卡 + 自定义圆点 + 分段着色连接线 */
 function WizardStepper({ activeStep }) {
+  const t = useT();
   const theme = useTheme();
   const dark = theme.palette.mode === 'dark';
   const doneColor = theme.palette.primary.main;
@@ -104,7 +108,7 @@ function WizardStepper({ activeStep }) {
         },
       }}>
         {STEPS.map((s) => (
-          <Step key={s.label}>
+          <Step key={s.labelKey}>
             <StepLabel StepIconComponent={WizardStepIcon} sx={{
               '& .MuiStepLabel-label': {
                 mt: 1, fontSize: 13, fontWeight: 500,
@@ -116,7 +120,7 @@ function WizardStepper({ activeStep }) {
               '& .MuiStepLabel-label.Mui-completed': {
                 fontWeight: 600, color: dark ? '#C7CBD1' : '#4B5563',
               },
-            }}>{s.label}</StepLabel>
+            }}>{t(s.labelKey)}</StepLabel>
           </Step>
         ))}
       </Stepper>
@@ -124,7 +128,33 @@ function WizardStepper({ activeStep }) {
   );
 }
 
+/** 语言切换（顶栏：地球图标 + 下拉，当前语言打勾） */
+function LangMenu() {
+  const t = useT();
+  const [anchor, setAnchor] = useState(null);
+  return (
+    <>
+      <Tooltip title={t('lang_title')}>
+        <IconButton size="small" sx={{ mr: 0.5 }} onClick={(e) => setAnchor(e.currentTarget)}>
+          <LanguageOutlinedIcon fontSize="small" />
+        </IconButton>
+      </Tooltip>
+      <Menu anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)}>
+        {LANGS.map((l) => (
+          <MenuItem key={l.code} onClick={() => { setLang(l.code); setAnchor(null); }}>
+            <ListItemIcon>
+              {getLang() === l.code ? <CheckIcon fontSize="small" /> : <Box sx={{ width: 18 }} />}
+            </ListItemIcon>
+            {l.label}
+          </MenuItem>
+        ))}
+      </Menu>
+    </>
+  );
+}
+
 export default function App({ mode = 'light', onToggleMode }) {
+  const t = useT();
   const [phase, setPhase] = useState('wizard');
   const [wizard, setWizard] = useState(null);       // 向导数据
   const [sessionId, setSessionId] = useState(null); // 对话会话
@@ -273,12 +303,13 @@ export default function App({ mode = 'light', onToggleMode }) {
             </Typography>
           </Box>
           <Box sx={{ flex: 1 }} />
-          <Tooltip title={mode === 'light' ? '切换到深夜模式' : '切换到正常模式'}>
+          <Tooltip title={mode === 'light' ? t('theme_to_dark') : t('theme_to_light')}>
             <IconButton size="small" sx={{ mr: 0.5 }} onClick={onToggleMode}>
               {mode === 'light' ? <DarkModeOutlinedIcon fontSize="small" /> : <LightModeOutlinedIcon fontSize="small" />}
             </IconButton>
           </Tooltip>
-          <IconButton size="small" sx={{ mr: 1 }} title="我的应用" onClick={() => setMyAppsOpen(true)}>
+          <LangMenu />
+          <IconButton size="small" sx={{ mr: 1 }} title={t('my_apps')} onClick={() => setMyAppsOpen(true)}>
             <FolderOpenOutlinedIcon fontSize="small" color="primary" />
           </IconButton>
           <IconButton onClick={(e) => setUserMenu(e.currentTarget)}>
@@ -293,15 +324,15 @@ export default function App({ mode = 'light', onToggleMode }) {
             {user.byokRequired && (
               <MenuItem onClick={() => { setUserMenu(null); setByokMode('manage'); setByokOpen(true); }}>
                 <ListItemIcon><VpnKeyOutlinedIcon fontSize="small" /></ListItemIcon>
-                {user.apiKeyVerified ? `API Key：${user.apiKeyMasked || '已绑定'}` : '绑定 API Key'}
+                {user.apiKeyVerified ? `API Key：${user.apiKeyMasked || t('api_key_bound')}` : t('bind_api_key')}
               </MenuItem>
             )}
             <MenuItem onClick={handleLogout}>
-              <LogoutIcon fontSize="small" sx={{ mr: 1 }} />退出登录
+              <LogoutIcon fontSize="small" sx={{ mr: 1 }} />{t('logout')}
             </MenuItem>
           </Menu>
           {wizard && (
-            <Chip size="small" label={`${wizard.projectName || '新项目'} · ${wizard.typeName}`} color="primary" variant="outlined" sx={{ ml: 1 }} />
+            <Chip size="small" label={`${wizard.projectName || t('new_project')} · ${wizard.typeName}`} color="primary" variant="outlined" sx={{ ml: 1 }} />
           )}
         </Toolbar>
       </AppBar>

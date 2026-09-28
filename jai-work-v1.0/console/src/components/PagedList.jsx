@@ -6,8 +6,10 @@
  */
 import React from 'react';
 import { Paper, TableContainer, TablePagination, Box, CircularProgress } from '@mui/material';
+import { useT } from '../i18n';
 
 export default function PagedList({ page, rowsPerPage, count, onPageChange, onRowsPerPageChange, loading, children }) {
+  const t = useT();
   return (
     <Paper variant="outlined" sx={{
       position: 'relative', overflow: 'hidden',
@@ -24,8 +26,8 @@ export default function PagedList({ page, rowsPerPage, count, onPageChange, onRo
         onPageChange={(e, p) => onPageChange(p)}
         onRowsPerPageChange={(e) => onRowsPerPageChange(parseInt(e.target.value, 10))}
         rowsPerPageOptions={[10, 20, 50]}
-        labelRowsPerPage="每页"
-        labelDisplayedRows={({ from, to, count: c }) => `第 ${from}-${to} 条，共 ${c} 条`}
+        labelRowsPerPage={t('per_page')}
+        labelDisplayedRows={({ from, to, count: c }) => t('pager_info', { from, to, n: c })}
         sx={{
           borderTop: '1px solid', borderColor: 'divider', flexShrink: 0,
           bgcolor: (t) => (t.palette.mode === 'dark' ? '#26231E' : '#FBFAF7'),

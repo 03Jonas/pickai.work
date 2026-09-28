@@ -24,9 +24,9 @@ export function buildMenus(settings) {
   return MENUS
     .map((m, i) => {
       const conf = s[m.key];
-      const label = (conf?.label || '').trim() || m.label;
+      const custom = (conf?.label || '').trim();
       const hasSort = conf && Number.isFinite(Number(conf.sort)) && Number(conf.sort) > 0;
-      return { ...m, label, _sort: hasSort ? Number(conf.sort) : 100 + i };
+      return { ...m, label: custom || m.label, customLabel: !!custom, _sort: hasSort ? Number(conf.sort) : 100 + i };
     })
     .sort((a, b) => a._sort - b._sort)
     .map(({ _sort, ...m }) => m);
