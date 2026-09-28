@@ -119,6 +119,14 @@ async function main() {
   assert.strictEqual(db.findUserByEmail(MAIL(1)).username, U(1), 'findUserByEmail 命中');
   ok('回归：密码哈希与 findUserByEmail 正常');
 
+  // 登录支持邮箱：username 先查、邮箱兜底的查找组合
+  const byName = db.findUserByUsername(U(1)) || db.findUserByEmail(U(1));
+  const byMail = db.findUserByUsername(MAIL(1)) || db.findUserByEmail(MAIL(1));
+  assert.strictEqual(byName.username, U(1), '用户名登录命中');
+  assert.strictEqual(byMail.username, U(1), '邮箱登录命中');
+  assert.strictEqual(db.findUserByUsername('no-such-x') || db.findUserByEmail('no-such-x'), null, '两者皆未命中返回空');
+  ok('回归：登录查找 用户名/邮箱 双通道');
+
   // ---- 5. SMTP 协议（本地 net mock server）----
   const smtpLog = [];
   const mock = await new Promise((resolve) => {

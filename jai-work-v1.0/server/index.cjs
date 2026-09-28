@@ -243,13 +243,13 @@ const server = http.createServer(async (req, res) => {
     if (req.method !== 'POST') return sendJson(res, { error: `不支持的请求方法 ${req.method}` }, 405);
     const body = await readBody(req);
 
-    // POST /api/auth/login（用户名密码 → token）
+    // POST /api/auth/login（用户名或邮箱 + 密码 → token）
     if (p === '/auth/login') {
-      const username = String(body.username || '').trim();
+      const loginId = String(body.username || '').trim();
       const password = String(body.password || '');
-      const user = db.findUserByUsername(username);
+      const user = db.findUserByUsername(loginId) || db.findUserByEmail(loginId);
       if (!user || !auth.verifyPassword(password, user.password_hash)) {
-        return sendJson(res, { error: '用户名或密码不正确' }, 401);
+        return sendJson(res, { error: '用户名/邮箱或密码不正确' }, 401);
       }
       if (user.status !== 'active') return sendJson(res, { error: '账号已停用，请联系管理员' }, 403);
       // 记录最后登录时间（基于更新后的用户签发 token）

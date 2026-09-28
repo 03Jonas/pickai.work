@@ -105,7 +105,8 @@ export default function LoginPage({ brand, onLogin, mode = 'light', onToggleMode
         {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
         {tab === 1 && codeHint && <Alert severity={codeHint.severity} sx={{ mb: 2 }}>{codeHint.text}</Alert>}
         <Box component="form" onSubmit={submit}>
-          <TextField label="用户名" size="small" fullWidth sx={{ mb: 2 }}
+          <TextField label={tab === 0 ? '用户名或邮箱' : '用户名'} size="small" fullWidth sx={{ mb: 2 }}
+            placeholder={tab === 0 ? '注册时的用户名或邮箱均可' : undefined}
             value={username} onChange={(e) => setUsername(e.target.value)} autoFocus required />
           {tab === 1 && (
             <>
