@@ -19,10 +19,12 @@ function StatCard({ icon, label, value, sub, color = 'primary' }) {
   return (
     <Card variant="outlined">
       <CardContent sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-        <Box sx={{
+        <Box sx={(t) => ({
           width: 46, height: 46, borderRadius: 2, display: 'flex', alignItems: 'center',
-          justifyContent: 'center', bgcolor: '#F1F3FA', color: `${color}.main`,
-        }}>
+          justifyContent: 'center',
+          bgcolor: t.palette.mode === 'dark' ? '#2A261F' : '#F1F3FA',
+          color: `${color}.main`,
+        })}>
           {icon}
         </Box>
         <Box>
@@ -84,13 +86,14 @@ export default function StatsPage() {
             <Box sx={{ display: 'flex', alignItems: 'flex-end', gap: 0.5, height: 120 }}>
               {s.daily.map((d) => (
                 <Box key={d.day} sx={{ flex: 1, textAlign: 'center' }}>
-                  <Typography variant="caption" sx={{ fontSize: 10, color: d.count ? 'text.primary' : '#BBB' }}>
+                  <Typography variant="caption" sx={{ fontSize: 10, color: d.count ? 'text.primary' : 'text.disabled' }}>
                     {d.count || ''}
                   </Typography>
-                  <Box sx={{
-                    height: Math.max(3, (d.count / maxDay) * 72), bgcolor: d.count ? '#4F6BED' : '#EEF0F6',
+                  <Box sx={(t) => ({
+                    height: Math.max(3, (d.count / maxDay) * 72),
+                    bgcolor: d.count ? 'primary.main' : (t.palette.mode === 'dark' ? '#33302A' : '#EEF0F6'),
                     borderRadius: '4px 4px 0 0', mt: 0.5,
-                  }} />
+                  })} />
                   <Typography variant="caption" sx={{ fontSize: 9, color: 'text.secondary' }}>
                     {d.day.slice(5)}
                   </Typography>

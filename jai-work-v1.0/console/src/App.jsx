@@ -15,6 +15,8 @@ import RocketLaunchOutlinedIcon from '@mui/icons-material/RocketLaunchOutlined';
 import ManageAccountsOutlinedIcon from '@mui/icons-material/ManageAccountsOutlined';
 import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined';
 import ConfirmationNumberOutlinedIcon from '@mui/icons-material/ConfirmationNumberOutlined';
+import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
+import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import { api, getStoredUser, clearAuth } from './api';
 import { buildMenus, visibleMenus } from './menus';
 import SidePanel from './components/SidePanel';
@@ -52,7 +54,7 @@ const MENU_ICONS = {
   brand: <PaletteOutlinedIcon />,
 };
 
-export default function App() {
+export default function App({ mode = 'light', onToggleMode }) {
   const [authed, setAuthed] = useState(!!getStoredUser());
   const [checking, setChecking] = useState(true);
   const [page, setPage] = useState('stats');
@@ -103,7 +105,7 @@ export default function App() {
   const handleLogout = () => { clearAuth(); setUser(null); setAuthed(false); };
 
   if (checking) return null;
-  if (!authed) return <LoginPage onLogin={handleLogin} brand={brand} />;
+  if (!authed) return <LoginPage onLogin={handleLogin} brand={brand} mode={mode} onToggleMode={onToggleMode} />;
 
   return (
     <Box sx={{ display: 'flex', height: '100vh', overflow: 'hidden', bgcolor: 'background.default' }}>
@@ -164,6 +166,19 @@ export default function App() {
 
         {/* 底部快捷入口 */}
         <Box sx={{ mt: 'auto', p: 2, borderTop: '1px solid', borderColor: 'sidebar.border' }}>
+          <ListItemButton onClick={onToggleMode} sx={{
+            borderRadius: 2, px: 1.5, color: 'sidebar.textMuted',
+            '&:hover': { bgcolor: 'sidebar.bgHover', color: 'sidebar.text' },
+            '& .MuiListItemIcon-root': { color: 'inherit', minWidth: 36 },
+          }}>
+            <ListItemIcon>
+              {mode === 'light' ? <DarkModeOutlinedIcon /> : <LightModeOutlinedIcon />}
+            </ListItemIcon>
+            <ListItemText
+              primary={mode === 'light' ? '深夜模式' : '正常模式'}
+              primaryTypographyProps={{ fontSize: 13 }}
+            />
+          </ListItemButton>
           <ListItemButton sx={{
             borderRadius: 2, px: 1.5, color: 'sidebar.textMuted',
             '&:hover': { bgcolor: 'sidebar.bgHover', color: 'sidebar.text' },

@@ -120,7 +120,12 @@ export default function TasksPage() {
 
       {/* B5 监控横幅：运行中任务 + 失败告警 */}
       {monitor && (monitor.runningTasks.length > 0 || monitor.failedRecent.length > 0) && (
-        <Paper variant="outlined" sx={{ mb: 2, p: 1.5, flexShrink: 0, bgcolor: monitor.failedRecent.length > 0 ? '#FEE2E2' : '#F5F9FF' }}>
+        <Paper variant="outlined" sx={(t) => ({
+          mb: 2, p: 1.5, flexShrink: 0,
+          bgcolor: monitor.failedRecent.length > 0
+            ? (t.palette.mode === 'dark' ? 'rgba(220,38,38,0.14)' : '#FEE2E2')
+            : (t.palette.mode === 'dark' ? 'rgba(37,99,235,0.12)' : '#F5F9FF'),
+        })}>
           <Stack direction="row" spacing={2} alignItems="center" sx={{ flexWrap: 'wrap', gap: 1 }}>
             {monitor.runningTasks.length > 0 && (
               <Chip icon={<SyncOutlinedIcon />} color="primary" variant="outlined"
@@ -132,14 +137,15 @@ export default function TasksPage() {
                 label={`${monitor.failedRecent.length} 个任务最近失败`}
                 onClick={() => setFailedOpen(true)}
                 clickable
-                sx={{
-                  bgcolor: '#FFFFFF',
-                  border: '1px solid #FECACA',
+                sx={(t) => ({
+                  bgcolor: 'background.paper',
+                  border: '1px solid',
+                  borderColor: t.palette.mode === 'dark' ? 'rgba(248,113,113,0.45)' : '#FECACA',
                   boxShadow: '0 1px 2px rgba(220, 38, 38, 0.08)',
-                  '&:hover': { bgcolor: '#FFF7F7' },
-                  '& .MuiChip-icon': { color: '#DC2626' },
-                  '& .MuiChip-label': { color: '#DC2626', fontWeight: 600 },
-                }}
+                  '&:hover': { bgcolor: t.palette.mode === 'dark' ? 'rgba(248,113,113,0.12)' : '#FFF7F7' },
+                  '& .MuiChip-icon': { color: 'error.main' },
+                  '& .MuiChip-label': { color: 'error.main', fontWeight: 600 },
+                })}
               />
             )}
             <Box sx={{ flex: 1 }} />
@@ -230,7 +236,10 @@ export default function TasksPage() {
               <DetailRow k="交付包" v={detailData.packagePath ? <span style={{ wordBreak: 'break-all', fontSize: 12 }}>{detailData.packagePath}</span> : '（未生成）'} mono />
               {detailData.error && <DetailRow k="失败原因" v={detailData.error} />}
               <Typography variant="subtitle2" sx={{ pt: 1 }}>最近日志</Typography>
-              <Box sx={{ bgcolor: '#F6F7FA', borderRadius: 1, p: 1.5, maxHeight: 180, overflow: 'auto', fontSize: 12, fontFamily: 'monospace' }}>
+              <Box sx={(t) => ({
+                bgcolor: t.palette.mode === 'dark' ? '#26231E' : '#F6F7FA',
+                borderRadius: 1, p: 1.5, maxHeight: 180, overflow: 'auto', fontSize: 12, fontFamily: 'monospace',
+              })}>
                 {(detailData.logs || []).map((l, i) => <Box key={i}>{l}</Box>)}
               </Box>
               <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
@@ -246,7 +255,10 @@ export default function TasksPage() {
         <Box sx={{ p: 2.5 }}>
           <Typography variant="h6" sx={{ fontWeight: 700, mb: 2 }}>失败任务告警</Typography>
           {monitor?.failedRecent.map((f) => (
-            <Paper key={f.taskId} variant="outlined" sx={{ p: 1.5, mb: 1.5, bgcolor: '#FEE2E2' }}>
+            <Paper key={f.taskId} variant="outlined" sx={(t) => ({
+              p: 1.5, mb: 1.5,
+              bgcolor: t.palette.mode === 'dark' ? 'rgba(220,38,38,0.14)' : '#FEE2E2',
+            })}>
               <Stack direction="row" alignItems="center" justifyContent="space-between">
                 <Typography sx={{ fontWeight: 600, fontSize: 14 }}>{f.projectName}</Typography>
                 <Button size="small" color="primary" onClick={() => { setFailedOpen(false); retry(f.taskId); }}>
@@ -256,7 +268,7 @@ export default function TasksPage() {
               <Typography variant="caption" color="text.secondary">
                 {f.nickname || '未登录'}{f.finishedAt ? ` · ${new Date(f.finishedAt).toLocaleString('zh-CN')}` : ''}
               </Typography>
-              <Box sx={{ mt: 0.5, fontSize: 12, color: 'error.main', bgcolor: '#FFF', borderRadius: 1, p: 1, fontFamily: 'monospace', wordBreak: 'break-all' }}>
+              <Box sx={{ mt: 0.5, fontSize: 12, color: 'error.main', bgcolor: 'background.paper', borderRadius: 1, p: 1, fontFamily: 'monospace', wordBreak: 'break-all' }}>
                 {f.error}
               </Box>
             </Paper>

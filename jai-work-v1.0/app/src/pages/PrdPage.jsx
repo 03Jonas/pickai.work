@@ -89,7 +89,12 @@ export default function PrdPage({ prdData, onBack, onConfirm, confirmInfo }) {
               </Typography>
             )}
             {b.type === 'quote' && (
-              <Box sx={{ bgcolor: 'warning.light', borderRadius: 2, px: 2, py: 1.2, color: '#7A4F01' }}>
+              <Box sx={(t) => ({
+                borderRadius: 2, px: 2, py: 1.2,
+                ...(t.palette.mode === 'dark'
+                  ? { bgcolor: 'rgba(251,191,36,0.12)', color: '#FCD34D' }
+                  : { bgcolor: 'warning.light', color: '#7A4F01' }),
+              })}>
                 <Typography variant="body2">{b.text}</Typography>
               </Box>
             )}

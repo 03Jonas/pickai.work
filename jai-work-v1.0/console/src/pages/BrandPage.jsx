@@ -47,11 +47,13 @@ function ImageField({ label, value, onChange }) {
     <Box sx={{ mb: 2 }}>
       <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>{label}</Typography>
       <Stack direction="row" spacing={1.5} alignItems="center">
-        <Box sx={{
-          width: 120, height: 64, borderRadius: 1.5, bgcolor: '#F4F1EA',
-          border: '1px dashed #D8D2C4', display: 'flex', alignItems: 'center', justifyContent: 'center',
+        <Box sx={(t) => ({
+          width: 120, height: 64, borderRadius: 1.5,
+          bgcolor: t.palette.mode === 'dark' ? '#26231E' : '#F4F1EA',
+          border: '1px dashed', borderColor: t.palette.mode === 'dark' ? '#4A443A' : '#D8D2C4',
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
           overflow: 'hidden', flexShrink: 0,
-        }}>
+        })}>
           {value
             ? <Box component="img" src={value} alt={label} sx={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
             : <Typography variant="caption" color="text.secondary">未设置</Typography>}

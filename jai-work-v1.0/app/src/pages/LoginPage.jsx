@@ -5,10 +5,13 @@
 import React, { useState } from 'react';
 import {
   Box, Paper, Typography, TextField, Button, Alert, CircularProgress, Tabs, Tab,
+  IconButton, Tooltip,
 } from '@mui/material';
+import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
+import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import { api } from '../api';
 
-export default function LoginPage({ brand, onLogin }) {
+export default function LoginPage({ brand, onLogin, mode = 'light', onToggleMode }) {
   const [tab, setTab] = useState(0); // 0=登录 1=注册
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -36,11 +39,18 @@ export default function LoginPage({ brand, onLogin }) {
 
   return (
     <Box sx={{
+      position: 'relative',
       minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', p: 2,
       ...(loginBg ? {
         backgroundImage: `url(${loginBg})`, backgroundSize: 'cover', backgroundPosition: 'center',
       } : { bgcolor: 'background.default' }),
     }}>
+      {/* 主题切换（登录页也可一键切换，选择全局持久化） */}
+      <Tooltip title={mode === 'light' ? '切换到深夜模式' : '切换到正常模式'}>
+        <IconButton onClick={onToggleMode} sx={{ position: 'absolute', top: 16, right: 16, zIndex: 2 }}>
+          {mode === 'light' ? <DarkModeOutlinedIcon /> : <LightModeOutlinedIcon />}
+        </IconButton>
+      </Tooltip>
       {loginBg && <Box sx={{ position: 'absolute', inset: 0, bgcolor: 'rgba(15, 23, 42, 0.45)' }} />}
       <Paper elevation={0} sx={{ p: 4, width: 400, borderRadius: 3, position: 'relative', zIndex: 1 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5 }}>

@@ -222,10 +222,10 @@ export default function BuildPage({ taskId, onRestart }) {
             <iframe
               src={task.previewUrl}
               title="预览"
-              style={{ width: '100%', height: 260, border: '1px solid #E5E7EB', borderRadius: 8, background: '#fff' }}
+              style={{ width: '100%', height: 260, border: '1px solid rgba(128,128,128,0.35)', borderRadius: 8, background: '#fff' }}
             />
           ) : (
-            <Box sx={{ height: 260, display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px dashed #D1D5DB', borderRadius: 2 }}>
+            <Box sx={{ height: 260, display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px dashed', borderColor: 'divider', borderRadius: 2 }}>
               <Typography color="text.secondary" variant="body2">沙箱启动后显示预览…</Typography>
             </Box>
           )}

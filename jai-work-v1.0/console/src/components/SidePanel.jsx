@@ -56,8 +56,8 @@ export default function SidePanel({ user, onNavigate, tasks, onLogout }) {
     <Box sx={{
       width: 280,
       flexShrink: 0,
-      bgcolor: '#FFFFFF',
-      borderLeft: '1px solid #F0E8DA',
+      bgcolor: 'background.paper',
+      borderLeft: '1px solid', borderColor: 'divider',
       height: '100vh',
       overflowY: 'auto',
       position: 'sticky',
@@ -114,13 +114,17 @@ export default function SidePanel({ user, onNavigate, tasks, onLogout }) {
           {QUICK_LINKS.map((q) => (
             <Box key={q.label}
               onClick={() => onNavigate(q.key)}
-              sx={{
+              sx={(t) => ({
                 p: 1.2, borderRadius: 2, cursor: 'pointer',
-                bgcolor: '#FAF7F1', border: '1px solid #F0E8DA',
+                bgcolor: t.palette.mode === 'dark' ? '#26231E' : '#FAF7F1',
+                border: '1px solid', borderColor: 'divider',
                 display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                '&:hover': { bgcolor: '#F4ECD9', borderColor: '#F97316' },
+                '&:hover': {
+                  bgcolor: t.palette.mode === 'dark' ? '#3A362E' : '#F4ECD9',
+                  borderColor: '#F97316',
+                },
                 transition: 'all 0.15s',
-              }}>
+              })}>
               <Stack direction="row" spacing={1} alignItems="center">
                 <Box sx={{ width: 4, height: 16, borderRadius: 1, bgcolor: q.color }} />
                 <Typography variant="body2" sx={{ fontSize: 13 }}>{q.label}</Typography>

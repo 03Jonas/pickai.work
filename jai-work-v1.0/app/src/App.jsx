@@ -10,6 +10,9 @@ import {
 import FolderOpenOutlinedIcon from '@mui/icons-material/FolderOpenOutlined';
 import LogoutIcon from '@mui/icons-material/Logout';
 import VpnKeyOutlinedIcon from '@mui/icons-material/VpnKeyOutlined';
+import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
+import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
+import Tooltip from '@mui/material/Tooltip';
 import { api, getStoredUser, clearAuth } from './api';
 import ByokDialog from './components/ByokDialog';
 import MyAppsDrawer from './components/MyAppsDrawer';
@@ -28,7 +31,7 @@ const STEPS = [
   { label: '自动开发交付', phase: 'build' },
 ];
 
-export default function App() {
+export default function App({ mode = 'light', onToggleMode }) {
   const [phase, setPhase] = useState('wizard');
   const [wizard, setWizard] = useState(null);       // 向导数据
   const [sessionId, setSessionId] = useState(null); // 对话会话
@@ -100,7 +103,7 @@ export default function App() {
 
   // 强制登录：未登录只显示登录/注册页，不暴露任何主流程
   if (!user) {
-    return <LoginPage brand={brand} onLogin={handleAuthed} />;
+    return <LoginPage brand={brand} onLogin={handleAuthed} mode={mode} onToggleMode={onToggleMode} />;
   }
 
   const stepIndex = STEPS.findIndex((s) => s.phase === phase);
@@ -179,6 +182,11 @@ export default function App() {
             </Typography>
           </Box>
           <Box sx={{ flex: 1 }} />
+          <Tooltip title={mode === 'light' ? '切换到深夜模式' : '切换到正常模式'}>
+            <IconButton size="small" sx={{ mr: 0.5 }} onClick={onToggleMode}>
+              {mode === 'light' ? <DarkModeOutlinedIcon fontSize="small" /> : <LightModeOutlinedIcon fontSize="small" />}
+            </IconButton>
+          </Tooltip>
           <IconButton size="small" sx={{ mr: 1 }} title="我的应用" onClick={() => setMyAppsOpen(true)}>
             <FolderOpenOutlinedIcon fontSize="small" color="primary" />
           </IconButton>

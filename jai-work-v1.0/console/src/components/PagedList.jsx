@@ -26,13 +26,16 @@ export default function PagedList({ page, rowsPerPage, count, onPageChange, onRo
         rowsPerPageOptions={[10, 20, 50]}
         labelRowsPerPage="每页"
         labelDisplayedRows={({ from, to, count: c }) => `第 ${from}-${to} 条，共 ${c} 条`}
-        sx={{ borderTop: '1px solid #F0E8DA', flexShrink: 0, bgcolor: '#FBFAF7' }}
+        sx={{
+          borderTop: '1px solid', borderColor: 'divider', flexShrink: 0,
+          bgcolor: (t) => (t.palette.mode === 'dark' ? '#26231E' : '#FBFAF7'),
+        }}
       />
       {loading && (
         <Box sx={{
           position: 'absolute', inset: 0, zIndex: 2,
           display: 'flex', alignItems: 'center', justifyContent: 'center',
-          bgcolor: 'rgba(255,255,255,0.72)',
+          bgcolor: (t) => (t.palette.mode === 'dark' ? 'rgba(0,0,0,0.5)' : 'rgba(255,255,255,0.72)'),
         }}>
           <CircularProgress size={26} />
         </Box>

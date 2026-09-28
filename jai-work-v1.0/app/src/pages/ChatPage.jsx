@@ -212,7 +212,13 @@ function MessageBubble({ msg, onAnswer, busy }) {
   if (msg.kind === 'done') {
     return (
       <Box sx={{ display: 'flex', justifyContent: 'flex-start' }}>
-        <Paper sx={{ maxWidth: '85%', px: 2, py: 1.5, bgcolor: 'success.light', color: '#14532D', borderRadius: '14px 14px 14px 4px' }}>
+        <Paper sx={(t) => ({
+          maxWidth: '85%', px: 2, py: 1.5,
+          ...(t.palette.mode === 'dark'
+            ? { bgcolor: 'rgba(74,222,128,0.12)', color: '#86EFAC' }
+            : { bgcolor: 'success.light', color: '#14532D' }),
+          borderRadius: '14px 14px 14px 4px',
+        })}>
           <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap' }}>✅ {msg.text}</Typography>
         </Paper>
       </Box>
