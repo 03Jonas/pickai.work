@@ -13,7 +13,7 @@ export default function PagedList({ page, rowsPerPage, count, onPageChange, onRo
       position: 'relative', overflow: 'hidden',
       display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0,
     }}>
-      <TableContainer sx={{ flex: 1, overflow: 'auto' }}>
+      <TableContainer sx={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
         {children}
       </TableContainer>
       <TablePagination

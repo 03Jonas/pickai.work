@@ -122,7 +122,7 @@ export default function TasksPage() {
 
       {/* B5 监控横幅：运行中任务 + 失败告警 */}
       {monitor && (monitor.runningTasks.length > 0 || monitor.failedRecent.length > 0) && (
-        <Paper variant="outlined" sx={{ mb: 2, p: 1.5, bgcolor: monitor.failedRecent.length > 0 ? '#FEF6F6' : '#F5F9FF' }}>
+        <Paper variant="outlined" sx={{ mb: 2, p: 1.5, flexShrink: 0, bgcolor: monitor.failedRecent.length > 0 ? '#FEF6F6' : '#F5F9FF' }}>
           <Stack direction="row" spacing={2} alignItems="center" sx={{ flexWrap: 'wrap', gap: 1 }}>
             {monitor.runningTasks.length > 0 && (
               <Chip icon={<SyncOutlinedIcon />} color="primary" variant="outlined"
