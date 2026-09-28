@@ -27,7 +27,7 @@ export default function LoginPage({ brand, onLogin, mode = 'light', onToggleMode
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const loginBg = brand?.app_login_bg || null;
-  const title = brand?.app_page_title || 'JAI-work';
+  const title = brand?.app_page_title || 'JAI · work';
 
   // 验证码倒计时
   useEffect(() => {

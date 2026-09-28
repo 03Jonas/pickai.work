@@ -71,7 +71,7 @@ export default function App({ mode = 'light', onToggleMode }) {
 
   // 品牌生效：浏览器标签页标题
   useEffect(() => {
-    document.title = (brand && brand.console_browser_title) || 'JAI 业务中台';
+    document.title = (brand && brand.console_browser_title) || 'JAI work 中台管理平台';
   }, [brand]);
 
   useEffect(() => {
@@ -136,7 +136,7 @@ export default function App({ mode = 'light', onToggleMode }) {
           )}
           <Box>
             <Typography sx={{ fontWeight: 800, fontSize: 16, color: 'sidebar.text', lineHeight: 1.1 }}>
-              {brand?.console_page_title || 'JAI-work'}
+              {brand?.console_page_title || 'JAI work 中台管理平台'}
             </Typography>
             <Typography sx={{ fontSize: 11, color: 'sidebar.textMuted', lineHeight: 1.2 }}>业务中台</Typography>
           </Box>

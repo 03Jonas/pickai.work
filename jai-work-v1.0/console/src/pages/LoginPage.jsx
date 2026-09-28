@@ -11,8 +11,8 @@ export default function LoginPage({ onLogin, brand, mode = 'light', onToggleMode
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const loginBg = brand?.console_login_bg || null;
-  const pageTitle = brand?.console_page_title || 'JAI-work';
-  const sub = brand?.console_page_title ? '业务管理后台' : '业务中台';
+  const pageTitle = brand?.console_page_title || 'JAI work 中台管理平台';
+  const sub = '业务管理后台';
 
   const submit = async (e) => {
     e.preventDefault();

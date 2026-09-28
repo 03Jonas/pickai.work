@@ -55,7 +55,7 @@ export default function App({ mode = 'light', onToggleMode }) {
     api.brand().then((s) => setBrand(s || {})).catch(() => {});
   }, []);
   useEffect(() => {
-    document.title = brand?.app_browser_title || 'JAI-work';
+    document.title = brand?.app_browser_title || 'JAI · work';
   }, [brand]);
 
   const needsByok = (u) => !!(u && u.byokRequired && !u.apiKeyVerified);
@@ -175,7 +175,7 @@ export default function App({ mode = 'light', onToggleMode }) {
                 sx={{ width: 26, height: 26, borderRadius: 1, objectFit: 'contain', alignSelf: 'center' }} />
             )}
             <Typography variant="h6" component="span" sx={{ color: 'primary.main', fontWeight: 800, letterSpacing: '-0.5px' }}>
-              {brand?.app_page_title || 'JAI-work'}
+              {brand?.app_page_title || 'JAI · work'}
             </Typography>
             <Typography variant="body2" component="span" sx={{ color: 'text.secondary' }}>
               说人话，做应用

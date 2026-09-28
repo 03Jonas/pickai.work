@@ -80,7 +80,7 @@ function ImageField({ label, value, onChange }) {
 }
 
 /** 单端品牌配置区块：独立保存（只提交本端的 4 个 key，不影响另一端未保存的修改） */
-function BrandSection({ title, desc, settings, onChange, keys, onSaved }) {
+function BrandSection({ title, desc, settings, onChange, keys, defaults, onSaved }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -118,9 +118,11 @@ function BrandSection({ title, desc, settings, onChange, keys, onSaved }) {
       {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>{error}</Alert>}
 
       <TextField label="页面标题（界面中显示的品牌名）" size="small" fullWidth sx={{ mb: 2 }}
+        placeholder={defaults.title}
         value={settings[keys.title] || ''}
         onChange={(e) => onChange({ ...settings, [keys.title]: e.target.value })} />
       <TextField label="浏览器标签页标题" size="small" fullWidth sx={{ mb: 2 }}
+        placeholder={defaults.browserTitle}
         value={settings[keys.browserTitle] || ''}
         onChange={(e) => onChange({ ...settings, [keys.browserTitle]: e.target.value })} />
       <ImageField label="系统 Logo" value={settings[keys.logo]}
@@ -163,6 +165,7 @@ export default function BrandPage({ onSaved }) {
         desc="作用于中台登录页、侧栏品牌区与浏览器标签页"
         settings={settings} onChange={setSettings}
         keys={{ title: 'console_page_title', browserTitle: 'console_browser_title', logo: 'console_logo', loginBg: 'console_login_bg' }}
+        defaults={{ title: 'JAI work 中台管理平台', browserTitle: 'JAI work 中台管理平台' }}
         onSaved={onSaved}
       />
       <BrandSection
@@ -170,6 +173,7 @@ export default function BrandPage({ onSaved }) {
         desc="作用于用户端顶栏品牌区、登录弹窗与浏览器标签页"
         settings={settings} onChange={setSettings}
         keys={{ title: 'app_page_title', browserTitle: 'app_browser_title', logo: 'app_logo', loginBg: 'app_login_bg' }}
+        defaults={{ title: 'JAI · work', browserTitle: 'JAI · work' }}
         onSaved={onSaved}
       />
     </Box>
