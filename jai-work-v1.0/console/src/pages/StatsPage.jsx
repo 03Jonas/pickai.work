@@ -54,7 +54,7 @@ export default function StatsPage() {
 
   return (
     <Box>
-      <Typography variant="h6" sx={{ fontWeight: 700, mb: 2 }}>用量统计</Typography>
+      {/* 页面标题在 App 顶栏，此处不再重复 */}
 
       {/* 概览卡片 */}
       <Grid container spacing={2} sx={{ mb: 3 }}>

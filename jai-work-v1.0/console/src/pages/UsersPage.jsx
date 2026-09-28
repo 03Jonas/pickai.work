@@ -136,8 +136,7 @@ export default function UsersPage() {
 
   return (
     <Box>
-      <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 2 }}>
-        <Typography variant="h6" sx={{ fontWeight: 700 }}>用户管理</Typography>
+      <Stack direction="row" alignItems="center" justifyContent="flex-end" sx={{ mb: 2 }}>
         <Stack direction="row" spacing={1}>
           <Button variant="outlined" startIcon={<RedeemIcon />} onClick={openInvites}>邀请码</Button>
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => setOpen(true)}>代开账号</Button>

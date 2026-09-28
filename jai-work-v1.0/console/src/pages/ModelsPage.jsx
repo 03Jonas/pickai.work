@@ -89,8 +89,7 @@ export default function ModelsPage() {
 
   return (
     <Box>
-      <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1 }}>
-        <Typography variant="h6" sx={{ fontWeight: 700 }}>模型管理</Typography>
+      <Stack direction="row" alignItems="center" justifyContent="flex-end" sx={{ mb: 1 }}>
         <Button variant="contained" startIcon={<AddIcon />} onClick={openAdd}>添加模型</Button>
       </Stack>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>

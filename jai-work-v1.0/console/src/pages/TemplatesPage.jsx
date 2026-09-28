@@ -24,7 +24,7 @@ export default function TemplatesPage() {
 
   return (
     <Box>
-      <Typography variant="h6" sx={{ fontWeight: 700, mb: 0.5 }}>模板库</Typography>
+      {/* 页面标题在 App 顶栏，此处不再重复 */}
       <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
         用户端可生成的站点模板（当前只读展示，增删改后置）
       </Typography>

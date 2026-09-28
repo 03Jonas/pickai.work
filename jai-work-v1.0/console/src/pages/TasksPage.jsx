@@ -72,8 +72,7 @@ export default function TasksPage() {
 
   return (
     <Box>
-      <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 2 }}>
-        <Typography variant="h6" sx={{ fontWeight: 700 }}>任务总览</Typography>
+      <Stack direction="row" alignItems="center" justifyContent="flex-end" sx={{ mb: 2 }}>
         <IconButton onClick={load} disabled={loading}><RefreshIcon /></IconButton>
       </Stack>
 
