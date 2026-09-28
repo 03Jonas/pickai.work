@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import {
-  Box, Drawer, List, ListItemButton, ListItemIcon, ListItemText, IconButton,
-  CssBaseline, Avatar, Menu, MenuItem, Typography, Toolbar, Divider,
+  Box, Drawer, List, ListItemButton, ListItemIcon, ListItemText,
+  CssBaseline, Typography, Toolbar, Divider,
 } from '@mui/material';
 import AssignmentOutlinedIcon from '@mui/icons-material/AssignmentOutlined';
 import PeopleOutlineIcon from '@mui/icons-material/PeopleOutline';
@@ -38,7 +38,6 @@ export default function App() {
   const [checking, setChecking] = useState(true);
   const [page, setPage] = useState('stats');
   const [user, setUser] = useState(getStoredUser());
-  const [anchor, setAnchor] = useState(null);
   const [tasks, setTasks] = useState([]);
 
   useEffect(() => {
@@ -137,33 +136,15 @@ export default function App() {
 
       {/* 主区（米色背景） */}
       <Box component="main" sx={{ flexGrow: 1, p: { xs: 2.5, md: 3.5 }, maxWidth: 1280, mx: 'auto', width: '100%' }}>
-        {/* 顶栏（页面标题 + 用户头像） */}
-        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
-              <Box>
-                <Typography variant="h5" sx={{ fontWeight: 800, color: 'text.primary' }}>
-                  {MENUS.find((m) => m.key === page)?.label || 'JAI 业务中台'}
-                </Typography>
-                <Typography variant="body2" color="text.secondary">
-                  平台运营管理 · 共管 {tasks.length} 个任务
-                </Typography>
-              </Box>
-              <IconButton onClick={(e) => setAnchor(e.currentTarget)} sx={{ p: 0.5 }}>
-                <Avatar sx={{ width: 38, height: 38, bgcolor: 'primary.main', fontSize: 15, fontWeight: 700 }}>
-                  {(user?.nickname || user?.username || '管').slice(0, 1)}
-                </Avatar>
-              </IconButton>
-              <Menu anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)}
-                transformOrigin={{ horizontal: 'right', vertical: 'top' }}
-                anchorOrigin={{ horizontal: 'right', vertical: 'bottom' }}>
-                <MenuItem disabled sx={{ minWidth: 160 }}>
-                  {user?.nickname || user?.username}
-                </MenuItem>
-                <MenuItem onClick={handleLogout}>
-                  <ListItemIcon><LogoutIcon fontSize="small" /></ListItemIcon>
-                  退出登录
-                </MenuItem>
-              </Menu>
-            </Box>
+        {/* 顶栏（页面标题；账号入口统一收进右侧边栏头像，避免双头像重复） */}
+        <Box sx={{ mb: 3 }}>
+          <Typography variant="h5" sx={{ fontWeight: 800, color: 'text.primary' }}>
+            {MENUS.find((m) => m.key === page)?.label || 'JAI 业务中台'}
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            平台运营管理 · 共管 {tasks.length} 个任务
+          </Typography>
+        </Box>
 
         {page === 'stats' && <StatsPage />}
         {page === 'tasks' && <TasksPage />}
@@ -173,8 +154,8 @@ export default function App() {
         {page === 'templates' && <TemplatesPage />}
       </Box>
 
-      {/* 右侧辅助面板 */}
-      <SidePanel user={user} onNavigate={setPage} tasks={tasks} />
+      {/* 右侧辅助面板（账号菜单整合在头像处） */}
+      <SidePanel user={user} onNavigate={setPage} tasks={tasks} onLogout={handleLogout} />
     </Box>
   );
 }

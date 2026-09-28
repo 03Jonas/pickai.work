@@ -6,8 +6,9 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   Box, Typography, Avatar, Stack, Chip, Divider, List, ListItem, ListItemAvatar,
-  ListItemText, IconButton, CircularProgress, Tooltip,
+  ListItemText, IconButton, CircularProgress, Tooltip, Menu, MenuItem, ListItemIcon,
 } from '@mui/material';
+import LogoutIcon from '@mui/icons-material/Logout';
 import { api } from '../api';
 
 const QUICK_LINKS = [
@@ -28,8 +29,9 @@ function timeAgo(iso) {
   return `${Math.floor(h / 24)} 天前`;
 }
 
-export default function SidePanel({ user, onNavigate, tasks }) {
+export default function SidePanel({ user, onNavigate, tasks, onLogout }) {
   const [monitor, setMonitor] = useState(null);
+  const [anchor, setAnchor] = useState(null); // 账号菜单（原主区顶栏头像菜单合并于此）
 
   const refresh = useCallback(() => {
     api.monitor().then((d) => setMonitor(d.monitor)).catch(() => {});
@@ -62,11 +64,19 @@ export default function SidePanel({ user, onNavigate, tasks }) {
       top: 0,
     }}>
       <Box sx={{ p: 2.5 }}>
-        {/* 当前用户卡 */}
+        {/* 当前用户卡（点头像展开账号菜单：原主区头像的全部功能） */}
         <Stack direction="row" spacing={1.5} alignItems="center" sx={{ mb: 1 }}>
-          <Avatar sx={{ bgcolor: '#F97316', width: 42, height: 42, fontSize: 16, fontWeight: 700 }}>
-            {(user?.nickname || user?.username || '管').slice(0, 1)}
-          </Avatar>
+          <Tooltip title="账号菜单" placement="left">
+            <IconButton
+              onClick={(e) => setAnchor(e.currentTarget)}
+              size="small"
+              sx={{ p: 0, borderRadius: '50%', '&:hover': { opacity: 0.85 } }}
+            >
+              <Avatar sx={{ bgcolor: '#F97316', width: 42, height: 42, fontSize: 16, fontWeight: 700 }}>
+                {(user?.nickname || user?.username || '管').slice(0, 1)}
+              </Avatar>
+            </IconButton>
+          </Tooltip>
           <Box sx={{ flex: 1, minWidth: 0 }}>
             <Typography sx={{ fontWeight: 700, fontSize: 14 }} noWrap>
               {user?.nickname || user?.username || '未登录'}
@@ -76,6 +86,21 @@ export default function SidePanel({ user, onNavigate, tasks }) {
               sx={{ height: 20, fontSize: 11 }} />
           </Box>
         </Stack>
+        <Menu
+          anchorEl={anchor}
+          open={!!anchor}
+          onClose={() => setAnchor(null)}
+          transformOrigin={{ horizontal: 'right', vertical: 'top' }}
+          anchorOrigin={{ horizontal: 'right', vertical: 'bottom' }}
+        >
+          <MenuItem disabled sx={{ minWidth: 160 }}>
+            {user?.nickname || user?.username}
+          </MenuItem>
+          <MenuItem onClick={() => { setAnchor(null); onLogout?.(); }}>
+            <ListItemIcon><LogoutIcon fontSize="small" /></ListItemIcon>
+            退出登录
+          </MenuItem>
+        </Menu>
       </Box>
 
       <Divider />
