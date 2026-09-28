@@ -194,6 +194,7 @@ export default function AccountsPage({ user, menus: menuDefs }) {
               <TableCell>用户名</TableCell>
               <TableCell>昵称</TableCell>
               <TableCell>菜单权限</TableCell>
+              <TableCell>最后登录</TableCell>
               <TableCell>创建时间</TableCell>
             </TableRow>
           </TableHead>
@@ -226,6 +227,9 @@ export default function AccountsPage({ user, menus: menuDefs }) {
                 </TableCell>
                 <TableCell>{a.nickname || '-'}</TableCell>
                 <TableCell sx={{ maxWidth: 320 }}>{permSummary(a)}</TableCell>
+                <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
+                  {a.lastLoginAt ? new Date(a.lastLoginAt).toLocaleString('zh-CN') : '从未登录'}
+                </TableCell>
                 <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
                   {a.created_at ? new Date(a.created_at).toLocaleString('zh-CN') : '-'}
                 </TableCell>

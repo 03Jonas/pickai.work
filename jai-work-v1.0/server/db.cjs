@@ -44,7 +44,8 @@ db.exec(`
     byok_required INTEGER NOT NULL DEFAULT 0,
     api_key       TEXT,
     api_key_meta  TEXT,
-    menu_permissions TEXT
+    menu_permissions TEXT,
+    last_login_at TEXT
   );
   CREATE TABLE IF NOT EXISTS invite_codes (
     code        TEXT PRIMARY KEY,
@@ -97,6 +98,7 @@ for (const migration of [
   'ALTER TABLE users ADD COLUMN api_key TEXT',
   'ALTER TABLE users ADD COLUMN api_key_meta TEXT',
   'ALTER TABLE users ADD COLUMN menu_permissions TEXT',
+  'ALTER TABLE users ADD COLUMN last_login_at TEXT',
 ]) {
   try { db.exec(migration); } catch { /* 列已存在，跳过 */ }
 }
@@ -167,8 +169,8 @@ function firstTaskIdBySession(sessionId) {
 // ---- 用户（users 表）----
 const upsertUser = db.prepare(`
   INSERT INTO users (id, username, password_hash, nickname, role, status, created_at,
-                     byok_required, api_key, api_key_meta, menu_permissions)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     byok_required, api_key, api_key_meta, menu_permissions, last_login_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT(id) DO UPDATE SET password_hash = excluded.password_hash,
                                 nickname = excluded.nickname,
                                 role = excluded.role,
@@ -176,7 +178,8 @@ const upsertUser = db.prepare(`
                                 byok_required = excluded.byok_required,
                                 api_key = excluded.api_key,
                                 api_key_meta = excluded.api_key_meta,
-                                menu_permissions = excluded.menu_permissions
+                                menu_permissions = excluded.menu_permissions,
+                                last_login_at = excluded.last_login_at
 `);
 const getUserByUsername = db.prepare('SELECT * FROM users WHERE username = ?');
 const getUserById = db.prepare('SELECT * FROM users WHERE id = ?');
@@ -190,7 +193,7 @@ function saveUser(user) {
     : (typeof user.menu_permissions === 'string' ? user.menu_permissions : JSON.stringify(user.menu_permissions));
   upsertUser.run(String(user.id), String(user.username), user.password_hash,
     user.nickname || null, user.role || 'user', user.status || 'active', user.created_at || now(),
-    user.byok_required ? 1 : 0, user.api_key || null, meta, perms);
+    user.byok_required ? 1 : 0, user.api_key || null, meta, perms, user.last_login_at || null);
 }
 
 function findUserByUsername(username) {
@@ -223,6 +226,7 @@ function publicUser(row) {
     apiKeyVerified: !!(row.api_key && meta && meta.verifiedAt),
     apiKeyMeta: meta ? { provider: meta.provider, model: meta.model, verifiedAt: meta.verifiedAt } : null,
     menuPermissions, // null = 不限制（全部菜单）；数组 = 仅可访问列出的菜单 key
+    lastLoginAt: row.last_login_at || null,
   };
 }
 

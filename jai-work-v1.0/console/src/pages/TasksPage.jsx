@@ -156,11 +156,12 @@ export default function TasksPage() {
               <TableCell>类型</TableCell>
               <TableCell>页面</TableCell>
               <TableCell>开始时间</TableCell>
+              <TableCell>结束时间</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
             {shown.length === 0 && !loading && (
-              <TableRow><TableCell colSpan={7} align="center" sx={{ py: 5, color: 'text.secondary' }}>
+              <TableRow><TableCell colSpan={9} align="center" sx={{ py: 5, color: 'text.secondary' }}>
                 {rows.length === 0
                   ? '暂无任务——用户端开始做第一个应用后，会实时出现在这里'
                   : '该状态下暂无任务'}
@@ -186,6 +187,9 @@ export default function TasksPage() {
                   <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
                     {t.createdAt ? new Date(t.createdAt).toLocaleString('zh-CN') : '-'}
                   </TableCell>
+                  <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
+                    {t.finishedAt ? new Date(t.finishedAt).toLocaleString('zh-CN') : '—'}
+                  </TableCell>
                 </TableRow>
               );
             })}
@@ -207,6 +211,7 @@ export default function TasksPage() {
               <DetailRow k="状态" v={<Chip size="small" label={statusMeta(detailData.status).label} color={statusMeta(detailData.status).color} variant="outlined" />} />
               <DetailRow k="页面" v={detailData.prdSummary ? `${detailData.prdSummary.pages} 页 / ${detailData.prdSummary.features} 个功能` : '-'} />
               <DetailRow k="创建时间" v={detailData.createdAt ? new Date(detailData.createdAt).toLocaleString('zh-CN') : '-'} />
+              <DetailRow k="结束时间" v={detailData.finishedAt ? new Date(detailData.finishedAt).toLocaleString('zh-CN') : '（未结束）'} />
               {detailData.previewUrl && (
                 <DetailRow k="预览" v={<Button size="small" href={detailData.previewUrl} target="_blank" variant="outlined">打开预览</Button>} />
               )}

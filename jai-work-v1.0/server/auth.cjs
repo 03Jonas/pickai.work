@@ -126,6 +126,7 @@ function registerUser({ username, password, inviteCode }) {
     status: 'active',
     created_at: new Date().toISOString(),
     byok_required: 1,
+    last_login_at: new Date().toISOString(), // 注册即登录，算首次登录
   };
   db.saveUser(user);
   db.consumeInvite(code, name);

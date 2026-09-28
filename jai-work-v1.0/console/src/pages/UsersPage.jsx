@@ -135,6 +135,7 @@ export default function UsersPage() {
               <TableCell>用户名</TableCell>
               <TableCell>昵称</TableCell>
               <TableCell>角色</TableCell>
+              <TableCell>最后登录</TableCell>
               <TableCell>创建时间</TableCell>
             </TableRow>
           </TableHead>
@@ -173,6 +174,9 @@ export default function UsersPage() {
                 <TableCell>
                   <Chip size="small" label={u.role === 'admin' ? '管理员' : '普通用户'}
                     color={u.role === 'admin' ? 'primary' : 'default'} variant="outlined" />
+                </TableCell>
+                <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
+                  {u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString('zh-CN') : '从未登录'}
                 </TableCell>
                 <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
                   {new Date(u.created_at).toLocaleString('zh-CN')}

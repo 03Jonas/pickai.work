@@ -251,8 +251,11 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, { error: '用户名或密码不正确' }, 401);
       }
       if (user.status !== 'active') return sendJson(res, { error: '账号已停用，请联系管理员' }, 403);
-      const token = auth.createToken(user);
-      return sendJson(res, { ok: true, token, user: db.publicUser(user) });
+      // 记录最后登录时间（基于更新后的用户签发 token）
+      const stamped = db.saveUser({ ...user, last_login_at: new Date().toISOString() }) || user;
+      const loggedIn = db.findUserById(user.id) || stamped;
+      const token = auth.createToken(loggedIn);
+      return sendJson(res, { ok: true, token, user: db.publicUser(loggedIn) });
     }
 
     // POST /api/auth/register（邀请码注册：新用户 byok_required=1，登录后强制绑定 API Key）

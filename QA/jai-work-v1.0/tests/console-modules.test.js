@@ -50,6 +50,7 @@ async function main() {
   assert.strictEqual(adminLogin.status, 200, `admin 登录应成功: ${JSON.stringify(adminLogin.data)}`);
   const admin = adminLogin.data.token;
   assert.strictEqual(adminLogin.data.user.menuPermissions, null, '存量 admin 权限应为 null（全部）');
+  assert.ok(adminLogin.data.user.lastLoginAt, '登录成功应记录最后登录时间');
   const r1 = await get('/admin/console-accounts', admin);
   assert.strictEqual(r1.status, 200, '存量 admin 应可访问账号管理');
   console.log('✅ 存量 admin（未配置权限）= 全部权限，新接口全放行');
