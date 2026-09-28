@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  Box, Paper, Typography, Table, TableHead, TableBody, TableRow, TableCell,
+  Box, Typography, Table, TableHead, TableBody, TableRow, TableCell,
   Chip, Button, Dialog, DialogTitle, DialogContent, DialogActions,
-  TextField, Alert, CircularProgress, Stack, IconButton, Tooltip, MenuItem,
+  TextField, Alert, CircularProgress, Stack, IconButton, Tooltip,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
@@ -10,8 +10,6 @@ import StarIcon from '@mui/icons-material/Star';
 import StarBorderIcon from '@mui/icons-material/StarBorder';
 import { api } from '../api';
 import PagedList from '../components/PagedList';
-
-const PROVIDERS = ['deepseek', 'openai', 'moonshot', 'zhipu', 'qwen', 'custom'];
 
 export default function ModelsPage() {
   const [rows, setRows] = useState([]);
@@ -24,7 +22,7 @@ export default function ModelsPage() {
   const safePage = Math.min(pagerPage, maxPage);
   const pagedRows = rows.slice(safePage * rowsPerPage, safePage * rowsPerPage + rowsPerPage);
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ provider: 'deepseek', model: '', display_name: '', api_base: '', api_key: '', note: '', is_default: false });
+  const [form, setForm] = useState({ model: '', display_name: '', api_base: '', api_key: '', note: '', is_default: false });
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -43,12 +41,13 @@ export default function ModelsPage() {
   useEffect(() => { load(); }, [load]);
 
   const openAdd = () => {
-    setForm({ provider: 'deepseek', model: '', display_name: '', api_base: '', api_key: '', note: '', is_default: rows.length === 0 });
+    setForm({ model: '', display_name: '', api_base: '', api_key: '', note: '', is_default: rows.length === 0 });
     setFormError('');
     setOpen(true);
   };
 
   const openEdit = (m) => {
+    // provider 不再在表单展示/编辑，编辑时透传存量值避免被兜底值改写
     setForm({
       id: m.id, provider: m.provider, model: m.model, display_name: m.display_name || '',
       api_base: m.api_base || '', api_key: '', note: m.note || '', is_default: !!m.is_default,
@@ -112,7 +111,6 @@ export default function ModelsPage() {
               <TableCell sx={{ width: 56 }}>#</TableCell>
               <TableCell>状态</TableCell>
               <TableCell>默认</TableCell>
-              <TableCell>供应商</TableCell>
               <TableCell>模型</TableCell>
               <TableCell>API 地址</TableCell>
               <TableCell>API Key</TableCell>
@@ -147,7 +145,6 @@ export default function ModelsPage() {
                     </Tooltip>
                   )}
                 </TableCell>
-                <TableCell><Chip size="small" label={m.provider} variant="outlined" /></TableCell>
                 <TableCell sx={{ fontWeight: 600 }}>{m.model}</TableCell>
                 <TableCell sx={{ fontSize: 12, color: 'text.secondary' }}>{m.api_base || '-'}</TableCell>
                 <TableCell sx={{ fontSize: 12 }}>{m.api_key || '（未填）'}</TableCell>
@@ -162,10 +159,6 @@ export default function ModelsPage() {
         <DialogContent>
           {formError && <Alert severity="error" sx={{ mb: 2 }}>{formError}</Alert>}
           <Stack spacing={2} sx={{ mt: 1 }}>
-            <TextField select label="供应商" size="small"
-              value={form.provider} onChange={(e) => setForm({ ...form, provider: e.target.value })}>
-              {PROVIDERS.map((p) => <MenuItem key={p} value={p}>{p}</MenuItem>)}
-            </TextField>
             <TextField label="模型名" size="small" placeholder="deepseek-chat / gpt-4o / kimi…"
               value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} />
             <TextField label="显示名（可选）" size="small"
