@@ -6,7 +6,9 @@ import React, { useState, useEffect } from 'react';
 import {
   Box, AppBar, Toolbar, Typography, Stepper, Step, StepLabel,
   Container, Chip, Alert, Button, IconButton, Menu, MenuItem, Avatar, ListItemIcon,
+  useTheme,
 } from '@mui/material';
+import CheckRoundedIcon from '@mui/icons-material/CheckRounded';
 import FolderOpenOutlinedIcon from '@mui/icons-material/FolderOpenOutlined';
 import LogoutIcon from '@mui/icons-material/Logout';
 import VpnKeyOutlinedIcon from '@mui/icons-material/VpnKeyOutlined';
@@ -30,6 +32,97 @@ const STEPS = [
   { label: '查看需求书并确认', phase: 'prd' },
   { label: '自动开发交付', phase: 'build' },
 ];
+
+/** 自定义步骤圆点：当前=主色渐变+光晕；已完成=主色+对勾；未到=浅灰圆 */
+function WizardStepIcon({ active, completed, icon }) {
+  const theme = useTheme();
+  const dark = theme.palette.mode === 'dark';
+  const base = {
+    width: 34, height: 34, borderRadius: '50%',
+    display: 'flex', alignItems: 'center', justifyContent: 'center',
+    fontSize: 14, fontWeight: 700,
+    transition: 'all 0.25s ease',
+  };
+  if (completed) {
+    return (
+      <Box sx={{ ...base, bgcolor: 'primary.main', color: '#fff' }}>
+        <CheckRoundedIcon sx={{ fontSize: 18 }} />
+      </Box>
+    );
+  }
+  if (active) {
+    return (
+      <Box sx={{
+        ...base,
+        color: '#fff',
+        background: `linear-gradient(135deg, ${theme.palette.primary.main} 0%, ${theme.palette.primary.light} 100%)`,
+        boxShadow: dark
+          ? '0 0 0 5px rgba(255,102,51,0.18), 0 4px 14px rgba(255,102,51,0.45)'
+          : '0 0 0 5px rgba(255,102,51,0.14), 0 4px 14px rgba(255,102,51,0.35)',
+      }}>
+        {icon}
+      </Box>
+    );
+  }
+  return (
+    <Box sx={{
+      ...base,
+      bgcolor: dark ? '#2A2F38' : '#EEF1F5',
+      color: dark ? '#6B7280' : '#98A2B3',
+      border: '1px solid', borderColor: dark ? '#343A45' : 'transparent',
+    }}>
+      {icon}
+    </Box>
+  );
+}
+
+/** 向导进度条：胶囊卡 + 自定义圆点 + 分段着色连接线 */
+function WizardStepper({ activeStep }) {
+  const theme = useTheme();
+  const dark = theme.palette.mode === 'dark';
+  const doneColor = theme.palette.primary.main;
+  const todoColor = dark ? '#343A45' : '#E5E9F0';
+  return (
+    <Box sx={{
+      mb: 3.5, maxWidth: 900, mx: 'auto',
+      bgcolor: dark ? 'background.paper' : '#FFFFFF',
+      border: '1px solid', borderColor: dark ? '#2E333D' : '#E8ECF2',
+      borderRadius: '999px', px: { xs: 2, md: 4 }, py: 2,
+      boxShadow: dark ? 'none' : '0 6px 20px rgba(31,41,55,0.06)',
+    }}>
+      <Stepper activeStep={activeStep} alternativeLabel connector={undefined} sx={{
+        '& .MuiStepConnector-root': { top: 17 },
+        '& .MuiStepConnector-line': {
+          height: 3, borderRadius: 3, borderColor: 'transparent',
+          backgroundColor: todoColor,
+        },
+        '& .MuiStepConnector-root.Mui-completed .MuiStepConnector-line': {
+          backgroundColor: doneColor,
+        },
+        '& .MuiStepConnector-root.Mui-active .MuiStepConnector-line': {
+          backgroundColor: doneColor,
+        },
+      }}>
+        {STEPS.map((s) => (
+          <Step key={s.label}>
+            <StepLabel StepIconComponent={WizardStepIcon} sx={{
+              '& .MuiStepLabel-label': {
+                mt: 1, fontSize: 13, fontWeight: 500,
+                color: dark ? '#9CA3AF' : '#98A2B3',
+              },
+              '& .MuiStepLabel-label.Mui-active': {
+                fontWeight: 700, color: dark ? '#F3F4F6' : '#1F2937',
+              },
+              '& .MuiStepLabel-label.Mui-completed': {
+                fontWeight: 600, color: dark ? '#C7CBD1' : '#4B5563',
+              },
+            }}>{s.label}</StepLabel>
+          </Step>
+        ))}
+      </Stepper>
+    </Box>
+  );
+}
 
 export default function App({ mode = 'light', onToggleMode }) {
   const [phase, setPhase] = useState('wizard');
@@ -216,13 +309,7 @@ export default function App({ mode = 'light', onToggleMode }) {
       </AppBar>
 
       <Container maxWidth="lg" sx={{ py: { xs: 2, md: 3 } }}>
-        <Stepper activeStep={activeStep} alternativeLabel sx={{ mb: 3, maxWidth: 900, mx: 'auto' }}>
-          {STEPS.map((s) => (
-            <Step key={s.label}>
-              <StepLabel>{s.label}</StepLabel>
-            </Step>
-          ))}
-        </Stepper>
+        <WizardStepper activeStep={activeStep} />
 
         {error && (
           <Alert severity="error" sx={{ maxWidth: 900, mx: 'auto', mb: 2 }} onClose={() => setError(null)}>
