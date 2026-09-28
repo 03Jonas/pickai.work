@@ -22,8 +22,8 @@ echo     Console: http://localhost:5180   (admin / <weak-default-pwd>)
 echo     API:     http://localhost:3101/health
 echo ============================================================
 
-rem wait 4s for vite, then open browser automatically
-start "" cmd /c "timeout /t 4 /nobreak >nul && start http://localhost:5175"
+rem wait 4s for vite, then open console automatically
+start "" cmd /c "timeout /t 4 /nobreak >nul && start http://localhost:5180"
 
 %NODE_EXE% start-jai-work.cjs
 
