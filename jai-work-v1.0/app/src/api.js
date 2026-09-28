@@ -41,9 +41,9 @@ async function get(path) {
 }
 
 export const api = {
-  // 登录：POST /api/auth/login → 存 token + user
-  async login(username, password) {
-    const data = await post('/auth/login', { username, password });
+  // 登录：POST /api/auth/login（用户名/邮箱 + 密码 + 图形验证码）→ 存 token + user
+  async login(username, password, captchaId, captcha) {
+    const data = await post('/auth/login', { username, password, captchaId, captcha });
     localStorage.setItem(TOKEN_KEY, data.token);
     localStorage.setItem(USER_KEY, JSON.stringify(data.user));
     return data;
@@ -57,6 +57,9 @@ export const api = {
   },
   // 发送注册邮箱验证码：POST /api/auth/email-code（未配 SMTP 时开发模式返回 devCode）
   sendEmailCode(email) { return post('/auth/email-code', { email }); },
+
+  // 登录图形验证码：GET /api/auth/captcha → { id, svg }
+  getCaptcha() { return get('/auth/captcha'); },
   // 校验当前 token：GET /api/auth/me
   me() { return get('/auth/me'); },
   // 品牌配置（公开）：页面标题 / 标签页标题 / logo / 登录背景

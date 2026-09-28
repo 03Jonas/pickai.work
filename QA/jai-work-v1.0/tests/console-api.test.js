@@ -5,6 +5,8 @@
  */
 
 const assert = require('node:assert');
+const { makeCaptchaLogin } = require('./helpers/captcha-login.cjs');
+
 
 const BASE = 'http://localhost:3101/api';
 
@@ -32,7 +34,7 @@ async function run() {
   console.log('— 中台 API 冒烟测试（server 3101）—\n');
 
   // 1) admin 登录
-  const login = await post('/auth/login', { username: 'admin', password: '<weak-default-pwd>' });
+  const login = await makeCaptchaLogin({ post, get })('admin', '<weak-default-pwd>');
   assert.strictEqual(login.status, 200, 'admin 登录应 200');
   assert.strictEqual(login.body.ok, true, 'admin 登录应 ok');
   assert.strictEqual(login.body.user.role, 'admin', '应返回 admin 角色');
@@ -47,7 +49,7 @@ async function run() {
   // 3) 普通角色被拒（开一个 user 账号验证权限边界）
   const user2 = await post('/admin/users', { username: `u_${Date.now().toString(36)}`, password: 'demo123456', nickname: '权限测试' }, token);
   assert.strictEqual(user2.status, 200, '代开账号应成功');
-  const uLogin = await post('/auth/login', { username: user2.body.user.username, password: 'demo123456' });
+  const uLogin = await makeCaptchaLogin({ post, get })(user2.body.user.username, 'demo123456');
   const userToken = uLogin.body.token;
   const denied2 = await get('/admin/tasks', userToken);
   assert.strictEqual(denied2.status, 403, '普通用户访问中台应 403');

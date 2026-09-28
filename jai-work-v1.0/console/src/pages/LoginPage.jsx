@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Box, Paper, Typography, TextField, Button, Alert, CircularProgress, IconButton, Tooltip } from '@mui/material';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Box, Paper, Typography, TextField, Button, Alert, CircularProgress, IconButton, Tooltip, Stack } from '@mui/material';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import { api } from '../api';
@@ -10,19 +10,28 @@ export default function LoginPage({ onLogin, brand, mode = 'light', onToggleMode
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [captcha, setCaptcha] = useState(null);   // { id, svg }
+  const [captchaInput, setCaptchaInput] = useState('');
   const loginBg = brand?.console_login_bg || null;
   const pageTitle = brand?.console_page_title || 'JAI work 中台管理平台';
   const sub = '业务管理后台';
+
+  // 图形验证码：进入/失败后刷新
+  const loadCaptcha = useCallback(() => {
+    api.getCaptcha().then((d) => { setCaptcha(d); setCaptchaInput(''); }).catch(() => {});
+  }, []);
+  useEffect(() => { loadCaptcha(); }, [loadCaptcha]);
 
   const submit = async (e) => {
     e.preventDefault();
     setError('');
     setLoading(true);
     try {
-      const data = await api.login(username.trim(), password);
+      const data = await api.login(username.trim(), password, captcha?.id, captchaInput.trim());
       onLogin(data.user);
     } catch (err) {
       setError(err.message);
+      loadCaptcha(); // 验证码一次性，失败即换图
     } finally {
       setLoading(false);
     }
@@ -63,10 +72,31 @@ export default function LoginPage({ onLogin, brand, mode = 'light', onToggleMode
             autoFocus required
           />
           <TextField
-            label="密码" type="password" fullWidth size="small" sx={{ mb: 3 }}
+            label="密码" type="password" fullWidth size="small" sx={{ mb: 2 }}
             value={password} onChange={(e) => setPassword(e.target.value)}
             required
           />
+          <Stack direction="row" spacing={1.5} alignItems="center" sx={{ mb: 3 }}>
+            <TextField
+              label="图形验证码" fullWidth size="small" required
+              placeholder="不区分大小写"
+              value={captchaInput} onChange={(e) => setCaptchaInput(e.target.value)}
+              inputProps={{ maxLength: 4, autoCapitalize: 'characters' }}
+            />
+            <Tooltip title="看不清？点击刷新">
+              <Box onClick={loadCaptcha} sx={{
+                flexShrink: 0, width: 128, height: 44, borderRadius: 2, cursor: 'pointer',
+                overflow: 'hidden', bgcolor: '#EEF1F5',
+                '&:hover': { opacity: 0.85 }, transition: 'opacity 0.15s',
+              }}>
+                {captcha?.svg && (
+                  <Box component="img"
+                    src={`data:image/svg+xml;utf8,${encodeURIComponent(captcha.svg)}`}
+                    alt="图形验证码" sx={{ width: '100%', height: '100%', display: 'block' }} />
+                )}
+              </Box>
+            </Tooltip>
+          </Stack>
           <Button type="submit" variant="contained" fullWidth disabled={loading} sx={{ py: 1 }}>
             {loading ? <CircularProgress size={20} color="inherit" /> : '登录'}
           </Button>

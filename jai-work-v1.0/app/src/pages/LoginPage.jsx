@@ -3,10 +3,10 @@
  * 注册：用户名 + 邮箱 + 邮箱验证码 + 密码 + 邀请码（验证码 60s 重发冷却）
  * 登录成功即进入主流程；新注册用户 byokRequired=true，App 侧会弹出 API Key 绑定门禁。
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   Box, Paper, Typography, TextField, Button, Alert, CircularProgress, Tabs, Tab,
-  IconButton, Tooltip, InputAdornment,
+  IconButton, Tooltip, InputAdornment, Stack,
 } from '@mui/material';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
@@ -26,8 +26,16 @@ export default function LoginPage({ brand, onLogin, mode = 'light', onToggleMode
   const [codeHint, setCodeHint] = useState(null); // {severity, text} 发码结果提示
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [captcha, setCaptcha] = useState(null);   // { id, svg }
+  const [captchaInput, setCaptchaInput] = useState('');
   const loginBg = brand?.app_login_bg || null;
   const title = brand?.app_page_title || 'JAI · work';
+
+  // 图形验证码：登录 tab 进入/失败后刷新
+  const loadCaptcha = useCallback(() => {
+    api.getCaptcha().then((d) => { setCaptcha(d); setCaptchaInput(''); }).catch(() => {});
+  }, []);
+  useEffect(() => { if (tab === 0) loadCaptcha(); }, [tab, loadCaptcha]);
 
   // 验证码倒计时
   useEffect(() => {
@@ -42,11 +50,12 @@ export default function LoginPage({ brand, onLogin, mode = 'light', onToggleMode
     setLoading(true);
     try {
       const data = tab === 0
-        ? await api.login(username.trim(), password)
+        ? await api.login(username.trim(), password, captcha?.id, captchaInput.trim())
         : await api.register(username.trim(), email.trim(), emailCode.trim(), password, inviteCode.trim());
       onLogin(data.user);
     } catch (err) {
       setError(err.message);
+      if (tab === 0) loadCaptcha(); // 验证码一次性，失败即换图
     } finally {
       setLoading(false);
     }
@@ -128,8 +137,29 @@ export default function LoginPage({ brand, onLogin, mode = 'light', onToggleMode
             </>
           )}
           <TextField label={tab === 0 ? '密码' : '密码（至少 6 位）'} type="password" size="small" fullWidth
-            sx={{ mb: tab === 1 ? 2 : 3 }}
+            sx={{ mb: tab === 1 ? 2 : 0 }}
             value={password} onChange={(e) => setPassword(e.target.value)} required />
+          {tab === 0 && (
+            <Stack direction="row" spacing={1.5} alignItems="center" sx={{ mb: 3 }}>
+              <TextField label="图形验证码" size="small" fullWidth required
+                placeholder="不区分大小写"
+                value={captchaInput} onChange={(e) => setCaptchaInput(e.target.value)}
+                inputProps={{ maxLength: 4, autoCapitalize: 'characters' }} />
+              <Tooltip title="看不清？点击刷新">
+                <Box onClick={loadCaptcha} sx={{
+                  flexShrink: 0, width: 128, height: 44, borderRadius: 2, cursor: 'pointer',
+                  overflow: 'hidden', bgcolor: '#EEF1F5',
+                  '&:hover': { opacity: 0.85 }, transition: 'opacity 0.15s',
+                }}>
+                  {captcha?.svg && (
+                    <Box component="img"
+                      src={`data:image/svg+xml;utf8,${encodeURIComponent(captcha.svg)}`}
+                      alt="图形验证码" sx={{ width: '100%', height: '100%', display: 'block' }} />
+                  )}
+                </Box>
+              </Tooltip>
+            </Stack>
+          )}
           {tab === 1 && (
             <TextField label="邀请码" size="small" fullWidth sx={{ mb: 3 }}
               value={inviteCode} onChange={(e) => setInviteCode(e.target.value)} required />

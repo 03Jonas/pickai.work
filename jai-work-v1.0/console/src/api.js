@@ -34,13 +34,15 @@ async function req(method, path, body) {
 }
 
 export const api = {
-  // 登录：POST /api/auth/login → { ok, token, user }
-  async login(username, password) {
-    const data = await req('POST', '/auth/login', { username, password });
+  // 登录：POST /api/auth/login（用户名/邮箱 + 密码 + 图形验证码）→ { ok, token, user }
+  async login(username, password, captchaId, captcha) {
+    const data = await req('POST', '/auth/login', { username, password, captchaId, captcha });
     localStorage.setItem(TOKEN_KEY, data.token);
     localStorage.setItem(USER_KEY, JSON.stringify(data.user));
     return data;
   },
+  // 登录图形验证码：GET /api/auth/captcha → { id, svg }
+  getCaptcha() { return req('GET', '/auth/captcha'); },
   // 校验当前 token：GET /api/auth/me
   async me() {
     return req('GET', '/auth/me');

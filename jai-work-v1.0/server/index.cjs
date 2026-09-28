@@ -29,6 +29,7 @@ const { createSession, handleAnswer, nextQuestion, undo } = require('./c1-mock.c
 const build = require('./build-orchestrator.cjs');
 const byok = require('./byok.cjs');
 const emailCode = require('./email-code.cjs');
+const captcha = require('./captcha.cjs');
 
 const PORT = process.env.JAI_SERVER_PORT || 3101;
 
@@ -240,11 +241,22 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, { ok: true, task });
     }
 
+    // GET /api/auth/captcha（登录图形验证码：返回 id + 内联 SVG，5 分钟有效、一次性）
+    // JAI_CAPTCHA_DEV=1 时附带 devText（QA/体验用；生产环境不要设置）
+    if (p === '/auth/captcha' && req.method === 'GET') {
+      const c = captcha.generate();
+      const payload = { ok: true, id: c.id, svg: c.svg };
+      if (process.env.JAI_CAPTCHA_DEV === '1') payload.devText = c.text;
+      return sendJson(res, payload);
+    }
+
     if (req.method !== 'POST') return sendJson(res, { error: `不支持的请求方法 ${req.method}` }, 405);
     const body = await readBody(req);
 
-    // POST /api/auth/login（用户名或邮箱 + 密码 → token）
+    // POST /api/auth/login（用户名或邮箱 + 密码 + 图形验证码 → token）
     if (p === '/auth/login') {
+      const cap = captcha.verify(body.captchaId, body.captcha);
+      if (!cap.ok) return sendJson(res, { error: cap.error }, 401);
       const loginId = String(body.username || '').trim();
       const password = String(body.password || '');
       const user = db.findUserByUsername(loginId) || db.findUserByEmail(loginId);

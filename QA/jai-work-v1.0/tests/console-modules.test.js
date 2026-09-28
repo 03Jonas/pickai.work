@@ -13,6 +13,7 @@
  */
 
 const assert = require('node:assert');
+const { makeCaptchaLogin } = require('./helpers/captcha-login.cjs');
 const path = require('node:path');
 
 const db = require(path.join(__dirname, '../../../jai-work-v1.0/server/db.cjs'));
@@ -49,7 +50,8 @@ async function main() {
   };
 
   // 1. 主 admin 登录（存量账号，menu_permissions NULL → 全部权限）
-  const adminLogin = await post('/auth/login', { username: 'admin', password: '<weak-default-pwd>' });
+  const login = makeCaptchaLogin({ post, get });
+  const adminLogin = await login('admin', '<weak-default-pwd>');
   assert.strictEqual(adminLogin.status, 200, `admin 登录应成功: ${JSON.stringify(adminLogin.data)}`);
   const admin = adminLogin.data.token;
   assert.strictEqual(adminLogin.data.user.menuPermissions, null, '存量 admin 权限应为 null（全部）');
@@ -63,7 +65,7 @@ async function main() {
     username: U('op'), password: 'Passw0rd123', nickname: '运营小妹', permissions: ['stats'],
   }, admin);
   assert.strictEqual(create.status, 200, `创建受限账号应成功: ${JSON.stringify(create.data)}`);
-  const bLogin = await post('/auth/login', { username: U('op'), password: 'Passw0rd123' });
+  const bLogin = await login(U('op'), 'Passw0rd123');
   assert.strictEqual(bLogin.status, 200, '受限账号登录应成功');
   const bToken = bLogin.data.token;
   assert.deepStrictEqual(bLogin.data.user.menuPermissions, ['stats'], 'me 应返回受限权限');
@@ -115,9 +117,9 @@ async function main() {
   assert.strictEqual(weak.status, 400, '强度不足应 400');
   const okChange = await post('/console/change-password', { oldPassword: 'Passw0rd123', newPassword: 'NewPass456' }, bToken);
   assert.strictEqual(okChange.status, 200, `改密应成功: ${JSON.stringify(okChange.data)}`);
-  const oldLogin = await post('/auth/login', { username: U('op'), password: 'Passw0rd123' });
+  const oldLogin = await login(U('op'), 'Passw0rd123');
   assert.strictEqual(oldLogin.status, 401, '旧密码登录应失败');
-  const newLogin = await post('/auth/login', { username: U('op'), password: 'NewPass456' });
+  const newLogin = await login(U('op'), 'NewPass456');
   assert.strictEqual(newLogin.status, 200, '新密码登录应成功');
   console.log('✅ 修改密码：原密码校验 / 强度校验 / 成功后新旧密码生效正确');
 
@@ -136,7 +138,7 @@ async function main() {
   // 7. 停用账号 → 登录被拒
   const toggle = await post(`/admin/users/${bId}/toggle`, { status: 'disabled' }, admin);
   assert.strictEqual(toggle.status, 200, '停用应成功');
-  const disabledLogin = await post('/auth/login', { username: U('op'), password: 'NewPass456' });
+  const disabledLogin = await login(U('op'), 'NewPass456');
   assert.strictEqual(disabledLogin.status, 403, '停用后登录应 403');
   // 自我停用保护
   const selfId = adminLogin.data.user.id;
