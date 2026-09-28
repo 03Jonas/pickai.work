@@ -45,7 +45,8 @@ export default function UsersPage() {
     setError('');
     try {
       const d = await api.listUsers();
-      setRows(d.users || []);
+      // 只显示用户端用户；平台管理员（role=admin）由「账号管理」模块负责
+      setRows((d.users || []).filter((u) => u.role !== 'admin'));
     } catch (err) {
       setError(err.message);
     } finally {
