@@ -137,7 +137,7 @@ export default function LoginPage({ brand, onLogin, mode = 'light', onToggleMode
             </>
           )}
           <TextField label={tab === 0 ? '密码' : '密码（至少 6 位）'} type="password" size="small" fullWidth
-            sx={{ mb: tab === 1 ? 2 : 0 }}
+            sx={{ mb: 2 }}
             value={password} onChange={(e) => setPassword(e.target.value)} required />
           {tab === 0 && (
             <Stack direction="row" spacing={1.5} alignItems="center" sx={{ mb: 3 }}>
@@ -164,7 +164,8 @@ export default function LoginPage({ brand, onLogin, mode = 'light', onToggleMode
             <TextField label="邀请码" size="small" fullWidth sx={{ mb: 3 }}
               value={inviteCode} onChange={(e) => setInviteCode(e.target.value)} required />
           )}
-          <Button type="submit" variant="contained" fullWidth disabled={loading} sx={{ py: 1 }}>
+          <Button type="submit" variant="contained" fullWidth disabled={loading}
+            sx={{ py: 1, color: '#fff', '&.Mui-disabled': { color: 'rgba(255,255,255,0.7)' } }}>
             {loading ? <CircularProgress size={20} color="inherit" /> : (tab === 0 ? '登录' : '注册并登录')}
           </Button>
         </Box>
