@@ -2,12 +2,13 @@
 import {
   Box, Typography, Table, TableHead, TableBody, TableRow, TableCell,
   Chip, Button, Dialog, DialogTitle, DialogContent, DialogActions,
-  TextField, Alert, Stack, IconButton, Tooltip,
+  TextField, Alert, Stack, IconButton, Tooltip, InputAdornment,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import BlockIcon from '@mui/icons-material/Block';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import KeyIcon from '@mui/icons-material/Key';
+import SearchIcon from '@mui/icons-material/Search';
 import { api } from '../api';
 import PagedList from '../components/PagedList';
 
@@ -16,11 +17,21 @@ export default function UsersPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   // 分页
+  // 状态筛选（前端过滤）+ 搜索 + 分页
+  const [filter, setFilter] = useState('all'); // all / active / disabled
+  const [q, setQ] = useState('');
   const [pagerPage, setPagerPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(10);
-  const maxPage = Math.max(0, Math.ceil(rows.length / rowsPerPage) - 1);
+  const filtered = filter === 'all'
+    ? rows
+    : rows.filter((u) => u.status === filter);
+  const kw = q.trim().toLowerCase();
+  const shown = kw
+    ? filtered.filter((u) => [u.username, u.nickname].some((s) => String(s || '').toLowerCase().includes(kw)))
+    : filtered;
+  const maxPage = Math.max(0, Math.ceil(shown.length / rowsPerPage) - 1);
   const safePage = Math.min(pagerPage, maxPage);
-  const pagedRows = rows.slice(safePage * rowsPerPage, safePage * rowsPerPage + rowsPerPage);
+  const pagedRows = shown.slice(safePage * rowsPerPage, safePage * rowsPerPage + rowsPerPage);
   // 代开账号
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ username: '', password: '', nickname: '', role: 'user' });
@@ -94,13 +105,24 @@ export default function UsersPage() {
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
-      {/* 工具行规范：左=主操作（新增） */}
-      <Stack direction="row" alignItems="center" sx={{ mb: 2, flexShrink: 0 }}>
+      {/* 工具行规范：左=主操作（新增），右=辅助（状态筛选 + 搜索） */}
+      <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 2, flexShrink: 0 }}>
         <Button variant="contained" startIcon={<AddIcon />} onClick={() => setOpen(true)}>代开账号</Button>
+        <Stack direction="row" spacing={1} alignItems="center">
+          {[{ key: 'all', label: '全部' }, { key: 'active', label: '正常' }, { key: 'disabled', label: '已停用' }].map((f) => (
+            <Chip key={f.key} label={f.label}
+              color={filter === f.key ? 'primary' : 'default'}
+              variant={filter === f.key ? 'filled' : 'outlined'}
+              onClick={() => { setFilter(f.key); setPagerPage(0); }} />
+          ))}
+          <TextField size="small" placeholder="搜索用户名 / 昵称…" sx={{ width: 220 }}
+            value={q} onChange={(e) => { setQ(e.target.value); setPagerPage(0); }}
+            InputProps={{ startAdornment: (<InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment>) }} />
+        </Stack>
       </Stack>
       {error && <Alert severity="error" sx={{ mb: 2, flexShrink: 0 }}>{error}</Alert>}
       <PagedList
-        page={safePage} rowsPerPage={rowsPerPage} count={rows.length} loading={loading}
+        page={safePage} rowsPerPage={rowsPerPage} count={shown.length} loading={loading}
         onPageChange={setPagerPage}
         onRowsPerPageChange={(n) => { setRowsPerPage(n); setPagerPage(0); }}
       >
@@ -117,9 +139,9 @@ export default function UsersPage() {
             </TableRow>
           </TableHead>
           <TableBody>
-            {rows.length === 0 && !loading && (
+            {shown.length === 0 && !loading && (
               <TableRow><TableCell colSpan={7} align="center" sx={{ py: 5, color: 'text.secondary' }}>
-                暂无用户
+                {rows.length === 0 ? '暂无用户' : '没有匹配的用户'}
               </TableCell></TableRow>
             )}
             {pagedRows.map((u, idx) => (
