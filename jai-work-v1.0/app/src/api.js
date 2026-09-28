@@ -49,12 +49,14 @@ export const api = {
     return data;
   },
   // 邀请码注册：POST /api/auth/register → 注册即登录（新用户 byokRequired=true，需绑定 API Key）
-  async register(username, password, inviteCode) {
-    const data = await post('/auth/register', { username, password, inviteCode });
+  async register(username, email, code, password, inviteCode) {
+    const data = await post('/auth/register', { username, email, code, password, inviteCode });
     localStorage.setItem(TOKEN_KEY, data.token);
     localStorage.setItem(USER_KEY, JSON.stringify(data.user));
     return data;
   },
+  // 发送注册邮箱验证码：POST /api/auth/email-code（未配 SMTP 时开发模式返回 devCode）
+  sendEmailCode(email) { return post('/auth/email-code', { email }); },
   // 校验当前 token：GET /api/auth/me
   me() { return get('/auth/me'); },
   // 品牌配置（公开）：页面标题 / 标签页标题 / logo / 登录背景

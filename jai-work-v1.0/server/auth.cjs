@@ -10,6 +10,7 @@
 
 const crypto = require('node:crypto');
 const db = require('./db.cjs');
+const emailCode = require('./email-code.cjs');
 
 // 进程内密钥（重启即变 → 旧 token 失效，MVP 可接受）
 const SECRET = crypto.randomBytes(32).toString('hex');
@@ -91,35 +92,51 @@ function ensureAdminSeed() {
 }
 
 /**
- * 用户自助注册（邀请码制，S1.4-BYOK）。
+ * 用户自助注册（邀请码制 + 邮箱验证码，S1.4-BYOK）。
+ * 必填：用户名 / 邮箱 / 邮箱验证码 / 密码 / 邀请码。
  * 新注册用户 byok_required=1 —— 登录后必须绑定并验证自己的 API Key 才能使用；
  * admin 代开账号与存量用户不打标（byok_required 默认 0），不受影响。
  * 顺序：预检邀请码 → 建用户 → 消费邀请码（竞态窗口极小，MVP 接受）。
  */
-function registerUser({ username, password, inviteCode }) {
+function registerUser({ username, email, code, password, inviteCode }) {
   const name = String(username || '').trim();
+  const mail = String(email || '').trim().toLowerCase();
   const pwd = String(password || '');
-  const code = String(inviteCode || '').trim();
+  const vcode = String(code || '').trim();
+  const code0 = String(inviteCode || '').trim();
   if (!name || name.length < 2 || name.length > 24) {
     return { ok: false, status: 400, error: '用户名必填（2-24 个字符）' };
   }
   if (!/^[\w\u4e00-\u9fa5-]+$/.test(name)) {
     return { ok: false, status: 400, error: '用户名仅支持中文、字母、数字、下划线和连字符' };
   }
+  if (!emailCode.EMAIL_RE.test(mail)) {
+    return { ok: false, status: 400, error: '请填写正确的邮箱地址' };
+  }
   if (pwd.length < 6) {
     return { ok: false, status: 400, error: '密码至少 6 位' };
   }
-  if (!code) {
+  if (!vcode) {
+    return { ok: false, status: 400, error: '请填写邮箱验证码' };
+  }
+  if (!code0) {
     return { ok: false, status: 400, error: '请填写邀请码（向平台或管理员获取）' };
   }
   if (db.findUserByUsername(name)) {
     return { ok: false, status: 409, error: '用户名已存在，请换一个' };
   }
-  const pre = db.consumeInvitePrecheck(code);
+  if (db.findUserByEmail(mail)) {
+    return { ok: false, status: 409, error: '该邮箱已注册过账号' };
+  }
+  // 顺序：便宜的检查全部通过后再消费一次性验证码（预检邀请码不消费）
+  const pre = db.consumeInvitePrecheck(code0);
   if (!pre.ok) return { ok: false, status: 400, error: pre.error };
+  const vc = emailCode.verifyCode(mail, vcode);
+  if (!vc.ok) return { ok: false, status: vc.status || 400, error: vc.error };
   const user = {
     id: `u_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
     username: name,
+    email: mail,
     password_hash: hashPassword(pwd),
     nickname: name,
     role: 'user',
@@ -129,7 +146,7 @@ function registerUser({ username, password, inviteCode }) {
     last_login_at: new Date().toISOString(), // 注册即登录，算首次登录
   };
   db.saveUser(user);
-  db.consumeInvite(code, name);
+  db.consumeInvite(code0, name);
   return { ok: true, user: db.findUserByUsername(name) };
 }
 

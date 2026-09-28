@@ -1,25 +1,40 @@
 /**
  * JAI-work 用户端 · 登录/邀请码注册页（未登录强制展示）
+ * 注册：用户名 + 邮箱 + 邮箱验证码 + 密码 + 邀请码（验证码 60s 重发冷却）
  * 登录成功即进入主流程；新注册用户 byokRequired=true，App 侧会弹出 API Key 绑定门禁。
  */
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Box, Paper, Typography, TextField, Button, Alert, CircularProgress, Tabs, Tab,
-  IconButton, Tooltip,
+  IconButton, Tooltip, InputAdornment,
 } from '@mui/material';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import { api } from '../api';
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 export default function LoginPage({ brand, onLogin, mode = 'light', onToggleMode }) {
   const [tab, setTab] = useState(0); // 0=登录 1=注册
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [inviteCode, setInviteCode] = useState('');
+  const [email, setEmail] = useState('');
+  const [emailCode, setEmailCode] = useState('');
+  const [sending, setSending] = useState(false);
+  const [countdown, setCountdown] = useState(0);
+  const [codeHint, setCodeHint] = useState(null); // {severity, text} 发码结果提示
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const loginBg = brand?.app_login_bg || null;
   const title = brand?.app_page_title || 'JAI-work';
+
+  // 验证码倒计时
+  useEffect(() => {
+    if (countdown <= 0) return undefined;
+    const t = setInterval(() => setCountdown((n) => n - 1), 1000);
+    return () => clearInterval(t);
+  }, [countdown]);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -28,12 +43,32 @@ export default function LoginPage({ brand, onLogin, mode = 'light', onToggleMode
     try {
       const data = tab === 0
         ? await api.login(username.trim(), password)
-        : await api.register(username.trim(), password, inviteCode.trim());
+        : await api.register(username.trim(), email.trim(), emailCode.trim(), password, inviteCode.trim());
       onLogin(data.user);
     } catch (err) {
       setError(err.message);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const sendCode = async () => {
+    setCodeHint(null);
+    if (!EMAIL_RE.test(email.trim())) { setCodeHint({ severity: 'warning', text: '请先填写正确的邮箱地址' }); return; }
+    setSending(true);
+    try {
+      const r = await api.sendEmailCode(email.trim());
+      if (r.devCode) {
+        setCodeHint({ severity: 'info', text: `开发模式（未配置邮件服务），验证码：${r.devCode}` });
+        setEmailCode(r.devCode); // 体验环境自动回填，减少复制
+      } else {
+        setCodeHint({ severity: 'success', text: r.message || '验证码已发送，请查收邮箱' });
+      }
+      setCountdown(60);
+    } catch (err) {
+      setCodeHint({ severity: 'error', text: err.message });
+    } finally {
+      setSending(false);
     }
   };
 
@@ -63,14 +98,34 @@ export default function LoginPage({ brand, onLogin, mode = 'light', onToggleMode
           </Typography>
         </Box>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>说人话，做应用</Typography>
-        <Tabs value={tab} onChange={(_, v) => { setTab(v); setError(''); }} sx={{ mb: 2 }}>
+        <Tabs value={tab} onChange={(_, v) => { setTab(v); setError(''); setCodeHint(null); }} sx={{ mb: 2 }}>
           <Tab label="登录" />
           <Tab label="邀请码注册" />
         </Tabs>
         {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+        {tab === 1 && codeHint && <Alert severity={codeHint.severity} sx={{ mb: 2 }}>{codeHint.text}</Alert>}
         <Box component="form" onSubmit={submit}>
           <TextField label="用户名" size="small" fullWidth sx={{ mb: 2 }}
             value={username} onChange={(e) => setUsername(e.target.value)} autoFocus required />
+          {tab === 1 && (
+            <>
+              <TextField label="邮箱" type="email" size="small" fullWidth sx={{ mb: 2 }} required
+                value={email} onChange={(e) => setEmail(e.target.value)}
+                InputProps={{
+                  endAdornment: (
+                    <InputAdornment position="end">
+                      <Button size="small" onClick={sendCode} disabled={sending || countdown > 0}
+                        sx={{ whiteSpace: 'nowrap', minWidth: 96 }}>
+                        {sending ? <CircularProgress size={16} /> : (countdown > 0 ? `${countdown}s 后重发` : '发送验证码')}
+                      </Button>
+                    </InputAdornment>
+                  ),
+                }} />
+              <TextField label="邮箱验证码" size="small" fullWidth sx={{ mb: 2 }} required
+                value={emailCode} onChange={(e) => setEmailCode(e.target.value)}
+                inputProps={{ inputMode: 'numeric', maxLength: 6 }} />
+            </>
+          )}
           <TextField label={tab === 0 ? '密码' : '密码（至少 6 位）'} type="password" size="small" fullWidth
             sx={{ mb: tab === 1 ? 2 : 3 }}
             value={password} onChange={(e) => setPassword(e.target.value)} required />
@@ -83,7 +138,9 @@ export default function LoginPage({ brand, onLogin, mode = 'light', onToggleMode
           </Button>
         </Box>
         <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 2, textAlign: 'center' }}>
-          登录后才能创建应用，项目会保存在「我的应用」随时回来查看
+          {tab === 0
+            ? '登录后才能创建应用，项目会保存在「我的应用」随时回来查看'
+            : '注册需邀请码 + 邮箱验证码；注册后需绑定 API Key 才能开始创建应用'}
         </Typography>
       </Paper>
     </Box>

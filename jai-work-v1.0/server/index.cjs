@@ -28,6 +28,7 @@ const adminB = require('./admin-b.cjs');
 const { createSession, handleAnswer, nextQuestion, undo } = require('./c1-mock.cjs');
 const build = require('./build-orchestrator.cjs');
 const byok = require('./byok.cjs');
+const emailCode = require('./email-code.cjs');
 
 const PORT = process.env.JAI_SERVER_PORT || 3101;
 
@@ -258,12 +259,18 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, { ok: true, token, user: db.publicUser(loggedIn) });
     }
 
-    // POST /api/auth/register（邀请码注册：新用户 byok_required=1，登录后强制绑定 API Key）
+    // POST /api/auth/register（邀请码 + 邮箱验证码注册：新用户 byok_required=1，登录后强制绑定 API Key）
     if (p === '/auth/register') {
       const r = auth.registerUser(body);
       if (!r.ok) return sendJson(res, { error: r.error }, r.status || 400);
       const token = auth.createToken(r.user);
       return sendJson(res, { ok: true, token, user: db.publicUser(r.user) });
+    }
+
+    // POST /api/auth/email-code（注册邮箱验证码：60s 重发冷却，10 分钟有效；未配 SMTP 时开发模式返回 devCode）
+    if (p === '/auth/email-code') {
+      const r = await emailCode.sendCode(String(body.email || ''));
+      return sendJson(res, r.ok ? r : { error: r.error }, r.ok ? 200 : r.status || 400);
     }
 
     // POST /api/byok/verify（登录用户验证并绑定自己的 API Key）
