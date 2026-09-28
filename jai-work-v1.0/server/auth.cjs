@@ -90,7 +90,49 @@ function ensureAdminSeed() {
   console.log(`[auth] 已创建种子管理员 ${username}${hint}`);
 }
 
+/**
+ * 用户自助注册（邀请码制，S1.4-BYOK）。
+ * 新注册用户 byok_required=1 —— 登录后必须绑定并验证自己的 API Key 才能使用；
+ * admin 代开账号与存量用户不打标（byok_required 默认 0），不受影响。
+ * 顺序：预检邀请码 → 建用户 → 消费邀请码（竞态窗口极小，MVP 接受）。
+ */
+function registerUser({ username, password, inviteCode }) {
+  const name = String(username || '').trim();
+  const pwd = String(password || '');
+  const code = String(inviteCode || '').trim();
+  if (!name || name.length < 2 || name.length > 24) {
+    return { ok: false, status: 400, error: '用户名必填（2-24 个字符）' };
+  }
+  if (!/^[\w\u4e00-\u9fa5-]+$/.test(name)) {
+    return { ok: false, status: 400, error: '用户名仅支持中文、字母、数字、下划线和连字符' };
+  }
+  if (pwd.length < 6) {
+    return { ok: false, status: 400, error: '密码至少 6 位' };
+  }
+  if (!code) {
+    return { ok: false, status: 400, error: '请填写邀请码（向平台或管理员获取）' };
+  }
+  if (db.findUserByUsername(name)) {
+    return { ok: false, status: 409, error: '用户名已存在，请换一个' };
+  }
+  const pre = db.consumeInvitePrecheck(code);
+  if (!pre.ok) return { ok: false, status: 400, error: pre.error };
+  const user = {
+    id: `u_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+    username: name,
+    password_hash: hashPassword(pwd),
+    nickname: name,
+    role: 'user',
+    status: 'active',
+    created_at: new Date().toISOString(),
+    byok_required: 1,
+  };
+  db.saveUser(user);
+  db.consumeInvite(code, name);
+  return { ok: true, user: db.findUserByUsername(name) };
+}
+
 module.exports = {
   hashPassword, verifyPassword, createToken, verifyToken,
-  requireAuth, ensureAdminSeed, db,
+  requireAuth, ensureAdminSeed, registerUser, db,
 };

@@ -2,15 +2,17 @@
  * JAI-work · S1.1/S1.2 前端 · 主框架
  * 闭环：向导 → 对话 → 摘要 → PRD 确认 → 自动开发交付（A5 BuildPage）
  */
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Box, AppBar, Toolbar, Typography, Stepper, Step, StepLabel,
-  Container, Chip, Alert, Button, IconButton, Menu, MenuItem, Avatar,
+  Container, Chip, Alert, Button, IconButton, Menu, MenuItem, Avatar, ListItemIcon,
 } from '@mui/material';
 import FolderOpenOutlinedIcon from '@mui/icons-material/FolderOpenOutlined';
 import LogoutIcon from '@mui/icons-material/Logout';
+import VpnKeyOutlinedIcon from '@mui/icons-material/VpnKeyOutlined';
 import { api, getStoredUser, clearAuth } from './api';
 import LoginDialog from './components/LoginDialog';
+import ByokDialog from './components/ByokDialog';
 import MyAppsDrawer from './components/MyAppsDrawer';
 import WizardPage from './pages/WizardPage';
 import ChatPage from './pages/ChatPage';
@@ -41,8 +43,48 @@ export default function App() {
   const [loginOpen, setLoginOpen] = useState(false);
   const [myAppsOpen, setMyAppsOpen] = useState(false);
   const [userMenu, setUserMenu] = useState(null);
+  // BYOK 门禁：新注册用户必须绑定并验证 API Key 后才能使用
+  const [byokOpen, setByokOpen] = useState(false);
+  const [byokMode, setByokMode] = useState('gate'); // gate=强制绑定 manage=主动管理
 
-  const handleLogout = () => { clearAuth(); setUser(null); setUserMenu(null); };
+  const needsByok = (u) => !!(u && u.byokRequired && !u.apiKeyVerified);
+
+  // 登录 / 注册成功统一入口：新注册用户（byokRequired）直接进绑定门禁
+  const handleAuthed = (u) => {
+    setUser(u);
+    if (needsByok(u)) {
+      setByokMode('gate');
+      setByokOpen(true);
+    }
+  };
+
+  // 刷新登录态（拿最新 BYOK 状态；401 静默——下次操作会提示重新登录）
+  useEffect(() => {
+    if (!user) return undefined;
+    let alive = true;
+    api.me()
+      .then((r) => {
+        if (!alive || !r?.user) return;
+        setUser(r.user);
+        if (needsByok(r.user)) {
+          setByokMode('gate');
+          setByokOpen(true);
+        }
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleLogout = () => {
+    clearAuth();
+    setUser(null);
+    setUserMenu(null);
+    setByokOpen(false);
+  };
+
+  // 绑定成功（gate：关闭门禁继续用；manage：关闭弹窗回主界面）
+  const handleByokSaved = (u) => { setUser(u); };
+  const handleByokClose = () => { setByokOpen(false); };
 
   const stepIndex = STEPS.findIndex((s) => s.phase === phase);
   const activeStep = stepIndex === -1 ? STEPS.length - 1 : stepIndex;
@@ -129,9 +171,15 @@ export default function App() {
                 </Avatar>
               </IconButton>
               <Menu anchorEl={userMenu} open={!!userMenu} onClose={() => setUserMenu(null)}>
-                <MenuItem disabled sx={{ minWidth: 140 }}>
+                <MenuItem disabled sx={{ minWidth: 160 }}>
                   {user.nickname || user.username}（{user.username}）
                 </MenuItem>
+                {user.byokRequired && (
+                  <MenuItem onClick={() => { setUserMenu(null); setByokMode('manage'); setByokOpen(true); }}>
+                    <ListItemIcon><VpnKeyOutlinedIcon fontSize="small" /></ListItemIcon>
+                    {user.apiKeyVerified ? `API Key：${user.apiKeyMasked || '已绑定'}` : '绑定 API Key'}
+                  </MenuItem>
+                )}
                 <MenuItem onClick={handleLogout}>
                   <LogoutIcon fontSize="small" sx={{ mr: 1 }} />退出登录
                 </MenuItem>
@@ -194,7 +242,15 @@ export default function App() {
         )}
       </Container>
 
-      <LoginDialog open={loginOpen} onClose={() => setLoginOpen(false)} onLogin={setUser} />
+      <LoginDialog open={loginOpen} onClose={() => setLoginOpen(false)} onLogin={handleAuthed} />
+      <ByokDialog
+        open={byokOpen}
+        mode={byokMode}
+        user={user}
+        onSaved={handleByokSaved}
+        onClose={handleByokClose}
+        onLogout={handleLogout}
+      />
       <MyAppsDrawer open={myAppsOpen} onClose={() => setMyAppsOpen(false)} />
     </Box>
   );

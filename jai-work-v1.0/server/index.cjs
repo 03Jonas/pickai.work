@@ -25,6 +25,7 @@ const admin = require('./admin-api.cjs');
 const adminB = require('./admin-b.cjs');
 const { createSession, handleAnswer, nextQuestion, undo } = require('./c1-mock.cjs');
 const build = require('./build-orchestrator.cjs');
+const byok = require('./byok.cjs');
 
 const PORT = process.env.JAI_SERVER_PORT || 3101;
 
@@ -217,6 +218,24 @@ const server = http.createServer(async (req, res) => {
       if (user.status !== 'active') return sendJson(res, { error: '账号已停用，请联系管理员' }, 403);
       const token = auth.createToken(user);
       return sendJson(res, { ok: true, token, user: db.publicUser(user) });
+    }
+
+    // POST /api/auth/register（邀请码注册：新用户 byok_required=1，登录后强制绑定 API Key）
+    if (p === '/auth/register') {
+      const r = auth.registerUser(body);
+      if (!r.ok) return sendJson(res, { error: r.error }, r.status || 400);
+      const token = auth.createToken(r.user);
+      return sendJson(res, { ok: true, token, user: db.publicUser(r.user) });
+    }
+
+    // POST /api/byok/verify（登录用户验证并绑定自己的 API Key）
+    if (p === '/byok/verify') {
+      const a = auth.requireAuth(req);
+      if (!a.ok) return sendJson(res, { error: a.error }, 401);
+      const r = await byok.verifyKey(body);
+      if (!r.ok) return sendJson(res, { ok: false, error: r.error }, r.status === 502 ? 502 : 400);
+      const updated = byok.saveUserKey(a.user, body, r);
+      return sendJson(res, { ok: true, user: db.publicUser(updated) });
     }
 
     // POST /api/admin/users 代开账号（仅 admin）
@@ -460,17 +479,20 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, () => {
-  console.log(`jai-work server 已启动: http://localhost:${PORT} (${new Date().toISOString()})`);
-});
+// 直接运行时监听；被 require（QA 测试 listen(0) 随机端口）时不自动监听
+if (require.main === module) {
+  server.listen(PORT, () => {
+    console.log(`jai-work server 已启动: http://localhost:${PORT} (${new Date().toISOString()})`);
+  });
 
-// 优雅退出：停掉所有孤儿沙箱
-process.on('SIGINT', () => {
-  console.log('\n收到退出信号，停止沙箱...');
-  for (const t of build.tasks.values()) {
-    if (t.c3Result?.pidHandle) build.stopBuild(t.taskId);
-  }
-  process.exit(0);
-});
+  // 优雅退出：停掉所有孤儿沙箱
+  process.on('SIGINT', () => {
+    console.log('\n收到退出信号，停止沙箱...');
+    for (const t of build.tasks.values()) {
+      if (t.c3Result?.pidHandle) build.stopBuild(t.taskId);
+    }
+    process.exit(0);
+  });
+}
 
 module.exports = { server, sessions, getSessionSafe };

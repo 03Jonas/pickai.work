@@ -48,8 +48,21 @@ export const api = {
     localStorage.setItem(USER_KEY, JSON.stringify(data.user));
     return data;
   },
+  // 邀请码注册：POST /api/auth/register → 注册即登录（新用户 byokRequired=true，需绑定 API Key）
+  async register(username, password, inviteCode) {
+    const data = await post('/auth/register', { username, password, inviteCode });
+    localStorage.setItem(TOKEN_KEY, data.token);
+    localStorage.setItem(USER_KEY, JSON.stringify(data.user));
+    return data;
+  },
   // 校验当前 token：GET /api/auth/me
   me() { return get('/auth/me'); },
+  // 绑定/重绑 API Key：POST /api/byok/verify → 验证通过返回更新后的 user
+  async verifyByok(payload) {
+    const data = await post('/byok/verify', payload);
+    localStorage.setItem(USER_KEY, JSON.stringify(data.user));
+    return data;
+  },
   // 我的历史任务：GET /api/my/tasks
   myTasks() { return get('/my/tasks'); },
   // GET /api/meta：应用类型 + 行业模板

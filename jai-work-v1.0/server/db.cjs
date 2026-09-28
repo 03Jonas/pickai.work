@@ -40,7 +40,10 @@ db.exec(`
     nickname      TEXT,
     role          TEXT NOT NULL DEFAULT 'user',
     status        TEXT NOT NULL DEFAULT 'active',
-    created_at    TEXT NOT NULL
+    created_at    TEXT NOT NULL,
+    byok_required INTEGER NOT NULL DEFAULT 0,
+    api_key       TEXT,
+    api_key_meta  TEXT
   );
   CREATE TABLE IF NOT EXISTS invite_codes (
     code        TEXT PRIMARY KEY,
@@ -74,6 +77,16 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_invite_used ON invite_codes(used_by);
   CREATE INDEX IF NOT EXISTS idx_words_level ON sensitive_words(level, enabled);
 `);
+
+// 存量库增量迁移：users 表补 BYOK 三列（幂等；ALTER 对已有行按 DEFAULT 0 填充
+// → 老用户 byok_required=0，天然豁免强制绑定，符合「仅新注册用户生效」）
+for (const migration of [
+  'ALTER TABLE users ADD COLUMN byok_required INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE users ADD COLUMN api_key TEXT',
+  'ALTER TABLE users ADD COLUMN api_key_meta TEXT',
+]) {
+  try { db.exec(migration); } catch { /* 列已存在，跳过 */ }
+}
 
 const upsertSession = db.prepare(`
   INSERT INTO sessions (id, data, updated_at) VALUES (?, ?, ?)
@@ -140,12 +153,16 @@ function firstTaskIdBySession(sessionId) {
 
 // ---- 用户（users 表）----
 const upsertUser = db.prepare(`
-  INSERT INTO users (id, username, password_hash, nickname, role, status, created_at)
-  VALUES (?, ?, ?, ?, ?, ?, ?)
+  INSERT INTO users (id, username, password_hash, nickname, role, status, created_at,
+                     byok_required, api_key, api_key_meta)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT(id) DO UPDATE SET password_hash = excluded.password_hash,
                                 nickname = excluded.nickname,
                                 role = excluded.role,
-                                status = excluded.status
+                                status = excluded.status,
+                                byok_required = excluded.byok_required,
+                                api_key = excluded.api_key,
+                                api_key_meta = excluded.api_key_meta
 `);
 const getUserByUsername = db.prepare('SELECT * FROM users WHERE username = ?');
 const getUserById = db.prepare('SELECT * FROM users WHERE id = ?');
@@ -153,8 +170,11 @@ const allUsers = db.prepare('SELECT * FROM users ORDER BY created_at DESC');
 
 function saveUser(user) {
   if (!user || !user.id) return;
+  const meta = user.api_key_meta == null ? null
+    : (typeof user.api_key_meta === 'string' ? user.api_key_meta : JSON.stringify(user.api_key_meta));
   upsertUser.run(String(user.id), String(user.username), user.password_hash,
-    user.nickname || null, user.role || 'user', user.status || 'active', user.created_at || now());
+    user.nickname || null, user.role || 'user', user.status || 'active', user.created_at || now(),
+    user.byok_required ? 1 : 0, user.api_key || null, meta);
 }
 
 function findUserByUsername(username) {
@@ -169,10 +189,22 @@ function listUsers() {
   return allUsers.all();
 }
 
-// 对外字段裁剪（绝不带 password_hash）
+// 对外字段裁剪（绝不带 password_hash 与明文 api_key；BYOK 只回掩码与校验状态）
+function maskKey(key) {
+  const s = String(key);
+  return s.length <= 8 ? `${s.slice(0, 2)}***` : `${s.slice(0, 4)}***${s.slice(-4)}`;
+}
 function publicUser(row) {
   if (!row) return null;
-  return { id: row.id, username: row.username, nickname: row.nickname, role: row.role, status: row.status, created_at: row.created_at };
+  let meta = null;
+  try { meta = row.api_key_meta ? JSON.parse(row.api_key_meta) : null; } catch { /* 损坏按未存处理 */ }
+  return {
+    id: row.id, username: row.username, nickname: row.nickname, role: row.role, status: row.status, created_at: row.created_at,
+    byokRequired: !!row.byok_required,
+    apiKeyMasked: row.api_key ? maskKey(row.api_key) : null,
+    apiKeyVerified: !!(row.api_key && meta && meta.verifiedAt),
+    apiKeyMeta: meta ? { provider: meta.provider, model: meta.model, verifiedAt: meta.verifiedAt } : null,
+  };
 }
 
 // ---- 邀请码（invite_codes）----
@@ -187,6 +219,13 @@ function createInvite(code, note) {
   return getInvite.get(String(code));
 }
 function listInvites() { return allInvites.all(); }
+/** 预检邀请码可用（不消费）——注册流程用，先验码后建号 */
+function consumeInvitePrecheck(code) {
+  const row = getInvite.get(String(code));
+  if (!row) return { ok: false, error: '邀请码不存在，请核对后重试' };
+  if (row.used_by) return { ok: false, error: '邀请码已被使用，请获取新码' };
+  return { ok: true };
+}
 function consumeInvite(code, username) {
   const row = getInvite.get(String(code));
   if (!row) return { ok: false, error: '邀请码不存在' };
@@ -268,7 +307,7 @@ function wordsByLevel(level) {
 module.exports = {
   saveSession, loadSession, saveTask, loadTask, loadTasks, loadTasksBySession, firstTaskIdBySession,
   saveUser, findUserByUsername, findUserById, listUsers, publicUser,
-  createInvite, listInvites, consumeInvite, deleteInvite,
+  createInvite, listInvites, consumeInvite, consumeInvitePrecheck, deleteInvite,
   saveModel, findModel, listModels, setDefaultModel, deleteModel, defaultModel, publicModel,
   saveWord, findWordById, findWordByText, listWords, updateWord, deleteWord, wordsByLevel,
   db,
