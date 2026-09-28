@@ -14,6 +14,7 @@ import PersonAddAlt1Icon from '@mui/icons-material/PersonAddAlt1';
 import RocketLaunchOutlinedIcon from '@mui/icons-material/RocketLaunchOutlined';
 import ManageAccountsOutlinedIcon from '@mui/icons-material/ManageAccountsOutlined';
 import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined';
+import ConfirmationNumberOutlinedIcon from '@mui/icons-material/ConfirmationNumberOutlined';
 import { api, getStoredUser, clearAuth } from './api';
 import { MENUS, visibleMenus } from './menus';
 import SidePanel from './components/SidePanel';
@@ -26,11 +27,13 @@ import WordsPage from './pages/WordsPage';
 import TemplatesPage from './pages/TemplatesPage';
 import AccountsPage from './pages/AccountsPage';
 import BrandPage from './pages/BrandPage';
+import InvitesPage from './pages/InvitesPage';
 
 const DRAWER_W = 220;
 
 // 各页面顶栏副标题定制（未配置的页面用默认文案）
 const PAGE_SUBTITLES = {
+  invites: '凭邀请码注册用户端账号（注册时消费，一码一人）',
   models: '配置平台使用的 AI 模型（对话生成 / PRD 生成用）。带 ⭐ 的是当前兜底模型；用户自带 Key（BYOK）时优先用用户的。当前引擎仍为规则版演示，配置先落库，接真模型后自动生效。',
   words: '生成应用时会扫描这些词（你写的行业内容，自己往里加）。分类说明：拦截、警告、提示',
   templates: '用户端可生成的站点模板（当前只读展示，增删改后置）',
@@ -41,6 +44,7 @@ const MENU_ICONS = {
   stats: <InsightsOutlinedIcon />,
   tasks: <AssignmentOutlinedIcon />,
   users: <PeopleOutlineIcon />,
+  invites: <ConfirmationNumberOutlinedIcon />,
   models: <SmartToyOutlinedIcon />,
   words: <GppGoodOutlinedIcon />,
   templates: <FolderOpenOutlinedIcon />,
@@ -194,6 +198,7 @@ export default function App() {
           {page === 'stats' && <StatsPage />}
           {page === 'tasks' && <TasksPage />}
           {page === 'users' && <UsersPage />}
+          {page === 'invites' && <InvitesPage />}
           {page === 'models' && <ModelsPage />}
           {page === 'words' && <WordsPage />}
           {page === 'templates' && <TemplatesPage />}

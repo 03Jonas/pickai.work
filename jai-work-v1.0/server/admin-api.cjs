@@ -19,8 +19,8 @@ const build = require('./build-orchestrator.cjs');
 const SCAFFOLDS_ROOT = path.join(__dirname, '../scaffolds');
 const UPLOADS_DIR = path.join(__dirname, 'data/uploads');
 
-/** 中台菜单白名单（与 console 前端 MENUS 对齐） */
-const CONSOLE_MENUS = ['stats', 'tasks', 'users', 'accounts', 'models', 'words', 'templates', 'brand'];
+/** 中台菜单白名单（与 console 前端 menus.js 对齐） */
+const CONSOLE_MENUS = ['stats', 'tasks', 'users', 'invites', 'accounts', 'models', 'words', 'templates', 'brand'];
 
 /** 品牌配置 key 白名单 */
 const BRAND_KEYS = [

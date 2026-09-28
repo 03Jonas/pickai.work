@@ -6,6 +6,7 @@ export const MENUS = [
   { key: 'stats', label: '用量统计', group: '运营管理' },
   { key: 'tasks', label: '任务总览', group: '运营管理' },
   { key: 'users', label: '用户管理', group: '运营管理' },
+  { key: 'invites', label: '邀请码', group: '运营管理' },
   { key: 'models', label: '模型管理', group: '运营管理' },
   { key: 'words', label: '敏感词库', group: '运营管理' },
   { key: 'templates', label: '模板库', group: '运营管理' },
