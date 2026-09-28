@@ -23,9 +23,13 @@ const STATUS_META = {
 };
 const statusMeta = (s) => STATUS_META[s] || { label: s || '未知', color: 'default' };
 
-// 状态筛选（纯前端过滤，任务量级小不走接口参数）
+// 状态筛选（纯前端过滤，任务量级小不走接口参数）；
+// 「进行中」= 开发中/测试中/打包中 三态归并（均为构建管线运行态，单独筛意义不大）
+const RUNNING_STATUSES = ['BUILDING', 'TESTING', 'PACKAGING'];
 const STATUS_FILTERS = [
   { key: 'ALL', label: '全部' },
+  { key: 'RUNNING', label: '进行中' },
+  { key: 'READY_FOR_REVIEW', label: '待验收' },
   { key: 'DELIVERED', label: '已交付' },
   { key: 'STOPPED', label: '已停止' },
   { key: 'FAILED', label: '失败' },
@@ -58,8 +62,10 @@ export default function TasksPage() {
 
   useEffect(() => { load(); }, [load]);
 
-  // 状态筛选（前端过滤）
-  const shown = filter === 'ALL' ? rows : rows.filter((t) => t.status === filter);
+  // 状态筛选（前端过滤；RUNNING 为三运行态归并）
+  const shown = filter === 'ALL' ? rows
+    : filter === 'RUNNING' ? rows.filter((t) => RUNNING_STATUSES.includes(t.status))
+    : rows.filter((t) => t.status === filter);
 
   const openDetail = async (taskId) => {
     setDetail(taskId);
