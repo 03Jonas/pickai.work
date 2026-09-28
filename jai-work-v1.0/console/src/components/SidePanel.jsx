@@ -153,7 +153,7 @@ export default function SidePanel({ user, onNavigate, tasks, onLogout }) {
         <List dense disablePadding>
           {recent.map((t) => {
             const colors = {
-              DELIVERED: '#16A34A', READY_FOR_REVIEW: '#14B8A6',
+              DELIVERED: '#15803D', READY_FOR_REVIEW: '#14B8A6',
               BUILDING: '#2563EB', TESTING: '#6366F1', PACKAGING: '#D97706',
               FAILED: '#DC2626', STOPPED: '#6B7280',
             };

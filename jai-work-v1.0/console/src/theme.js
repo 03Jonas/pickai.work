@@ -10,7 +10,7 @@ const theme = createTheme({
     secondary: { main: '#14B8A6', light: '#2DD4BF', dark: '#0F766E' },     // 青绿（次级）
     background: { default: '#FAF7F1', paper: '#FFFFFF' },                 // 米色背景
     text: { primary: '#1F2937', secondary: '#6B7280' },
-    success: { main: '#16A34A' },
+    success: { main: '#15803D' },  // 绿（成功态；配套浅绿 #DCFCE7）
     error: { main: '#DC2626' },
     warning: { main: '#D97706' },
     info: { main: '#2563EB' },

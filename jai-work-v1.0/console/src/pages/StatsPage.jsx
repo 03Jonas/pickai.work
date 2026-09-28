@@ -150,7 +150,7 @@ export default function StatsPage() {
             <Box sx={{ display: 'flex', height: 22, borderRadius: 2, overflow: 'hidden', mb: 1.5 }}>
               <Box sx={{ flexGrow: t.failed, bgcolor: '#DC2626' }} />
               <Box sx={{ flexGrow: t.running + t.waiting, bgcolor: '#F59E0B' }} />
-              <Box sx={{ flexGrow: t.delivered, bgcolor: '#16A34A' }} />
+              <Box sx={{ flexGrow: t.delivered, bgcolor: '#15803D' }} />
             </Box>
             <Stack spacing={0.5}>
               <Chip size="small" icon={<CheckCircleOutlineIcon />} label={`成功 ${t.delivered}（${Math.round((t.delivered / failTotal) * 100)}%）`} color="success" variant="outlined" />

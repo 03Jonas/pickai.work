@@ -11,7 +11,7 @@ const theme = createTheme({
     secondary: { main: '#22B8A6', light: '#4FD0C0' },
     background: { default: '#F5F7FB', paper: '#FFFFFF' },
     text: { primary: '#1F2937', secondary: '#6B7280' },
-    success: { main: '#16A34A' },
+    success: { main: '#15803D' },  // 绿（成功态；配套浅绿 #DCFCE7）
     error: { main: '#DC2626' },
     warning: { main: '#F59E0B' },
   },
