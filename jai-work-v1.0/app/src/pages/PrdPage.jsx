@@ -78,7 +78,7 @@ export default function PrdPage({ prdData, onBack, onConfirm, confirmInfo }) {
             {b.type === 'h4' && <Typography variant="subtitle1" sx={{ fontWeight: 700, mt: 1, mb: 0.5 }}>{b.text}</Typography>}
             {b.type === 'li' && (
               <Typography variant="body1" sx={{ display: 'flex', alignItems: 'baseline', gap: 1 }}>
-                <span style={{ color: '#4F6BED' }}>•</span>
+                <span style={{ color: '#FF6633' }}>•</span>
                 <span>{b.text}</span>
               </Typography>
             )}

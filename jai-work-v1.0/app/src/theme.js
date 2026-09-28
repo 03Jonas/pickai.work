@@ -1,5 +1,5 @@
 /**
- * JAI-work · S1.1 前端 · MUI 主题工厂（正常/浅色 与 深夜/深色 双模式，品牌主色：青蓝）
+ * JAI-work · S1.1 前端 · MUI 主题工厂（正常/浅色 与 深夜/深色 双模式，品牌主色：活力橙）
  * 复用 Kylin 的 MUI 体系经验，保持简洁
  */
 import { createTheme } from '@mui/material/styles';
@@ -22,7 +22,7 @@ export function makeTheme(mode) {
   return createTheme({
     palette: {
       mode,
-      primary: { main: '#4F6BED', light: '#7B90F2', dark: '#3A52C4' },
+      primary: { main: '#FF6633', light: '#FF8A57', dark: '#E64D1F' },
       secondary: { main: '#22B8A6', light: '#4FD0C0' },
       background: { default: dark ? '#111418' : '#F5F7FB', paper: dark ? '#1A1E25' : '#FFFFFF' },
       text: { primary: dark ? '#F3F4F6' : '#1F2937', secondary: dark ? '#9CA3AF' : '#6B7280' },

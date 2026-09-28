@@ -129,7 +129,7 @@ export default function ChatPage({ wizard, onDone, onBack }) {
       <Paper variant="outlined" sx={{ p: 2, mb: 2, bgcolor: 'background.paper' }}>
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
           <Typography variant="body2" color="text.secondary">
-            当前环节：<b style={{ color: '#4F6BED' }}>{SECTION_NAME[progress.section] || '功能需求'}</b>
+            当前环节：<b style={{ color: '#FF6633' }}>{SECTION_NAME[progress.section] || '功能需求'}</b>
             <span style={{ marginLeft: 12 }}>
               已问 {Math.min(progress.done, progress.total)} / {progress.total} 题
             </span>
@@ -376,7 +376,7 @@ function Typewriter({ text, speed = 22, onDone }) {
   return (
     <span>
       {shown}
-      {n < text.length && <span style={{ color: '#4F6BED' }}>▍</span>}
+      {n < text.length && <span style={{ color: '#FF6633' }}>▍</span>}
     </span>
   );
 }
