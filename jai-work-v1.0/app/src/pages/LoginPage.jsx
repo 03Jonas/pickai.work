@@ -28,7 +28,7 @@ export default function LoginPage({ brand, onLogin, mode = 'light', onToggleMode
   const [loading, setLoading] = useState(false);
   const [captcha, setCaptcha] = useState(null);   // { id, svg }
   const [captchaInput, setCaptchaInput] = useState('');
-  const loginBg = brand?.app_login_bg || null;
+  const loginBg = brand?.app_login_bg || '/api/uploads/wallpaper-02-orange.jpg';
   const title = brand?.app_page_title || 'JAI · work';
 
   // 图形验证码：登录 tab 进入/失败后刷新
@@ -95,13 +95,11 @@ export default function LoginPage({ brand, onLogin, mode = 'light', onToggleMode
           {mode === 'light' ? <DarkModeOutlinedIcon /> : <LightModeOutlinedIcon />}
         </IconButton>
       </Tooltip>
-      {loginBg && <Box sx={{ position: 'absolute', inset: 0, bgcolor: 'rgba(15, 23, 42, 0.45)' }} />}
+      {loginBg && <Box sx={{ position: 'absolute', inset: 0, bgcolor: 'rgba(15, 23, 42, 0.3)' }} />}
       <Paper elevation={0} sx={{ p: 4, width: 400, borderRadius: 3, position: 'relative', zIndex: 1 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5 }}>
-          {brand?.app_logo && (
-            <Box component="img" src={brand.app_logo} alt="logo"
-              sx={{ width: 28, height: 28, borderRadius: 1, objectFit: 'contain' }} />
-          )}
+          <Box component="img" src={brand?.app_logo || '/api/uploads/logo.png'} alt="logo"
+            sx={{ width: 28, height: 28, borderRadius: 1, objectFit: 'contain' }} />
           <Typography variant="h5" sx={{ fontWeight: 800, color: 'primary.main', letterSpacing: '-0.5px' }}>
             {title}
           </Typography>

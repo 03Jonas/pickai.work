@@ -123,17 +123,8 @@ export default function App({ mode = 'light', onToggleMode }) {
       }}>
         {/* 品牌（标题/logo 来自品牌管理配置，未配置用默认） */}
         <Toolbar sx={{ px: 2, py: 1, display: 'flex', alignItems: 'center', gap: 1.2 }}>
-          {brand?.console_logo ? (
-            <Box component="img" src={brand.console_logo} alt="logo"
-              sx={{ width: 32, height: 32, borderRadius: 2, objectFit: 'contain' }} />
-          ) : (
-            <Box sx={{
-              width: 32, height: 32, borderRadius: 2,
-              background: 'linear-gradient(135deg, #F97316 0%, #EA580C 100%)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              fontWeight: 800, color: '#FFFFFF', fontSize: 16,
-            }}>J</Box>
-          )}
+          <Box component="img" src={brand?.console_logo || '/api/uploads/logo.png'} alt="logo"
+            sx={{ width: 32, height: 32, borderRadius: 2, objectFit: 'contain', bgcolor: 'background.paper' }} />
           <Box>
             <Typography sx={{ fontWeight: 800, fontSize: 16, color: 'sidebar.text', lineHeight: 1.1 }}>
               {brand?.console_page_title || 'JAI·work 业务中台'}

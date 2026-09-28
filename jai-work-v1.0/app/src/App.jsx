@@ -263,10 +263,8 @@ export default function App({ mode = 'light', onToggleMode }) {
       <AppBar position="static" color="transparent" elevation={0} sx={{ borderBottom: '1px solid', borderColor: 'divider', bgcolor: 'background.paper' }}>
         <Toolbar sx={{ px: { xs: 2, md: 4 } }}>
           <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1 }}>
-            {brand?.app_logo && (
-              <Box component="img" src={brand.app_logo} alt="logo"
-                sx={{ width: 26, height: 26, borderRadius: 1, objectFit: 'contain', alignSelf: 'center' }} />
-            )}
+            <Box component="img" src={brand?.app_logo || '/api/uploads/logo.png'} alt="logo"
+              sx={{ width: 26, height: 26, borderRadius: 1, objectFit: 'contain', alignSelf: 'center' }} />
             <Typography variant="h6" component="span" sx={{ color: 'primary.main', fontWeight: 800, letterSpacing: '-0.5px' }}>
               {brand?.app_page_title || 'JAI · work'}
             </Typography>

@@ -226,12 +226,14 @@ function uploadBrandImage(dataUrl) {
   return { ok: true, url: `/api/uploads/${file}` };
 }
 
-/** 读取上传图片（公开；文件名白名单防穿越） */
+/** 读取上传图片（公开；文件名白名单防穿越）。uploads 无此文件时回退 bg/ 内置默认资源（logo/壁纸，随仓库部署） */
 function readUpload(file) {
   if (!/^[a-z0-9_-]+\.(png|jpg|gif|webp|svg)$/i.test(String(file || ''))) return null;
   const fp = path.join(UPLOADS_DIR, file);
-  if (!fs.existsSync(fp)) return null;
-  return fp;
+  if (fs.existsSync(fp)) return fp;
+  const bg = path.join(__dirname, '..', 'bg', file);
+  if (fs.existsSync(bg)) return bg;
+  return null;
 }
 
 // ---- 菜单配置（调整中台菜单显示名与顺序）----
