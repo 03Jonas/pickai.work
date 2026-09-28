@@ -127,8 +127,20 @@ export default function TasksPage() {
                 label={`运行中 ${monitor.runningTasks.length} 个：${monitor.runningTasks.map((t) => t.projectName).join('、')}`} />
             )}
             {monitor.failedRecent.length > 0 && (
-              <Chip icon={<ReportProblemOutlinedIcon />} color="error" variant="filled"
-                label={`${monitor.failedRecent.length} 个任务最近失败`} onClick={() => setFailedOpen(true)} />
+              <Chip
+                icon={<ReportProblemOutlinedIcon />}
+                label={`${monitor.failedRecent.length} 个任务最近失败`}
+                onClick={() => setFailedOpen(true)}
+                clickable
+                sx={{
+                  bgcolor: '#FFFFFF',
+                  border: '1px solid #FECACA',
+                  boxShadow: '0 1px 2px rgba(220, 38, 38, 0.08)',
+                  '&:hover': { bgcolor: '#FFF7F7' },
+                  '& .MuiChip-icon': { color: '#DC2626' },
+                  '& .MuiChip-label': { color: '#DC2626', fontWeight: 600 },
+                }}
+              />
             )}
             <Box sx={{ flex: 1 }} />
             {monitor.failedRecent.length > 0 && (
