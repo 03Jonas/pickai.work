@@ -62,8 +62,8 @@ export default function LoginPage({ onLogin, brand, mode = 'light', onToggleMode
       <Paper elevation={0} sx={{ p: 4, width: 380, borderRadius: 3, border: '1px solid', borderColor: 'divider', position: 'relative', zIndex: 1 }}>
         <Box component="img" src={brand?.console_logo || '/api/uploads/logo.png'} alt="logo"
           sx={{ display: 'block', width: 96, height: 96, borderRadius: 3, objectFit: 'contain', mb: 1, mx: 'auto' }} />
-        <Typography variant="h5" sx={{ fontWeight: 700, mb: 0.5 }}>{pageTitle}</Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
+        <Typography variant="h5" sx={{ fontWeight: 700, mb: 0.5, textAlign: 'center' }}>{pageTitle}</Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 3, textAlign: 'center' }}>
           {sub} · 管理入口
         </Typography>
         {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
