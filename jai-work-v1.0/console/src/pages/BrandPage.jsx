@@ -1,11 +1,11 @@
 /**
  * JAI-work 业务中台 · 品牌管理
  * 配置中台端 / 用户端的页面标题、浏览器标签页标题、系统 logo、登录页背景图；
- * 图片 base64 上传至 server/data/uploads（经 /api/uploads 公开访问），保存后两端同步生效。
+ * 图片 base64 上传至 server/data/uploads（经 /api/uploads 公开访问），各端单独保存、即时生效。
  */
 import React, { useRef, useState } from 'react';
 import {
-  Box, Paper, Typography, TextField, Button, Alert, Stack, CircularProgress, Divider,
+  Box, Paper, Typography, TextField, Button, Alert, Stack, CircularProgress,
 } from '@mui/material';
 import CloudUploadOutlinedIcon from '@mui/icons-material/CloudUploadOutlined';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
@@ -77,12 +77,44 @@ function ImageField({ label, value, onChange }) {
   );
 }
 
-/** 单端品牌配置区块 */
-function BrandSection({ title, desc, settings, onChange, keys }) {
+/** 单端品牌配置区块：独立保存（只提交本端的 4 个 key，不影响另一端未保存的修改） */
+function BrandSection({ title, desc, settings, onChange, keys, onSaved }) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const save = async () => {
+    setSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      const subset = {};
+      Object.values(keys).forEach((k) => { subset[k] = settings[k] ?? null; });
+      const r = await api.saveBrand(subset);
+      setNotice('本端配置已保存，界面即刻按新配置生效');
+      if (onSaved) onSaved(r.settings || null);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <Paper variant="outlined" sx={{ p: 2.5, mb: 2 }}>
-      <Typography sx={{ fontWeight: 800, fontSize: 15 }}>{title}</Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{desc}</Typography>
+      <Stack direction="row" alignItems="flex-start" justifyContent="space-between" sx={{ mb: 2 }}>
+        <Box>
+          <Typography sx={{ fontWeight: 800, fontSize: 15 }}>{title}</Typography>
+          <Typography variant="body2" color="text.secondary">{desc}</Typography>
+        </Box>
+        <Button variant="contained" onClick={save} disabled={saving}>
+          {saving ? <CircularProgress size={18} color="inherit" /> : '保存本端配置'}
+        </Button>
+      </Stack>
+
+      {notice && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setNotice('')}>{notice}</Alert>}
+      {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>{error}</Alert>}
+
       <TextField label="页面标题（界面中显示的品牌名）" size="small" fullWidth sx={{ mb: 2 }}
         value={settings[keys.title] || ''}
         onChange={(e) => onChange({ ...settings, [keys.title]: e.target.value })} />
@@ -100,9 +132,7 @@ function BrandSection({ title, desc, settings, onChange, keys }) {
 export default function BrandPage({ onSaved }) {
   const [settings, setSettings] = useState({});
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
 
   const load = async () => {
     setLoading(true);
@@ -116,24 +146,7 @@ export default function BrandPage({ onSaved }) {
     }
   };
 
-  // 首次加载（不依赖 useEffect 依赖项，仅挂载时）
   React.useEffect(() => { load(); }, []);
-
-  const save = async () => {
-    setSaving(true);
-    setError('');
-    setNotice('');
-    try {
-      const r = await api.saveBrand(settings);
-      setSettings(r.settings || settings);
-      setNotice('已保存，两端界面即刻按新配置生效');
-      if (onSaved) onSaved(r.settings || settings);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setSaving(false);
-    }
-  };
 
   if (loading) {
     return <Box sx={{ py: 6, textAlign: 'center' }}><CircularProgress size={26} /></Box>;
@@ -141,27 +154,21 @@ export default function BrandPage({ onSaved }) {
 
   return (
     <Box sx={{ height: '100%', overflowY: 'auto' }}>
-      <Stack direction="row" alignItems="center" justifyContent="flex-end" sx={{ mb: 2 }}>
-        <Button variant="contained" onClick={save} disabled={saving}>
-          {saving ? <CircularProgress size={18} color="inherit" /> : '保存全部配置'}
-        </Button>
-      </Stack>
-
-      {notice && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setNotice('')}>{notice}</Alert>}
-      {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>{error}</Alert>}
+      {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
       <BrandSection
         title="中台端（业务管理后台）"
         desc="作用于中台登录页、侧栏品牌区与浏览器标签页"
         settings={settings} onChange={setSettings}
         keys={{ title: 'console_page_title', browserTitle: 'console_browser_title', logo: 'console_logo', loginBg: 'console_login_bg' }}
+        onSaved={onSaved}
       />
-      <Divider sx={{ display: 'none' }} />
       <BrandSection
         title="用户端（做应用入口）"
         desc="作用于用户端顶栏品牌区、登录弹窗与浏览器标签页"
         settings={settings} onChange={setSettings}
         keys={{ title: 'app_page_title', browserTitle: 'app_browser_title', logo: 'app_logo', loginBg: 'app_login_bg' }}
+        onSaved={onSaved}
       />
     </Box>
   );
