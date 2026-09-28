@@ -11,9 +11,9 @@ import FolderOpenOutlinedIcon from '@mui/icons-material/FolderOpenOutlined';
 import LogoutIcon from '@mui/icons-material/Logout';
 import VpnKeyOutlinedIcon from '@mui/icons-material/VpnKeyOutlined';
 import { api, getStoredUser, clearAuth } from './api';
-import LoginDialog from './components/LoginDialog';
 import ByokDialog from './components/ByokDialog';
 import MyAppsDrawer from './components/MyAppsDrawer';
+import LoginPage from './pages/LoginPage';
 import WizardPage from './pages/WizardPage';
 import ChatPage from './pages/ChatPage';
 import SummaryPage from './pages/SummaryPage';
@@ -38,9 +38,8 @@ export default function App() {
   const [buildTaskId, setBuildTaskId] = useState(null); // 开发任务 ID（A5）
   const [error, setError] = useState(null);
   const [chatSeq, setChatSeq] = useState(0);        // 对话页重置令牌
-  // 登录态（S1.4 双端：用户端登录 + 我的应用）
+  // 登录态（强制登录：未登录只显示登录/注册页）
   const [user, setUser] = useState(getStoredUser());
-  const [loginOpen, setLoginOpen] = useState(false);
   const [myAppsOpen, setMyAppsOpen] = useState(false);
   const [userMenu, setUserMenu] = useState(null);
   const [brand, setBrand] = useState({});   // 品牌配置（公开接口）
@@ -67,7 +66,7 @@ export default function App() {
     }
   };
 
-  // 刷新登录态（拿最新 BYOK 状态；401 静默——下次操作会提示重新登录）
+  // 刷新登录态（拿最新 BYOK 状态；token 失效 → 清除登录态回登录页）
   useEffect(() => {
     if (!user) return undefined;
     let alive = true;
@@ -80,7 +79,11 @@ export default function App() {
           setByokOpen(true);
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!alive) return;
+        clearAuth();
+        setUser(null);
+      });
     return () => { alive = false; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -94,6 +97,11 @@ export default function App() {
   // 绑定成功（gate：关闭门禁继续用；manage：关闭弹窗回主界面）
   const handleByokSaved = (u) => { setUser(u); };
   const handleByokClose = () => { setByokOpen(false); };
+
+  // 强制登录：未登录只显示登录/注册页，不暴露任何主流程
+  if (!user) {
+    return <LoginPage brand={brand} onLogin={handleAuthed} />;
+  }
 
   const stepIndex = STEPS.findIndex((s) => s.phase === phase);
   const activeStep = stepIndex === -1 ? STEPS.length - 1 : stepIndex;
@@ -171,36 +179,28 @@ export default function App() {
             </Typography>
           </Box>
           <Box sx={{ flex: 1 }} />
-          {user && (
-            <IconButton size="small" sx={{ mr: 1 }} title="我的应用" onClick={() => setMyAppsOpen(true)}>
-              <FolderOpenOutlinedIcon fontSize="small" color="primary" />
-            </IconButton>
-          )}
-          {user ? (
-            <>
-              <IconButton onClick={(e) => setUserMenu(e.currentTarget)}>
-                <Avatar sx={{ width: 30, height: 30, bgcolor: 'primary.main', fontSize: 14 }}>
-                  {(user.nickname || user.username || '友').slice(0, 1)}
-                </Avatar>
-              </IconButton>
-              <Menu anchorEl={userMenu} open={!!userMenu} onClose={() => setUserMenu(null)}>
-                <MenuItem disabled sx={{ minWidth: 160 }}>
-                  {user.nickname || user.username}（{user.username}）
-                </MenuItem>
-                {user.byokRequired && (
-                  <MenuItem onClick={() => { setUserMenu(null); setByokMode('manage'); setByokOpen(true); }}>
-                    <ListItemIcon><VpnKeyOutlinedIcon fontSize="small" /></ListItemIcon>
-                    {user.apiKeyVerified ? `API Key：${user.apiKeyMasked || '已绑定'}` : '绑定 API Key'}
-                  </MenuItem>
-                )}
-                <MenuItem onClick={handleLogout}>
-                  <LogoutIcon fontSize="small" sx={{ mr: 1 }} />退出登录
-                </MenuItem>
-              </Menu>
-            </>
-          ) : (
-            <Button variant="outlined" size="small" onClick={() => setLoginOpen(true)}>登录</Button>
-          )}
+          <IconButton size="small" sx={{ mr: 1 }} title="我的应用" onClick={() => setMyAppsOpen(true)}>
+            <FolderOpenOutlinedIcon fontSize="small" color="primary" />
+          </IconButton>
+          <IconButton onClick={(e) => setUserMenu(e.currentTarget)}>
+            <Avatar sx={{ width: 30, height: 30, bgcolor: 'primary.main', fontSize: 14 }}>
+              {(user.nickname || user.username || '友').slice(0, 1)}
+            </Avatar>
+          </IconButton>
+          <Menu anchorEl={userMenu} open={!!userMenu} onClose={() => setUserMenu(null)}>
+            <MenuItem disabled sx={{ minWidth: 160 }}>
+              {user.nickname || user.username}（{user.username}）
+            </MenuItem>
+            {user.byokRequired && (
+              <MenuItem onClick={() => { setUserMenu(null); setByokMode('manage'); setByokOpen(true); }}>
+                <ListItemIcon><VpnKeyOutlinedIcon fontSize="small" /></ListItemIcon>
+                {user.apiKeyVerified ? `API Key：${user.apiKeyMasked || '已绑定'}` : '绑定 API Key'}
+              </MenuItem>
+            )}
+            <MenuItem onClick={handleLogout}>
+              <LogoutIcon fontSize="small" sx={{ mr: 1 }} />退出登录
+            </MenuItem>
+          </Menu>
           {wizard && (
             <Chip size="small" label={`${wizard.projectName || '新项目'} · ${wizard.typeName}`} color="primary" variant="outlined" sx={{ ml: 1 }} />
           )}
@@ -255,7 +255,6 @@ export default function App() {
         )}
       </Container>
 
-      <LoginDialog open={loginOpen} onClose={() => setLoginOpen(false)} onLogin={handleAuthed} brand={brand} />
       <ByokDialog
         open={byokOpen}
         mode={byokMode}
