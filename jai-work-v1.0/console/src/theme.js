@@ -6,7 +6,7 @@ import { createTheme } from '@mui/material/styles';
 const theme = createTheme({
   palette: {
     mode: 'light',
-    primary: { main: '#06B6D4', light: '#22D3EE', dark: '#0891B2' },      // 青（操作按钮主色，cyan-500）
+    primary: { main: '#06B6D4', light: '#22D3EE', dark: '#0891B2', contrastText: '#FFFFFF' }, // 青（操作按钮主色，cyan-500；文字固定白色）
     secondary: { main: '#14B8A6', light: '#2DD4BF', dark: '#0F766E' },     // 青绿（次级）
     background: { default: '#FAF7F1', paper: '#FFFFFF' },                 // 米色背景
     text: { primary: '#1F2937', secondary: '#6B7280' },
