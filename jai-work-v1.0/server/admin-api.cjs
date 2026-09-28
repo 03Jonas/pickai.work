@@ -234,9 +234,32 @@ function readUpload(file) {
   return fp;
 }
 
+// ---- 菜单配置（调整中台菜单显示名与顺序）----
+
+/** 读取菜单配置（登录用户即可读，前端构建生效菜单） */
+function getMenuConfig() {
+  return { ok: true, settings: db.loadMenuSettings() };
+}
+
+/** 保存菜单配置 {items: [{key, label, sort}]}，key 白名单校验；名称限 12 字 */
+function saveMenuConfig(body) {
+  const items = body && Array.isArray(body.items) ? body.items : null;
+  if (!items) return { ok: false, status: 400, error: '缺少 items 数组' };
+  const clean = items
+    .filter((it) => it && CONSOLE_MENUS.includes(String(it.key)))
+    .map((it) => ({
+      key: String(it.key),
+      label: String(it.label || '').trim().slice(0, 12) || null,
+      sort: parseInt(it.sort, 10) || 0,
+    }));
+  db.saveMenuSettings(clean);
+  return { ok: true, settings: db.loadMenuSettings() };
+}
+
 module.exports = {
   requireAdmin, requireMenu, CONSOLE_MENUS, BRAND_KEYS,
   listTasks, taskDetail, retryTask, listTemplates,
   listConsoleAccounts, createConsoleAccount, updateConsoleAccount,
   getBrand, saveBrand, uploadBrandImage, readUpload,
+  getMenuConfig, saveMenuConfig,
 };

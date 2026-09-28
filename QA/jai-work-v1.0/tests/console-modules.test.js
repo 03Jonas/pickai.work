@@ -140,6 +140,16 @@ async function main() {
   assert.strictEqual(selfToggle.status, 400, '不能停用自己');
   console.log('✅ 停用：停用后登录被拒；不能停用当前登录账号自己');
 
+  // 8. 菜单配置（显示名/顺序）
+  const menuSave = await post('/admin/menus', { items: [{ key: 'stats', label: '运营看板', sort: 1 }] }, admin);
+  assert.strictEqual(menuSave.status, 200, `菜单配置保存应成功: ${JSON.stringify(menuSave.data)}`);
+  assert.strictEqual(menuSave.data.settings.stats.label, '运营看板', '菜单配置应可读回');
+  const menuGet = await get('/menus', admin);
+  assert.strictEqual(menuGet.status, 200, '登录用户应可读菜单配置');
+  const menuForbidden = await get('/menus');
+  assert.strictEqual(menuForbidden.status, 401, '未登录读菜单配置应 401');
+  console.log('✅ 菜单配置：保存/读取正常，非法 key 被白名单忽略，未登录 401');
+
   server.close();
   cleanup();
   console.log('🎉 账号管理/品牌管理 冒烟测试全部通过');

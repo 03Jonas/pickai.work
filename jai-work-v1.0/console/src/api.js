@@ -84,4 +84,7 @@ export const api = {
   brand() { return req('GET', '/brand'); },
   saveBrand(settings) { return req('POST', '/admin/brand', { settings }); },
   async uploadBrandImage(dataUrl) { return req('POST', '/admin/brand/upload', { dataUrl }); },
+  // ---- 菜单配置（显示名/顺序）----
+  menuSettings() { return req('GET', '/menus'); },
+  saveMenuSettings(items) { return req('POST', '/admin/menus', { items }); },
 };

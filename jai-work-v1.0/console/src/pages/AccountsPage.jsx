@@ -13,25 +13,23 @@ import AddIcon from '@mui/icons-material/Add';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import { api } from '../api';
-import { MENUS } from '../menus';
-import PagedList from '../components/PagedList';
+import { MENUS } from '../menus';import PagedList from '../components/PagedList';
 
-const PERMISSION_GROUPS = [...new Set(MENUS.map((m) => m.group))];
-
-/** 权限勾选组（按菜单树分组）；value = key 数组；null = 全部 */
-function PermissionPicker({ value, onChange }) {
-  const perms = value || MENUS.map((m) => m.key); // null 展开为全选态
+/** 权限勾选组（按菜单树分组）；value = key 数组；null = 全部。menuDefs 用生效菜单（含配置后的名称） */
+function PermissionPicker({ value, onChange, menuDefs }) {
+  const perms = value || menuDefs.map((m) => m.key); // null 展开为全选态
   const toggle = (key) => {
     const next = perms.includes(key) ? perms.filter((k) => k !== key) : [...perms, key];
-    onChange(next.length === MENUS.length ? null : next); // 全选即回到「不限制」
+    onChange(next.length === menuDefs.length ? null : next); // 全选即回到「不限制」
   };
+  const groups = [...new Set(menuDefs.map((m) => m.group))];
   return (
     <Box>
-      {PERMISSION_GROUPS.map((group) => (
+      {groups.map((group) => (
         <Box key={group} sx={{ mb: 1 }}>
           <Typography variant="caption" color="text.secondary" sx={{ letterSpacing: 1 }}>{group}</Typography>
           <Box sx={{ display: 'flex', flexWrap: 'wrap' }}>
-            {MENUS.filter((m) => m.group === group).map((m) => (
+            {menuDefs.filter((m) => m.group === group).map((m) => (
               <FormControlLabel
                 key={m.key}
                 control={<Checkbox size="small" checked={perms.includes(m.key)} onChange={() => toggle(m.key)} />}
@@ -49,7 +47,8 @@ function PermissionPicker({ value, onChange }) {
   );
 }
 
-export default function AccountsPage({ user }) {
+export default function AccountsPage({ user, menus: menuDefs }) {
+  const MENU_LIST = menuDefs && menuDefs.length ? menuDefs : MENUS;
   const [rows, setRows] = useState([]);
   const [menus, setMenus] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -159,7 +158,7 @@ export default function AccountsPage({ user }) {
       <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap', gap: 0.5 }}>
         {account.menuPermissions.map((key) => (
           <Chip key={key} size="small" color="primary" variant="outlined"
-            label={MENUS.find((m) => m.key === key)?.label || key} />
+            label={MENU_LIST.find((m) => m.key === key)?.label || key} />
         ))}
       </Stack>
     );
@@ -255,7 +254,7 @@ export default function AccountsPage({ user }) {
             value={form.nickname} onChange={(e) => setForm({ ...form, nickname: e.target.value })} />
           <Divider sx={{ my: 1 }} />
           <Typography sx={{ fontWeight: 700, fontSize: 14, mb: 1 }}>可访问菜单</Typography>
-          <PermissionPicker value={form.permissions} onChange={(permissions) => setForm({ ...form, permissions })} />
+          <PermissionPicker value={form.permissions} menuDefs={MENU_LIST} onChange={(permissions) => setForm({ ...form, permissions })} />
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
           <Button onClick={() => setDialog(null)}>取消</Button>

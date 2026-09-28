@@ -16,7 +16,7 @@ import ManageAccountsOutlinedIcon from '@mui/icons-material/ManageAccountsOutlin
 import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined';
 import ConfirmationNumberOutlinedIcon from '@mui/icons-material/ConfirmationNumberOutlined';
 import { api, getStoredUser, clearAuth } from './api';
-import { MENUS, visibleMenus } from './menus';
+import { buildMenus, visibleMenus } from './menus';
 import SidePanel from './components/SidePanel';
 import LoginPage from './pages/LoginPage';
 import TasksPage from './pages/TasksPage';
@@ -59,10 +59,12 @@ export default function App() {
   const [user, setUser] = useState(getStoredUser());
   const [tasks, setTasks] = useState([]);
   const [brand, setBrand] = useState(null); // 品牌配置（公开接口，登录页也要用）
+  const [menuSettings, setMenuSettings] = useState(null); // 菜单配置（显示名/顺序）
 
-  // 品牌配置：登录前后都加载（标题/标签页/登录页背景）
+  // 品牌配置：登录前后都加载（标题/标签页/登录页背景）；菜单配置：侧栏名称与顺序
   useEffect(() => {
     api.brand().then((d) => setBrand(d.settings || {})).catch(() => {});
+    api.menuSettings().then((d) => setMenuSettings(d.settings || {})).catch(() => {});
   }, []);
 
   // 品牌生效：浏览器标签页标题
@@ -87,7 +89,9 @@ export default function App() {
     return () => clearInterval(t);
   }, [authed]);
 
-  const menus = visibleMenus(user?.menuPermissions);
+  // 生效菜单 = 默认定义 + 菜单配置（名称/顺序），再按账号权限过滤
+  const allMenus = buildMenus(menuSettings);
+  const menus = visibleMenus(allMenus, user?.menuPermissions);
 
   // 菜单权限守卫：当前页面不在可访问范围内 → 回到第一个有权限的页面
   useEffect(() => {
@@ -201,8 +205,8 @@ export default function App() {
           {page === 'invites' && <InvitesPage />}
           {page === 'models' && <ModelsPage />}
           {page === 'words' && <WordsPage />}
-          {page === 'templates' && <TemplatesPage />}
-          {page === 'accounts' && <AccountsPage user={user} />}
+          {page === 'templates' && <TemplatesPage menuSettings={menuSettings} onMenuSaved={(s) => setMenuSettings(s || {})} />}
+          {page === 'accounts' && <AccountsPage user={user} menus={allMenus} />}
           {page === 'brand' && <BrandPage onSaved={(s) => setBrand(s)} />}
         </Box>
       </Box>

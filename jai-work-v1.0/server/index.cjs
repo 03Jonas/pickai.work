@@ -197,6 +197,13 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    // GET /api/menus 菜单配置（登录即可读：前端据此构建侧栏菜单的名称与顺序）
+    if (p === '/menus' && req.method === 'GET') {
+      const a = auth.requireAuth(req);
+      if (!a.ok) return sendJson(res, { error: a.error }, 401);
+      return sendJson(res, admin.getMenuConfig());
+    }
+
     // GET /api/my/tasks（登录用户自己的任务：session.meta.username 匹配）
     if (p === '/my/tasks' && req.method === 'GET') {
       const a = auth.requireAuth(req);
@@ -264,6 +271,14 @@ const server = http.createServer(async (req, res) => {
       if (!r.ok) return sendJson(res, { ok: false, error: r.error }, r.status === 502 ? 502 : 400);
       const updated = byok.saveUserKey(a.user, body, r);
       return sendJson(res, { ok: true, user: db.publicUser(updated) });
+    }
+
+    // POST /api/admin/menus 保存菜单配置（{items: [{key, label, sort}]}）
+    if (p === '/admin/menus') {
+      const a = admin.requireAdmin(req);
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const r = admin.saveMenuConfig(body);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
 
     // POST /api/console/change-password（登录账号自助修改密码：校验原密码 + 强度）

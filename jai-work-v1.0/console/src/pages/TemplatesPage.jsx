@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import {
-  Box, Paper, Typography, Stack, Card, CardContent, Chip, Alert, CircularProgress,
+  Box, Paper, Typography, Stack, Card, CardContent, Chip, Alert, CircularProgress, Button,
 } from '@mui/material';
+import TuneIcon from '@mui/icons-material/Tune';
 import { api } from '../api';
+import MenuConfigDialog from '../components/MenuConfigDialog';
 
 const TYPE_META = {
   site: { name: '官网 / 落地页', desc: '给人看的门面：介绍产品、服务、联系方式', color: 'primary' },
@@ -10,10 +12,11 @@ const TYPE_META = {
   form: { name: '表单收集站', desc: '填表收集：联系 / 报名 / 订阅', color: 'warning' },
 };
 
-export default function TemplatesPage() {
+export default function TemplatesPage({ menuSettings, onMenuSaved }) {
   const [templates, setTemplates] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
     api.listTemplates()
@@ -25,6 +28,18 @@ export default function TemplatesPage() {
   return (
     <Box sx={{ height: '100%', overflowY: 'auto' }}>
       {/* 页面说明在 App 顶栏副标题，此处不再重复 */}
+      {/* 工具行规范：左=主操作（菜单配置入口），右=辅助 */}
+      <Stack direction="row" alignItems="center" sx={{ mb: 2 }}>
+        <Button variant="outlined" startIcon={<TuneIcon />} onClick={() => setMenuOpen(true)}>
+          调整中台菜单
+        </Button>
+      </Stack>
+      <MenuConfigDialog
+        open={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        settings={menuSettings}
+        onSaved={onMenuSaved}
+      />
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
       {loading && <Box sx={{ p: 4, textAlign: 'center' }}><CircularProgress size={24} /></Box>}
       <Stack spacing={2}>

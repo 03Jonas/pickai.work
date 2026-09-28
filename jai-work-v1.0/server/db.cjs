@@ -82,6 +82,12 @@ db.exec(`
     value      TEXT,
     updated_at TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS menu_settings (
+    key        TEXT PRIMARY KEY,
+    label      TEXT,
+    sort       INTEGER,
+    updated_at TEXT NOT NULL
+  );
 `);
 
 // 存量库增量迁移：users 表补 BYOK 三列（幂等；ALTER 对已有行按 DEFAULT 0 填充
@@ -243,6 +249,31 @@ function getBrandSettings() {
   return out;
 }
 
+// ---- 菜单配置（menu_settings：中台菜单显示名 + 排序）----
+const upsertMenu = db.prepare(`
+  INSERT INTO menu_settings (key, label, sort, updated_at) VALUES (?, ?, ?, ?)
+  ON CONFLICT(key) DO UPDATE SET label = excluded.label, sort = excluded.sort, updated_at = excluded.updated_at
+`);
+const allMenuSettings = db.prepare('SELECT key, label, sort FROM menu_settings');
+
+/** 批量保存菜单配置 [{key, label, sort}] */
+function saveMenuSettings(items) {
+  if (!Array.isArray(items)) return;
+  for (const it of items) {
+    if (!it || !it.key) continue;
+    upsertMenu.run(String(it.key), it.label == null ? null : String(it.label), parseInt(it.sort, 10) || 0, now());
+  }
+}
+
+/** 读取全部菜单配置 → { key: {label, sort} } */
+function loadMenuSettings() {
+  const out = {};
+  for (const row of allMenuSettings.all()) {
+    out[row.key] = { label: row.label, sort: row.sort };
+  }
+  return out;
+}
+
 // ---- 邀请码（invite_codes）----
 const insInvite = db.prepare('INSERT OR REPLACE INTO invite_codes (code, note, created_at) VALUES (?, ?, ?)');
 const getInvite = db.prepare('SELECT * FROM invite_codes WHERE code = ?');
@@ -346,6 +377,6 @@ module.exports = {
   createInvite, listInvites, consumeInvite, consumeInvitePrecheck, deleteInvite,
   saveModel, findModel, listModels, setDefaultModel, deleteModel, defaultModel, publicModel,
   saveWord, findWordById, findWordByText, listWords, updateWord, deleteWord, wordsByLevel,
-  saveBrandSettings, getBrandSettings,
+  saveBrandSettings, getBrandSettings, saveMenuSettings, loadMenuSettings,
   db,
 };

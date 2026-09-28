@@ -1,0 +1,100 @@
+/**
+ * JAI-work 业务中台 · 菜单配置弹窗（模板库页入口）
+ * 调整中台菜单的显示名称与顺序（上移/下移）；保存后侧栏与顶栏页面标题即时生效。
+ */
+import React, { useEffect, useState } from 'react';
+import {
+  Dialog, DialogTitle, DialogContent, DialogActions, TextField, Button, Alert,
+  Stack, Box, IconButton, Typography, CircularProgress, Paper,
+} from '@mui/material';
+import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
+import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
+import { api } from '../api';
+import { buildMenus } from '../menus';
+
+export default function MenuConfigDialog({ open, onClose, settings, onSaved }) {
+  const [items, setItems] = useState([]);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  // 每次打开时按当前生效顺序初始化可编辑列表
+  useEffect(() => {
+    if (!open) return;
+    setError('');
+    setItems(buildMenus(settings).map(({ key, label, group }) => ({ key, label, group })));
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const move = (index, dir) => {
+    const next = [...items];
+    const target = index + dir;
+    if (target < 0 || target >= next.length) return;
+    [next[index], next[target]] = [next[target], next[index]];
+    setItems(next);
+  };
+
+  const rename = (index, label) => {
+    const next = [...items];
+    next[index] = { ...next[index], label };
+    setItems(next);
+  };
+
+  const save = async () => {
+    setSaving(true);
+    setError('');
+    try {
+      const payload = items.map((m, i) => ({ key: m.key, label: m.label.trim(), sort: i + 1 }));
+      const r = await api.saveMenuSettings(payload);
+      if (onSaved) onSaved(r.settings || {});
+      onClose();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
+      <DialogTitle sx={{ fontWeight: 700 }}>调整中台菜单</DialogTitle>
+      <DialogContent>
+        {error && <Alert severity="error" sx={{ mb: 2, mt: 1 }}>{error}</Alert>}
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+          修改显示名称、用箭头调整顺序（自上而下即侧栏自上而下），保存后侧栏与各页面标题同步生效。
+        </Typography>
+        <Stack spacing={1}>
+          {items.map((m, i) => (
+            <Paper key={m.key} variant="outlined" sx={{ p: 1, display: 'flex', alignItems: 'center', gap: 1 }}>
+              <Stack sx={{ flexShrink: 0 }}>
+                <IconButton size="small" disabled={i === 0} onClick={() => move(i, -1)}>
+                  <ArrowUpwardIcon fontSize="inherit" />
+                </IconButton>
+                <IconButton size="small" disabled={i === items.length - 1} onClick={() => move(i, 1)}>
+                  <ArrowDownwardIcon fontSize="inherit" />
+                </IconButton>
+              </Stack>
+              <TextField
+                size="small" fullWidth
+                value={m.label}
+                onChange={(e) => rename(i, e.target.value)}
+                InputProps={{ endAdornment: (
+                  <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
+                    {m.group} · {m.key}
+                  </Typography>
+                ) }}
+              />
+            </Paper>
+          ))}
+        </Stack>
+        <Typography variant="caption" color="text.secondary" sx={{ mt: 1.5, display: 'block' }}>
+          显示名留空将恢复默认名称（如「用量统计」）。权限树中的菜单名也会跟随此处修改。
+        </Typography>
+      </DialogContent>
+      <DialogActions sx={{ px: 3, pb: 2 }}>
+        <Button onClick={onClose}>取消</Button>
+        <Button variant="contained" onClick={save} disabled={saving}>
+          {saving ? <CircularProgress size={18} /> : '保存并生效'}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
