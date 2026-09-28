@@ -22,6 +22,9 @@ jai-c4/
 *.db
 *.db-journal
 
+# 服务端运行时数据（SQLite 库文件 + 品牌图片上传）
+jai-work-v1.0/server/data/
+
 # 系统文件
 .DS_Store
 Thumbs.db
