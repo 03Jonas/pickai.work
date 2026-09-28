@@ -188,36 +188,24 @@ export default function AccountsPage({ user }) {
         <Table size="small" stickyHeader>
           <TableHead>
             <TableRow>
+              <TableCell sx={{ whiteSpace: 'nowrap' }}>操作</TableCell>
+              <TableCell sx={{ width: 56 }}>#</TableCell>
+              <TableCell>状态</TableCell>
               <TableCell>用户名</TableCell>
               <TableCell>昵称</TableCell>
-              <TableCell>状态</TableCell>
               <TableCell>菜单权限</TableCell>
               <TableCell>创建时间</TableCell>
-              <TableCell align="right">操作</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
             {rows.length === 0 && !loading && (
-              <TableRow><TableCell colSpan={6} align="center" sx={{ py: 5, color: 'text.secondary' }}>
+              <TableRow><TableCell colSpan={7} align="center" sx={{ py: 5, color: 'text.secondary' }}>
                 还没有中台账号
               </TableCell></TableRow>
             )}
-            {pagedRows.map((a) => (
+            {pagedRows.map((a, idx) => (
               <TableRow key={a.id} hover>
-                <TableCell sx={{ fontWeight: 600 }}>
-                  {a.username}
-                  {a.id === user?.id && <Chip size="small" label="当前账号" sx={{ ml: 1 }} />}
-                </TableCell>
-                <TableCell>{a.nickname || '-'}</TableCell>
-                <TableCell>
-                  <Chip size="small" color={a.status === 'active' ? 'success' : 'default'} variant="outlined"
-                    label={a.status === 'active' ? '启用' : '已停用'} />
-                </TableCell>
-                <TableCell sx={{ maxWidth: 320 }}>{permSummary(a)}</TableCell>
-                <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
-                  {a.created_at ? new Date(a.created_at).toLocaleString('zh-CN') : '-'}
-                </TableCell>
-                <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                <TableCell sx={{ whiteSpace: 'nowrap' }}>
                   <Tooltip title="编辑（昵称 / 菜单权限）">
                     <IconButton size="small" onClick={() => openEdit(a)}><EditOutlinedIcon fontSize="small" /></IconButton>
                   </Tooltip>
@@ -226,6 +214,20 @@ export default function AccountsPage({ user }) {
                       {a.status === 'active' ? '停用' : '启用'}
                     </Button>
                   )}
+                </TableCell>
+                <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>{safePage * rowsPerPage + idx + 1}</TableCell>
+                <TableCell>
+                  <Chip size="small" color={a.status === 'active' ? 'success' : 'default'} variant="outlined"
+                    label={a.status === 'active' ? '启用' : '已停用'} />
+                </TableCell>
+                <TableCell sx={{ fontWeight: 600 }}>
+                  {a.username}
+                  {a.id === user?.id && <Chip size="small" label="当前账号" sx={{ ml: 1 }} />}
+                </TableCell>
+                <TableCell>{a.nickname || '-'}</TableCell>
+                <TableCell sx={{ maxWidth: 320 }}>{permSummary(a)}</TableCell>
+                <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
+                  {a.created_at ? new Date(a.created_at).toLocaleString('zh-CN') : '-'}
                 </TableCell>
               </TableRow>
             ))}

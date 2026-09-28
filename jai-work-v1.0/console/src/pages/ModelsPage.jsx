@@ -112,23 +112,36 @@ export default function ModelsPage() {
         <Table size="small" stickyHeader>
           <TableHead>
             <TableRow>
+              <TableCell sx={{ whiteSpace: 'nowrap' }}>操作</TableCell>
+              <TableCell sx={{ width: 56 }}>#</TableCell>
+              <TableCell>状态</TableCell>
               <TableCell>默认</TableCell>
               <TableCell>供应商</TableCell>
               <TableCell>模型</TableCell>
               <TableCell>API 地址</TableCell>
               <TableCell>API Key</TableCell>
-              <TableCell>状态</TableCell>
-              <TableCell align="right">操作</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
             {rows.length === 0 && !loading && (
-              <TableRow><TableCell colSpan={7} align="center" sx={{ py: 4, color: 'text.secondary' }}>
+              <TableRow><TableCell colSpan={8} align="center" sx={{ py: 4, color: 'text.secondary' }}>
                 还没有配置模型——点击右上角「添加模型」
               </TableCell></TableRow>
             )}
-            {pagedRows.map((m) => (
+            {pagedRows.map((m, idx) => (
               <TableRow key={m.id} hover>
+                <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                  <Button size="small" onClick={() => openEdit(m)}>编辑</Button>
+                  <Button size="small" color={m.status === 'active' ? 'warning' : 'success'} onClick={() => toggle(m)}>
+                    {m.status === 'active' ? '停用' : '启用'}
+                  </Button>
+                  <Tooltip title="删除"><IconButton size="small" color="error" onClick={() => del(m)}><DeleteOutlineIcon fontSize="small" /></IconButton></Tooltip>
+                </TableCell>
+                <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>{safePage * rowsPerPage + idx + 1}</TableCell>
+                <TableCell>
+                  <Chip size="small" label={m.status === 'active' ? '启用' : '停用'}
+                    color={m.status === 'active' ? 'success' : 'default'} variant="outlined" />
+                </TableCell>
                 <TableCell>
                   {m.is_default ? (
                     <StarIcon sx={{ color: '#F59E0B' }} fontSize="small" />
@@ -142,17 +155,6 @@ export default function ModelsPage() {
                 <TableCell sx={{ fontWeight: 600 }}>{m.model}</TableCell>
                 <TableCell sx={{ fontSize: 12, color: 'text.secondary' }}>{m.api_base || '-'}</TableCell>
                 <TableCell sx={{ fontSize: 12 }}>{m.api_key || '（未填）'}</TableCell>
-                <TableCell>
-                  <Chip size="small" label={m.status === 'active' ? '启用' : '停用'}
-                    color={m.status === 'active' ? 'success' : 'default'} variant="outlined" />
-                </TableCell>
-                <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                  <Button size="small" onClick={() => openEdit(m)}>编辑</Button>
-                  <Button size="small" color={m.status === 'active' ? 'warning' : 'success'} onClick={() => toggle(m)}>
-                    {m.status === 'active' ? '停用' : '启用'}
-                  </Button>
-                  <Tooltip title="删除"><IconButton size="small" color="error" onClick={() => del(m)}><DeleteOutlineIcon fontSize="small" /></IconButton></Tooltip>
-                </TableCell>
               </TableRow>
             ))}
           </TableBody>

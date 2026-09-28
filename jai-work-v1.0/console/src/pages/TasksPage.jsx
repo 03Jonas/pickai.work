@@ -150,13 +150,14 @@ export default function TasksPage() {
         <Table size="small" stickyHeader>
           <TableHead>
             <TableRow>
+              <TableCell sx={{ whiteSpace: 'nowrap' }}>操作</TableCell>
+              <TableCell sx={{ width: 56 }}>#</TableCell>
+              <TableCell>状态</TableCell>
               <TableCell>项目名</TableCell>
               <TableCell>用户</TableCell>
               <TableCell>类型</TableCell>
-              <TableCell>状态</TableCell>
               <TableCell>页面</TableCell>
               <TableCell>开始时间</TableCell>
-              <TableCell align="right">操作</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -167,23 +168,25 @@ export default function TasksPage() {
                   : '该状态下暂无任务'}
               </TableCell></TableRow>
             )}
-            {pagedRows.map((t) => {
+            {pagedRows.map((t, idx) => {
               const sm = statusMeta(t.status);
+              const seq = safePage * rowsPerPage + idx + 1;
               return (
                 <TableRow key={t.taskId} hover>
-                  <TableCell sx={{ fontWeight: 600 }}>{t.projectName}</TableCell>
-                  <TableCell>{t.nickname}{t.username ? `（${t.username}）` : ''}</TableCell>
-                  <TableCell>{t.projectType || '-'}</TableCell>
-                  <TableCell><Chip size="small" label={sm.label} color={sm.color} variant="outlined" /></TableCell>
-                  <TableCell>{t.c3Pages ? `${t.c3Pages} 页` : '-'}</TableCell>
-                  <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
-                    {t.createdAt ? new Date(t.createdAt).toLocaleString('zh-CN') : '-'}
-                  </TableCell>
-                  <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                  <TableCell sx={{ whiteSpace: 'nowrap' }}>
                     <Tooltip title="详情"><IconButton size="small" onClick={() => openDetail(t.taskId)}><VisibilityOutlinedIcon fontSize="small" /></IconButton></Tooltip>
                     {(t.status === 'FAILED' || t.status === 'STOPPED') && (
                       <Tooltip title="重新构建"><IconButton size="small" color="primary" onClick={() => retry(t.taskId)}><ReplayIcon fontSize="small" /></IconButton></Tooltip>
                     )}
+                  </TableCell>
+                  <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>{seq}</TableCell>
+                  <TableCell><Chip size="small" label={sm.label} color={sm.color} variant="outlined" /></TableCell>
+                  <TableCell sx={{ fontWeight: 600 }}>{t.projectName}</TableCell>
+                  <TableCell>{t.nickname}{t.username ? `（${t.username}）` : ''}</TableCell>
+                  <TableCell>{t.projectType || '-'}</TableCell>
+                  <TableCell>{t.c3Pages ? `${t.c3Pages} 页` : '-'}</TableCell>
+                  <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
+                    {t.createdAt ? new Date(t.createdAt).toLocaleString('zh-CN') : '-'}
                   </TableCell>
                 </TableRow>
               );

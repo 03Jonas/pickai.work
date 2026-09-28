@@ -143,39 +143,41 @@ export default function WordsPage() {
         <Table size="small" stickyHeader>
           <TableHead>
             <TableRow>
+              <TableCell sx={{ whiteSpace: 'nowrap' }}>操作</TableCell>
+              <TableCell sx={{ width: 56 }}>#</TableCell>
+              <TableCell>状态</TableCell>
               <TableCell>敏感词</TableCell>
               <TableCell>级别</TableCell>
               <TableCell>分类</TableCell>
-              <TableCell>状态</TableCell>
               <TableCell>备注</TableCell>
-              <TableCell align="right">操作</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
             {filtered.length === 0 && !loading && (
-              <TableRow><TableCell colSpan={6} align="center" sx={{ py: 4, color: 'text.secondary' }}>
+              <TableRow><TableCell colSpan={7} align="center" sx={{ py: 4, color: 'text.secondary' }}>
                 没有匹配的词条
               </TableCell></TableRow>
             )}
-            {pagedRows.map((w) => {
+            {pagedRows.map((w, idx) => {
               const meta = LEVEL_META[w.level] || LEVEL_META.warn;
               return (
                 <TableRow key={w.id} hover sx={{ opacity: w.enabled ? 1 : 0.5 }}>
+                  <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                    <Tooltip title="编辑"><IconButton size="small" onClick={() => openEdit(w)}><EditOutlinedIcon fontSize="small" /></IconButton></Tooltip>
+                    <Tooltip title="删除"><IconButton size="small" color="error" onClick={() => del(w)}><DeleteOutlineIcon fontSize="small" /></IconButton></Tooltip>
+                  </TableCell>
+                  <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>{safePage * rowsPerPage + idx + 1}</TableCell>
+                  <TableCell>
+                    <Chip size="small" label={w.enabled ? '启用' : '停用'}
+                      color={w.enabled ? 'success' : 'default'} variant="outlined" onClick={() => toggleEnabled(w)} />
+                  </TableCell>
                   <TableCell sx={{ fontWeight: 600 }}>{w.word}</TableCell>
                   <TableCell>
                     <Chip size="small" icon={meta.icon} label={meta.label} color={meta.color} variant="outlined" />
                   </TableCell>
                   <TableCell>{w.category || '-'}</TableCell>
-                  <TableCell>
-                    <Chip size="small" label={w.enabled ? '启用' : '停用'}
-                      color={w.enabled ? 'success' : 'default'} variant="outlined" onClick={() => toggleEnabled(w)} />
-                  </TableCell>
                   <TableCell sx={{ fontSize: 12, color: 'text.secondary', maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {w.note || '-'}
-                  </TableCell>
-                  <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                    <Tooltip title="编辑"><IconButton size="small" onClick={() => openEdit(w)}><EditOutlinedIcon fontSize="small" /></IconButton></Tooltip>
-                    <Tooltip title="删除"><IconButton size="small" color="error" onClick={() => del(w)}><DeleteOutlineIcon fontSize="small" /></IconButton></Tooltip>
                   </TableCell>
                 </TableRow>
               );
