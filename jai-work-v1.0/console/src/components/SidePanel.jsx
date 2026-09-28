@@ -10,26 +10,18 @@ import {
 } from '@mui/material';
 import LogoutIcon from '@mui/icons-material/Logout';
 import { api } from '../api';
+import { useT } from '../i18n';
 
 const QUICK_LINKS = [
-  { key: 'tasks', label: '运行中任务', color: '#F97316', field: 'running' },
-  { key: 'tasks', label: '失败任务', color: '#DC2626', field: 'failed' },
-  { key: 'tasks', label: '待验收', color: '#14B8A6', field: 'waiting' },
-  { key: 'users', label: '活跃用户', color: '#2563EB', field: 'active' },
+  // labelKey：i18n key；taskFilter：点击跳转任务总览时自动应用的状态筛选（与 TasksPage STATUS_FILTERS key 对齐）
+  { key: 'tasks', labelKey: 'side_quick_running', color: '#F97316', field: 'running', taskFilter: 'RUNNING' },
+  { key: 'tasks', labelKey: 'side_quick_failed', color: '#DC2626', field: 'failed', taskFilter: 'FAILED' },
+  { key: 'tasks', labelKey: 'side_quick_waiting', color: '#14B8A6', field: 'waiting', taskFilter: 'READY_FOR_REVIEW' },
+  { key: 'users', labelKey: 'side_quick_active', color: '#2563EB', field: 'active' },
 ];
 
-function timeAgo(iso) {
-  if (!iso) return '';
-  const ms = Date.now() - new Date(iso).getTime();
-  const m = Math.floor(ms / 60000);
-  if (m < 1) return '刚刚';
-  if (m < 60) return `${m} 分钟前`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `${h} 小时前`;
-  return `${Math.floor(h / 24)} 天前`;
-}
-
 export default function SidePanel({ user, onNavigate, tasks, onLogout }) {
+  const t = useT();
   const [monitor, setMonitor] = useState(null);
   const [anchor, setAnchor] = useState(null); // 账号菜单（原主区顶栏头像菜单合并于此）
 
@@ -39,9 +31,19 @@ export default function SidePanel({ user, onNavigate, tasks, onLogout }) {
 
   useEffect(() => {
     refresh();
-    const t = setInterval(refresh, 30000);
-    return () => clearInterval(t);
+    const timer = setInterval(refresh, 30000);
+    return () => clearInterval(timer);
   }, [refresh]);
+
+  const timeAgo = (iso) => {
+    if (!iso) return '';
+    const m = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
+    if (m < 1) return t('side_just_now');
+    if (m < 60) return t('side_min_ago', { n: m });
+    const h = Math.floor(m / 60);
+    if (h < 24) return t('side_hour_ago', { n: h });
+    return t('side_day_ago', { n: Math.floor(h / 24) });
+  };
 
   const counts = {
     running: monitor?.runningTasks?.length ?? 0,
@@ -66,7 +68,7 @@ export default function SidePanel({ user, onNavigate, tasks, onLogout }) {
       <Box sx={{ p: 2.5 }}>
         {/* 当前用户卡（点头像展开账号菜单：原主区头像的全部功能） */}
         <Stack direction="row" spacing={1.5} alignItems="center" sx={{ mb: 1 }}>
-          <Tooltip title="账号菜单" placement="left">
+          <Tooltip title={t('side_account_menu')} placement="left">
             <IconButton
               onClick={(e) => setAnchor(e.currentTarget)}
               size="small"
@@ -79,9 +81,9 @@ export default function SidePanel({ user, onNavigate, tasks, onLogout }) {
           </Tooltip>
           <Box sx={{ flex: 1, minWidth: 0 }}>
             <Typography sx={{ fontWeight: 700, fontSize: 14 }} noWrap>
-              {user?.nickname || user?.username || '未登录'}
+              {user?.nickname || user?.username || t('never_logged')}
             </Typography>
-            <Chip size="small" label={user?.role === 'admin' ? '平台管理员' : '用户'}
+            <Chip size="small" label={user?.role === 'admin' ? t('side_role_admin') : t('side_role_user')}
               color={user?.role === 'admin' ? 'primary' : 'default'} variant="filled"
               sx={{ height: 20, fontSize: 11 }} />
           </Box>
@@ -98,7 +100,7 @@ export default function SidePanel({ user, onNavigate, tasks, onLogout }) {
           </MenuItem>
           <MenuItem onClick={() => { setAnchor(null); onLogout?.(); }}>
             <ListItemIcon><LogoutIcon fontSize="small" /></ListItemIcon>
-            退出登录
+            {t('logout')}
           </MenuItem>
         </Menu>
       </Box>
@@ -108,12 +110,12 @@ export default function SidePanel({ user, onNavigate, tasks, onLogout }) {
       {/* 实时数据卡（快捷入口） */}
       <Box sx={{ p: 2 }}>
         <Typography variant="overline" sx={{ color: 'text.secondary', fontSize: 11, letterSpacing: 1 }}>
-          实时数据
+          {t('side_quick')}
         </Typography>
         <Stack spacing={1} sx={{ mt: 1 }}>
           {QUICK_LINKS.map((q) => (
-            <Box key={q.label}
-              onClick={() => onNavigate(q.key)}
+            <Box key={q.labelKey}
+              onClick={() => onNavigate(q.key, q.taskFilter)}
               sx={(t) => ({
                 p: 1.2, borderRadius: 2, cursor: 'pointer',
                 bgcolor: t.palette.mode === 'dark' ? '#26231E' : '#FAF7F1',
@@ -127,7 +129,7 @@ export default function SidePanel({ user, onNavigate, tasks, onLogout }) {
               })}>
               <Stack direction="row" spacing={1} alignItems="center">
                 <Box sx={{ width: 4, height: 16, borderRadius: 1, bgcolor: q.color }} />
-                <Typography variant="body2" sx={{ fontSize: 13 }}>{q.label}</Typography>
+                <Typography variant="body2" sx={{ fontSize: 13 }}>{t(q.labelKey)}</Typography>
               </Stack>
               <Typography sx={{ fontWeight: 700, color: q.color }}>{counts[q.field]}</Typography>
             </Box>
@@ -141,9 +143,9 @@ export default function SidePanel({ user, onNavigate, tasks, onLogout }) {
       <Box sx={{ p: 2 }}>
         <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1 }}>
           <Typography variant="overline" sx={{ color: 'text.secondary', fontSize: 11, letterSpacing: 1 }}>
-            最近活动
+            {t('side_recent')}
           </Typography>
-          <Tooltip title="刷新">
+          <Tooltip title={t('btn_refresh')}>
             <IconButton size="small" onClick={refresh} sx={{ p: 0.3 }}>
               <Typography sx={{ fontSize: 16, color: 'text.secondary' }}>↻</Typography>
             </IconButton>
@@ -151,7 +153,7 @@ export default function SidePanel({ user, onNavigate, tasks, onLogout }) {
         </Stack>
         {recent.length === 0 && (
           <Typography variant="body2" color="text.secondary" sx={{ py: 2, textAlign: 'center' }}>
-            还没有任务
+            {t('side_no_tasks')}
           </Typography>
         )}
         <List dense disablePadding>
@@ -172,7 +174,7 @@ export default function SidePanel({ user, onNavigate, tasks, onLogout }) {
                   secondary={
                     <Stack direction="row" spacing={0.5} sx={{ mt: 0.2 }}>
                       <Typography variant="caption" sx={{ fontSize: 11, color: 'text.secondary' }}>
-                        {t.nickname || '未登录'}
+                        {t.nickname || t('never_logged')}
                       </Typography>
                       <Typography variant="caption" sx={{ fontSize: 11, color: 'text.secondary' }}>·</Typography>
                       <Typography variant="caption" sx={{ fontSize: 11, color: 'text.secondary' }}>

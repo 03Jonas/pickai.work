@@ -10,8 +10,10 @@ import StarIcon from '@mui/icons-material/Star';
 import StarBorderIcon from '@mui/icons-material/StarBorder';
 import { api } from '../api';
 import PagedList from '../components/PagedList';
+import { useT } from '../i18n';
 
 export default function ModelsPage() {
+  const t = useT();
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -58,7 +60,7 @@ export default function ModelsPage() {
 
   const save = async () => {
     setFormError('');
-    if (!form.model.trim()) { setFormError('模型名必填'); return; }
+    if (!form.model.trim()) { setFormError(t('models_err_model')); return; }
     setSaving(true);
     try {
       await api.saveModel(form);
@@ -86,7 +88,7 @@ export default function ModelsPage() {
   };
 
   const del = async (m) => {
-    if (!window.confirm(`删除模型 ${m.provider}/${m.model}？`)) return;
+    if (!window.confirm(t('models_del_confirm', { model: `${m.provider}/${m.model}` }))) return;
     try {
       await api.deleteModel(m.id);
       load();
@@ -97,7 +99,7 @@ export default function ModelsPage() {
     <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
       {/* 工具行规范：左=主操作（新增），右=辅助 */}
       <Stack direction="row" alignItems="center" sx={{ mb: 2, flexShrink: 0 }}>
-        <Button variant="contained" startIcon={<AddIcon />} onClick={openAdd}>添加模型</Button>
+        <Button variant="contained" startIcon={<AddIcon />} onClick={openAdd}>{t('models_btn_add')}</Button>
       </Stack>
       {error && <Alert severity="error" sx={{ mb: 2, flexShrink: 0 }}>{error}</Alert>}
       <PagedList
@@ -108,47 +110,47 @@ export default function ModelsPage() {
         <Table size="small" stickyHeader>
           <TableHead>
             <TableRow>
-              <TableCell sx={{ whiteSpace: 'nowrap' }}>操作</TableCell>
+              <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('col_op')}</TableCell>
               <TableCell sx={{ width: 56 }}>#</TableCell>
-              <TableCell>状态</TableCell>
-              <TableCell>默认</TableCell>
-              <TableCell>模型</TableCell>
-              <TableCell>API 地址</TableCell>
-              <TableCell>API Key</TableCell>
+              <TableCell>{t('col_status')}</TableCell>
+              <TableCell>{t('models_col_default')}</TableCell>
+              <TableCell>{t('models_col_model')}</TableCell>
+              <TableCell>{t('models_col_apibase')}</TableCell>
+              <TableCell>{t('models_col_apikey')}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
             {rows.length === 0 && !loading && (
               <TableRow><TableCell colSpan={8} align="center" sx={{ py: 4, color: 'text.secondary' }}>
-                还没有配置模型——点击右上角「添加模型」
+                {t('models_empty')}
               </TableCell></TableRow>
             )}
             {pagedRows.map((m, idx) => (
               <TableRow key={m.id} hover>
                 <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                  <Button size="small" onClick={() => openEdit(m)}>编辑</Button>
+                  <Button size="small" onClick={() => openEdit(m)}>{t('btn_edit')}</Button>
                   <Button size="small" color={m.status === 'active' ? 'warning' : 'success'} onClick={() => toggle(m)}>
-                    {m.status === 'active' ? '停用' : '启用'}
+                    {m.status === 'active' ? t('st_disabled') : t('st_active')}
                   </Button>
-                  <Tooltip title="删除"><IconButton size="small" color="error" onClick={() => del(m)}><DeleteOutlineIcon fontSize="small" /></IconButton></Tooltip>
+                  <Tooltip title={t('btn_del')}><IconButton size="small" color="error" onClick={() => del(m)}><DeleteOutlineIcon fontSize="small" /></IconButton></Tooltip>
                 </TableCell>
                 <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>{safePage * rowsPerPage + idx + 1}</TableCell>
                 <TableCell>
-                  <Chip size="small" label={m.status === 'active' ? '启用' : '停用'}
+                  <Chip size="small" label={m.status === 'active' ? t('st_active') : t('st_disabled')}
                     color={m.status === 'active' ? 'success' : 'default'} variant="outlined" />
                 </TableCell>
                 <TableCell>
                   {m.is_default ? (
                     <StarIcon sx={{ color: '#F59E0B' }} fontSize="small" />
                   ) : (
-                    <Tooltip title="设为默认">
+                    <Tooltip title={t('models_set_default')}>
                       <IconButton size="small" onClick={() => setDefault(m)}><StarBorderIcon fontSize="small" /></IconButton>
                     </Tooltip>
                   )}
                 </TableCell>
                 <TableCell sx={{ fontWeight: 600 }}>{m.model}</TableCell>
                 <TableCell sx={{ fontSize: 12, color: 'text.secondary' }}>{m.api_base || '-'}</TableCell>
-                <TableCell sx={{ fontSize: 12 }}>{m.api_key || '（未填）'}</TableCell>
+                <TableCell sx={{ fontSize: 12 }}>{m.api_key || t('models_no_key')}</TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -156,26 +158,26 @@ export default function ModelsPage() {
       </PagedList>
 
       <Dialog open={open} onClose={() => setOpen(false)} maxWidth="sm" fullWidth>
-        <DialogTitle sx={{ fontWeight: 700 }}>{form.id ? '编辑模型' : '添加模型'}</DialogTitle>
+        <DialogTitle sx={{ fontWeight: 700 }}>{form.id ? t('models_dialog_edit') : t('models_dialog_add')}</DialogTitle>
         <DialogContent>
           {formError && <Alert severity="error" sx={{ mb: 2 }}>{formError}</Alert>}
           <Stack spacing={2} sx={{ mt: 1 }}>
-            <TextField label="模型名" size="small" placeholder="deepseek-chat / gpt-4o / kimi…"
+            <TextField label={t('models_f_model')} size="small" placeholder={t('models_f_model_ph')}
               value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} />
-            <TextField label="显示名（可选）" size="small"
+            <TextField label={t('models_f_display')} size="small"
               value={form.display_name} onChange={(e) => setForm({ ...form, display_name: e.target.value })} />
-            <TextField label="API 地址（可选，默认官方地址）" size="small"
+            <TextField label={t('models_f_apibase')} size="small"
               value={form.api_base} onChange={(e) => setForm({ ...form, api_base: e.target.value })} />
-            <TextField label={form.id ? 'API Key（留空保持不变）' : 'API Key（平台兜底，BYOK 用户不需要）'} size="small" type="password"
+            <TextField label={form.id ? t('models_f_apikey_edit') : t('models_f_apikey_add')} size="small" type="password"
               value={form.api_key} onChange={(e) => setForm({ ...form, api_key: e.target.value })} />
-            <TextField label="备注（可选）" size="small"
+            <TextField label={t('models_f_note')} size="small"
               value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
           </Stack>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={() => setOpen(false)}>取消</Button>
+          <Button onClick={() => setOpen(false)}>{t('btn_cancel')}</Button>
           <Button variant="contained" disabled={saving} onClick={save}>
-            {saving ? <CircularProgress size={18} /> : '保存'}
+            {saving ? <CircularProgress size={18} /> : t('btn_save')}
           </Button>
         </DialogActions>
       </Dialog>

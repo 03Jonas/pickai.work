@@ -11,8 +11,10 @@ import KeyIcon from '@mui/icons-material/Key';
 import SearchIcon from '@mui/icons-material/Search';
 import { api } from '../api';
 import PagedList from '../components/PagedList';
+import { useT } from '../i18n';
 
 export default function UsersPage() {
+  const t = useT();
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -61,7 +63,7 @@ export default function UsersPage() {
   const createUser = async () => {
     setFormError('');
     if (!form.username.trim() || form.password.length < 6) {
-      setFormError('用户名必填，密码至少 6 位');
+      setFormError(t('users_err_form'));
       return;
     }
     setSaving(true);
@@ -92,10 +94,10 @@ export default function UsersPage() {
 
   const doReset = async () => {
     setResetMsg('');
-    if (resetPwd.length < 6) { setResetMsg('新密码至少 6 位'); return; }
+    if (resetPwd.length < 6) { setResetMsg(t('users_reset_len')); return; }
     try {
       await api.resetPassword(resetUser.id, resetPwd);
-      setResetMsg('✓ 密码已重置');
+      setResetMsg(t('users_reset_ok'));
       setResetPwd('');
       setTimeout(() => { setResetUser(null); setResetMsg(''); }, 1200);
     } catch (err) {
@@ -107,15 +109,15 @@ export default function UsersPage() {
     <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
       {/* 工具行规范：左=主操作（新增），右=辅助（状态筛选 + 搜索） */}
       <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 2, flexShrink: 0 }}>
-        <Button variant="contained" startIcon={<AddIcon />} onClick={() => setOpen(true)}>代开账号</Button>
+        <Button variant="contained" startIcon={<AddIcon />} onClick={() => setOpen(true)}>{t('users_btn_add')}</Button>
         <Stack direction="row" spacing={1} alignItems="center">
-          {[{ key: 'all', label: '全部' }, { key: 'active', label: '正常' }, { key: 'disabled', label: '已停用' }].map((f) => (
+          {[{ key: 'all', label: t('users_filter_all') }, { key: 'active', label: t('users_filter_active') }, { key: 'disabled', label: t('users_filter_disabled') }].map((f) => (
             <Chip key={f.key} label={f.label}
               color={filter === f.key ? 'primary' : 'default'}
               variant={filter === f.key ? 'filled' : 'outlined'}
               onClick={() => { setFilter(f.key); setPagerPage(0); }} />
           ))}
-          <TextField size="small" placeholder="搜索用户名 / 昵称…" sx={{ width: 220 }}
+          <TextField size="small" placeholder={t('users_search_ph')} sx={{ width: 220 }}
             value={q} onChange={(e) => { setQ(e.target.value); setPagerPage(0); }}
             InputProps={{ startAdornment: (<InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment>) }} />
         </Stack>
@@ -129,33 +131,33 @@ export default function UsersPage() {
         <Table size="small" stickyHeader>
           <TableHead>
             <TableRow>
-              <TableCell sx={{ whiteSpace: 'nowrap' }}>操作</TableCell>
+              <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('col_op')}</TableCell>
               <TableCell sx={{ width: 56 }}>#</TableCell>
-              <TableCell>状态</TableCell>
-              <TableCell>用户名</TableCell>
-              <TableCell>昵称</TableCell>
-              <TableCell>角色</TableCell>
-              <TableCell>最后登录</TableCell>
-              <TableCell>创建时间</TableCell>
+              <TableCell>{t('col_status')}</TableCell>
+              <TableCell>{t('username')}</TableCell>
+              <TableCell>{t('users_f_nick')}</TableCell>
+              <TableCell>{t('users_col_role')}</TableCell>
+              <TableCell>{t('col_last_login')}</TableCell>
+              <TableCell>{t('col_created')}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
             {shown.length === 0 && !loading && (
-              <TableRow><TableCell colSpan={7} align="center" sx={{ py: 5, color: 'text.secondary' }}>
-                {rows.length === 0 ? '暂无用户' : '没有匹配的用户'}
+              <TableRow><TableCell colSpan={8} align="center" sx={{ py: 5, color: 'text.secondary' }}>
+                {rows.length === 0 ? t('users_empty') : t('users_no_match')}
               </TableCell></TableRow>
             )}
             {pagedRows.map((u, idx) => (
               <TableRow key={u.id} hover>
                 <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                  <Tooltip title="重置密码">
+                  <Tooltip title={t('users_tip_reset')}>
                     <span>
                       <IconButton size="small" onClick={() => { setResetUser(u); setResetPwd(''); setResetMsg(''); }}>
                         <KeyIcon fontSize="small" />
                       </IconButton>
                     </span>
                   </Tooltip>
-                  <Tooltip title={u.status === 'active' ? '停用' : '启用'}>
+                  <Tooltip title={u.status === 'active' ? t('users_tip_stop') : t('users_tip_enable')}>
                     <span>
                       <IconButton size="small" color={u.status === 'active' ? 'error' : 'success'}
                         disabled={u.username === 'admin'} onClick={() => toggle(u)}>
@@ -166,17 +168,17 @@ export default function UsersPage() {
                 </TableCell>
                 <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>{safePage * rowsPerPage + idx + 1}</TableCell>
                 <TableCell>
-                  <Chip size="small" label={u.status === 'active' ? '正常' : '已停用'}
+                  <Chip size="small" label={u.status === 'active' ? t('chip_normal') : t('chip_disabled')}
                     color={u.status === 'active' ? 'success' : 'error'} variant="outlined" />
                 </TableCell>
                 <TableCell sx={{ fontWeight: 600 }}>{u.username}</TableCell>
                 <TableCell>{u.nickname || '-'}</TableCell>
                 <TableCell>
-                  <Chip size="small" label={u.role === 'admin' ? '管理员' : '普通用户'}
+                  <Chip size="small" label={u.role === 'admin' ? t('role_admin') : t('role_user')}
                     color={u.role === 'admin' ? 'primary' : 'default'} variant="outlined" />
                 </TableCell>
                 <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
-                  {u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString('zh-CN') : '从未登录'}
+                  {u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString('zh-CN') : t('never_logged')}
                 </TableCell>
                 <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
                   {new Date(u.created_at).toLocaleString('zh-CN')}
@@ -189,40 +191,40 @@ export default function UsersPage() {
 
       {/* 代开账号弹窗 */}
       <Dialog open={open} onClose={() => setOpen(false)} maxWidth="xs" fullWidth>
-        <DialogTitle sx={{ fontWeight: 700 }}>代开账号</DialogTitle>
+        <DialogTitle sx={{ fontWeight: 700 }}>{t('users_dialog_title')}</DialogTitle>
         <DialogContent>
           {formError && <Alert severity="error" sx={{ mb: 2 }}>{formError}</Alert>}
           <Stack spacing={2} sx={{ mt: 1 }}>
-            <TextField label="用户名（登录用）" size="small" fullWidth
+            <TextField label={t('users_f_username')} size="small" fullWidth
               value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} />
-            <TextField label="初始密码（至少 6 位）" type="password" size="small" fullWidth
+            <TextField label={t('users_f_pwd')} type="password" size="small" fullWidth
               value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
-            <TextField label="昵称" size="small" fullWidth
+            <TextField label={t('users_f_nick')} size="small" fullWidth
               value={form.nickname} onChange={(e) => setForm({ ...form, nickname: e.target.value })} />
           </Stack>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={() => setOpen(false)}>取消</Button>
+          <Button onClick={() => setOpen(false)}>{t('btn_cancel')}</Button>
           <Button variant="contained" disabled={saving} onClick={createUser}>
-            {saving ? <CircularProgress size={18} /> : '创建'}
+            {saving ? <CircularProgress size={18} /> : t('btn_confirm')}
           </Button>
         </DialogActions>
       </Dialog>
 
       {/* 重置密码弹窗 */}
       <Dialog open={!!resetUser} onClose={() => setResetUser(null)} maxWidth="xs" fullWidth>
-        <DialogTitle sx={{ fontWeight: 700 }}>重置密码</DialogTitle>
+        <DialogTitle sx={{ fontWeight: 700 }}>{t('users_reset_title')}</DialogTitle>
         <DialogContent>
           <Typography variant="body2" sx={{ mb: 2 }}>
             用户：{resetUser?.username}（{resetUser?.nickname}）
           </Typography>
           {resetMsg && <Alert severity={resetMsg.startsWith('✓') ? 'success' : 'error'} sx={{ mb: 2 }}>{resetMsg}</Alert>}
-          <TextField label="新密码（至少 6 位）" type="password" size="small" fullWidth autoFocus
+          <TextField label={t('users_f_new_pwd')} type="password" size="small" fullWidth autoFocus
             value={resetPwd} onChange={(e) => setResetPwd(e.target.value)} />
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={() => setResetUser(null)}>取消</Button>
-          <Button variant="contained" onClick={doReset}>确认重置</Button>
+          <Button onClick={() => setResetUser(null)}>{t('btn_cancel')}</Button>
+          <Button variant="contained" onClick={doReset}>{t('users_btn_reset_do')}</Button>
         </DialogActions>
       </Dialog>
     </Box>

@@ -11,8 +11,10 @@ import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import { api } from '../api';
 import { buildMenus } from '../menus';
+import { useT } from '../i18n';
 
 export default function MenuConfigDialog({ open, onClose, settings, onSaved }) {
+  const t = useT();
   const [items, setItems] = useState([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -55,11 +57,11 @@ export default function MenuConfigDialog({ open, onClose, settings, onSaved }) {
 
   return (
     <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle sx={{ fontWeight: 700 }}>调整中台菜单</DialogTitle>
+      <DialogTitle sx={{ fontWeight: 700 }}>{t('menucfg_title')}</DialogTitle>
       <DialogContent>
         {error && <Alert severity="error" sx={{ mb: 2, mt: 1 }}>{error}</Alert>}
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          修改显示名称、用箭头调整顺序（自上而下即侧栏自上而下），保存后侧栏与各页面标题同步生效。
+          {t('menucfg_hint')}
         </Typography>
         <Stack spacing={1}>
           {items.map((m, i) => (
@@ -86,13 +88,13 @@ export default function MenuConfigDialog({ open, onClose, settings, onSaved }) {
           ))}
         </Stack>
         <Typography variant="caption" color="text.secondary" sx={{ mt: 1.5, display: 'block' }}>
-          显示名留空将恢复默认名称（如「用量统计」）。权限树中的菜单名也会跟随此处修改。
+          {t('menucfg_hint2')}
         </Typography>
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2 }}>
-        <Button onClick={onClose}>取消</Button>
+        <Button onClick={onClose}>{t('btn_cancel')}</Button>
         <Button variant="contained" onClick={save} disabled={saving}>
-          {saving ? <CircularProgress size={18} /> : '保存并生效'}
+          {saving ? <CircularProgress size={18} /> : t('menucfg_save')}
         </Button>
       </DialogActions>
     </Dialog>

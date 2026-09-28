@@ -5,14 +5,16 @@ import {
 import TuneIcon from '@mui/icons-material/Tune';
 import { api } from '../api';
 import MenuConfigDialog from '../components/MenuConfigDialog';
+import { useT } from '../i18n';
 
 const TYPE_META = {
-  site: { name: '官网 / 落地页', desc: '给人看的门面：介绍产品、服务、联系方式', color: 'primary' },
-  content: { name: '信息展示站', desc: '内容多的站点：分类、列表、详情', color: 'secondary' },
-  form: { name: '表单收集站', desc: '填表收集：联系 / 报名 / 订阅', color: 'warning' },
+  site: { nameKey: 'tpl_site', descKey: 'tpl_site_desc', color: 'primary' },
+  content: { nameKey: 'tpl_content', descKey: 'tpl_content_desc', color: 'secondary' },
+  form: { nameKey: 'tpl_form', descKey: 'tpl_form_desc', color: 'warning' },
 };
 
 export default function TemplatesPage({ menuSettings, onMenuSaved }) {
+  const t = useT();
   const [templates, setTemplates] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -31,7 +33,7 @@ export default function TemplatesPage({ menuSettings, onMenuSaved }) {
       {/* 工具行规范：左=主操作（菜单配置入口），右=辅助 */}
       <Stack direction="row" alignItems="center" sx={{ mb: 2 }}>
         <Button variant="outlined" startIcon={<TuneIcon />} onClick={() => setMenuOpen(true)}>
-          调整中台菜单
+          {t('templates_btn_menu')}
         </Button>
       </Stack>
       <MenuConfigDialog
@@ -43,20 +45,22 @@ export default function TemplatesPage({ menuSettings, onMenuSaved }) {
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
       {loading && <Box sx={{ p: 4, textAlign: 'center' }}><CircularProgress size={24} /></Box>}
       <Stack spacing={2}>
-        {templates.map((t) => {
-          const meta = TYPE_META[t.key] || { name: t.key, desc: '模板', color: 'default' };
+        {templates.map((tpl) => {
+          const meta = TYPE_META[tpl.key] || { nameKey: null, descKey: null, color: 'default' };
+          const name = meta.nameKey ? t(meta.nameKey) : tpl.key;
+          const desc = meta.descKey ? t(meta.descKey) : t('tpl_fallback');
           return (
-            <Card key={t.key} variant="outlined">
+            <Card key={tpl.key} variant="outlined">
               <CardContent>
                 <Stack direction="row" alignItems="center" spacing={1.5}>
-                  <Chip label={meta.name} color={meta.color} />
-                  <Typography variant="body2" color="text.secondary">{meta.desc}</Typography>
+                  <Chip label={name} color={meta.color} />
+                  <Typography variant="body2" color="text.secondary">{desc}</Typography>
                 </Stack>
                 <Typography variant="body2" sx={{ mt: 1.5 }}>
-                  页面结构（{t.pages.length} 页）：
+                  {t('tpl_pages_n', { n: tpl.pages.length })}
                 </Typography>
                 <Stack direction="row" spacing={1} sx={{ mt: 1, flexWrap: 'wrap', gap: 0.5 }}>
-                  {t.pages.map((p) => (
+                  {tpl.pages.map((p) => (
                     <Chip key={p} size="small" variant="outlined" label={p} />
                   ))}
                 </Stack>
@@ -66,7 +70,7 @@ export default function TemplatesPage({ menuSettings, onMenuSaved }) {
         })}
         {!loading && templates.length === 0 && (
           <Paper variant="outlined" sx={{ p: 4, textAlign: 'center', color: 'text.secondary' }}>
-            暂无模板
+            {t('tpl_empty')}
           </Paper>
         )}
       </Stack>

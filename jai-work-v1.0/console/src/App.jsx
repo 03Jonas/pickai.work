@@ -36,12 +36,12 @@ import InvitesPage from './pages/InvitesPage';
 
 const DRAWER_W = 220;
 
-// 各页面顶栏副标题定制（未配置的页面用默认文案）
+// 各页面顶栏副标题定制（值为 i18n key；未配置的页面用 default_sub）
 const PAGE_SUBTITLES = {
-  invites: '凭邀请码注册用户端账号（注册时消费，一码一人）',
-  models: '配置平台使用的 AI 模型（对话生成 / PRD 生成用）。带 ⭐ 的是当前兜底模型；用户自带 Key（BYOK）时优先用用户的。当前引擎仍为规则版演示，配置先落库，接真模型后自动生效。',
-  words: '生成应用时会扫描这些词（你写的行业内容，自己往里加）。分类说明：拦截、警告、提示',
-  templates: '用户端可生成的站点模板（当前只读展示，增删改后置）',
+  invites: 'sub_invites',
+  models: 'sub_models',
+  words: 'sub_words',
+  templates: 'sub_templates',
 };
 
 // 菜单图标映射（定义与分组见 menus.js，与 server CONSOLE_MENUS 白名单对齐）
@@ -72,6 +72,13 @@ export default function App({ mode = 'light', onToggleMode }) {
   const [brand, setBrand] = useState(null); // 品牌配置（公开接口，登录页也要用）
   const [menuSettings, setMenuSettings] = useState(null); // 菜单配置（显示名/顺序）
   const [langAnchor, setLangAnchor] = useState(null); // 语言切换菜单
+  const [taskFilterReq, setTaskFilterReq] = useState(null); // 侧栏快捷卡 → 任务总览筛选（{key, ts}，ts 保证重复点击也生效）
+
+  // 侧栏导航：任务快捷卡附带状态筛选，跳转后任务总览自动应用
+  const handleNavigate = (p, filter) => {
+    setPage(p);
+    if (filter) setTaskFilterReq({ key: filter, ts: Date.now() });
+  };
 
   // 品牌配置：登录前后都加载（标题/标签页/登录页背景）；菜单配置：侧栏名称与顺序
   useEffect(() => {
@@ -79,9 +86,17 @@ export default function App({ mode = 'light', onToggleMode }) {
     api.menuSettings().then((d) => setMenuSettings(d.settings || {})).catch(() => {});
   }, []);
 
-  // 品牌生效：浏览器标签页标题
+  // 品牌生效：浏览器标签页标题 + 图标（favicon 跟随品牌 logo，未配置用内置默认）
   useEffect(() => {
     document.title = (brand && brand.console_browser_title) || 'JAI·work 业务中台';
+    const logo = (brand && brand.console_logo) || '/api/uploads/logo.png';
+    let link = document.querySelector('link[rel="icon"]');
+    if (!link) {
+      link = document.createElement('link');
+      link.rel = 'icon';
+      document.head.appendChild(link);
+    }
+    if (link.getAttribute('href') !== logo) link.setAttribute('href', logo);
   }, [brand]);
 
   useEffect(() => {
@@ -229,13 +244,13 @@ export default function App({ mode = 'light', onToggleMode }) {
             {menus.find((m) => m.key === page)?.label || 'JAI 业务中台'}
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ maxWidth: 760 }}>
-            {PAGE_SUBTITLES[page] || t('default_sub', { n: tasks.length })}
+            {PAGE_SUBTITLES[page] ? t(PAGE_SUBTITLES[page]) : t('default_sub', { n: tasks.length })}
           </Typography>
         </Box>
 
         <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
           {page === 'stats' && <StatsPage />}
-          {page === 'tasks' && <TasksPage />}
+          {page === 'tasks' && <TasksPage initialFilterReq={taskFilterReq} />}
           {page === 'users' && <UsersPage />}
           {page === 'invites' && <InvitesPage />}
           {page === 'models' && <ModelsPage />}
@@ -247,7 +262,7 @@ export default function App({ mode = 'light', onToggleMode }) {
       </Box>
 
       {/* 右侧辅助面板（账号菜单整合在头像处） */}
-      <SidePanel user={user} onNavigate={setPage} tasks={tasks} onLogout={handleLogout} />
+      <SidePanel user={user} onNavigate={handleNavigate} tasks={tasks} onLogout={handleLogout} />
     </Box>
   );
 }

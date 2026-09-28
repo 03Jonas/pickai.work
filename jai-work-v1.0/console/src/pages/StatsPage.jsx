@@ -8,12 +8,9 @@ import AppsIcon from '@mui/icons-material/Apps';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
 import { api } from '../api';
+import { useT } from '../i18n';
 
-const STATUS_LABEL = {
-  DELIVERED: '已交付', READY_FOR_REVIEW: '待验收', BUILDING: '开发中',
-  TESTING: '测试中', PACKAGING: '打包中', FAILED: '失败', STOPPED: '已停止',
-  DRAFTING: '需求中', PRD_READY: '已出方案', UNKNOWN: '未知',
-};
+const statusKey = (s) => `st_${String(s || 'unknown').toLowerCase()}`;
 
 function StatCard({ icon, label, value, sub, color = 'primary' }) {
   return (
@@ -37,6 +34,7 @@ function StatCard({ icon, label, value, sub, color = 'primary' }) {
 }
 
 export default function StatsPage() {
+  const t = useT();
   const [s, setS] = useState(null);
   const [error, setError] = useState('');
 
@@ -50,7 +48,7 @@ export default function StatsPage() {
     return <Box sx={{ textAlign: 'center', py: 6 }}><CircularProgress size={26} /></Box>;
   }
   if (error) return <Alert severity="error">{error}</Alert>;
-  const t = s.totals;
+  const totals = s.totals;
   const maxDay = Math.max(1, ...s.daily.map((d) => d.count));
   const failTotal = Object.values(s.statusCount).reduce((a, b) => a + b, 0) || 1;
 
@@ -61,20 +59,20 @@ export default function StatsPage() {
       {/* 概览卡片 */}
       <Grid container spacing={2} sx={{ mb: 3 }}>
         <Grid item xs={6} md={3}>
-          <StatCard icon={<PeopleOutlineIcon />} label="注册用户" value={t.users}
-            sub={`活跃 ${t.activeUsers}`} color="primary" />
+          <StatCard icon={<PeopleOutlineIcon />} label={t('stats_card_users')} value={totals.users}
+            sub={t('stats_active_n', { n: totals.activeUsers })} color="primary" />
         </Grid>
         <Grid item xs={6} md={3}>
-          <StatCard icon={<AppsIcon />} label="总任务数" value={t.tasks}
-            sub={`运行中 ${t.running}`} color="secondary" />
+          <StatCard icon={<AppsIcon />} label={t('stats_card_tasks')} value={totals.tasks}
+            sub={t('stats_running_n', { n: totals.running })} color="secondary" />
         </Grid>
         <Grid item xs={6} md={3}>
-          <StatCard icon={<CheckCircleOutlineIcon />} label="成功交付" value={t.delivered + t.waiting}
-            sub={`待验收 ${t.waiting}`} color="success" />
+          <StatCard icon={<CheckCircleOutlineIcon />} label={t('stats_card_success')} value={totals.delivered + totals.waiting}
+            sub={t('stats_waiting_n', { n: totals.waiting })} color="success" />
         </Grid>
         <Grid item xs={6} md={3}>
-          <StatCard icon={<ErrorOutlineIcon />} label="失败任务" value={t.failed}
-            sub={`成功率 ${t.successRate}%`} color="error" />
+          <StatCard icon={<ErrorOutlineIcon />} label={t('stats_card_failed')} value={totals.failed}
+            sub={t('stats_success_rate', { n: totals.successRate })} color="error" />
         </Grid>
       </Grid>
 
@@ -82,7 +80,7 @@ export default function StatsPage() {
         {/* 近 14 天任务趋势 */}
         <Grid item xs={12} md={7}>
           <Paper variant="outlined" sx={{ p: 2 }}>
-            <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1.5 }}>近 14 天任务趋势</Typography>
+            <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1.5 }}>{t('stats_trend')}</Typography>
             <Box sx={{ display: 'flex', alignItems: 'flex-end', gap: 0.5, height: 120 }}>
               {s.daily.map((d) => (
                 <Box key={d.day} sx={{ flex: 1, textAlign: 'center' }}>
@@ -106,9 +104,9 @@ export default function StatsPage() {
         {/* 失败原因分布 */}
         <Grid item xs={12} md={5}>
           <Paper variant="outlined" sx={{ p: 2 }}>
-            <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1 }}>失败原因分布</Typography>
+            <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1 }}>{t('stats_fail_dist')}</Typography>
             {s.failReasons.length === 0 && (
-              <Typography color="text.secondary" sx={{ py: 3, textAlign: 'center' }}>暂无失败任务 🎉</Typography>
+              <Typography color="text.secondary" sx={{ py: 3, textAlign: 'center' }}>{t('stats_fail_empty')}</Typography>
             )}
             {s.failReasons.map((f) => (
               <Box key={f.reason} sx={{ mb: 1.5 }}>
@@ -116,9 +114,9 @@ export default function StatsPage() {
                   <Typography variant="body2" sx={{ fontSize: 13, maxWidth: '70%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {f.reason}
                   </Typography>
-                  <Typography variant="body2" color="text.secondary">{f.count} 次</Typography>
+                  <Typography variant="body2" color="text.secondary">{t('stats_times', { n: f.count })}</Typography>
                 </Stack>
-                <LinearProgress variant="determinate" value={(f.count / t.failed) * 100}
+                <LinearProgress variant="determinate" value={(f.count / totals.failed) * 100}
                   color="error" sx={{ height: 5, borderRadius: 3 }} />
               </Box>
             ))}
@@ -128,16 +126,16 @@ export default function StatsPage() {
         {/* 任务状态分布 */}
         <Grid item xs={12} md={7}>
           <Paper variant="outlined" sx={{ p: 2 }}>
-            <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1.5 }}>任务状态分布</Typography>
+            <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1.5 }}>{t('stats_status_dist')}</Typography>
             <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', gap: 1 }}>
               {Object.entries(s.statusCount).map(([st, cnt]) => (
-                <Chip key={st} label={`${STATUS_LABEL[st] || st} ${cnt}`}
+                <Chip key={st} label={`${t(statusKey(st))} ${cnt}`}
                   color={st === 'FAILED' ? 'error' : st === 'DELIVERED' ? 'success' : 'default'}
                   variant={st === 'FAILED' || st === 'DELIVERED' ? 'filled' : 'outlined'} />
               ))}
             </Stack>
             <Divider sx={{ my: 2 }} />
-            <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1 }}>按应用类型</Typography>
+            <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1 }}>{t('stats_by_type')}</Typography>
             <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', gap: 1 }}>
               {Object.entries(s.typeCount).map(([tp, cnt]) => (
                 <Chip key={tp} size="small" label={`${tp} ${cnt}`} variant="outlined" />
@@ -149,15 +147,15 @@ export default function StatsPage() {
         {/* 状态占比条 */}
         <Grid item xs={12} md={5}>
           <Paper variant="outlined" sx={{ p: 2 }}>
-            <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1.5 }}>健康度概览</Typography>
+            <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1.5 }}>{t('stats_health')}</Typography>
             <Box sx={{ display: 'flex', height: 22, borderRadius: 2, overflow: 'hidden', mb: 1.5 }}>
-              <Box sx={{ flexGrow: t.failed, bgcolor: '#DC2626' }} />
-              <Box sx={{ flexGrow: t.running + t.waiting, bgcolor: '#F59E0B' }} />
-              <Box sx={{ flexGrow: t.delivered, bgcolor: '#15803D' }} />
+              <Box sx={{ flexGrow: totals.failed, bgcolor: '#DC2626' }} />
+              <Box sx={{ flexGrow: totals.running + totals.waiting, bgcolor: '#F59E0B' }} />
+              <Box sx={{ flexGrow: totals.delivered, bgcolor: '#15803D' }} />
             </Box>
             <Stack spacing={0.5}>
-              <Chip size="small" icon={<CheckCircleOutlineIcon />} label={`成功 ${t.delivered}（${Math.round((t.delivered / failTotal) * 100)}%）`} color="success" variant="outlined" />
-              <Chip size="small" icon={<ErrorOutlineIcon />} label={`失败 ${t.failed}（${Math.round((t.failed / failTotal) * 100)}%）`} color="error" variant="outlined" />
+              <Chip size="small" icon={<CheckCircleOutlineIcon />} label={t('stats_success_n', { n: totals.delivered, p: Math.round((totals.delivered / failTotal) * 100) })} color="success" variant="outlined" />
+              <Chip size="small" icon={<ErrorOutlineIcon />} label={t('stats_failed_n', { n: totals.failed, p: Math.round((totals.failed / failTotal) * 100) })} color="error" variant="outlined" />
             </Stack>
           </Paper>
         </Grid>

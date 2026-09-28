@@ -10,33 +10,30 @@ import SyncOutlinedIcon from '@mui/icons-material/SyncOutlined';
 import ReportProblemOutlinedIcon from '@mui/icons-material/ReportProblemOutlined';
 import { api } from '../api';
 import PagedList from '../components/PagedList';
+import { useT } from '../i18n';
 
-const STATUS_META = {
-  BUILDING: { label: '开发中', color: 'primary' },
-  TESTING: { label: '测试中', color: 'info' },
-  PACKAGING: { label: '打包中', color: 'warning' },
-  READY_FOR_REVIEW: { label: '待验收', color: 'success' },
-  DELIVERED: { label: '已交付', color: 'success' },
-  FAILED: { label: '失败', color: 'error' },
-  STOPPED: { label: '已停止', color: 'default' },
-  DRAFTING: { label: '需求中', color: 'default' },
-  PRD_READY: { label: '已出方案', color: 'default' },
+const STATUS_COLOR = {
+  BUILDING: 'primary', TESTING: 'info', PACKAGING: 'warning',
+  READY_FOR_REVIEW: 'success', DELIVERED: 'success', FAILED: 'error',
+  STOPPED: 'default', DRAFTING: 'default', PRD_READY: 'default',
 };
-const statusMeta = (s) => STATUS_META[s] || { label: s || '未知', color: 'default' };
+const statusColor = (s) => STATUS_COLOR[s] || 'default';
+const statusKey = (s) => `st_${String(s || 'unknown').toLowerCase()}`;
 
 // 状态筛选（纯前端过滤，任务量级小不走接口参数）；
 // 「进行中」= 开发中/测试中/打包中 三态归并（均为构建管线运行态，单独筛意义不大）
 const RUNNING_STATUSES = ['BUILDING', 'TESTING', 'PACKAGING'];
 const STATUS_FILTERS = [
-  { key: 'ALL', label: '全部' },
-  { key: 'RUNNING', label: '进行中' },
-  { key: 'READY_FOR_REVIEW', label: '待验收' },
-  { key: 'DELIVERED', label: '已交付' },
-  { key: 'STOPPED', label: '已停止' },
-  { key: 'FAILED', label: '失败' },
+  { key: 'ALL', label: 'tasks_filter_all' },
+  { key: 'RUNNING', label: 'tasks_filter_running' },
+  { key: 'READY_FOR_REVIEW', label: 'tasks_filter_review' },
+  { key: 'DELIVERED', label: 'tasks_filter_delivered' },
+  { key: 'STOPPED', label: 'tasks_filter_stopped' },
+  { key: 'FAILED', label: 'tasks_filter_failed' },
 ];
 
-export default function TasksPage() {
+export default function TasksPage({ initialFilterReq }) {
+  const t = useT();
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -75,6 +72,13 @@ export default function TasksPage() {
   const safePage = Math.min(pagerPage, maxPage);
   const pagedRows = shown.slice(safePage * rowsPerPage, safePage * rowsPerPage + rowsPerPage);
 
+  // 响应侧栏快捷卡的筛选跳转（{key, ts}：ts 变化才应用，页内手动切筛选不被覆盖）
+  React.useEffect(() => {
+    if (!initialFilterReq) return;
+    setFilter(initialFilterReq.key);
+    setPagerPage(0);
+  }, [initialFilterReq]);
+
   const openDetail = async (taskId) => {
     setDetail(taskId);
     setDetailData(null);
@@ -89,10 +93,10 @@ export default function TasksPage() {
   const retry = async (taskId) => {
     try {
       await api.retryTask(taskId);
-      alert('已重新发起，请刷新查看新任务');
+      alert(t('tasks_retry_ok'));
       load();
     } catch (err) {
-      alert(`重试失败：${err.message}`);
+      alert(t('tasks_retry_fail', { msg: err.message }));
     }
   };
 
@@ -106,7 +110,7 @@ export default function TasksPage() {
             return (
               <Chip
                 key={f.key}
-                label={f.label}
+                label={t(f.label)}
                 clickable
                 onClick={() => { setFilter(f.key); setPagerPage(0); }}
                 color={active ? 'primary' : 'default'}
@@ -129,12 +133,12 @@ export default function TasksPage() {
           <Stack direction="row" spacing={2} alignItems="center" sx={{ flexWrap: 'wrap', gap: 1 }}>
             {monitor.runningTasks.length > 0 && (
               <Chip icon={<SyncOutlinedIcon />} color="primary" variant="outlined"
-                label={`运行中 ${monitor.runningTasks.length} 个：${monitor.runningTasks.map((t) => t.projectName).join('、')}`} />
+                label={t('tasks_monitor_running', { n: monitor.runningTasks.length, names: monitor.runningTasks.map((x) => x.projectName).join('、') })} />
             )}
             {monitor.failedRecent.length > 0 && (
               <Chip
                 icon={<ReportProblemOutlinedIcon />}
-                label={`${monitor.failedRecent.length} 个任务最近失败`}
+                label={t('tasks_monitor_failed', { n: monitor.failedRecent.length })}
                 onClick={() => setFailedOpen(true)}
                 clickable
                 sx={(t) => ({
@@ -151,7 +155,7 @@ export default function TasksPage() {
             <Box sx={{ flex: 1 }} />
             {monitor.failedRecent.length > 0 && (
               <Typography variant="body2" color="error" sx={{ cursor: 'pointer' }} onClick={() => setFailedOpen(true)}>
-                点击查看失败详情 →
+                {t('tasks_view_failed')}
               </Typography>
             )}
           </Stack>
@@ -166,42 +170,39 @@ export default function TasksPage() {
         <Table size="small" stickyHeader>
           <TableHead>
             <TableRow>
-              <TableCell sx={{ whiteSpace: 'nowrap' }}>操作</TableCell>
+              <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('col_op')}</TableCell>
               <TableCell sx={{ width: 56 }}>#</TableCell>
-              <TableCell>状态</TableCell>
-              <TableCell>项目名</TableCell>
-              <TableCell>用户</TableCell>
-              <TableCell>类型</TableCell>
-              <TableCell>页面</TableCell>
-              <TableCell>开始时间</TableCell>
-              <TableCell>结束时间</TableCell>
+              <TableCell>{t('col_status')}</TableCell>
+              <TableCell>{t('tasks_col_project')}</TableCell>
+              <TableCell>{t('tasks_col_user')}</TableCell>
+              <TableCell>{t('tasks_col_type')}</TableCell>
+              <TableCell>{t('tasks_col_pages')}</TableCell>
+              <TableCell>{t('tasks_col_started')}</TableCell>
+              <TableCell>{t('tasks_col_finished')}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
             {shown.length === 0 && !loading && (
               <TableRow><TableCell colSpan={9} align="center" sx={{ py: 5, color: 'text.secondary' }}>
-                {rows.length === 0
-                  ? '暂无任务——用户端开始做第一个应用后，会实时出现在这里'
-                  : '该状态下暂无任务'}
+                {rows.length === 0 ? t('tasks_empty') : t('tasks_empty_filter')}
               </TableCell></TableRow>
             )}
             {pagedRows.map((t, idx) => {
-              const sm = statusMeta(t.status);
               const seq = safePage * rowsPerPage + idx + 1;
               return (
                 <TableRow key={t.taskId} hover>
                   <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                    <Tooltip title="详情"><IconButton size="small" onClick={() => openDetail(t.taskId)}><VisibilityOutlinedIcon fontSize="small" /></IconButton></Tooltip>
+                    <Tooltip title={t('tasks_tip_detail')}><IconButton size="small" onClick={() => openDetail(t.taskId)}><VisibilityOutlinedIcon fontSize="small" /></IconButton></Tooltip>
                     {(t.status === 'FAILED' || t.status === 'STOPPED') && (
-                      <Tooltip title="重新构建"><IconButton size="small" color="primary" onClick={() => retry(t.taskId)}><ReplayIcon fontSize="small" /></IconButton></Tooltip>
+                      <Tooltip title={t('tasks_tip_retry')}><IconButton size="small" color="primary" onClick={() => retry(t.taskId)}><ReplayIcon fontSize="small" /></IconButton></Tooltip>
                     )}
                   </TableCell>
                   <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>{seq}</TableCell>
-                  <TableCell><Chip size="small" label={sm.label} color={sm.color} variant="outlined" /></TableCell>
+                  <TableCell><Chip size="small" label={t(statusKey(t.status))} color={statusColor(t.status)} variant="outlined" /></TableCell>
                   <TableCell sx={{ fontWeight: 600 }}>{t.projectName}</TableCell>
                   <TableCell>{t.nickname}{t.username ? `（${t.username}）` : ''}</TableCell>
                   <TableCell>{t.projectType || '-'}</TableCell>
-                  <TableCell>{t.c3Pages ? `${t.c3Pages} 页` : '-'}</TableCell>
+                  <TableCell>{t.c3Pages ? t('tasks_pages_n', { n: t.c3Pages }) : '-'}</TableCell>
                   <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
                     {t.createdAt ? new Date(t.createdAt).toLocaleString('zh-CN') : '-'}
                   </TableCell>
@@ -218,24 +219,24 @@ export default function TasksPage() {
       {/* 详情抽屉 */}
       <Drawer anchor="right" open={!!detail} onClose={() => setDetail(null)} PaperProps={{ sx: { width: 520 } }}>
         <Box sx={{ p: 3 }}>
-          <Typography variant="h6" sx={{ fontWeight: 700, mb: 1 }}>任务详情</Typography>
+          <Typography variant="h6" sx={{ fontWeight: 700, mb: 1 }}>{t('tasks_detail_title')}</Typography>
           {!detailData && <CircularProgress size={22} sx={{ my: 3 }} />}
           {detailData?.error && <Alert severity="error">{detailData.error}</Alert>}
           {detailData && !detailData.error && (
             <Stack spacing={1.5} divider={<Divider />}>
-              <DetailRow k="任务 ID" v={detailData.taskId} mono />
-              <DetailRow k="项目" v={`${detailData.projectName}（${detailData.projectType || '未知类型'}）`} />
-              <DetailRow k="用户" v={`${detailData.nickname || '-'}${detailData.username ? `（${detailData.username}）` : ''}`} />
-              <DetailRow k="状态" v={<Chip size="small" label={statusMeta(detailData.status).label} color={statusMeta(detailData.status).color} variant="outlined" />} />
-              <DetailRow k="页面" v={detailData.prdSummary ? `${detailData.prdSummary.pages} 页 / ${detailData.prdSummary.features} 个功能` : '-'} />
-              <DetailRow k="创建时间" v={detailData.createdAt ? new Date(detailData.createdAt).toLocaleString('zh-CN') : '-'} />
-              <DetailRow k="结束时间" v={detailData.finishedAt ? new Date(detailData.finishedAt).toLocaleString('zh-CN') : '（未结束）'} />
+              <DetailRow k={t('tasks_k_task_id')} v={detailData.taskId} mono />
+              <DetailRow k={t('tasks_k_project')} v={`${detailData.projectName}（${detailData.projectType || t('tasks_unknown_type')}）`} />
+              <DetailRow k={t('tasks_k_user')} v={`${detailData.nickname || '-'}${detailData.username ? `（${detailData.username}）` : ''}`} />
+              <DetailRow k={t('col_status')} v={<Chip size="small" label={t(statusKey(detailData.status))} color={statusColor(detailData.status)} variant="outlined" />} />
+              <DetailRow k={t('tasks_k_pages')} v={detailData.prdSummary ? `${t('tasks_pages_n', { n: detailData.prdSummary.pages })} / ${t('tasks_func_n', { n: detailData.prdSummary.features })}` : '-'} />
+              <DetailRow k={t('tasks_k_created')} v={detailData.createdAt ? new Date(detailData.createdAt).toLocaleString('zh-CN') : '-'} />
+              <DetailRow k={t('tasks_k_finished')} v={detailData.finishedAt ? new Date(detailData.finishedAt).toLocaleString('zh-CN') : t('tasks_not_finished')} />
               {detailData.previewUrl && (
-                <DetailRow k="预览" v={<Button size="small" href={detailData.previewUrl} target="_blank" variant="outlined">打开预览</Button>} />
+                <DetailRow k={t('tasks_k_preview')} v={<Button size="small" href={detailData.previewUrl} target="_blank" variant="outlined">{t('tasks_open_preview')}</Button>} />
               )}
-              <DetailRow k="交付包" v={detailData.packagePath ? <span style={{ wordBreak: 'break-all', fontSize: 12 }}>{detailData.packagePath}</span> : '（未生成）'} mono />
-              {detailData.error && <DetailRow k="失败原因" v={detailData.error} />}
-              <Typography variant="subtitle2" sx={{ pt: 1 }}>最近日志</Typography>
+              <DetailRow k={t('tasks_k_package')} v={detailData.packagePath ? <span style={{ wordBreak: 'break-all', fontSize: 12 }}>{detailData.packagePath}</span> : t('tasks_pkg_none')} mono />
+              {detailData.error && <DetailRow k={t('tasks_k_error')} v={detailData.error} />}
+              <Typography variant="subtitle2" sx={{ pt: 1 }}>{t('tasks_recent_logs')}</Typography>
               <Box sx={(t) => ({
                 bgcolor: t.palette.mode === 'dark' ? '#26231E' : '#F6F7FA',
                 borderRadius: 1, p: 1.5, maxHeight: 180, overflow: 'auto', fontSize: 12, fontFamily: 'monospace',
@@ -243,7 +244,7 @@ export default function TasksPage() {
                 {(detailData.logs || []).map((l, i) => <Box key={i}>{l}</Box>)}
               </Box>
               <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
-                <Button onClick={() => setDetail(null)}>关闭</Button>
+                <Button onClick={() => setDetail(null)}>{t('btn_close')}</Button>
               </Box>
             </Stack>
           )}
@@ -253,7 +254,7 @@ export default function TasksPage() {
       {/* B5 失败告警弹窗 */}
       <Drawer anchor="right" open={failedOpen} onClose={() => setFailedOpen(false)} PaperProps={{ sx: { width: 460 } }}>
         <Box sx={{ p: 2.5 }}>
-          <Typography variant="h6" sx={{ fontWeight: 700, mb: 2 }}>失败任务告警</Typography>
+          <Typography variant="h6" sx={{ fontWeight: 700, mb: 2 }}>{t('tasks_failed_title')}</Typography>
           {monitor?.failedRecent.map((f) => (
             <Paper key={f.taskId} variant="outlined" sx={(t) => ({
               p: 1.5, mb: 1.5,
@@ -262,11 +263,11 @@ export default function TasksPage() {
               <Stack direction="row" alignItems="center" justifyContent="space-between">
                 <Typography sx={{ fontWeight: 600, fontSize: 14 }}>{f.projectName}</Typography>
                 <Button size="small" color="primary" onClick={() => { setFailedOpen(false); retry(f.taskId); }}>
-                  重试
+                  {t('tasks_btn_retry')}
                 </Button>
               </Stack>
               <Typography variant="caption" color="text.secondary">
-                {f.nickname || '未登录'}{f.finishedAt ? ` · ${new Date(f.finishedAt).toLocaleString('zh-CN')}` : ''}
+                {f.nickname || t('never_logged')}{f.finishedAt ? ` · ${new Date(f.finishedAt).toLocaleString('zh-CN')}` : ''}
               </Typography>
               <Box sx={{ mt: 0.5, fontSize: 12, color: 'error.main', bgcolor: 'background.paper', borderRadius: 1, p: 1, fontFamily: 'monospace', wordBreak: 'break-all' }}>
                 {f.error}
@@ -274,7 +275,7 @@ export default function TasksPage() {
             </Paper>
           ))}
           {monitor?.failedRecent.length === 0 && (
-            <Typography color="text.secondary" sx={{ py: 4, textAlign: 'center' }}>没有失败任务 🎉</Typography>
+            <Typography color="text.secondary" sx={{ py: 4, textAlign: 'center' }}>{t('stats_fail_empty')}</Typography>
           )}
         </Box>
       </Drawer>

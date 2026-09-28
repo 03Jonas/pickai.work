@@ -13,10 +13,13 @@ import AddIcon from '@mui/icons-material/Add';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import { api } from '../api';
-import { MENUS } from '../menus';import PagedList from '../components/PagedList';
+import { MENUS } from '../menus';
+import PagedList from '../components/PagedList';
+import { useT } from '../i18n';
 
 /** 权限勾选组（按菜单树分组）；value = key 数组；null = 全部。menuDefs 用生效菜单（含配置后的名称） */
 function PermissionPicker({ value, onChange, menuDefs }) {
+  const t = useT();
   const perms = value || menuDefs.map((m) => m.key); // null 展开为全选态
   const toggle = (key) => {
     const next = perms.includes(key) ? perms.filter((k) => k !== key) : [...perms, key];
@@ -41,13 +44,14 @@ function PermissionPicker({ value, onChange, menuDefs }) {
         </Box>
       ))}
       <Typography variant="caption" color="text.secondary">
-        全部勾选或不勾任何项 = 不限制（可访问全部菜单）
+        {t('accounts_perm_hint')}
       </Typography>
     </Box>
   );
 }
 
 export default function AccountsPage({ user, menus: menuDefs }) {
+  const t = useT();
   const MENU_LIST = menuDefs && menuDefs.length ? menuDefs : MENUS;
   const [rows, setRows] = useState([]);
   const [menus, setMenus] = useState([]);
@@ -110,10 +114,10 @@ export default function AccountsPage({ user, menus: menuDefs }) {
           username: form.username.trim(), nickname: form.nickname.trim(),
           password: form.password, permissions: form.permissions,
         });
-        setNotice(`已创建账号「${form.username.trim()}」`);
+        setNotice(t('accounts_created', { username: form.username.trim() }));
       } else {
         await api.updateAccount(dialog.account.id, { nickname: form.nickname.trim(), permissions: form.permissions });
-        setNotice(`已更新账号「${form.username}」`);
+        setNotice(t('accounts_updated', { username: form.username }));
       }
       setDialog(null);
       load();
@@ -136,7 +140,7 @@ export default function AccountsPage({ user, menus: menuDefs }) {
   const submitPwd = async () => {
     setPwdError('');
     if (pwdForm.newPassword !== pwdForm.confirm) {
-      setPwdError('两次输入的新密码不一致');
+      setPwdError(t('pwd_err_mismatch'));
       return;
     }
     setPwdSaving(true);
@@ -144,7 +148,7 @@ export default function AccountsPage({ user, menus: menuDefs }) {
       await api.changePassword(pwdForm.oldPassword, pwdForm.newPassword);
       setPwdOpen(false);
       setPwdForm({ oldPassword: '', newPassword: '', confirm: '' });
-      setNotice('密码修改成功，下次登录请使用新密码');
+      setNotice(t('pwd_ok_next'));
     } catch (err) {
       setPwdError(err.message);
     } finally {
@@ -153,7 +157,7 @@ export default function AccountsPage({ user, menus: menuDefs }) {
   };
 
   const permSummary = (account) => {
-    if (!account.menuPermissions) return <Chip size="small" label="全部菜单" variant="outlined" />;
+    if (!account.menuPermissions) return <Chip size="small" label={t('accounts_all_limit')} variant="outlined" />;
     return (
       <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap', gap: 0.5 }}>
         {account.menuPermissions.map((key) => (
@@ -168,10 +172,10 @@ export default function AccountsPage({ user, menus: menuDefs }) {
     <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
       {/* 工具行规范：左=主操作（新增），右=辅助（修改密码 / 刷新） */}
       <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 2, flexShrink: 0 }}>
-        <Button variant="contained" startIcon={<AddIcon />} onClick={openAdd}>新增账号</Button>
+        <Button variant="contained" startIcon={<AddIcon />} onClick={openAdd}>{t('accounts_btn_add')}</Button>
         <Stack direction="row" spacing={1} alignItems="center">
           <Button variant="outlined" startIcon={<LockOutlinedIcon />} onClick={() => setPwdOpen(true)}>
-            修改我的密码
+            {t('accounts_btn_my_pwd')}
           </Button>
           <IconButton onClick={load} disabled={loading}><RefreshIcon /></IconButton>
         </Stack>
@@ -188,47 +192,47 @@ export default function AccountsPage({ user, menus: menuDefs }) {
         <Table size="small" stickyHeader>
           <TableHead>
             <TableRow>
-              <TableCell sx={{ whiteSpace: 'nowrap' }}>操作</TableCell>
+              <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('col_op')}</TableCell>
               <TableCell sx={{ width: 56 }}>#</TableCell>
-              <TableCell>状态</TableCell>
-              <TableCell>用户名</TableCell>
-              <TableCell>昵称</TableCell>
-              <TableCell>菜单权限</TableCell>
-              <TableCell>最后登录</TableCell>
-              <TableCell>创建时间</TableCell>
+              <TableCell>{t('col_status')}</TableCell>
+              <TableCell>{t('username')}</TableCell>
+              <TableCell>{t('accounts_f_nick')}</TableCell>
+              <TableCell>{t('accounts_col_perms')}</TableCell>
+              <TableCell>{t('col_last_login')}</TableCell>
+              <TableCell>{t('col_created')}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
             {rows.length === 0 && !loading && (
-              <TableRow><TableCell colSpan={7} align="center" sx={{ py: 5, color: 'text.secondary' }}>
-                还没有中台账号
+              <TableRow><TableCell colSpan={8} align="center" sx={{ py: 5, color: 'text.secondary' }}>
+                {t('accounts_empty')}
               </TableCell></TableRow>
             )}
             {pagedRows.map((a, idx) => (
               <TableRow key={a.id} hover>
                 <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                  <Tooltip title="编辑（昵称 / 菜单权限）">
+                  <Tooltip title={t('accounts_tip_edit')}>
                     <IconButton size="small" onClick={() => openEdit(a)}><EditOutlinedIcon fontSize="small" /></IconButton>
                   </Tooltip>
                   {a.id !== user?.id && (
                     <Button size="small" sx={{ ml: 1 }} onClick={() => toggle(a)}>
-                      {a.status === 'active' ? '停用' : '启用'}
+                      {a.status === 'active' ? t('st_disabled') : t('st_active')}
                     </Button>
                   )}
                 </TableCell>
                 <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>{safePage * rowsPerPage + idx + 1}</TableCell>
                 <TableCell>
                   <Chip size="small" color={a.status === 'active' ? 'success' : 'default'} variant="outlined"
-                    label={a.status === 'active' ? '启用' : '已停用'} />
+                    label={a.status === 'active' ? t('st_active') : t('chip_disabled')} />
                 </TableCell>
                 <TableCell sx={{ fontWeight: 600 }}>
                   {a.username}
-                  {a.id === user?.id && <Chip size="small" label="当前账号" sx={{ ml: 1 }} />}
+                  {a.id === user?.id && <Chip size="small" label={t('accounts_chip_current')} sx={{ ml: 1 }} />}
                 </TableCell>
                 <TableCell>{a.nickname || '-'}</TableCell>
                 <TableCell sx={{ maxWidth: 320 }}>{permSummary(a)}</TableCell>
                 <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
-                  {a.lastLoginAt ? new Date(a.lastLoginAt).toLocaleString('zh-CN') : '从未登录'}
+                  {a.lastLoginAt ? new Date(a.lastLoginAt).toLocaleString('zh-CN') : t('never_logged')}
                 </TableCell>
                 <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
                   {a.created_at ? new Date(a.created_at).toLocaleString('zh-CN') : '-'}
@@ -242,48 +246,48 @@ export default function AccountsPage({ user, menus: menuDefs }) {
       {/* 新增 / 编辑弹窗 */}
       <Dialog open={!!dialog} onClose={() => setDialog(null)} maxWidth="sm" fullWidth>
         <DialogTitle sx={{ fontWeight: 700 }}>
-          {dialog?.mode === 'add' ? '新增中台账号' : `编辑账号：${dialog?.account?.username || ''}`}
+          {dialog?.mode === 'add' ? t('accounts_dialog_add') : t('accounts_dialog_edit', { username: dialog?.account?.username || '' })}
         </DialogTitle>
         <DialogContent>
           {formError && <Alert severity="error" sx={{ mb: 2, mt: 1 }}>{formError}</Alert>}
           {dialog?.mode === 'add' ? (
             <>
-              <TextField label="用户名" size="small" fullWidth sx={{ mb: 2 }}
+              <TextField label={t('username')} size="small" fullWidth sx={{ mb: 2 }}
                 value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} required />
-              <TextField label="初始密码（至少 8 位，含字母和数字）" type="password" size="small" fullWidth sx={{ mb: 2 }}
+              <TextField label={t('accounts_f_pwd')} type="password" size="small" fullWidth sx={{ mb: 2 }}
                 value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required />
             </>
           ) : null}
-          <TextField label="昵称" size="small" fullWidth sx={{ mb: 2 }}
+          <TextField label={t('accounts_f_nick')} size="small" fullWidth sx={{ mb: 2 }}
             value={form.nickname} onChange={(e) => setForm({ ...form, nickname: e.target.value })} />
           <Divider sx={{ my: 1 }} />
-          <Typography sx={{ fontWeight: 700, fontSize: 14, mb: 1 }}>可访问菜单</Typography>
+          <Typography sx={{ fontWeight: 700, fontSize: 14, mb: 1 }}>{t('accounts_f_perms')}</Typography>
           <PermissionPicker value={form.permissions} menuDefs={MENU_LIST} onChange={(permissions) => setForm({ ...form, permissions })} />
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={() => setDialog(null)}>取消</Button>
+          <Button onClick={() => setDialog(null)}>{t('btn_cancel')}</Button>
           <Button variant="contained" onClick={submitDialog} disabled={saving}>
-            {saving ? <CircularProgress size={18} /> : (dialog?.mode === 'add' ? '创建' : '保存')}
+            {saving ? <CircularProgress size={18} /> : (dialog?.mode === 'add' ? t('btn_confirm') : t('btn_save'))}
           </Button>
         </DialogActions>
       </Dialog>
 
       {/* 修改我的密码弹窗 */}
       <Dialog open={pwdOpen} onClose={() => setPwdOpen(false)} maxWidth="xs" fullWidth>
-        <DialogTitle sx={{ fontWeight: 700 }}>修改我的密码</DialogTitle>
+        <DialogTitle sx={{ fontWeight: 700 }}>{t('accounts_btn_my_pwd')}</DialogTitle>
         <DialogContent>
           {pwdError && <Alert severity="error" sx={{ mb: 2, mt: 1 }}>{pwdError}</Alert>}
-          <TextField label="原密码" type="password" size="small" fullWidth sx={{ mb: 2 }}
+          <TextField label={t('pwd_f_old')} type="password" size="small" fullWidth sx={{ mb: 2 }}
             value={pwdForm.oldPassword} onChange={(e) => setPwdForm({ ...pwdForm, oldPassword: e.target.value })} required />
-          <TextField label="新密码（至少 8 位，含字母和数字）" type="password" size="small" fullWidth sx={{ mb: 2 }}
+          <TextField label={t('pwd_f_new')} type="password" size="small" fullWidth sx={{ mb: 2 }}
             value={pwdForm.newPassword} onChange={(e) => setPwdForm({ ...pwdForm, newPassword: e.target.value })} required />
-          <TextField label="确认新密码" type="password" size="small" fullWidth
+          <TextField label={t('pwd_f_confirm')} type="password" size="small" fullWidth
             value={pwdForm.confirm} onChange={(e) => setPwdForm({ ...pwdForm, confirm: e.target.value })} required />
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={() => setPwdOpen(false)}>取消</Button>
+          <Button onClick={() => setPwdOpen(false)}>{t('btn_cancel')}</Button>
           <Button variant="contained" onClick={submitPwd} disabled={pwdSaving}>
-            {pwdSaving ? <CircularProgress size={18} /> : '确认修改'}
+            {pwdSaving ? <CircularProgress size={18} /> : t('btn_confirm')}
           </Button>
         </DialogActions>
       </Dialog>

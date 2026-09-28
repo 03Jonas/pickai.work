@@ -50,6 +50,16 @@ export function makeTheme(mode) {
       button: { textTransform: 'none', fontWeight: 600 },
     },
     components: {
+      // 全局滚动条统一浅灰（浅色米调浅灰 / 深色暖灰，Firefox 用 scrollbar-color 兜底）
+      MuiCssBaseline: {
+        styleOverrides: {
+          '*': { scrollbarWidth: 'thin', scrollbarColor: `${dark ? '#4A443A' : '#D8D2C4'} transparent` },
+          '::-webkit-scrollbar': { width: 8, height: 8 },
+          '::-webkit-scrollbar-track': { background: 'transparent' },
+          '::-webkit-scrollbar-thumb': { background: dark ? '#4A443A' : '#D8D2C4', borderRadius: 8 },
+          '::-webkit-scrollbar-thumb:hover': { background: dark ? '#5C5546' : '#BFB8A8' },
+        },
+      },
       MuiButton: {
         styleOverrides: {
           root: { borderRadius: 9, padding: '6px 18px' },

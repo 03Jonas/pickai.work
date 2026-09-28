@@ -2,6 +2,8 @@
  * JAI-work 业务中台 · API 层（对齐 server/index.cjs 中台接口契约）
  * token 存 localStorage：jai_console_token / jai_console_user
  */
+import { tRaw } from './i18n';
+
 const BASE = '/api';
 const TOKEN_KEY = 'jai_console_token';
 const USER_KEY = 'jai_console_user';
@@ -19,6 +21,7 @@ async function req(method, path, body) {
   const headers = { 'Content-Type': 'application/json' };
   const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
+
   const res = await fetch(`${BASE}${path}`, {
     method,
     headers,
@@ -26,7 +29,7 @@ async function req(method, path, body) {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const err = new Error(data.error || `请求失败（${res.status}）`);
+    const err = new Error(data.error || tRaw('err_request', { status: res.status }));
     err.status = res.status;
     throw err;
   }
@@ -75,6 +78,7 @@ export const api = {
   createWord(payload) { return req('POST', '/admin/words', payload); },
   updateWord(id, payload) { return req('POST', `/admin/words/${id}`, payload); },
   deleteWord(id) { return req('POST', `/admin/words/${id}/delete`, {}); },
+  importWords(rows, mode) { return req('POST', '/admin/words/import', { rows, mode }); },
   // ---- 模板库 ----
   listTemplates() { return req('GET', '/admin/templates'); },
   // ---- 账号管理（中台登录账号）----
