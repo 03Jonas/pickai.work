@@ -29,6 +29,13 @@ import BrandPage from './pages/BrandPage';
 
 const DRAWER_W = 220;
 
+// 各页面顶栏副标题定制（未配置的页面用默认文案）
+const PAGE_SUBTITLES = {
+  models: '配置平台使用的 AI 模型（对话生成 / PRD 生成用）。带 ⭐ 的是当前兜底模型；用户自带 Key（BYOK）时优先用用户的。当前引擎仍为规则版演示，配置先落库，接真模型后自动生效。',
+  words: '生成应用时会扫描这些词（你写的行业内容，自己往里加）。分类说明：拦截、警告、提示',
+  templates: '用户端可生成的站点模板（当前只读展示，增删改后置）',
+};
+
 // 菜单图标映射（定义与分组见 menus.js，与 server CONSOLE_MENUS 白名单对齐）
 const MENU_ICONS = {
   stats: <InsightsOutlinedIcon />,
@@ -178,8 +185,8 @@ export default function App() {
           <Typography variant="h5" sx={{ fontWeight: 800, color: 'text.primary' }}>
             {menus.find((m) => m.key === page)?.label || 'JAI 业务中台'}
           </Typography>
-          <Typography variant="body2" color="text.secondary">
-            平台运营管理 · 共管 {tasks.length} 个任务
+          <Typography variant="body2" color="text.secondary" sx={{ maxWidth: 760 }}>
+            {PAGE_SUBTITLES[page] || `平台运营管理 · 共管 ${tasks.length} 个任务`}
           </Typography>
         </Box>
 

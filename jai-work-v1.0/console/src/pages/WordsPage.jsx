@@ -99,8 +99,6 @@ export default function WordsPage() {
     } catch (err) { alert(err.message); }
   };
 
-  const count = (lv) => rows.filter((w) => w.level === lv && w.enabled).length;
-
   // 分页（筛选 + 搜索后的 filtered 基础上切片）
   const [pagerPage, setPagerPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(10);
@@ -110,16 +108,10 @@ export default function WordsPage() {
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
-      <Stack direction="row" alignItems="center" justifyContent="flex-end" sx={{ mb: 1 }}>
+      <Stack direction="row" alignItems="center" justifyContent="flex-end" sx={{ mb: 2, flexShrink: 0 }}>
         <Button variant="contained" startIcon={<AddIcon />} onClick={openAdd}>添加敏感词</Button>
       </Stack>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        生成应用时会扫描这些词（你写的行业内容，自己往里加）。分类说明：
-        <Chip size="small" sx={{ ml: 1 }} label={`拦截 ${count('block')}`} color="error" variant="outlined" />
-        <Chip size="small" sx={{ ml: 1 }} label={`警告 ${count('warn')}`} color="warning" variant="outlined" />
-        <Chip size="small" sx={{ ml: 1 }} label={`提示 ${count('hint')}`} color="info" variant="outlined" />
-      </Typography>
-      {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+      {error && <Alert severity="error" sx={{ mb: 2, flexShrink: 0 }}>{error}</Alert>}
 
       {/* 工具条：级别筛选 + 搜索 */}
       <Stack direction="row" spacing={1} sx={{ mb: 2, alignItems: 'center' }}>

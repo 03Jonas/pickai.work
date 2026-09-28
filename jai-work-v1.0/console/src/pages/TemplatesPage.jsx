@@ -24,9 +24,7 @@ export default function TemplatesPage() {
 
   return (
     <Box sx={{ height: '100%', overflowY: 'auto' }}>
-      {/* 页面标题在 App 顶栏，此处不再重复 */}
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        用户端可生成的站点模板（当前只读展示，增删改后置）
+      {/* 页面说明在 App 顶栏副标题，此处不再重复 */}
       </Typography>
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
       {loading && <Box sx={{ p: 4, textAlign: 'center' }}><CircularProgress size={24} /></Box>}

@@ -96,13 +96,9 @@ export default function ModelsPage() {
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
-      <Stack direction="row" alignItems="center" justifyContent="flex-end" sx={{ mb: 1, flexShrink: 0 }}>
+      <Stack direction="row" alignItems="center" justifyContent="flex-end" sx={{ mb: 2, flexShrink: 0 }}>
         <Button variant="contained" startIcon={<AddIcon />} onClick={openAdd}>添加模型</Button>
       </Stack>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2, flexShrink: 0 }}>
-        配置平台使用的 AI 模型（对话生成 / PRD 生成用）。带 ⭐ 的是当前兜底模型；用户自带 Key（BYOK）时优先用用户的。
-        当前引擎仍为规则版演示，配置先落库，接真模型后自动生效。
-      </Typography>
       {error && <Alert severity="error" sx={{ mb: 2, flexShrink: 0 }}>{error}</Alert>}
       <PagedList
         page={safePage} rowsPerPage={rowsPerPage} count={rows.length} loading={loading}
