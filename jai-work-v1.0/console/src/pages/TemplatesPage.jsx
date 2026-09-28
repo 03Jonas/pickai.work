@@ -25,7 +25,6 @@ export default function TemplatesPage() {
   return (
     <Box sx={{ height: '100%', overflowY: 'auto' }}>
       {/* 页面说明在 App 顶栏副标题，此处不再重复 */}
-      </Typography>
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
       {loading && <Box sx={{ p: 4, textAlign: 'center' }}><CircularProgress size={24} /></Box>}
       <Stack spacing={2}>
