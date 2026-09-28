@@ -1,11 +1,11 @@
 /**
  * JAI-work 业务中台 · 邀请码管理（独立页面）
- * 批量生成（数量/备注/自定义码）+ 搜索 + 分页列表；用户注册时消费。
+ * 批量生成（数量/备注/自定义码，弹窗内）+ 状态筛选 + 搜索 + 分页列表；用户注册时消费。
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Box, Button, Chip, IconButton, Tooltip, Alert, Stack, TextField, Table, TableHead,
-  TableBody, TableRow, TableCell,
+  TableBody, TableRow, TableCell, Dialog, DialogTitle, DialogContent, DialogActions,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
@@ -15,18 +15,26 @@ import InputAdornment from '@mui/material/InputAdornment';
 import { api } from '../api';
 import PagedList from '../components/PagedList';
 
+const STATUS_FILTERS = [
+  { key: 'all', label: '全部' },
+  { key: 'unused', label: '未使用' },
+  { key: 'used', label: '已使用' },
+];
+
 export default function InvitesPage() {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  // 生成表单
+  // 生成弹窗
+  const [genOpen, setGenOpen] = useState(false);
   const [count, setCount] = useState('5');
   const [note, setNote] = useState('');
   const [custom, setCustom] = useState('');
   const [genErr, setGenErr] = useState('');
   const [genning, setGenning] = useState(false);
-  // 搜索 + 分页
+  // 筛选 + 搜索 + 分页
+  const [filter, setFilter] = useState('all');
   const [q, setQ] = useState('');
   const [pagerPage, setPagerPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(10);
@@ -64,8 +72,10 @@ export default function InvitesPage() {
     try {
       const r = await api.createInvites({ count: n, note: note.trim(), code: custom.trim() });
       setNotice(`已生成 ${r.invites.length} 个邀请码${r.invites[0]?.code ? `：${r.invites.map((i) => i.code).join('、')}` : ''}`);
+      setGenOpen(false);
       setNote('');
       setCustom('');
+      setFilter('all');
       setPagerPage(0);
       load();
     } catch (err) {
@@ -85,11 +95,13 @@ export default function InvitesPage() {
     }
   };
 
+  // 状态筛选（前端过滤）
+  const filtered = filter === 'all' ? rows : rows.filter((i) => i.status === filter);
   // 搜索：码 / 备注 / 使用人
   const kw = q.trim().toLowerCase();
   const shown = kw
-    ? rows.filter((i) => [i.code, i.note, i.used_by].some((s) => String(s || '').toLowerCase().includes(kw)))
-    : rows;
+    ? filtered.filter((i) => [i.code, i.note, i.used_by].some((s) => String(s || '').toLowerCase().includes(kw)))
+    : filtered;
 
   const maxPage = Math.max(0, Math.ceil(shown.length / rowsPerPage) - 1);
   const safePage = Math.min(pagerPage, maxPage);
@@ -97,31 +109,25 @@ export default function InvitesPage() {
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
-      {/* 工具行规范：左=主操作（生成），右=辅助（搜索） */}
+      {/* 工具行规范：左=主操作（生成），右=辅助（状态筛选 + 搜索） */}
       <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 2, flexShrink: 0 }}>
+        <Button variant="contained" startIcon={<AddIcon />} onClick={() => { setGenErr(''); setGenOpen(true); }}>
+          生成邀请码
+        </Button>
         <Stack direction="row" spacing={1} alignItems="center">
-          <TextField label="数量" type="number" size="small" sx={{ width: 96 }}
-            value={count} onChange={(e) => setCount(e.target.value)}
-            InputProps={{ inputProps: { min: 1, max: 50 } }} />
-          <TextField label="备注（给谁用的）" size="small" sx={{ width: 200 }}
-            value={note} onChange={(e) => setNote(e.target.value)} />
-          <TextField label="自定义码（可选，留空自动生成）" size="small" sx={{ width: 240 }}
-            value={custom} onChange={(e) => setCustom(e.target.value)} />
-          <Button variant="contained" startIcon={genning ? null : <AddIcon />} onClick={gen} disabled={genning}>
-            {genning ? <Box component="span" sx={{ width: 18, height: 18, borderRadius: '50%', border: '2px solid', borderColor: 'divider', display: 'inline-block' }} /> : '生成邀请码'}
-          </Button>
+          {STATUS_FILTERS.map((f) => (
+            <Chip key={f.key} label={f.label}
+              color={filter === f.key ? 'primary' : 'default'}
+              variant={filter === f.key ? 'filled' : 'outlined'}
+              onClick={() => { setFilter(f.key); setPagerPage(0); }} />
+          ))}
+          <TextField size="small" placeholder="搜索码 / 备注 / 使用人…" sx={{ width: 220 }}
+            value={q} onChange={(e) => { setQ(e.target.value); setPagerPage(0); }}
+            InputProps={{ startAdornment: (<InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment>) }} />
         </Stack>
-        <TextField size="small" placeholder="搜索码 / 备注 / 使用人…" sx={{ width: 220 }}
-          value={q} onChange={(e) => { setQ(e.target.value); setPagerPage(0); }}
-          InputProps={{ startAdornment: (<InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment>) }} />
       </Stack>
 
-      {(genErr || notice) && (
-        <Alert severity={genErr ? 'error' : 'success'} sx={{ mb: 2, flexShrink: 0 }}
-          onClose={() => { setGenErr(''); setNotice(''); }}>
-          {genErr || notice}
-        </Alert>
-      )}
+      {notice && <Alert severity="success" sx={{ mb: 2, flexShrink: 0 }} onClose={() => setNotice('')}>{notice}</Alert>}
       {error && <Alert severity="error" sx={{ mb: 2, flexShrink: 0 }} onClose={() => setError('')}>{error}</Alert>}
 
       <PagedList
@@ -144,7 +150,7 @@ export default function InvitesPage() {
           <TableBody>
             {shown.length === 0 && !loading && (
               <TableRow><TableCell colSpan={7} align="center" sx={{ py: 5, color: 'text.secondary' }}>
-                {rows.length === 0 ? '还没有邀请码——填写数量后点击「生成邀请码」' : '没有匹配的邀请码'}
+                {rows.length === 0 ? '还没有邀请码——点击右上角「生成邀请码」' : '没有匹配的邀请码'}
               </TableCell></TableRow>
             )}
             {pagedRows.map((iv, idx) => (
@@ -180,6 +186,27 @@ export default function InvitesPage() {
           </TableBody>
         </Table>
       </PagedList>
+
+      {/* 生成弹窗 */}
+      <Dialog open={genOpen} onClose={() => setGenOpen(false)} maxWidth="xs" fullWidth>
+        <DialogTitle sx={{ fontWeight: 700 }}>生成邀请码</DialogTitle>
+        <DialogContent>
+          {genErr && <Alert severity="error" sx={{ mb: 2, mt: 1 }}>{genErr}</Alert>}
+          <TextField label="生成数量（1-50）" type="number" size="small" fullWidth sx={{ mb: 2 }}
+            value={count} onChange={(e) => setCount(e.target.value)}
+            InputProps={{ inputProps: { min: 1, max: 50 } }} />
+          <TextField label="备注（给谁用的，可选）" size="small" fullWidth sx={{ mb: 2 }}
+            value={note} onChange={(e) => setNote(e.target.value)} />
+          <TextField label="自定义邀请码（可选，留空自动生成）" size="small" fullWidth
+            value={custom} onChange={(e) => setCustom(e.target.value)} />
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button onClick={() => setGenOpen(false)}>取消</Button>
+          <Button variant="contained" onClick={gen} disabled={genning}>
+            {genning ? '生成中…' : '生成'}
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 }
