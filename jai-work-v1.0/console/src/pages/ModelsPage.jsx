@@ -95,7 +95,8 @@ export default function ModelsPage() {
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
-      <Stack direction="row" alignItems="center" justifyContent="flex-end" sx={{ mb: 2, flexShrink: 0 }}>
+      {/* 工具行规范：左=主操作（新增），右=辅助 */}
+      <Stack direction="row" alignItems="center" sx={{ mb: 2, flexShrink: 0 }}>
         <Button variant="contained" startIcon={<AddIcon />} onClick={openAdd}>添加模型</Button>
       </Stack>
       {error && <Alert severity="error" sx={{ mb: 2, flexShrink: 0 }}>{error}</Alert>}

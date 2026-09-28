@@ -143,11 +143,10 @@ export default function UsersPage() {
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
-      <Stack direction="row" alignItems="center" justifyContent="flex-end" sx={{ mb: 2, flexShrink: 0 }}>
-        <Stack direction="row" spacing={1}>
-          <Button variant="outlined" startIcon={<RedeemIcon />} onClick={openInvites}>邀请码</Button>
-          <Button variant="contained" startIcon={<AddIcon />} onClick={() => setOpen(true)}>代开账号</Button>
-        </Stack>
+      {/* 工具行规范：左=主操作（新增），右=辅助（邀请码） */}
+      <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 2, flexShrink: 0 }}>
+        <Button variant="contained" startIcon={<AddIcon />} onClick={() => setOpen(true)}>代开账号</Button>
+        <Button variant="outlined" startIcon={<RedeemIcon />} onClick={openInvites}>邀请码</Button>
       </Stack>
       {error && <Alert severity="error" sx={{ mb: 2, flexShrink: 0 }}>{error}</Alert>}
       <PagedList

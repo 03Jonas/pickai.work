@@ -167,13 +167,14 @@ export default function AccountsPage({ user }) {
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+      {/* 工具行规范：左=主操作（新增），右=辅助（修改密码 / 刷新） */}
       <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 2, flexShrink: 0 }}>
-        <Button variant="outlined" startIcon={<LockOutlinedIcon />} onClick={() => setPwdOpen(true)}>
-          修改我的密码
-        </Button>
-        <Stack direction="row" spacing={1}>
+        <Button variant="contained" startIcon={<AddIcon />} onClick={openAdd}>新增账号</Button>
+        <Stack direction="row" spacing={1} alignItems="center">
+          <Button variant="outlined" startIcon={<LockOutlinedIcon />} onClick={() => setPwdOpen(true)}>
+            修改我的密码
+          </Button>
           <IconButton onClick={load} disabled={loading}><RefreshIcon /></IconButton>
-          <Button variant="contained" startIcon={<AddIcon />} onClick={openAdd}>新增账号</Button>
         </Stack>
       </Stack>
 

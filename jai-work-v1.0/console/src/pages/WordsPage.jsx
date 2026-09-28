@@ -108,24 +108,22 @@ export default function WordsPage() {
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
-      <Stack direction="row" alignItems="center" justifyContent="flex-end" sx={{ mb: 2, flexShrink: 0 }}>
+      {/* 工具行规范：左=主操作（新增），右=辅助（级别筛选 + 搜索） */}
+      <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 2, flexShrink: 0 }}>
         <Button variant="contained" startIcon={<AddIcon />} onClick={openAdd}>添加敏感词</Button>
+        <Stack direction="row" spacing={1} alignItems="center">
+          {['all', 'block', 'warn', 'hint'].map((lv) => (
+            <Chip key={lv} label={lv === 'all' ? '全部' : LEVEL_META[lv].label}
+              color={lv === 'all' ? 'default' : LEVEL_META[lv].color}
+              variant={filter === lv ? 'filled' : 'outlined'}
+              onClick={() => { setFilter(lv); setPagerPage(0); }} />
+          ))}
+          <TextField size="small" placeholder="搜索词或分类…" sx={{ width: 220 }}
+            value={q} onChange={(e) => { setQ(e.target.value); setPagerPage(0); }}
+            InputProps={{ startAdornment: (<InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment>) }} />
+        </Stack>
       </Stack>
       {error && <Alert severity="error" sx={{ mb: 2, flexShrink: 0 }}>{error}</Alert>}
-
-      {/* 工具条：级别筛选 + 搜索 */}
-      <Stack direction="row" spacing={1} sx={{ mb: 2, alignItems: 'center' }}>
-        {['all', 'block', 'warn', 'hint'].map((lv) => (
-          <Chip key={lv} label={lv === 'all' ? '全部' : LEVEL_META[lv].label}
-            color={lv === 'all' ? 'default' : LEVEL_META[lv].color}
-            variant={filter === lv ? 'filled' : 'outlined'}
-            onClick={() => setFilter(lv)} />
-        ))}
-        <Box sx={{ flex: 1 }} />
-        <TextField size="small" placeholder="搜索词或分类…" sx={{ width: 220 }}
-          value={q} onChange={(e) => setQ(e.target.value)}
-          InputProps={{ startAdornment: (<InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment>) }} />
-      </Stack>
 
       <PagedList
         page={safePage} rowsPerPage={rowsPerPage} count={filtered.length} loading={loading}
