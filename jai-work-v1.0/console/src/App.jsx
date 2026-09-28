@@ -91,7 +91,7 @@ export default function App() {
   if (!authed) return <LoginPage onLogin={handleLogin} brand={brand} />;
 
   return (
-    <Box sx={{ display: 'flex', minHeight: '100vh', bgcolor: 'background.default' }}>
+    <Box sx={{ display: 'flex', height: '100vh', overflow: 'hidden', bgcolor: 'background.default' }}>
       <CssBaseline />
 
       {/* 左侧深色导航栏 */}
@@ -168,10 +168,13 @@ export default function App() {
         </Box>
       </Drawer>
 
-      {/* 主区（米色背景） */}
-      <Box component="main" sx={{ flexGrow: 1, p: { xs: 2.5, md: 3.5 }, maxWidth: 1280, mx: 'auto', width: '100%' }}>
+      {/* 主区（米色背景；整页不滚，滚动收敛在各列表区域内部） */}
+      <Box component="main" sx={{
+        flexGrow: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden',
+        p: { xs: 2.5, md: 3.5 }, maxWidth: 1280, mx: 'auto', width: '100%',
+      }}>
         {/* 顶栏（页面标题；账号入口统一收进右侧边栏头像，避免双头像重复） */}
-        <Box sx={{ mb: 3 }}>
+        <Box sx={{ mb: 3, flexShrink: 0 }}>
           <Typography variant="h5" sx={{ fontWeight: 800, color: 'text.primary' }}>
             {menus.find((m) => m.key === page)?.label || 'JAI 业务中台'}
           </Typography>
@@ -180,14 +183,16 @@ export default function App() {
           </Typography>
         </Box>
 
-        {page === 'stats' && <StatsPage />}
-        {page === 'tasks' && <TasksPage />}
-        {page === 'users' && <UsersPage />}
-        {page === 'models' && <ModelsPage />}
-        {page === 'words' && <WordsPage />}
-        {page === 'templates' && <TemplatesPage />}
-        {page === 'accounts' && <AccountsPage user={user} />}
-        {page === 'brand' && <BrandPage onSaved={(s) => setBrand(s)} />}
+        <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+          {page === 'stats' && <StatsPage />}
+          {page === 'tasks' && <TasksPage />}
+          {page === 'users' && <UsersPage />}
+          {page === 'models' && <ModelsPage />}
+          {page === 'words' && <WordsPage />}
+          {page === 'templates' && <TemplatesPage />}
+          {page === 'accounts' && <AccountsPage user={user} />}
+          {page === 'brand' && <BrandPage onSaved={(s) => setBrand(s)} />}
+        </Box>
       </Box>
 
       {/* 右侧辅助面板（账号菜单整合在头像处） */}

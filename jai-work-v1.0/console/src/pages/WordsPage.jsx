@@ -12,6 +12,7 @@ import BlockIcon from '@mui/icons-material/Block';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import { api } from '../api';
+import PagedList from '../components/PagedList';
 
 const LEVEL_META = {
   block: { label: '拦截', color: 'error', icon: <BlockIcon fontSize="small" />, desc: '命中直接禁止生成' },
@@ -100,8 +101,15 @@ export default function WordsPage() {
 
   const count = (lv) => rows.filter((w) => w.level === lv && w.enabled).length;
 
+  // 分页（筛选 + 搜索后的 filtered 基础上切片）
+  const [pagerPage, setPagerPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(10);
+  const maxPage = Math.max(0, Math.ceil(filtered.length / rowsPerPage) - 1);
+  const safePage = Math.min(pagerPage, maxPage);
+  const pagedRows = filtered.slice(safePage * rowsPerPage, safePage * rowsPerPage + rowsPerPage);
+
   return (
-    <Box>
+    <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
       <Stack direction="row" alignItems="center" justifyContent="flex-end" sx={{ mb: 1 }}>
         <Button variant="contained" startIcon={<AddIcon />} onClick={openAdd}>添加敏感词</Button>
       </Stack>
@@ -127,8 +135,12 @@ export default function WordsPage() {
           InputProps={{ startAdornment: (<InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment>) }} />
       </Stack>
 
-      <Paper variant="outlined">
-        <Table size="small">
+      <PagedList
+        page={safePage} rowsPerPage={rowsPerPage} count={filtered.length} loading={loading}
+        onPageChange={setPagerPage}
+        onRowsPerPageChange={(n) => { setRowsPerPage(n); setPagerPage(0); }}
+      >
+        <Table size="small" stickyHeader>
           <TableHead>
             <TableRow>
               <TableCell>敏感词</TableCell>
@@ -145,7 +157,7 @@ export default function WordsPage() {
                 没有匹配的词条
               </TableCell></TableRow>
             )}
-            {filtered.map((w) => {
+            {pagedRows.map((w) => {
               const meta = LEVEL_META[w.level] || LEVEL_META.warn;
               return (
                 <TableRow key={w.id} hover sx={{ opacity: w.enabled ? 1 : 0.5 }}>
@@ -170,8 +182,7 @@ export default function WordsPage() {
             })}
           </TableBody>
         </Table>
-        {loading && <Box sx={{ p: 4, textAlign: 'center' }}><CircularProgress size={24} /></Box>}
-      </Paper>
+      </PagedList>
 
       {/* 添加/编辑弹窗 */}
       <Dialog open={open} onClose={() => setOpen(false)} maxWidth="xs" fullWidth>

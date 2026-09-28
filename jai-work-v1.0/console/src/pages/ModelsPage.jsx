@@ -9,6 +9,7 @@ import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import StarIcon from '@mui/icons-material/Star';
 import StarBorderIcon from '@mui/icons-material/StarBorder';
 import { api } from '../api';
+import PagedList from '../components/PagedList';
 
 const PROVIDERS = ['deepseek', 'openai', 'moonshot', 'zhipu', 'qwen', 'custom'];
 
@@ -16,6 +17,12 @@ export default function ModelsPage() {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  // 分页
+  const [pagerPage, setPagerPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(10);
+  const maxPage = Math.max(0, Math.ceil(rows.length / rowsPerPage) - 1);
+  const safePage = Math.min(pagerPage, maxPage);
+  const pagedRows = rows.slice(safePage * rowsPerPage, safePage * rowsPerPage + rowsPerPage);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ provider: 'deepseek', model: '', display_name: '', api_base: '', api_key: '', note: '', is_default: false });
   const [formError, setFormError] = useState('');
@@ -88,17 +95,21 @@ export default function ModelsPage() {
   };
 
   return (
-    <Box>
-      <Stack direction="row" alignItems="center" justifyContent="flex-end" sx={{ mb: 1 }}>
+    <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+      <Stack direction="row" alignItems="center" justifyContent="flex-end" sx={{ mb: 1, flexShrink: 0 }}>
         <Button variant="contained" startIcon={<AddIcon />} onClick={openAdd}>添加模型</Button>
       </Stack>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 2, flexShrink: 0 }}>
         配置平台使用的 AI 模型（对话生成 / PRD 生成用）。带 ⭐ 的是当前兜底模型；用户自带 Key（BYOK）时优先用用户的。
         当前引擎仍为规则版演示，配置先落库，接真模型后自动生效。
       </Typography>
-      {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
-      <Paper variant="outlined">
-        <Table size="small">
+      {error && <Alert severity="error" sx={{ mb: 2, flexShrink: 0 }}>{error}</Alert>}
+      <PagedList
+        page={safePage} rowsPerPage={rowsPerPage} count={rows.length} loading={loading}
+        onPageChange={setPagerPage}
+        onRowsPerPageChange={(n) => { setRowsPerPage(n); setPagerPage(0); }}
+      >
+        <Table size="small" stickyHeader>
           <TableHead>
             <TableRow>
               <TableCell>默认</TableCell>
@@ -116,7 +127,7 @@ export default function ModelsPage() {
                 还没有配置模型——点击右上角「添加模型」
               </TableCell></TableRow>
             )}
-            {rows.map((m) => (
+            {pagedRows.map((m) => (
               <TableRow key={m.id} hover>
                 <TableCell>
                   {m.is_default ? (
@@ -146,8 +157,7 @@ export default function ModelsPage() {
             ))}
           </TableBody>
         </Table>
-        {loading && <Box sx={{ p: 4, textAlign: 'center' }}><CircularProgress size={24} /></Box>}
-      </Paper>
+      </PagedList>
 
       <Dialog open={open} onClose={() => setOpen(false)} maxWidth="sm" fullWidth>
         <DialogTitle sx={{ fontWeight: 700 }}>{form.id ? '编辑模型' : '添加模型'}</DialogTitle>

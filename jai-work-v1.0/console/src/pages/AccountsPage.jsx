@@ -14,6 +14,7 @@ import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import { api } from '../api';
 import { MENUS } from '../menus';
+import PagedList from '../components/PagedList';
 
 const PERMISSION_GROUPS = [...new Set(MENUS.map((m) => m.group))];
 
@@ -82,6 +83,13 @@ export default function AccountsPage({ user }) {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  // 分页
+  const [pagerPage, setPagerPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(10);
+  const maxPage = Math.max(0, Math.ceil(rows.length / rowsPerPage) - 1);
+  const safePage = Math.min(pagerPage, maxPage);
+  const pagedRows = rows.slice(safePage * rowsPerPage, safePage * rowsPerPage + rowsPerPage);
 
   const openAdd = () => {
     setForm({ username: '', nickname: '', password: '', permissions: null });
@@ -158,8 +166,8 @@ export default function AccountsPage({ user }) {
   };
 
   return (
-    <Box>
-      <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 2 }}>
+    <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+      <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 2, flexShrink: 0 }}>
         <Button variant="outlined" startIcon={<LockOutlinedIcon />} onClick={() => setPwdOpen(true)}>
           修改我的密码
         </Button>
@@ -169,11 +177,15 @@ export default function AccountsPage({ user }) {
         </Stack>
       </Stack>
 
-      {notice && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setNotice('')}>{notice}</Alert>}
-      {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>{error}</Alert>}
+      {notice && <Alert severity="success" sx={{ mb: 2, flexShrink: 0 }} onClose={() => setNotice('')}>{notice}</Alert>}
+      {error && <Alert severity="error" sx={{ mb: 2, flexShrink: 0 }} onClose={() => setError('')}>{error}</Alert>}
 
-      <Paper variant="outlined" sx={{ overflow: 'hidden' }}>
-        <Table size="small">
+      <PagedList
+        page={safePage} rowsPerPage={rowsPerPage} count={rows.length} loading={loading}
+        onPageChange={setPagerPage}
+        onRowsPerPageChange={(n) => { setRowsPerPage(n); setPagerPage(0); }}
+      >
+        <Table size="small" stickyHeader>
           <TableHead>
             <TableRow>
               <TableCell>用户名</TableCell>
@@ -190,7 +202,7 @@ export default function AccountsPage({ user }) {
                 还没有中台账号
               </TableCell></TableRow>
             )}
-            {rows.map((a) => (
+            {pagedRows.map((a) => (
               <TableRow key={a.id} hover>
                 <TableCell sx={{ fontWeight: 600 }}>
                   {a.username}
@@ -219,8 +231,7 @@ export default function AccountsPage({ user }) {
             ))}
           </TableBody>
         </Table>
-        {loading && <Box sx={{ p: 4, textAlign: 'center' }}><CircularProgress size={24} /></Box>}
-      </Paper>
+      </PagedList>
 
       {/* 新增 / 编辑弹窗 */}
       <Dialog open={!!dialog} onClose={() => setDialog(null)} maxWidth="sm" fullWidth>

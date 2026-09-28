@@ -140,7 +140,7 @@ export default function BrandPage({ onSaved }) {
   }
 
   return (
-    <Box>
+    <Box sx={{ height: '100%', overflowY: 'auto' }}>
       <Stack direction="row" alignItems="center" justifyContent="flex-end" sx={{ mb: 2 }}>
         <Button variant="contained" onClick={save} disabled={saving}>
           {saving ? <CircularProgress size={18} color="inherit" /> : '保存全部配置'}

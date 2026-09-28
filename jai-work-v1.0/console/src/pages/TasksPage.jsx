@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  Box, Paper, Typography, Table, TableHead, TableBody, TableRow, TableCell,
-  Chip, IconButton, Button, CircularProgress, Alert, Drawer, Stack, Divider, Tooltip,
+  Box, Typography, Table, TableHead, TableBody, TableRow, TableCell,
+  Chip, IconButton, Button, Alert, Drawer, Stack, Divider, Tooltip,
 } from '@mui/material';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import ReplayIcon from '@mui/icons-material/Replay';
@@ -9,6 +9,7 @@ import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import SyncOutlinedIcon from '@mui/icons-material/SyncOutlined';
 import ReportProblemOutlinedIcon from '@mui/icons-material/ReportProblemOutlined';
 import { api } from '../api';
+import PagedList from '../components/PagedList';
 
 const STATUS_META = {
   BUILDING: { label: '开发中', color: 'primary' },
@@ -67,6 +68,13 @@ export default function TasksPage() {
     : filter === 'RUNNING' ? rows.filter((t) => RUNNING_STATUSES.includes(t.status))
     : rows.filter((t) => t.status === filter);
 
+  // 分页（先筛后分；数据收缩时防越界空页）
+  const [pagerPage, setPagerPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(10);
+  const maxPage = Math.max(0, Math.ceil(shown.length / rowsPerPage) - 1);
+  const safePage = Math.min(pagerPage, maxPage);
+  const pagedRows = shown.slice(safePage * rowsPerPage, safePage * rowsPerPage + rowsPerPage);
+
   const openDetail = async (taskId) => {
     setDetail(taskId);
     setDetailData(null);
@@ -89,9 +97,9 @@ export default function TasksPage() {
   };
 
   return (
-    <Box>
-      <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 2 }}>
-        {/* 状态筛选：全部 / 已交付 / 已停止 / 失败 */}
+    <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+      <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 2, flexShrink: 0 }}>
+        {/* 状态筛选：全部 / 进行中 / 待验收 / 已交付 / 已停止 / 失败 */}
         <Stack direction="row" spacing={0.5}>
           {STATUS_FILTERS.map((f) => {
             const active = filter === f.key;
@@ -101,7 +109,7 @@ export default function TasksPage() {
                 label={f.label}
                 size="small"
                 clickable
-                onClick={() => setFilter(f.key)}
+                onClick={() => { setFilter(f.key); setPagerPage(0); }}
                 color={active ? 'primary' : 'default'}
                 variant={active ? 'filled' : 'outlined'}
                 sx={{ borderRadius: 1.5 }}
@@ -133,9 +141,13 @@ export default function TasksPage() {
           </Stack>
         </Paper>
       )}
-      {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
-      <Paper variant="outlined" sx={{ overflow: 'hidden' }}>
-        <Table size="small">
+      {error && <Alert severity="error" sx={{ mb: 2, flexShrink: 0 }}>{error}</Alert>}
+      <PagedList
+        page={safePage} rowsPerPage={rowsPerPage} count={shown.length} loading={loading}
+        onPageChange={setPagerPage}
+        onRowsPerPageChange={(n) => { setRowsPerPage(n); setPagerPage(0); }}
+      >
+        <Table size="small" stickyHeader>
           <TableHead>
             <TableRow>
               <TableCell>项目名</TableCell>
@@ -148,17 +160,14 @@ export default function TasksPage() {
             </TableRow>
           </TableHead>
           <TableBody>
-            {rows.length === 0 && !loading && (
+            {shown.length === 0 && !loading && (
               <TableRow><TableCell colSpan={7} align="center" sx={{ py: 5, color: 'text.secondary' }}>
-                暂无任务——用户端开始做第一个应用后，会实时出现在这里
+                {rows.length === 0
+                  ? '暂无任务——用户端开始做第一个应用后，会实时出现在这里'
+                  : '该状态下暂无任务'}
               </TableCell></TableRow>
             )}
-            {rows.length > 0 && shown.length === 0 && !loading && (
-              <TableRow><TableCell colSpan={7} align="center" sx={{ py: 5, color: 'text.secondary' }}>
-                该状态下暂无任务
-              </TableCell></TableRow>
-            )}
-            {shown.map((t) => {
+            {pagedRows.map((t) => {
               const sm = statusMeta(t.status);
               return (
                 <TableRow key={t.taskId} hover>
@@ -181,8 +190,7 @@ export default function TasksPage() {
             })}
           </TableBody>
         </Table>
-        {loading && <Box sx={{ p: 4, textAlign: 'center' }}><CircularProgress size={24} /></Box>}
-      </Paper>
+      </PagedList>
 
       {/* 详情抽屉 */}
       <Drawer anchor="right" open={!!detail} onClose={() => setDetail(null)} PaperProps={{ sx: { width: 520 } }}>

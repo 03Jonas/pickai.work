@@ -12,11 +12,18 @@ import RedeemIcon from '@mui/icons-material/Redeem';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import { api } from '../api';
+import PagedList from '../components/PagedList';
 
 export default function UsersPage() {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  // 分页
+  const [pagerPage, setPagerPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(10);
+  const maxPage = Math.max(0, Math.ceil(rows.length / rowsPerPage) - 1);
+  const safePage = Math.min(pagerPage, maxPage);
+  const pagedRows = rows.slice(safePage * rowsPerPage, safePage * rowsPerPage + rowsPerPage);
   // 代开账号
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ username: '', password: '', nickname: '', role: 'user' });
@@ -135,16 +142,20 @@ export default function UsersPage() {
   };
 
   return (
-    <Box>
-      <Stack direction="row" alignItems="center" justifyContent="flex-end" sx={{ mb: 2 }}>
+    <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+      <Stack direction="row" alignItems="center" justifyContent="flex-end" sx={{ mb: 2, flexShrink: 0 }}>
         <Stack direction="row" spacing={1}>
           <Button variant="outlined" startIcon={<RedeemIcon />} onClick={openInvites}>邀请码</Button>
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => setOpen(true)}>代开账号</Button>
         </Stack>
       </Stack>
-      {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
-      <Paper variant="outlined">
-        <Table size="small">
+      {error && <Alert severity="error" sx={{ mb: 2, flexShrink: 0 }}>{error}</Alert>}
+      <PagedList
+        page={safePage} rowsPerPage={rowsPerPage} count={rows.length} loading={loading}
+        onPageChange={setPagerPage}
+        onRowsPerPageChange={(n) => { setRowsPerPage(n); setPagerPage(0); }}
+      >
+        <Table size="small" stickyHeader>
           <TableHead>
             <TableRow>
               <TableCell>用户名</TableCell>
@@ -156,7 +167,12 @@ export default function UsersPage() {
             </TableRow>
           </TableHead>
           <TableBody>
-            {rows.map((u) => (
+            {rows.length === 0 && !loading && (
+              <TableRow><TableCell colSpan={6} align="center" sx={{ py: 5, color: 'text.secondary' }}>
+                暂无用户
+              </TableCell></TableRow>
+            )}
+            {pagedRows.map((u) => (
               <TableRow key={u.id} hover>
                 <TableCell sx={{ fontWeight: 600 }}>{u.username}</TableCell>
                 <TableCell>{u.nickname || '-'}</TableCell>
@@ -192,8 +208,7 @@ export default function UsersPage() {
             ))}
           </TableBody>
         </Table>
-        {loading && <Box sx={{ p: 4, textAlign: 'center' }}><CircularProgress size={24} /></Box>}
-      </Paper>
+      </PagedList>
 
       {/* 代开账号弹窗 */}
       <Dialog open={open} onClose={() => setOpen(false)} maxWidth="xs" fullWidth>

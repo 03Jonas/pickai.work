@@ -53,7 +53,7 @@ export default function StatsPage() {
   const failTotal = Object.values(s.statusCount).reduce((a, b) => a + b, 0) || 1;
 
   return (
-    <Box>
+    <Box sx={{ height: '100%', overflowY: 'auto' }}>
       {/* 页面标题在 App 顶栏，此处不再重复 */}
 
       {/* 概览卡片 */}
