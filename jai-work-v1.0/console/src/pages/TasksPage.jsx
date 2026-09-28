@@ -120,7 +120,7 @@ export default function TasksPage() {
 
       {/* B5 监控横幅：运行中任务 + 失败告警 */}
       {monitor && (monitor.runningTasks.length > 0 || monitor.failedRecent.length > 0) && (
-        <Paper variant="outlined" sx={{ mb: 2, p: 1.5, flexShrink: 0, bgcolor: monitor.failedRecent.length > 0 ? '#FEF6F6' : '#F5F9FF' }}>
+        <Paper variant="outlined" sx={{ mb: 2, p: 1.5, flexShrink: 0, bgcolor: monitor.failedRecent.length > 0 ? '#FEE2E2' : '#F5F9FF' }}>
           <Stack direction="row" spacing={2} alignItems="center" sx={{ flexWrap: 'wrap', gap: 1 }}>
             {monitor.runningTasks.length > 0 && (
               <Chip icon={<SyncOutlinedIcon />} color="primary" variant="outlined"
@@ -234,7 +234,7 @@ export default function TasksPage() {
         <Box sx={{ p: 2.5 }}>
           <Typography variant="h6" sx={{ fontWeight: 700, mb: 2 }}>失败任务告警</Typography>
           {monitor?.failedRecent.map((f) => (
-            <Paper key={f.taskId} variant="outlined" sx={{ p: 1.5, mb: 1.5, bgcolor: '#FEF6F6' }}>
+            <Paper key={f.taskId} variant="outlined" sx={{ p: 1.5, mb: 1.5, bgcolor: '#FEE2E2' }}>
               <Stack direction="row" alignItems="center" justifyContent="space-between">
                 <Typography sx={{ fontWeight: 600, fontSize: 14 }}>{f.projectName}</Typography>
                 <Button size="small" color="primary" onClick={() => { setFailedOpen(false); retry(f.taskId); }}>
