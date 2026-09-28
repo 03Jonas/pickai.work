@@ -23,6 +23,14 @@ const STATUS_META = {
 };
 const statusMeta = (s) => STATUS_META[s] || { label: s || '未知', color: 'default' };
 
+// 状态筛选（纯前端过滤，任务量级小不走接口参数）
+const STATUS_FILTERS = [
+  { key: 'ALL', label: '全部' },
+  { key: 'DELIVERED', label: '已交付' },
+  { key: 'STOPPED', label: '已停止' },
+  { key: 'FAILED', label: '失败' },
+];
+
 export default function TasksPage() {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -31,6 +39,7 @@ export default function TasksPage() {
   const [detailData, setDetailData] = useState(null);
   const [monitor, setMonitor] = useState(null); // B5 执行器监控
   const [failedOpen, setFailedOpen] = useState(false);
+  const [filter, setFilter] = useState('ALL');  // 状态筛选
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -48,6 +57,9 @@ export default function TasksPage() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  // 状态筛选（前端过滤）
+  const shown = filter === 'ALL' ? rows : rows.filter((t) => t.status === filter);
 
   const openDetail = async (taskId) => {
     setDetail(taskId);
@@ -72,7 +84,25 @@ export default function TasksPage() {
 
   return (
     <Box>
-      <Stack direction="row" alignItems="center" justifyContent="flex-end" sx={{ mb: 2 }}>
+      <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 2 }}>
+        {/* 状态筛选：全部 / 已交付 / 已停止 / 失败 */}
+        <Stack direction="row" spacing={0.5}>
+          {STATUS_FILTERS.map((f) => {
+            const active = filter === f.key;
+            return (
+              <Chip
+                key={f.key}
+                label={f.label}
+                size="small"
+                clickable
+                onClick={() => setFilter(f.key)}
+                color={active ? 'primary' : 'default'}
+                variant={active ? 'filled' : 'outlined'}
+                sx={{ borderRadius: 1.5 }}
+              />
+            );
+          })}
+        </Stack>
         <IconButton onClick={load} disabled={loading}><RefreshIcon /></IconButton>
       </Stack>
 
@@ -117,7 +147,12 @@ export default function TasksPage() {
                 暂无任务——用户端开始做第一个应用后，会实时出现在这里
               </TableCell></TableRow>
             )}
-            {rows.map((t) => {
+            {rows.length > 0 && shown.length === 0 && !loading && (
+              <TableRow><TableCell colSpan={7} align="center" sx={{ py: 5, color: 'text.secondary' }}>
+                该状态下暂无任务
+              </TableCell></TableRow>
+            )}
+            {shown.map((t) => {
               const sm = statusMeta(t.status);
               return (
                 <TableRow key={t.taskId} hover>
