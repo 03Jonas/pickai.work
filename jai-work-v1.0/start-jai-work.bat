@@ -2,11 +2,17 @@
 title JAI-work Local
 cd /d "%~dp0"
 
+rem prefer node in PATH; fallback to WorkBuddy managed runtime
+set "NODE_EXE=node"
 where node >nul 2>nul
 if errorlevel 1 (
-  echo [ERROR] node not found. Install Node.js or fix PATH first.
-  pause
-  exit /b 1
+  if exist "%USERPROFILE%\.workbuddy\binaries\node\versions\22.22.2-3\node.exe" (
+    set "NODE_EXE=%USERPROFILE%\.workbuddy\binaries\node\versions\22.22.2-3\node.exe"
+  ) else (
+    echo [ERROR] node not found. Install Node.js or fix PATH first.
+    pause
+    exit /b 1
+  )
 )
 
 echo ============================================================
@@ -19,7 +25,7 @@ echo ============================================================
 rem wait 4s for vite, then open browser automatically
 start "" cmd /c "timeout /t 4 /nobreak >nul && start http://localhost:5175"
 
-node start-jai-work.cjs
+%NODE_EXE% start-jai-work.cjs
 
 echo.
 echo [All services stopped]
