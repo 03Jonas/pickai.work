@@ -272,7 +272,7 @@ function MessageBubble({ msg, brand, user, onAnswer, busy }) {
   return (
     <Box sx={{ display: 'flex', justifyContent: 'flex-start', alignItems: 'flex-start', gap: 1 }}>
       <ChatAvatar side="ai" brand={brand} />
-      <Paper elevation={0} sx={{ maxWidth: '85%', px: 2, py: 1.2, bgcolor: 'background.paper', borderRadius: '14px 14px 14px 4px', border: '1px solid', borderColor: 'divider' }}>
+      <Paper elevation={0} sx={{ maxWidth: '85%', px: 2, py: 1.2, bgcolor: '#F5F6F7', borderRadius: '14px 14px 14px 4px' }}>
         <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap' }}>{msg.text}</Typography>
       </Paper>
     </Box>
