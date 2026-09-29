@@ -326,7 +326,7 @@ export default function App({ mode = 'light', onToggleMode }) {
             <FolderOpenOutlinedIcon fontSize="small" color="primary" />
           </IconButton>
           <IconButton onClick={(e) => setUserMenu(e.currentTarget)}>
-            <Avatar sx={{ width: 30, height: 30, bgcolor: 'primary.main', fontSize: 14 }}>
+            <Avatar sx={{ width: 30, height: 30, bgcolor: 'primary.main', color: '#fff', fontSize: 14 }}>
               {(user.nickname || user.username || '友').slice(0, 1)}
             </Avatar>
           </IconButton>

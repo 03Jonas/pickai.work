@@ -22,8 +22,9 @@ export function makeTheme(mode) {
   return createTheme({
     palette: {
       mode,
-      primary: { main: '#FF6633', light: '#FF8A57', dark: '#E64D1F' },
-      secondary: { main: '#22B8A6', light: '#4FD0C0' },
+      // contrastText 固定白色：#FF6633/#22B8A6 亮度较高，MUI 自动对比会选黑字，实心按钮/Chip 统一白字
+      primary: { main: '#FF6633', light: '#FF8A57', dark: '#E64D1F', contrastText: '#FFFFFF' },
+      secondary: { main: '#22B8A6', light: '#4FD0C0', contrastText: '#FFFFFF' },
       background: { default: dark ? '#111418' : '#F5F7FB', paper: dark ? '#1A1E25' : '#FFFFFF' },
       text: { primary: dark ? '#F3F4F6' : '#1F2937', secondary: dark ? '#9CA3AF' : '#6B7280' },
       success: { main: dark ? '#4ADE80' : '#15803D' },  // 绿（成功态；浅色配套浅绿 #DCFCE7）
