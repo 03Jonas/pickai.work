@@ -17,6 +17,7 @@ const { execFileSync } = require('node:child_process');
 const c3 = require('../engines/c3-build/src/index');
 const { startServer } = require('../engines/c3-build/src/sandbox');
 const c5 = require('../engines/c5-generate/src/index');
+const c4docker = require('../engines/c4-docker/src/index');
 const llm = require('./llm.cjs');
 const db = require('./db.cjs');
 
@@ -339,7 +340,7 @@ async function materializeLlmFiles(task, files) {
     '',
   ].join('\n'), 'utf8');
 
-  const server = await startServer({ workdir: pagesDir });
+  const server = await startSandboxFor(pagesDir, task.projectId);
   const pageFiles = files.filter((f) => f.path.endsWith('.html')).map((f) => path.join(pagesDir, f.path));
   return {
     ok: true,
@@ -349,10 +350,37 @@ async function materializeLlmFiles(task, files) {
     port: server.port,
     pages: pageFiles,
     files: files.length,
-    pidHandle: server.pid,
+    pidHandle: server.pidHandle,
     startedAt: new Date().toISOString(),
     buildMs: Date.now() - t0,
   };
+}
+
+/**
+ * T10：LLM 产物沙箱自动选型（不可信代码优先容器隔离）
+ * Docker daemon 就绪 → c4 容器（nginx:alpine 只读挂载 + 资源限制 + 超时回收）；
+ * 不可用/启动失败 → 回退简式沙箱（c4 spawn 静态 server）。
+ * 模板路径不受影响（受信任产物，永远走简式沙箱，快）。
+ */
+async function startSandboxFor(pagesDir, projectId) {
+  try {
+    if (await c4docker.isDockerAvailable()) {
+      await c4docker.cleanupOrphans(); // 启动前清孤儿容器（对齐简式沙箱清孤儿思路）
+      if (await c4docker.ensureImage()) {
+        const c = await c4docker.startContainer({ workdir: pagesDir, projectId });
+        if (c.ok) {
+          return { port: c.port, pidHandle: c.pidHandle, sandboxType: 'docker' };
+        }
+        console.warn(`[build] 容器沙箱启动失败，回退简式沙箱: ${c.error}`);
+      } else {
+        console.warn('[build] 镜像不可用，回退简式沙箱');
+      }
+    }
+  } catch (e) {
+    console.warn(`[build] Docker 探测异常，回退简式沙箱: ${e.message}`);
+  }
+  const server = await startServer({ workdir: pagesDir });
+  return { port: server.port, pidHandle: server.pid, sandboxType: 'simple' };
 }
 
 /** 测试报告 → 错误对象（修复 prompt 消费格式：{type,file,message}） */
@@ -567,10 +595,16 @@ function isJaiSandboxProc(pid) {
 }
 
 function safeStopSandbox(task) {
-  const pid = task.c3Result && task.c3Result.pidHandle;
-  if (!pid) return false;
-  if (!isJaiSandboxProc(pid)) return false;
-  return c3.stopServer(pid);
+  const h = task.c3Result && task.c3Result.pidHandle;
+  if (!h) return false;
+  // T10：容器沙箱句柄（对象）→ docker rm -f
+  if (typeof h === 'object' && h.type === 'docker') {
+    return c4docker.stopContainer(h);
+  }
+  // 简式沙箱：pid 是持久化在 db 里的历史值，进程退出后 pid 可能被系统
+  // 重用给无关进程，直接 kill 会误杀。kill 前校验该进程命令行含 jai-c4 标识。
+  if (!isJaiSandboxProc(h)) return false;
+  return c3.stopServer(h);
 }
 
 /** 验收通过 → DELIVERED */
