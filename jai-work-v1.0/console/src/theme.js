@@ -123,6 +123,12 @@ export function makeTheme(mode) {
       MuiTextField: {
         defaultProps: { size: 'small' },
       },
+      // 输入框标题（label）统一更浅灰；聚焦时仍跟随主题主色
+      MuiInputLabel: {
+        styleOverrides: {
+          root: { color: dark ? '#6B6560' : '#A8A29E', '&.Mui-focused': { color: 'primary.main' } },
+        },
+      },
       MuiTooltip: {
         styleOverrides: {
           tooltip: { backgroundColor: '#1F2937', fontSize: 12, padding: '6px 10px' },

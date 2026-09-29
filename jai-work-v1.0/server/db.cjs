@@ -46,7 +46,9 @@ db.exec(`
     api_key_meta  TEXT,
     menu_permissions TEXT,
     last_login_at TEXT,
-    avatar TEXT
+    avatar TEXT,
+    background TEXT,
+    bg_opacity TEXT
   );
   CREATE TABLE IF NOT EXISTS invite_codes (
     code        TEXT PRIMARY KEY,
@@ -102,6 +104,8 @@ for (const migration of [
   'ALTER TABLE users ADD COLUMN last_login_at TEXT',
   'ALTER TABLE users ADD COLUMN email TEXT',
   'ALTER TABLE users ADD COLUMN avatar TEXT',
+  'ALTER TABLE users ADD COLUMN background TEXT',
+  'ALTER TABLE users ADD COLUMN bg_opacity TEXT',
 ]) {
   try { db.exec(migration); } catch { /* 列已存在，跳过 */ }
 }
@@ -172,8 +176,8 @@ function firstTaskIdBySession(sessionId) {
 // ---- 用户（users 表）----
 const upsertUser = db.prepare(`
   INSERT INTO users (id, username, password_hash, nickname, role, status, created_at,
-                     byok_required, api_key, api_key_meta, menu_permissions, last_login_at, email, avatar)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     byok_required, api_key, api_key_meta, menu_permissions, last_login_at, email, avatar, background, bg_opacity)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT(id) DO UPDATE SET password_hash = excluded.password_hash,
                                 nickname = excluded.nickname,
                                 role = excluded.role,
@@ -184,7 +188,9 @@ const upsertUser = db.prepare(`
                                 menu_permissions = excluded.menu_permissions,
                                 last_login_at = excluded.last_login_at,
                                 email = excluded.email,
-                                avatar = excluded.avatar
+                                avatar = excluded.avatar,
+                                background = excluded.background,
+                                bg_opacity = excluded.bg_opacity
 `);
 const getUserByUsername = db.prepare('SELECT * FROM users WHERE username = ?');
 const getUserByEmail = db.prepare('SELECT * FROM users WHERE email = ?');
@@ -200,7 +206,7 @@ function saveUser(user) {
   upsertUser.run(String(user.id), String(user.username), user.password_hash,
     user.nickname || null, user.role || 'user', user.status || 'active', user.created_at || now(),
     user.byok_required ? 1 : 0, user.api_key || null, meta, perms, user.last_login_at || null,
-    user.email || null, user.avatar || null);
+    user.email || null, user.avatar || null, user.background || null, user.bg_opacity || null);
 }
 
 function findUserByUsername(username) {
@@ -235,6 +241,9 @@ function publicUser(row) {
     id: row.id, username: row.username, nickname: row.nickname, role: row.role, status: row.status, created_at: row.created_at,
     email: row.email || null,
     avatarUrl: row.avatar || null,
+    backgroundUrl: row.background && row.background !== 'none' ? row.background : null,
+    bgNone: row.background === 'none', // 明确不使用背景图（优先级高于平台默认）
+    bgOpacity: row.bg_opacity || null,
     byokRequired: !!row.byok_required,
     apiKeyMasked: row.api_key ? maskKey(row.api_key) : null,
     apiKeyVerified: !!(row.api_key && meta && meta.verifiedAt),

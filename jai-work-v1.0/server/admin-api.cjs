@@ -25,7 +25,8 @@ const CONSOLE_MENUS = ['stats', 'tasks', 'users', 'invites', 'accounts', 'models
 /** 品牌配置 key 白名单 */
 const BRAND_KEYS = [
   'console_page_title', 'console_browser_title', 'console_slogan', 'console_logo', 'console_login_bg',
-  'app_page_title', 'app_browser_title', 'app_slogan', 'app_logo', 'app_login_bg',
+  'app_page_title', 'app_browser_title', 'app_slogan', 'app_logo', 'app_login_bg', 'app_default_bg', 'app_default_bg_opacity',
+  'footer_copyright', 'footer_icp', // 登录页底部版权信息 + 备案号（中台/用户端共用一对）
   'user_agreement', 'privacy_policy', // 注册协议：用户端注册勾选《用户协议》《个人信息保护政策》正文
 ];
 

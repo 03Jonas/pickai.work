@@ -2,11 +2,12 @@
  * JAI-work · 个人中心弹窗（头像 + 昵称）
  * 头像默认 = 首字母；上传新头像（png/jpg/webp/gif ≤2MB）→ POST /api/me/avatar → 全局生效
  * 昵称 ≤20 字，留空恢复默认；保存时两者有改动才分别提交
+ * （界面背景已拆到独立的 BackgroundDialog，顶栏头像菜单「界面背景」进入）
  */
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Dialog, DialogTitle, DialogContent, DialogActions, Button, Avatar, Stack, Typography,
-  IconButton, Box, TextField,
+  IconButton, Box, TextField, CircularProgress,
 } from '@mui/material';
 import PhotoCameraRounded from '@mui/icons-material/PhotoCameraRounded';
 import { api } from '../api';
@@ -115,6 +116,7 @@ export default function ProfileDialog({ open, user, onClose, onSaved }) {
             sx={{ mt: 1 }}
           />
           <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={pickFile} />
+
           <ErrorAlert error={error} onClose={() => setError(null)} />
         </Stack>
       </DialogContent>

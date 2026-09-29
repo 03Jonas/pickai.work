@@ -146,6 +146,39 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, { ok: true, user: db.publicUser(db.findUserById(a.user.id)) });
     }
 
+    // POST /api/me/background 自定义界面背景（登录；body: { dataUrl?, opacity?, none? }）
+    //   none=true：明确不使用背景图（存哨兵 'none'，优先级高于平台默认）
+    //   dataUrl 字段存在：有值=上传新图，空串/null=清除背景（回平台默认）；字段不存在=背景不动
+    //   opacity 字段存在：0-100 数字/字符串（钳位存储），null=清除个人透明度；字段不存在=不动
+    if (p === '/me/background' && req.method === 'POST') {
+      const a = auth.requireAuth(req);
+      if (!a.ok) return sendJson(res, { error: a.error }, 401);
+      const meBody = await readBody(req);
+      let url = a.user.background || null;
+      if (meBody.none === true) {
+        url = 'none';
+      } else if (Object.prototype.hasOwnProperty.call(meBody, 'dataUrl')) {
+        url = null;
+        if (meBody.dataUrl && meBody.dataUrl !== 'none') {
+          const up = admin.uploadBrandImage(meBody.dataUrl, 'userbg');
+          if (!up.ok) return sendJson(res, { error: up.error }, up.status || 400);
+          url = up.url;
+        }
+      }
+      let op = a.user.bg_opacity || null;
+      if (Object.prototype.hasOwnProperty.call(meBody, 'opacity')) {
+        if (meBody.opacity == null || meBody.opacity === '') {
+          op = null;
+        } else {
+          const n = Math.round(Number(meBody.opacity));
+          if (!Number.isFinite(n)) return sendJson(res, { error: '透明度格式不正确（0-100）' }, 400);
+          op = String(Math.min(100, Math.max(0, n)));
+        }
+      }
+      db.saveUser({ ...a.user, background: url, bg_opacity: op });
+      return sendJson(res, { ok: true, user: db.publicUser(db.findUserById(a.user.id)) });
+    }
+
     // ---- 中台管理 API（admin token）----
     // GET /api/admin/tasks 任务总览
     if (p === '/admin/tasks' && req.method === 'GET') {

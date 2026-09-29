@@ -17,14 +17,14 @@ const FLAGS = {
       />
     </>
   ),
-  // 美国：红白条纹 + 蓝色星区（条纹与星区简化）
+  // 英国：蓝底 + 白/红斜十字 + 白/红正十字（米字旗简化绘制）
   en: (
     <>
-      <rect width="20" height="14" fill="#fff" />
-      {[0, 2, 4, 6, 8, 10, 12].map((y) => (
-        <rect key={y} y={y} width="20" height="2" fill="#B22234" />
-      ))}
-      <rect width="9" height="8" fill="#3C3B6E" />
+      <rect width="20" height="14" fill="#012169" />
+      <path d="M0,0 L20,14 M20,0 L0,14" stroke="#fff" strokeWidth="3" fill="none" />
+      <path d="M0,0 L20,14 M20,0 L0,14" stroke="#C8102E" strokeWidth="1.2" fill="none" />
+      <path d="M10,0 V14 M0,7 H20" stroke="#fff" strokeWidth="4.5" fill="none" />
+      <path d="M10,0 V14 M0,7 H20" stroke="#C8102E" strokeWidth="2.6" fill="none" />
     </>
   ),
   // 泰国：红-白-蓝-白-红 五横带（蓝带双倍高）

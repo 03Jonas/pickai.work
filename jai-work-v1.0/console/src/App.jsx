@@ -127,14 +127,29 @@ export default function App({ mode = 'light', onToggleMode }) {
     if (!menus.some((m) => m.key === page)) setPage(menus[0].key);
   }, [authed, menus, page]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const handleLogin = (u) => { setUser(u); setAuthed(true); setPage('stats'); };
+  // 登录上推动画：pre = 主界面垫到视口下方 + 登录页覆盖其上；run = 两页一起上移；结束回 idle（登录页卸载）
+  const [pushPhase, setPushPhase] = useState('idle');
+
+  // 整页上推进入：主界面从视口下方升入，登录页被同步推出视口顶部
+  const handleLogin = (u) => {
+    setPushPhase('pre');
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      setPushPhase('run');
+      setTimeout(() => { setPushPhase('idle'); setUser(u); setAuthed(true); setPage('stats'); }, 880);
+    }));
+  };
   const handleLogout = () => { clearAuth(); setUser(null); setAuthed(false); };
 
   if (checking) return null;
-  if (!authed) return <LoginPage onLogin={handleLogin} brand={brand} mode={mode} onToggleMode={onToggleMode} />;
+  // 上推动画期间（pre/run）主界面已渲染、登录页以 overlay 形式覆盖，故仅 idle 时走登录页分支
+  if (!authed && pushPhase === 'idle') return <LoginPage onLogin={handleLogin} brand={brand} mode={mode} onToggleMode={onToggleMode} />;
 
   return (
-    <Box sx={{ display: 'flex', height: '100vh', overflow: 'hidden', bgcolor: 'background.default' }}>
+    <Box sx={{ display: 'flex', height: '100vh', overflow: 'hidden', bgcolor: 'background.default',
+      // 登录上推动画：pre 垫到视口下方（无过渡），run 升入就位；结束回 none 无动画
+      transform: pushPhase === 'pre' ? 'translateY(100%)' : 'none',
+      transition: pushPhase === 'run' ? 'transform 0.85s cubic-bezier(0.65, 0, 0.25, 1)' : 'none',
+    }}>
       <CssBaseline />
 
       {/* 左侧深色导航栏 */}
@@ -155,7 +170,9 @@ export default function App({ mode = 'light', onToggleMode }) {
             <Typography sx={{ fontWeight: 800, fontSize: 16, color: 'sidebar.text', lineHeight: 1.1 }}>
               {brand?.console_page_title || 'JAI·work 业务中台'}
             </Typography>
-            <Typography sx={{ fontSize: 11, color: 'sidebar.textMuted', lineHeight: 1.2 }}>{t('sidebar_sub')}</Typography>
+            <Typography sx={{ fontSize: 11, color: 'sidebar.textMuted', lineHeight: 1.2 }}>
+              {brand?.console_slogan || t('sidebar_sub')}
+            </Typography>
           </Box>
         </Toolbar>
         <Divider sx={{ borderColor: 'sidebar.border' }} />
@@ -269,6 +286,17 @@ export default function App({ mode = 'light', onToggleMode }) {
 
       {/* 右侧辅助面板（账号菜单整合在头像处） */}
       <SidePanel user={user} onNavigate={handleNavigate} tasks={tasks} onLogout={handleLogout} />
+
+      {/* 登录页上推 overlay：动画期间覆盖主界面，随 pushPhase=run 被推出视口顶部后卸载 */}
+      {pushPhase !== 'idle' && (
+        <Box sx={{
+          position: 'fixed', inset: 0, zIndex: 1300, overflow: 'hidden',
+          transform: pushPhase === 'run' ? 'translateY(-100%)' : 'none',
+          transition: pushPhase === 'run' ? 'transform 0.85s cubic-bezier(0.65, 0, 0.25, 1)' : 'none',
+        }}>
+          <LoginPage onLogin={() => {}} brand={brand} mode={mode} onToggleMode={onToggleMode} />
+        </Box>
+      )}
     </Box>
   );
 }

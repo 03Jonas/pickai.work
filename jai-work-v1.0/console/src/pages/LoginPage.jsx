@@ -10,6 +10,7 @@ import CheckIcon from '@mui/icons-material/Check';
 import { api } from '../api';
 import { LANGS, useT, getLang, setLang } from '../i18n';
 import FlagIcon from '../components/FlagIcon';
+import { DEF_COPYRIGHT, DEF_ICP } from './BrandPage';
 
 /** 语言切换按钮（右上角，主题切换旁；登录背景图上图标用白色保证可读） */
 function LangSwitch() {
@@ -140,6 +141,15 @@ export default function LoginPage({ onLogin, brand, mode = 'light', onToggleMode
           </Button>
         </Box>
       </Paper>
+
+      {/* 底部版权信息 + 备案号（品牌管理配置，白色小字居中，各占一行） */}
+      <Box sx={{
+        position: 'absolute', left: 0, right: 0, bottom: 8, zIndex: 2,
+        textAlign: 'center', fontSize: 12, color: '#fff', px: 2,
+      }}>
+        <Box component="div">{brand?.footer_copyright || DEF_COPYRIGHT}</Box>
+        <Box component="div">{brand?.footer_icp || DEF_ICP}</Box>
+      </Box>
     </Box>
   );
 }

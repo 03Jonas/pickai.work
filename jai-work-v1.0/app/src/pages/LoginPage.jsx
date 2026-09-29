@@ -20,6 +20,10 @@ import { ErrorAlert } from '../components/ui';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
+/** 登录页底部版权/备案号默认值（与中台品牌管理的默认文案保持一致） */
+const DEF_COPYRIGHT = '© 2026-现在 JAI-work.com 版权所有';
+const DEF_ICP = '粤ICP备20260930123456号';
+
 /** 语言切换按钮（右上角，主题切换旁；登录背景图上图标用白色 + 投影保证可读） */
 function LangSwitch() {
   const t = useT();
@@ -61,15 +65,8 @@ export default function LoginPage({ brand, onLogin, onGuest, mode = 'light', onT
   const [loading, setLoading] = useState(false);
   const [captcha, setCaptcha] = useState(null);   // { id, svg }
   const [captchaInput, setCaptchaInput] = useState('');
-  const [devStamp, setDevStamp] = useState('');   // 开发标记：dev server 启动时刻（判断页面是否最新）
   const [agreed, setAgreed] = useState(false);    // 注册协议勾选
   const [legalDoc, setLegalDoc] = useState(null); // { title, content } 协议全文弹窗
-  // 开发期取探针时间（仅 DEV；生产不请求）
-  useEffect(() => {
-    if (!import.meta.env.DEV) return;
-    fetch('/__stamp', { cache: 'no-store' })
-      .then((r) => r.json()).then((d) => setDevStamp(d.start)).catch(() => {});
-  }, []);
   const loginBg = brand?.app_login_bg || '/api/uploads/wallpaper-02-orange.jpg';
   const title = brand?.app_page_title || 'JAI · work';
 
@@ -138,15 +135,6 @@ export default function LoginPage({ brand, onLogin, onGuest, mode = 'light', onT
         </IconButton>
       </Tooltip>
       <LangSwitch />
-      {/* 开发标记：与服务重启时间对不上 = 浏览器拿的是旧代码（仅开发期显示） */}
-      {import.meta.env.DEV && (
-        <Typography sx={{
-          position: 'absolute', left: 14, bottom: 12, zIndex: 2,
-          fontSize: 11, color: 'rgba(255,255,255,0.7)', fontFamily: 'monospace',
-        }}>
-          dev server {devStamp || '…'}
-        </Typography>
-      )}
       {loginBg && <Box sx={{ position: 'absolute', inset: 0, bgcolor: 'rgba(15, 23, 42, 0.3)' }} />}
       <Paper elevation={0} sx={{ p: 4, width: 400, borderRadius: 3, position: 'relative', zIndex: 1 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5 }}>
@@ -268,6 +256,15 @@ export default function LoginPage({ brand, onLogin, onGuest, mode = 'light', onT
           </Button>
         </DialogContent>
       </Dialog>
+
+      {/* 底部版权信息 + 备案号（品牌管理配置，白色小字居中，各占一行） */}
+      <Box sx={{
+        position: 'absolute', left: 0, right: 0, bottom: 8, zIndex: 2,
+        textAlign: 'center', fontSize: 12, color: '#fff', px: 2,
+      }}>
+        <Box component="div">{brand?.footer_copyright || DEF_COPYRIGHT}</Box>
+        <Box component="div">{brand?.footer_icp || DEF_ICP}</Box>
+      </Box>
     </Box>
   );
 }

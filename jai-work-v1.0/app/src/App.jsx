@@ -13,6 +13,7 @@ import FolderOpenOutlinedIcon from '@mui/icons-material/FolderOpenOutlined';
 import LogoutIcon from '@mui/icons-material/Logout';
 import VpnKeyOutlinedIcon from '@mui/icons-material/VpnKeyOutlined';
 import ManageAccountsOutlinedIcon from '@mui/icons-material/ManageAccountsOutlined';
+import WallpaperRoundedIcon from '@mui/icons-material/WallpaperRounded';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import LanguageOutlinedIcon from '@mui/icons-material/LanguageOutlined';
@@ -24,6 +25,7 @@ import ByokDialog from './components/ByokDialog';
 import FlagIcon from './components/FlagIcon';
 import MyAppsDrawer from './components/MyAppsDrawer';
 import ProfileDialog from './components/ProfileDialog';
+import BackgroundDialog from './components/BackgroundDialog';
 import AuthDialog from './components/AuthDialog';
 import LoginPage from './pages/LoginPage';
 import WizardPage from './pages/WizardPage';
@@ -180,6 +182,7 @@ export default function App({ mode = 'light', onToggleMode }) {
   const [byokOpen, setByokOpen] = useState(false);
   const [byokMode, setByokMode] = useState('gate'); // gate=强制绑定 manage=主动管理
   const [profileOpen, setProfileOpen] = useState(false); // 个人中心（头像管理）
+  const [bgOpen, setBgOpen] = useState(false);           // 界面背景设置
   const [guest, setGuest] = useState(false);            // 游客模式：可浏览首页，点功能弹登录
   const [authOpen, setAuthOpen] = useState(false);      // 登录/注册弹窗（游客点功能时）
 
@@ -202,8 +205,11 @@ export default function App({ mode = 'light', onToggleMode }) {
 
   const needsByok = (u) => !!(u && u.byokRequired && !u.apiKeyVerified);
 
-  // 登录 / 注册成功统一入口：新注册用户（byokRequired）直接进绑定门禁
-  const handleAuthed = (u) => {
+  // 登录上推动画：pre = 主界面垫到视口下方 + 登录页覆盖其上；run = 两页一起上移；结束回 idle（登录页卸载）
+  const [pushPhase, setPushPhase] = useState('idle');
+
+  // 登录 / 注册成功的落地动作：新注册用户（byokRequired）直接进绑定门禁
+  const finishAuth = (u) => {
     setUser(u);
     setGuest(false);
     setAuthOpen(false);
@@ -212,6 +218,24 @@ export default function App({ mode = 'light', onToggleMode }) {
       setByokOpen(true);
     }
   };
+
+  // 整页上推进入：主界面从视口下方升入，登录页被同步推出视口顶部
+  const enterWithPush = (apply) => {
+    setPushPhase('pre');
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      setPushPhase('run');
+      setTimeout(() => { setPushPhase('idle'); apply(); }, 880);
+    }));
+  };
+
+  const handleAuthed = (u) => {
+    // 游客模式已在主界面（弹窗登录/注册）→ 不在登录页，无上推特效，直接进入
+    if (guest) { finishAuth(u); return; }
+    enterWithPush(() => finishAuth(u));
+  };
+
+  // 游客进入主界面（与登录一致走上推特效）
+  const handleGuest = () => enterWithPush(() => setGuest(true));
 
   // 刷新登录态（拿最新 BYOK 状态；token 失效 → 清除登录态回登录页）
   useEffect(() => {
@@ -247,8 +271,9 @@ export default function App({ mode = 'light', onToggleMode }) {
   const handleByokClose = () => { setByokOpen(false); };
 
   // 强制登录：未登录且非游客 → 登录/注册页；游客 → 进主界面浏览，点功能由 gate 拦截
-  if (!user && !guest) {
-    return <LoginPage brand={brand} onLogin={handleAuthed} onGuest={() => setGuest(true)} mode={mode} onToggleMode={onToggleMode} />;
+  // 上推动画期间（pre/run）主界面已渲染、登录页以 overlay 形式覆盖，故仅 idle 时走登录页分支
+  if (!user && !guest && pushPhase === 'idle') {
+    return <LoginPage brand={brand} onLogin={handleAuthed} onGuest={handleGuest} mode={mode} onToggleMode={onToggleMode} />;
   }
   const isGuest = !user;
   // 游客点功能：弹出登录/注册弹窗并中止本次交互
@@ -256,6 +281,23 @@ export default function App({ mode = 'light', onToggleMode }) {
 
   const stepIndex = STEPS.findIndex((s) => s.phase === phase);
   const activeStep = stepIndex === -1 ? STEPS.length - 1 : stepIndex;
+
+  // 界面背景：用户自定义 > 中台默认背景（游客/未自定义时用中台默认，都没有则纯主题色）
+  // 背景图：用户明确选「不使用」（bgNone）→ 无背景；否则 自定义 > 平台默认
+  const bgImage = user?.bgNone ? null : ((user && user.backgroundUrl) || brand?.app_default_bg || null);
+  // 背景透明度：自定义背景用个人设置（缺省 15%），平台默认背景用中台配置（缺省 50%）
+  const bgOpacity = (() => {
+    if (user?.backgroundUrl && user?.bgOpacity != null && user.bgOpacity !== '') {
+      const p = Number(user.bgOpacity);
+      if (Number.isFinite(p)) return Math.min(1, Math.max(0, p / 100));
+      return 0.15;
+    }
+    const raw = brand?.app_default_bg_opacity;
+    if (raw == null || raw === '') return 0.5;
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return 0.5;
+    return Math.min(1, Math.max(0, n / 100));
+  })();
 
   const startChat = (w) => {
     setWizard(w);
@@ -314,7 +356,20 @@ export default function App({ mode = 'light', onToggleMode }) {
   };
 
   return (
-    <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
+    <Box sx={{
+      minHeight: '100vh', bgcolor: 'background.default', position: 'relative', zIndex: 0,
+      // 登录上推动画：pre 垫到视口下方（无过渡），run 升入就位；结束回 none 无动画
+      transform: pushPhase === 'pre' ? 'translateY(100%)' : 'none',
+      transition: pushPhase === 'run' ? 'transform 0.85s cubic-bezier(0.65, 0, 0.25, 1)' : 'none',
+      // 背景图经 ::before 叠加层渲染（zIndex:-1 = 垫在内容之下、主题底色之上），透明度由中台品牌管理统一配置
+      ...(bgImage ? {
+        '&::before': {
+          content: '""', position: 'absolute', inset: 0, zIndex: -1, pointerEvents: 'none',
+          backgroundImage: `url(${bgImage})`, backgroundSize: 'cover', backgroundPosition: 'center',
+          opacity: bgOpacity,
+        },
+      } : {}),
+    }}>
       <AppBar position="static" color="transparent" elevation={0} sx={{ borderBottom: '1px solid', borderColor: 'divider', bgcolor: 'background.paper' }}>
         <Toolbar sx={{ px: { xs: 2, md: 4 } }}>
           <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1 }}>
@@ -356,6 +411,10 @@ export default function App({ mode = 'light', onToggleMode }) {
                 <MenuItem onClick={() => { setUserMenu(null); setProfileOpen(true); }}>
                   <ListItemIcon><ManageAccountsOutlinedIcon fontSize="small" /></ListItemIcon>
                   {t('profile_title')}
+                </MenuItem>
+                <MenuItem onClick={() => { setUserMenu(null); setBgOpen(true); }}>
+                  <ListItemIcon><WallpaperRoundedIcon fontSize="small" /></ListItemIcon>
+                  {t('menu_bg')}
                 </MenuItem>
                 {user.byokRequired && (
                   <MenuItem onClick={() => { setUserMenu(null); setByokMode('manage'); setByokOpen(true); }}>
@@ -433,6 +492,13 @@ export default function App({ mode = 'light', onToggleMode }) {
         onClose={() => setProfileOpen(false)}
         onSaved={(u) => setUser(u)}
       />
+      <BackgroundDialog
+        open={bgOpen}
+        user={user}
+        defaultBg={brand?.app_default_bg || null}
+        onClose={() => setBgOpen(false)}
+        onSaved={(u) => setUser(u)}
+      />
       <MyAppsDrawer open={myAppsOpen && !isGuest} onClose={() => setMyAppsOpen(false)} />
       <AuthDialog
         open={authOpen}
@@ -440,6 +506,17 @@ export default function App({ mode = 'light', onToggleMode }) {
         onAuthed={handleAuthed}
         onClose={() => setAuthOpen(false)}
       />
+
+      {/* 登录页上推 overlay：动画期间覆盖主界面，随 pushPhase=run 被推出视口顶部后卸载 */}
+      {pushPhase !== 'idle' && (
+        <Box sx={{
+          position: 'fixed', inset: 0, zIndex: 1300, overflow: 'hidden',
+          transform: pushPhase === 'run' ? 'translateY(-100%)' : 'none',
+          transition: pushPhase === 'run' ? 'transform 0.85s cubic-bezier(0.65, 0, 0.25, 1)' : 'none',
+        }}>
+          <LoginPage brand={brand} onLogin={() => {}} mode={mode} onToggleMode={onToggleMode} />
+        </Box>
+      )}
     </Box>
   );
 }

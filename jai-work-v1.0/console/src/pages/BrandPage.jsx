@@ -5,12 +5,16 @@
  */
 import React, { useRef, useState } from 'react';
 import {
-  Box, Paper, Typography, TextField, Button, Alert, Stack, CircularProgress,
+  Box, Paper, Typography, TextField, Button, Alert, Stack, CircularProgress, Slider,
 } from '@mui/material';
 import CloudUploadOutlinedIcon from '@mui/icons-material/CloudUploadOutlined';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import { api } from '../api';
 import { useT } from '../i18n';
+
+/** 登录页底部版权/备案号默认值（与两端 LoginPage 的兜底文案保持一致） */
+export const DEF_COPYRIGHT = '© 2026-现在 JAI-work.com 版权所有';
+export const DEF_ICP = '粤ICP备20260930123456号';
 
 /** 图片上传字段：label + 预览 + 上传 + 清除；value 为图片 URL（可空）；usingDefault=true 时清除按钮显示为「恢复默认」 */
 function ImageField({ label, value, onChange, usingDefault = false }) {
@@ -81,7 +85,19 @@ function ImageField({ label, value, onChange, usingDefault = false }) {
   );
 }
 
-/** 单端品牌配置区块：独立保存（只提交本端的 5 个 key，不影响另一端未保存的修改） */
+/**
+ * 背景透明度取值（%）：已保存且合法 → 钳到 0-100；否则默认 50。
+ * 与用户端 App.jsx 的解析规则保持一致（存字符串，双端各自钳位兜底）。
+ */
+function bgOpacity(settings, key) {
+  const raw = settings[key];
+  if (raw == null || raw === '') return 50;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return 50;
+  return Math.min(100, Math.max(0, Math.round(n)));
+}
+
+/** 单端品牌配置区块：独立保存（只提交本端 keys 内的配置，不影响另一端未保存的修改） */
 function BrandSection({ title, desc, settings, onChange, keys, defaults = {}, onSaved }) {
   const t = useT();
   const [saving, setSaving] = useState(false);
@@ -97,8 +113,17 @@ function BrandSection({ title, desc, settings, onChange, keys, defaults = {}, on
     setError('');
     setNotice('');
     try {
+      // 所见即所得：文本类字段未设置时把页面展示的默认值一并入库；
+      // 图片/滑杆字段保持原样（null 入库由前端兜底，保留「清除/恢复默认」语义）
+      const imgKeys = [keys.logo, keys.loginBg, keys.defaultBg, keys.defaultBgOpacity];
       const subset = {};
-      Object.values(keys).forEach((k) => { subset[k] = settings[k] ?? null; });
+      Object.entries(keys).forEach(([short, k]) => {
+        if (!imgKeys.includes(k) && settings[k] == null && defaults[short]) {
+          subset[k] = defaults[short];
+        } else {
+          subset[k] = settings[k] ?? null;
+        }
+      });
       const r = await api.saveBrand(subset);
       setNotice(t('brand_saved'));
       if (onSaved) onSaved(r.settings || null);
@@ -135,10 +160,38 @@ function BrandSection({ title, desc, settings, onChange, keys, defaults = {}, on
           value={val(keys.slogan, defaults.slogan)}
           onChange={(e) => onChange({ ...settings, [keys.slogan]: e.target.value })} />
       )}
+      {keys.copyright && (
+        <TextField label={t('brand_f_copyright')} size="small" fullWidth sx={{ mb: 2 }}
+          value={val(keys.copyright, defaults.copyright)}
+          onChange={(e) => onChange({ ...settings, [keys.copyright]: e.target.value })} />
+      )}
+      {keys.icp && (
+        <TextField label={t('brand_f_icp')} size="small" fullWidth sx={{ mb: 2 }}
+          value={val(keys.icp, defaults.icp)}
+          onChange={(e) => onChange({ ...settings, [keys.icp]: e.target.value })} />
+      )}
       <ImageField label={t('brand_f_logo')} value={val(keys.logo, defaults.logo)} usingDefault={!settings[keys.logo]}
         onChange={(v) => onChange({ ...settings, [keys.logo]: v })} />
       <ImageField label={t('brand_f_login_bg')} value={val(keys.loginBg, defaults.loginBg)} usingDefault={!settings[keys.loginBg]}
         onChange={(v) => onChange({ ...settings, [keys.loginBg]: v })} />
+      {keys.defaultBg && (
+        <ImageField label={t('brand_f_default_bg')} value={settings[keys.defaultBg] || ''}
+          onChange={(v) => onChange({ ...settings, [keys.defaultBg]: v })} />
+      )}
+      {keys.defaultBgOpacity && (
+        <Box sx={{ mt: 0.5, pr: 1 }}>
+          <Stack direction="row" alignItems="center" spacing={2}>
+            <Typography variant="body2" sx={{ fontWeight: 600, flexShrink: 0 }}>{t('brand_f_bg_opacity')}</Typography>
+            <Slider size="small" min={0} max={100} step={5} sx={{ mx: 1 }}
+              value={bgOpacity(settings, keys.defaultBgOpacity)}
+              onChange={(e, v) => onChange({ ...settings, [keys.defaultBgOpacity]: String(v) })} />
+            <Typography variant="body2" color="text.secondary" sx={{ width: 44, textAlign: 'right', flexShrink: 0 }}>
+              {bgOpacity(settings, keys.defaultBgOpacity)}%
+            </Typography>
+          </Stack>
+          <Typography variant="caption" color="text.secondary">{t('brand_f_bg_opacity_hint')}</Typography>
+        </Box>
+      )}
     </Paper>
   );
 }
@@ -227,15 +280,15 @@ export default function BrandPage({ onSaved }) {
         title={t('brand_console_title')}
         desc={t('brand_console_desc')}
         settings={settings} onChange={setSettings}
-        keys={{ title: 'console_page_title', browserTitle: 'console_browser_title', slogan: 'console_slogan', logo: 'console_logo', loginBg: 'console_login_bg' }}
-        defaults={{ title: 'JAI·work 业务中台', browserTitle: 'JAI·work 业务中台', slogan: t('brand_def_slogan_console'), logo: '/api/uploads/logo.png', loginBg: '/api/uploads/wallpaper-01-tile.jpg' }}
+        keys={{ title: 'console_page_title', browserTitle: 'console_browser_title', slogan: 'console_slogan', copyright: 'footer_copyright', icp: 'footer_icp', logo: 'console_logo', loginBg: 'console_login_bg' }}
+        defaults={{ title: 'JAI·work 业务中台', browserTitle: 'JAI·work 业务中台', slogan: t('brand_def_slogan_console'), copyright: DEF_COPYRIGHT, icp: DEF_ICP, logo: '/api/uploads/logo.png', loginBg: '/api/uploads/wallpaper-01-tile.jpg' }}
         onSaved={onSaved}
       />
       <BrandSection
         title={t('brand_app_title')}
         desc={t('brand_app_desc')}
         settings={settings} onChange={setSettings}
-        keys={{ title: 'app_page_title', browserTitle: 'app_browser_title', slogan: 'app_slogan', logo: 'app_logo', loginBg: 'app_login_bg' }}
+        keys={{ title: 'app_page_title', browserTitle: 'app_browser_title', slogan: 'app_slogan', logo: 'app_logo', loginBg: 'app_login_bg', defaultBg: 'app_default_bg', defaultBgOpacity: 'app_default_bg_opacity' }}
         defaults={{ title: 'JAI · work', browserTitle: 'JAI · work', slogan: t('brand_def_slogan_app'), logo: '/api/uploads/logo.png', loginBg: '/api/uploads/wallpaper-02-orange.jpg' }}
         onSaved={onSaved}
       />

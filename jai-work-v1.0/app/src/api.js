@@ -86,6 +86,27 @@ export const api = {
     localStorage.setItem(USER_KEY, JSON.stringify(data.user));
     return data;
   },
+  // 自定义界面背景：POST /api/me/background（dataUrl 为空 = 清除恢复默认）→ 成功后同步本地缓存 user
+  // 背景：dataUrl 传 '' 清除；opacity 传 0-100 数字（null=清除个人透明度）；不传 opacity 则不动
+  async updateBackground(dataUrl, opacity) {
+    const body = { dataUrl };
+    if (opacity !== undefined) body.opacity = opacity;
+    const data = await post('/me/background', body);
+    localStorage.setItem(USER_KEY, JSON.stringify(data.user));
+    return data;
+  },
+  // 仅调背景透明度（不动背景图）
+  async updateBgOpacity(opacity) {
+    const data = await post('/me/background', { opacity });
+    localStorage.setItem(USER_KEY, JSON.stringify(data.user));
+    return data;
+  },
+  // 明确不使用背景图（存哨兵 'none'，优先级高于平台默认）
+  async setBackgroundNone() {
+    const data = await post('/me/background', { none: true });
+    localStorage.setItem(USER_KEY, JSON.stringify(data.user));
+    return data;
+  },
   // 我的历史任务：GET /api/my/tasks
   myTasks() { return get('/my/tasks'); },
   // GET /api/meta：应用类型 + 行业模板
