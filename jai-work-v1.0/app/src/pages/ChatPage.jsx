@@ -23,6 +23,7 @@ export default function ChatPage({ wizard, brand, user, onDone, onBack }) {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState({ total: 0, done: 0, section: 'func' });
   const [error, setError] = useState(null);
+  const listRef = useRef(null);   // 消息区容器（监听高度变化自动贴底）
   const bottomRef = useRef(null);
 
   // 初始化：创建会话 → 第一题
@@ -53,10 +54,16 @@ export default function ChatPage({ wizard, brand, user, onDone, onBack }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 自动滚底
+  // 自动滚底：监听消息区高度变化（新消息/选项渲染/打字机撑高都会触发）
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [messages, pending]);
+    const el = listRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'auto' });
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   // 把服务端结果渲染进消息流
   const applyResult = (res) => {
@@ -176,14 +183,13 @@ export default function ChatPage({ wizard, brand, user, onDone, onBack }) {
       <ErrorAlert error={error} onClose={() => setError(null)} />
 
       {/* 消息流 */}
-      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, flex: 1 }}>
+      <Box ref={listRef} sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, flex: 1 }}>
         {messages.map((m, i) => (
           <MessageBubble key={i} msg={m} brand={brand} user={user} onAnswer={answer} busy={busy} />
         ))}
         {pending && (
           <QuestionBox question={pending} brand={brand} onAnswer={answer} busy={busy} />
         )}
-        <div ref={bottomRef} />
       </Box>
     </Paper>
   );
@@ -231,7 +237,7 @@ function MessageBubble({ msg, brand, user, onAnswer, busy }) {
   if (msg.kind === 'user') {
     return (
       <Box sx={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'flex-end', gap: 1 }}>
-        <Paper sx={{ maxWidth: '78%', px: 2, py: 1.2, bgcolor: 'primary.main', color: '#fff', borderRadius: '14px 14px 4px 14px' }}>
+        <Paper elevation={0} sx={{ maxWidth: '78%', px: 2, py: 1.2, bgcolor: 'primary.main', color: '#fff', borderRadius: '14px 14px 4px 14px' }}>
           <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap' }}>{msg.text}</Typography>
         </Paper>
         <ChatAvatar side="user" user={user} />
@@ -250,7 +256,7 @@ function MessageBubble({ msg, brand, user, onAnswer, busy }) {
     return (
       <Box sx={{ display: 'flex', justifyContent: 'flex-start', alignItems: 'flex-start', gap: 1 }}>
         <ChatAvatar side="ai" brand={brand} />
-        <Paper sx={(t) => ({
+        <Paper elevation={0} sx={(t) => ({
           maxWidth: '85%', px: 2, py: 1.5,
           ...(t.palette.mode === 'dark'
             ? { bgcolor: 'rgba(74,222,128,0.12)', color: '#86EFAC' }
@@ -266,7 +272,7 @@ function MessageBubble({ msg, brand, user, onAnswer, busy }) {
   return (
     <Box sx={{ display: 'flex', justifyContent: 'flex-start', alignItems: 'flex-start', gap: 1 }}>
       <ChatAvatar side="ai" brand={brand} />
-      <Paper sx={{ maxWidth: '85%', px: 2, py: 1.2, bgcolor: 'background.paper', borderRadius: '14px 14px 14px 4px', border: '1px solid', borderColor: 'divider' }}>
+      <Paper elevation={0} sx={{ maxWidth: '85%', px: 2, py: 1.2, bgcolor: 'background.paper', borderRadius: '14px 14px 14px 4px', border: '1px solid', borderColor: 'divider' }}>
         <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap' }}>{msg.text}</Typography>
       </Paper>
     </Box>
@@ -300,7 +306,7 @@ function QuestionBox({ question, brand, onAnswer, busy }) {
   return (
     <Box sx={{ display: 'flex', justifyContent: 'flex-start', alignItems: 'flex-start', gap: 1 }}>
       <ChatAvatar side="ai" brand={brand} />
-      <Paper sx={{ maxWidth: '88%', p: 2, bgcolor: 'background.paper', borderRadius: '14px 14px 14px 4px', border: '1.5px solid', borderColor: 'primary.main' }}>
+      <Paper elevation={0} sx={{ maxWidth: '88%', p: 2, bgcolor: 'background.paper', borderRadius: '14px 14px 14px 4px', border: '1.5px solid', borderColor: 'primary.main' }}>
         <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap', mb: 1.5, fontWeight: 500 }}>
           <Typewriter text={question.text} onDone={() => setTyped(true)} />
         </Typography>
