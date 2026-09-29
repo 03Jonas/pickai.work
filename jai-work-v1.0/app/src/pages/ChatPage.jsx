@@ -403,7 +403,12 @@ function QuestionBox({ question, brand, onAnswer, busy }) {
               {t('chat_send')}
             </Button>
             {question.optional && (
-              <Button variant="text" disabled={busy} onClick={() => onAnswer(undefined, '')}>
+              <Button
+                variant="text"
+                disabled={busy}
+                onClick={() => onAnswer(undefined, '')}
+                sx={{ flexShrink: 0, whiteSpace: 'nowrap', alignSelf: 'stretch' }}
+              >
                 {t('chat_skip')}
               </Button>
             )}
