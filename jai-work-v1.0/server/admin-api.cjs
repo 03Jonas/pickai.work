@@ -20,7 +20,7 @@ const SCAFFOLDS_ROOT = path.join(__dirname, '../scaffolds');
 const UPLOADS_DIR = path.join(__dirname, 'data/uploads');
 
 /** 中台菜单白名单（与 console 前端 menus.js 对齐） */
-const CONSOLE_MENUS = ['stats', 'tasks', 'users', 'invites', 'accounts', 'models', 'words', 'templates', 'brand'];
+const CONSOLE_MENUS = ['stats', 'tasks', 'users', 'invites', 'accounts', 'models', 'words', 'templates', 'workflows', 'brand'];
 
 /** 品牌配置 key 白名单 */
 const BRAND_KEYS = [
@@ -261,10 +261,35 @@ function saveMenuConfig(body) {
   return { ok: true, settings: db.loadMenuSettings() };
 }
 
+// ---- 工作流（固定管线 × 类型级参数配置，保存即生效）----
+
+/** 工作流列表：5 类型全量返回（无存档的给内置默认）+ 上次更新时间 */
+function listWorkflows() {
+  const saved = new Map(db.listWorkflows().map((w) => [w.type, w]));
+  return {
+    ok: true,
+    workflows: build.WORKFLOW_TYPES.map((type) => {
+      const s = saved.get(type);
+      return { type, config: build.getWorkflowConfig(type), updatedAt: s?.updatedAt || null };
+    }),
+  };
+}
+
+/** 保存某类型工作流配置 {config}：规范化后落库，返回合并默认后的生效配置 */
+function saveWorkflow(type, body) {
+  const t = String(type || '');
+  if (!build.WORKFLOW_TYPES.includes(t)) return { ok: false, status: 400, error: `未知工作流类型: ${t}` };
+  const cfg = build.normalizeWorkflowConfig(t, body && body.config);
+  db.saveWorkflow(t, cfg);
+  const s = db.listWorkflows().find((w) => w.type === t);
+  return { ok: true, type: t, config: build.getWorkflowConfig(t), updatedAt: s?.updatedAt || null };
+}
+
 module.exports = {
   requireAdmin, requireMenu, CONSOLE_MENUS, BRAND_KEYS,
   listTasks, taskDetail, retryTask, listTemplates,
   listConsoleAccounts, createConsoleAccount, updateConsoleAccount,
   getBrand, saveBrand, uploadBrandImage, readUpload,
   getMenuConfig, saveMenuConfig,
+  listWorkflows, saveWorkflow,
 };

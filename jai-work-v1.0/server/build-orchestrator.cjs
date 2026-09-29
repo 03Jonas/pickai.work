@@ -21,8 +21,45 @@ const c4docker = require('../engines/c4-docker/src/index');
 const llm = require('./llm.cjs');
 const db = require('./db.cjs');
 
-// 修复循环上限（质量+成本双兜底，已定盘）
-const MAX_ATTEMPTS = 3;
+// 修复循环默认上限（质量+成本双兜底，已定盘；可被工作流配置按类型覆盖，1-5）
+const DEFAULT_MAX_ATTEMPTS = 3;
+
+// ---- 工作流配置（中台「工作流」模块）----
+// 固定管线不可编排，配置只调参数；非法值一律回退内置默认（配置坏了不会挂站）。
+// generator: 'auto' = 有可用 LLM Key 走生成（失败按 fallback 策略处理）| 'template' = 强制模板路径
+const WORKFLOW_TYPES = ['site', 'content', 'form', 'booking', 'tool'];
+const DEFAULT_CHECKS = { content: true, placeholder: true, assets: true, siteName: true };
+const defCfg = (generator) => ({ generator, maxFixAttempts: DEFAULT_MAX_ATTEMPTS, fallback: true, checks: { ...DEFAULT_CHECKS } });
+const WORKFLOW_DEFAULTS = {
+  site: defCfg('auto'),        // 官网：c5 LLM 生成已验证，默认智能生成
+  content: defCfg('template'), // 信息站/表单站/预约站/工具站：c3 模板（c5 暂只支持 site）
+  form: defCfg('template'),
+  booking: defCfg('template'),
+  tool: defCfg('template'),
+};
+
+/** 规范化工作流配置：未知 key 忽略，非法值回退该类型内置默认 */
+function normalizeWorkflowConfig(type, input) {
+  const def = WORKFLOW_DEFAULTS[type] || WORKFLOW_DEFAULTS.site;
+  const cfg = { generator: def.generator, maxFixAttempts: def.maxFixAttempts, fallback: def.fallback, checks: { ...def.checks } };
+  if (!input || typeof input !== 'object') return cfg;
+  if (['auto', 'template'].includes(input.generator)) cfg.generator = input.generator;
+  const n = parseInt(input.maxFixAttempts, 10);
+  if (Number.isFinite(n) && n >= 1 && n <= 5) cfg.maxFixAttempts = n;
+  if (typeof input.fallback === 'boolean') cfg.fallback = input.fallback;
+  if (input.checks && typeof input.checks === 'object') {
+    for (const k of Object.keys(cfg.checks)) {
+      if (typeof input.checks[k] === 'boolean') cfg.checks[k] = input.checks[k];
+    }
+  }
+  return cfg;
+}
+
+/** 读取某类型生效配置：库里有存档用存档（规范化合并），否则内置默认 */
+function getWorkflowConfig(type) {
+  const key = WORKFLOW_TYPES.includes(type) ? type : 'site';
+  return normalizeWorkflowConfig(key, db.loadWorkflow(key));
+}
 
 // 状态常量
 const STATUS = {
@@ -118,6 +155,8 @@ async function startBuild({ sessionId, prd, answerJson, getSession }) {
     buildSource: null,
     prevFiles: null,
     lastErrors: null,
+    // 工作流快照：构建开始时定格，中途改配置不影响进行中的任务
+    workflow: getWorkflowConfig(prd.project?.type || 'site'),
     c3Result: null,
     previewUrl: null,
     testReport: null,
@@ -129,6 +168,8 @@ async function startBuild({ sessionId, prd, answerJson, getSession }) {
   };
   tasks.set(taskId, task);
   log(task, `任务创建: ${task.projectName} (${task.projectId})`);
+  const wf = task.workflow;
+  log(task, `工作流: 生成方式 ${wf.generator === 'auto' ? 'LLM 生成(失败可兜底)' : '仅模板'}，修复上限 ${wf.maxFixAttempts} 轮，模板兜底 ${wf.fallback ? '开' : '关'}`);
   db.saveTask(task); // 创建即落库
 
   // 异步推进（不 await）
@@ -179,12 +220,13 @@ async function runPipeline(task) {
 
         if (passed < tests.length) {
           const fails = tests.filter((t) => !t.ok);
+          const max = task.workflow?.maxFixAttempts || DEFAULT_MAX_ATTEMPTS;
 
-          if (task.buildSource === 'llm' && task.attempt < MAX_ATTEMPTS) {
+          if (task.buildSource === 'llm' && task.attempt < max) {
             // 修复循环：带错误上下文回 BUILDING 重新生成
             task.attempt += 1;
             task.lastErrors = collectErrors(tests);
-            log(task, `   测试未全过 → 修复循环（第 ${task.attempt}/${MAX_ATTEMPTS} 轮生成）：${fails.map((f) => f.name).join('、')}`);
+            log(task, `   测试未全过 → 修复循环（第 ${task.attempt}/${max} 轮生成）：${fails.map((f) => f.name).join('、')}`);
             db.saveTask(task);
             safeStopSandbox(task); // 停旧沙箱，BUILDING 会起新的
             task.previewUrl = null;
@@ -192,9 +234,9 @@ async function runPipeline(task) {
             continue;
           }
 
-          if (task.buildSource === 'llm' && task.attempt >= MAX_ATTEMPTS) {
+          if (task.buildSource === 'llm' && task.attempt >= max && task.workflow?.fallback !== false) {
             // 修复超限 → 静默回退模板兜底（D3：前端提示「已用成熟模板完成」）
-            log(task, `   修复 ${MAX_ATTEMPTS} 轮仍未全过 → 回退成熟模板兜底交付`);
+            log(task, `   修复 ${max} 轮仍未全过 → 回退成熟模板兜底交付`);
             safeStopSandbox(task);
             const tpl = await c3.build({ prd: task.prd, answerJson: task.answerJson });
             if (!tpl.ok) throw new Error(tpl.error || '模板兜底 build 失败');
@@ -213,7 +255,7 @@ async function runPipeline(task) {
               throw new Error(`模板兜底交付测试失败: ${tests2.filter((t) => !t.ok).map((t) => t.name).join('、')}`);
             }
           } else {
-            // 模板路径测试失败 → 直接 FAILED（成熟产物不该失败）
+            // 模板路径测试失败 / LLM 超限且兜底已关 → 直接 FAILED
             throw new Error(`测试失败: ${fails.map((f) => f.name).join('、')}`);
           }
         }
@@ -260,10 +302,12 @@ async function runPipeline(task) {
  */
 async function buildStage(task) {
   const type = task.prd?.project?.type || 'site';
-  const caller = resolveLlmCaller(task);
+  const wf = task.workflow || getWorkflowConfig(type);
+  const max = wf.maxFixAttempts || DEFAULT_MAX_ATTEMPTS;
+  const caller = wf.generator === 'template' ? null : resolveLlmCaller(task);
 
   if (caller && type === 'site') {
-    log(task, `尝试 LLM 生成（第 ${task.attempt}/${MAX_ATTEMPTS} 轮，Key 来源 ${caller.config?.source || '?'}）`);
+    log(task, `尝试 LLM 生成（第 ${task.attempt}/${max} 轮，Key 来源 ${caller.config?.source || '?'}）`);
     const gen = await c5.generate({
       prd: task.prd,
       answerJson: task.answerJson,
@@ -281,15 +325,19 @@ async function buildStage(task) {
     }
     task.lastErrors = gen.errors || null;
     log(task, `   LLM 生成未通过（${gen.stage}）：${gen.error}`);
-    if (gen.stage === 'validate' && task.attempt < MAX_ATTEMPTS) {
+    if (gen.stage === 'validate' && task.attempt < max) {
       // 生成期校验失败 → 立即修复重试（不用等试跑）
       task.attempt += 1;
       return buildStage(task);
     }
+    if (wf.fallback === false) {
+      // 兜底已关 → 生成失败直接抛（任务 FAILED）
+      throw new Error(`LLM 生成未通过（${gen.stage}）：${gen.error}`);
+    }
     log(task, '   回退成熟模板路径');
     task.attemptNote = 'template_fallback'; // D3：静默兜底标记（前端 i18n 映射提示）；BUILDING 生成期超限
   } else if (type === 'site') {
-    log(task, '无可用 LLM Key → 直接走成熟模板路径');
+    log(task, wf.generator === 'template' ? '工作流配置为仅模板 → 直接走成熟模板路径' : '无可用 LLM Key → 直接走成熟模板路径');
   }
 
   // 模板路径（c3.build，S1.2 起的原路径）
@@ -396,11 +444,12 @@ function collectErrors(tests) {
   });
 }
 
-/** 测试：HTTP 200 + 占位符残留 + 关键内容（T7：泛化验收） */
+/** 测试：HTTP 200 + 占位符残留 + 关键内容（T7：泛化验收；检查项可按工作流配置开关） */
 async function runTests(task) {
   const tests = [];
   const previewUrl = task.previewUrl;
   const isTemplate = task.buildSource !== 'llm';
+  const checks = task.workflow?.checks || {};
   // 期望页面从 C3/C5 实际生成结果动态取（B-108）
   let expectedPages = (task.c3Result?.pages || []).map((p) => path.basename(p));
   if (!expectedPages.length) expectedPages = ['home.html'];
@@ -409,29 +458,35 @@ async function runTests(task) {
     const r = await fetchUrl(previewUrl + '/' + p);
     tests.push({ name: `${p} HTTP 200`, ok: r.status === 200, detail: r.status ? `status ${r.status}` : r.error });
     if (r.body) {
-      // 非空（T7 新增：LLM 产物白屏探测）
-      const bytes = Buffer.byteLength(r.body, 'utf8');
-      tests.push({
-        name: `${p} 内容非空`,
-        ok: bytes > 100,
-        detail: bytes > 100 ? `${bytes} 字节` : `仅 ${bytes} 字节（疑似白屏）`,
-      });
-      // 占位符残留（对齐 QA 的「无 {{xxx}} 残留」断言，注入遗漏在线上任务也能被发现）
-      const leftover = r.body.match(/\{\{[a-zA-Z0-9_]+\}\}/);
-      tests.push({
-        name: `${p} 无占位符残留`,
-        ok: !leftover,
-        detail: leftover ? `残留 ${leftover[0]}` : '已全量注入',
-      });
+      // 非空（LLM 产物白屏探测；可按工作流配置关）
+      if (checks.content !== false) {
+        const bytes = Buffer.byteLength(r.body, 'utf8');
+        tests.push({
+          name: `${p} 内容非空`,
+          ok: bytes > 100,
+          detail: bytes > 100 ? `${bytes} 字节` : `仅 ${bytes} 字节（疑似白屏）`,
+        });
+      }
+      // 占位符残留（对齐 QA 的「无 {{xxx}} 残留」断言；可按工作流配置关）
+      if (checks.placeholder !== false) {
+        const leftover = r.body.match(/\{\{[a-zA-Z0-9_]+\}\}/);
+        tests.push({
+          name: `${p} 无占位符残留`,
+          ok: !leftover,
+          detail: leftover ? `残留 ${leftover[0]}` : '已全量注入',
+        });
+      }
     }
   }
-  // 资源可达
-  const cssR = await fetchUrl(previewUrl + '/assets/styles.css');
-  tests.push({ name: 'styles.css HTTP 200', ok: cssR.status === 200, detail: cssR.status ? `status ${cssR.status}` : cssR.error });
-  const jsR = await fetchUrl(previewUrl + '/assets/main.js');
-  tests.push({ name: 'main.js HTTP 200', ok: jsR.status === 200, detail: jsR.status ? `status ${jsR.status}` : jsR.error });
-  // 站名注入（T7：仅模板路径——模板结构固定可保证；LLM 产物不做结构假设）
-  if (isTemplate) {
+  // 资源可达（可按工作流配置关）
+  if (checks.assets !== false) {
+    const cssR = await fetchUrl(previewUrl + '/assets/styles.css');
+    tests.push({ name: 'styles.css HTTP 200', ok: cssR.status === 200, detail: cssR.status ? `status ${cssR.status}` : cssR.error });
+    const jsR = await fetchUrl(previewUrl + '/assets/main.js');
+    tests.push({ name: 'main.js HTTP 200', ok: jsR.status === 200, detail: jsR.status ? `status ${jsR.status}` : jsR.error });
+  }
+  // 站名注入（仅模板路径——模板结构固定可保证；LLM 产物不做结构假设；可按工作流配置关）
+  if (isTemplate && checks.siteName !== false) {
     const homeR = await fetchUrl(previewUrl + '/home.html');
     tests.push({
       name: 'home 含站名',
@@ -702,4 +757,4 @@ for (const t of db.loadTasks()) {
   tasks.set(t.taskId, t);
 }
 
-module.exports = { STATUS, STAGES, startBuild, stopBuild, acceptBuild, getTask, getTaskBySession, runPackage, tasks, __setLlmCallerResolver: (fn) => { llmCallerResolver = fn; } };
+module.exports = { STATUS, STAGES, startBuild, stopBuild, acceptBuild, getTask, getTaskBySession, runPackage, tasks, WORKFLOW_TYPES, WORKFLOW_DEFAULTS, normalizeWorkflowConfig, getWorkflowConfig, __setLlmCallerResolver: (fn) => { llmCallerResolver = fn; } };

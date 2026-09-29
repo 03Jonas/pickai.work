@@ -15,6 +15,7 @@ import RocketLaunchOutlinedIcon from '@mui/icons-material/RocketLaunchOutlined';
 import ManageAccountsOutlinedIcon from '@mui/icons-material/ManageAccountsOutlined';
 import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined';
 import ConfirmationNumberOutlinedIcon from '@mui/icons-material/ConfirmationNumberOutlined';
+import AccountTreeOutlinedIcon from '@mui/icons-material/AccountTreeOutlined';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import LanguageOutlinedIcon from '@mui/icons-material/LanguageOutlined';
@@ -31,6 +32,7 @@ import StatsPage from './pages/StatsPage';
 import ModelsPage from './pages/ModelsPage';
 import WordsPage from './pages/WordsPage';
 import TemplatesPage from './pages/TemplatesPage';
+import WorkflowsPage from './pages/WorkflowsPage';
 import AccountsPage from './pages/AccountsPage';
 import BrandPage from './pages/BrandPage';
 import InvitesPage from './pages/InvitesPage';
@@ -43,6 +45,7 @@ const PAGE_SUBTITLES = {
   models: 'sub_models',
   words: 'sub_words',
   templates: 'sub_templates',
+  workflows: 'sub_workflows',
 };
 
 // 菜单图标映射（定义与分组见 menus.js，与 server CONSOLE_MENUS 白名单对齐）
@@ -54,6 +57,7 @@ const MENU_ICONS = {
   models: <SmartToyOutlinedIcon />,
   words: <GppGoodOutlinedIcon />,
   templates: <FolderOpenOutlinedIcon />,
+  workflows: <AccountTreeOutlinedIcon />,
   accounts: <ManageAccountsOutlinedIcon />,
   brand: <PaletteOutlinedIcon />,
 };
@@ -279,6 +283,7 @@ export default function App({ mode = 'light', onToggleMode }) {
           {page === 'models' && <ModelsPage />}
           {page === 'words' && <WordsPage />}
           {page === 'templates' && <TemplatesPage menuSettings={menuSettings} onMenuSaved={(s) => setMenuSettings(s || {})} />}
+          {page === 'workflows' && <WorkflowsPage />}
           {page === 'accounts' && <AccountsPage user={user} menus={allMenus} />}
           {page === 'brand' && <BrandPage onSaved={(s) => setBrand(s)} />}
         </Box>

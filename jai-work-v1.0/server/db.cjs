@@ -92,6 +92,11 @@ db.exec(`
     sort       INTEGER,
     updated_at TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS workflows (
+    type       TEXT PRIMARY KEY,          -- site / content / form / booking / tool
+    data       TEXT NOT NULL,             -- 工作流配置 JSON（生成器/修复次数/探测检查项/兜底开关）
+    updated_at TEXT NOT NULL
+  );
 `);
 
 // 存量库增量迁移：users 表补 BYOK 三列（幂等；ALTER 对已有行按 DEFAULT 0 填充
@@ -301,6 +306,36 @@ function loadMenuSettings() {
   return out;
 }
 
+// ---- 工作流配置（workflows：按产品类型存一份配置 JSON；无存档的类型由编排层用内置默认兜底）----
+const upsertWorkflow = db.prepare(`
+  INSERT INTO workflows (type, data, updated_at) VALUES (?, ?, ?)
+  ON CONFLICT(type) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at
+`);
+const getWorkflowStmt = db.prepare('SELECT type, data, updated_at FROM workflows WHERE type = ?');
+const allWorkflowsStmt = db.prepare('SELECT type, data, updated_at FROM workflows');
+
+/** 保存某类型工作流配置 {generator, maxFixAttempts, fallback, checks} */
+function saveWorkflow(type, config) {
+  if (!type) return;
+  upsertWorkflow.run(String(type), JSON.stringify(config || {}), now());
+}
+
+/** 读取某类型工作流配置（无存档/损坏 → null，由编排层回退内置默认） */
+function loadWorkflow(type) {
+  const row = getWorkflowStmt.get(String(type));
+  if (!row) return null;
+  try { return JSON.parse(row.data); } catch { return null; }
+}
+
+/** 全部工作流存档 → [{type, config, updatedAt}] */
+function listWorkflows() {
+  return allWorkflowsStmt.all().map((row) => {
+    let config = null;
+    try { config = JSON.parse(row.data); } catch { /* 损坏按默认兜底 */ }
+    return { type: row.type, config, updatedAt: row.updated_at };
+  });
+}
+
 // ---- 邀请码（invite_codes）----
 const insInvite = db.prepare('INSERT OR REPLACE INTO invite_codes (code, note, created_at) VALUES (?, ?, ?)');
 const getInvite = db.prepare('SELECT * FROM invite_codes WHERE code = ?');
@@ -405,5 +440,6 @@ module.exports = {
   saveModel, findModel, listModels, setDefaultModel, deleteModel, defaultModel, publicModel,
   saveWord, findWordById, findWordByText, listWords, updateWord, deleteWord, wordsByLevel,
   saveBrandSettings, getBrandSettings, saveMenuSettings, loadMenuSettings,
+  saveWorkflow, loadWorkflow, listWorkflows,
   db,
 };

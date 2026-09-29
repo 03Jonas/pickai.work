@@ -82,6 +82,9 @@ export const api = {
   importWords(rows, mode) { return req('POST', '/admin/words/import', { rows, mode }); },
   // ---- 模板库 ----
   listTemplates() { return req('GET', '/admin/templates'); },
+  // ---- 工作流（类型级生成/探测/修复参数，保存即生效）----
+  listWorkflows() { return req('GET', '/admin/workflows'); },
+  saveWorkflow(type, config) { return req('POST', '/admin/workflows', { type, config }); },
   // ---- 账号管理（中台登录账号）----
   listAccounts() { return req('GET', '/admin/console-accounts'); },
   createAccount(payload) { return req('POST', '/admin/console-accounts', payload); },

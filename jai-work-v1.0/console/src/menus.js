@@ -11,6 +11,7 @@ export const MENUS = [
   { key: 'models', label: '模型管理', group: '运营管理' },
   { key: 'words', label: '敏感词库', group: '运营管理' },
   { key: 'templates', label: '模板库', group: '运营管理' },
+  { key: 'workflows', label: '工作流', group: '运营管理' },
   { key: 'accounts', label: '账号管理', group: '系统管理' },
   { key: 'brand', label: '品牌管理', group: '系统管理' },
 ];

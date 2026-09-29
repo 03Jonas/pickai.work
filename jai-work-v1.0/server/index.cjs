@@ -377,6 +377,21 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
 
+    // ---- 工作流（menu=workflows）：固定管线 × 类型级参数，保存即对下一次构建生效 ----
+    // GET /api/admin/workflows 5 类型全量（含生效配置 + 上次更新时间）
+    if (p === '/admin/workflows' && req.method === 'GET') {
+      const a = admin.requireMenu(req, 'workflows');
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      return sendJson(res, admin.listWorkflows());
+    }
+    // POST /api/admin/workflows 保存 {type, config}
+    if (p === '/admin/workflows' && req.method === 'POST') {
+      const a = admin.requireMenu(req, 'workflows');
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const r = admin.saveWorkflow(body.type, body);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+
     // POST /api/console/change-password（登录账号自助修改密码：校验原密码 + 强度）
     if (p === '/console/change-password') {
       const a = auth.requireAuth(req);
