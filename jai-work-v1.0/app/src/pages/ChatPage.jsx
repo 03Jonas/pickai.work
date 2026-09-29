@@ -357,7 +357,12 @@ function QuestionBox({ question, brand, onAnswer, busy }) {
                 onChange={(e) => setExtra(e.target.value)}
                 fullWidth
               />
-              <Button variant="contained" disabled={selected.length === 0 || busy} onClick={() => onAnswer(selected, extra)}>
+              <Button
+                variant="contained"
+                disabled={selected.length === 0 || busy}
+                onClick={() => onAnswer(selected, extra)}
+                sx={{ flexShrink: 0, whiteSpace: 'nowrap', alignSelf: 'stretch' }}
+              >
                 {t('chat_ok')}
               </Button>
             </Stack>
@@ -374,7 +379,12 @@ function QuestionBox({ question, brand, onAnswer, busy }) {
               onChange={(e) => setFreeText(e.target.value)}
               fullWidth
             />
-            <Button variant="contained" disabled={busy || !freeText.trim()} onClick={() => onAnswer(undefined, freeText)}>
+            <Button
+              variant="contained"
+              disabled={busy || !freeText.trim()}
+              onClick={() => onAnswer(undefined, freeText)}
+              sx={{ flexShrink: 0, whiteSpace: 'nowrap', alignSelf: 'stretch' }}
+            >
               {t('chat_send')}
             </Button>
             {question.optional && (
