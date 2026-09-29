@@ -34,62 +34,79 @@ export default function SummaryPage({ wizard, answerJson, onBack, onNext }) {
     <Box sx={{ maxWidth: 860, mx: 'auto' }}>
       <ErrorAlert error={error} />
 
-      {/* 应用名称（可编辑） */}
-      <Paper sx={{ p: 3, mb: 2 }}>
-        <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
-          <EditNoteRounded color="primary" />
-          <Typography variant="h6">{t('sum_name_t')}</Typography>
-        </Stack>
-        <TextField
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          fullWidth
-          size="small"
-          placeholder={t('sum_name_ph')}
-          sx={{ maxWidth: 420 }}
-        />
-        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
-          {t('sum_name_hint')}
-        </Typography>
-      </Paper>
+      {/* 一整块大白卡（与对话页/向导页 StepCard 同风格），内部三节用分隔线 */}
+      <Paper
+        elevation={0}
+        sx={(t) => ({
+          p: { xs: 2.5, md: 3.5 },
+          mb: 2,
+          bgcolor: 'background.paper',
+          border: '1px solid',
+          borderColor: t.palette.mode === 'dark' ? '#343A45' : '#EDF0F5',
+          borderRadius: '16px',
+        })}
+      >
+        {/* 应用名称（可编辑） */}
+        <Box sx={{ mb: 3 }}>
+          <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
+            <EditNoteRounded color="primary" />
+            <Typography variant="h6">{t('sum_name_t')}</Typography>
+          </Stack>
+          <TextField
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            fullWidth
+            size="small"
+            placeholder={t('sum_name_ph')}
+            sx={{ maxWidth: 420 }}
+          />
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
+            {t('sum_name_hint')}
+          </Typography>
+        </Box>
 
-      {/* 摘要分节 */}
-      <Paper sx={{ p: 3, mb: 2 }}>
-        <Typography variant="h6" sx={{ mb: 2 }}>{t('sum_t')}</Typography>
-        {items.map((sec, i) => (
-          <Box key={sec.title} sx={{ mb: i === items.length - 1 ? 0 : 2 }}>
-            <Typography variant="subtitle2" color="primary" sx={{ mb: 1, mt: i === 0 ? 0 : 1 }}>
-              {sec.title}
-            </Typography>
-            <Stack spacing={1}>
-              {sec.rows.map((r) => (
-                <Box key={r.label} sx={{ display: 'flex', gap: 1.5, alignItems: 'flex-start' }}>
-                  <Typography variant="body2" color="text.secondary" sx={{ width: 96, flexShrink: 0, pt: 0.2 }}>
-                    {r.label}
-                  </Typography>
-                  <Typography variant="body1" sx={{ flex: 1 }}>{r.value || '—'}</Typography>
-                </Box>
-              ))}
-            </Stack>
-            {i < items.length - 1 && <Divider sx={{ my: 1.5 }} />}
-          </Box>
-        ))}
-      </Paper>
+        <Divider sx={{ mb: 3 }} />
 
-      {/* 补充说明 */}
-      <Paper sx={{ p: 3, mb: 2 }}>
-        <Typography variant="h6" sx={{ mb: 1 }}>{t('sum_note_t')}</Typography>
-        <TextField
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-          fullWidth
-          multiline
-          minRows={3}
-          placeholder={t('sum_note_ph')}
-        />
-        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
-          {t('sum_note_hint')}
-        </Typography>
+        {/* 摘要分节 */}
+        <Box sx={{ mb: 3 }}>
+          <Typography variant="h6" sx={{ mb: 2 }}>{t('sum_t')}</Typography>
+          {items.map((sec, i) => (
+            <Box key={sec.title} sx={{ mb: i === items.length - 1 ? 0 : 2 }}>
+              <Typography variant="subtitle2" color="primary" sx={{ mb: 1, mt: i === 0 ? 0 : 1 }}>
+                {sec.title}
+              </Typography>
+              <Stack spacing={1}>
+                {sec.rows.map((r) => (
+                  <Box key={r.label} sx={{ display: 'flex', gap: 1.5, alignItems: 'flex-start' }}>
+                    <Typography variant="body2" color="text.secondary" sx={{ width: 96, flexShrink: 0, pt: 0.2 }}>
+                      {r.label}
+                    </Typography>
+                    <Typography variant="body1" sx={{ flex: 1 }}>{r.value || '—'}</Typography>
+                  </Box>
+                ))}
+              </Stack>
+              {i < items.length - 1 && <Divider sx={{ my: 1.5 }} />}
+            </Box>
+          ))}
+        </Box>
+
+        <Divider sx={{ mb: 3 }} />
+
+        {/* 补充说明 */}
+        <Box>
+          <Typography variant="h6" sx={{ mb: 1 }}>{t('sum_note_t')}</Typography>
+          <TextField
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            fullWidth
+            multiline
+            minRows={3}
+            placeholder={t('sum_note_ph')}
+          />
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
+            {t('sum_note_hint')}
+          </Typography>
+        </Box>
       </Paper>
 
       {/* 操作 */}
