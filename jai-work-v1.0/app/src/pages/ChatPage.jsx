@@ -12,7 +12,7 @@ import RefreshRounded from '@mui/icons-material/RefreshRounded';
 import { api, getStoredUser } from '../api';
 import { useT } from '../i18n';
 
-const SECTION_KEY = { func: 'chat_sec_func', user: 'chat_sec_user', tech: 'chat_sec_tech' };
+const SECTION_KEY = { func: 'chat_sec_func', user: 'chat_sec_user', tech: 'chat_sec_tech', brainstorm: 'chat_sec_brain' };
 
 export default function ChatPage({ wizard, onDone, onBack }) {
   const t = useT();
@@ -35,6 +35,9 @@ export default function ChatPage({ wizard, onDone, onBack }) {
           type: wizard.type,
           template_id: wizard.template_id,
           type_name: wizard.typeName,
+          // 上传文档入口：抽取文本随会话携带
+          doc_text: wizard.docText,
+          doc_name: wizard.docName,
           // 登录后任务归属账号（server 侧 /api/my/tasks 按此过滤）
           username: getStoredUser()?.username || undefined,
         });
@@ -298,9 +301,11 @@ function QuestionBox({ question, onAnswer, busy }) {
                   label={o.label}
                   clickable
                   color={selected.includes(o.key) ? 'primary' : 'default'}
-                  variant={selected.includes(o.key) ? 'filled' : 'outlined'}
+                  variant="outlined"
                   disabled={busy}
                   onClick={() => toggle(o.key)}
+                  sx={(t) => (selected.includes(o.key) && t.palette.mode === 'light'
+                    ? { bgcolor: '#FFF1EB', borderColor: '#FF6633', color: '#C2410C' } : {})}
                 />
               ))}
             </Box>

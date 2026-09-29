@@ -14,17 +14,18 @@ import LanguageOutlinedIcon from '@mui/icons-material/LanguageOutlined';
 import CheckIcon from '@mui/icons-material/Check';
 import { api } from '../api';
 import { LANGS, useT, getLang, setLang } from '../i18n';
+import FlagIcon from '../components/FlagIcon';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
-/** 语言切换按钮（右上角，主题切换旁） */
+/** 语言切换按钮（右上角，主题切换旁；登录背景图上图标用白色 + 投影保证可读） */
 function LangSwitch() {
   const t = useT();
   const [anchor, setAnchor] = useState(null);
   return (
     <>
       <Tooltip title={t('lang_title')}>
-        <IconButton onClick={(e) => setAnchor(e.currentTarget)} sx={{ position: 'absolute', top: 16, right: 56, zIndex: 2 }}>
+        <IconButton onClick={(e) => setAnchor(e.currentTarget)} sx={{ position: 'absolute', top: 16, right: 56, zIndex: 2, color: '#fff' }}>
           <LanguageOutlinedIcon />
         </IconButton>
       </Tooltip>
@@ -32,7 +33,10 @@ function LangSwitch() {
         {LANGS.map((l) => (
           <ListItemButton key={l.code} onClick={() => { setLang(l.code); setAnchor(null); }}>
             <ListItemIcon>{getLang() === l.code ? <CheckIcon fontSize="small" /> : <Box sx={{ width: 20 }} />}</ListItemIcon>
-            <ListItemText primary={l.label} />
+            <Stack direction="row" spacing={1} alignItems="center">
+              <FlagIcon code={l.code} />
+              <ListItemText primary={l.label} />
+            </Stack>
           </ListItemButton>
         ))}
       </Menu>
@@ -55,6 +59,13 @@ export default function LoginPage({ brand, onLogin, mode = 'light', onToggleMode
   const [loading, setLoading] = useState(false);
   const [captcha, setCaptcha] = useState(null);   // { id, svg }
   const [captchaInput, setCaptchaInput] = useState('');
+  const [devStamp, setDevStamp] = useState('');   // 开发标记：dev server 启动时刻（判断页面是否最新）
+  // 开发期取探针时间（仅 DEV；生产不请求）
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    fetch('/__stamp', { cache: 'no-store' })
+      .then((r) => r.json()).then((d) => setDevStamp(d.start)).catch(() => {});
+  }, []);
   const loginBg = brand?.app_login_bg || '/api/uploads/wallpaper-02-orange.jpg';
   const title = brand?.app_page_title || 'JAI · work';
 
@@ -118,11 +129,20 @@ export default function LoginPage({ brand, onLogin, mode = 'light', onToggleMode
     }}>
       {/* 主题/语言切换（登录页也可一键切换，选择全局持久化） */}
       <Tooltip title={mode === 'light' ? t('theme_to_dark') : t('theme_to_light')}>
-        <IconButton onClick={onToggleMode} sx={{ position: 'absolute', top: 16, right: 16, zIndex: 2 }}>
+        <IconButton onClick={onToggleMode} sx={{ position: 'absolute', top: 16, right: 16, zIndex: 2, color: '#fff' }}>
           {mode === 'light' ? <DarkModeOutlinedIcon /> : <LightModeOutlinedIcon />}
         </IconButton>
       </Tooltip>
       <LangSwitch />
+      {/* 开发标记：与服务重启时间对不上 = 浏览器拿的是旧代码（仅开发期显示） */}
+      {import.meta.env.DEV && (
+        <Typography sx={{
+          position: 'absolute', left: 14, bottom: 12, zIndex: 2,
+          fontSize: 11, color: 'rgba(255,255,255,0.7)', fontFamily: 'monospace',
+        }}>
+          dev server {devStamp || '…'}
+        </Typography>
+      )}
       {loginBg && <Box sx={{ position: 'absolute', inset: 0, bgcolor: 'rgba(15, 23, 42, 0.3)' }} />}
       <Paper elevation={0} sx={{ p: 4, width: 400, borderRadius: 3, position: 'relative', zIndex: 1 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5 }}>
@@ -191,7 +211,16 @@ export default function LoginPage({ brand, onLogin, mode = 'light', onToggleMode
               value={inviteCode} onChange={(e) => setInviteCode(e.target.value)} required />
           )}
           <Button type="submit" variant="contained" fullWidth disabled={loading}
-            sx={{ py: 1, color: '#fff', '&.Mui-disabled': { color: 'rgba(255,255,255,0.7)' } }}>
+            sx={(t) => ({
+              py: 1, color: '#fff',
+              '&.Mui-disabled': { color: 'rgba(255,255,255,0.7)' },
+              // 登录 = 青绿（跟随主题 containedPrimary）；注册 = 品牌橙（区分两个动作）
+              ...(tab === 1 && t.palette.mode === 'light'
+                ? { bgcolor: '#FF6633', '&:hover': { bgcolor: '#E64D1F' } }
+                : tab === 1
+                  ? { bgcolor: 'primary.main', '&:hover': { bgcolor: 'primary.dark' } }
+                  : {}),
+            })}>
             {loading ? <CircularProgress size={20} color="inherit" /> : (tab === 0 ? t('login_btn') : t('register_btn'))}
           </Button>
         </Box>
@@ -204,3 +233,5 @@ export default function LoginPage({ brand, onLogin, mode = 'light', onToggleMode
     </Box>
   );
 }
+
+

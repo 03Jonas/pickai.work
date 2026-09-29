@@ -81,6 +81,10 @@ export const api = {
     const res = await fetch(`${BASE}/meta`);
     return res.json();
   },
+  // POST /api/wizard/parse-doc：上传文档解析（{ name, dataBase64 } → 抽取文本）
+  parseDoc(name, dataBase64) {
+    return post('/wizard/parse-doc', { name, dataBase64 });
+  },
   // POST /api/session：创建对话会话（meta 可带 username，登录后任务归属账号）
   createSession(meta) {
     return post('/session', { meta });

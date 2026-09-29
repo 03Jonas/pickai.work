@@ -20,8 +20,10 @@ function createSession(meta) {
       template_id: meta.template_id || null,
       type_name: meta.type_name || '',
       username: meta.username || null, // S1.4：登录用户归属（/api/my/tasks 按此过滤）
+      doc_text: meta.doc_text || null, // 「上传文档」入口抽取的文本（随会话携带）
+      doc_name: meta.doc_name || null,
     },
-    answers: { func: {}, user: {}, tech: {} },
+    answers: { func: {}, user: {}, tech: {}, brainstorm: {} },
     defaults: [],
     conflicts_resolved: [],
     undoStack: [],       // 回答前快照栈（A2 回退上一步）
@@ -104,9 +106,12 @@ function wrapQuestion(session, q, notices) {
 function progressOf(session) {
   const total = session.queue.length;
   const doneCount = Math.min(session.idx, total);
-  const section = session.idx <= 0 ? 'func'
-    : session.queue[session.idx - 1]?.startsWith('U') ? 'user'
-      : session.queue[session.idx - 1]?.startsWith('T') ? 'tech' : 'func';
+  const prev = session.queue[session.idx - 1];
+  const section = session.idx <= 0
+    ? (session.queue[0]?.startsWith('B') ? 'brainstorm' : 'func')
+    : prev?.startsWith('U') ? 'user'
+      : prev?.startsWith('T') ? 'tech'
+        : prev?.startsWith('B') ? 'brainstorm' : 'func';
   return { total, done: doneCount, section };
 }
 
@@ -132,6 +137,20 @@ function handleAnswer(session, payload) {
   const q = QUESTION_MAP[questionId];
   if (!q) return nextQuestion(session, notices);
 
+  // A23 合规拦截：所有自由输入题（free）先过词库（头脑风暴 B 组 / 主色调等同样生效）
+  if (raw && q.value === 'free' && questionId !== 'FREE') {
+    const hit = checkBlocked(raw);
+    if (hit) {
+      if (hit.type === 'blocked') {
+        return {
+          kind: 'blocked',
+          text: `抱歉，${session.meta.nickname}，涉及「${hit.word}」的内容 JAI-work 不能帮忙制作，这是平台规定，请理解。\n\n不过，如果你实际需要的是正常的网站 / 工具，我可以帮你做。`,
+        };
+      }
+      notices.push(`提醒：医疗健康类需求可以做健康科普 / 信息展示类，但不能做诊断、开药、治疗建议类功能（这是平台合规红线）。`);
+    }
+  }
+
   // 回答前压栈（撤销上一步支持）
   const isExtra = ['R2', 'COLOR', 'CONFLICT1'].includes(questionId);
   session.undoStack.push(JSON.stringify({
@@ -145,7 +164,7 @@ function handleAnswer(session, payload) {
   if (session.undoStack.length > 30) session.undoStack.shift(); // 限制栈深
 
   // 存入答案字典（R2/COLOR/CONFLICT1 为流程性字段，不落标准答案）
-  if (!['R2', 'COLOR', 'CONFLICT1'].includes(questionId) && (q.section === 'func' || q.section === 'user' || q.section === 'tech')) {
+  if (!['R2', 'COLOR', 'CONFLICT1'].includes(questionId) && ['func', 'user', 'tech', 'brainstorm'].includes(q.section)) {
     setAnswer(session, q, value, raw);
   }
 
@@ -258,11 +277,14 @@ function undo(session) {
 
 // ---- 组装 C2 答案字典（对齐 QA/fixtures/c2-answers.js） ----
 function buildAnswerJson(session) {
+  const brainstorm = session.answers.brainstorm || {};
   return {
     meta: { ...session.meta },
     func: session.answers.func,
     user: session.answers.user,
     tech: session.answers.tech,
+    // 头脑风暴沉淀（仅 chat 入口有值；C2 normalize 忽略未知段，不影响生成）
+    ...(Object.keys(brainstorm).length > 0 ? { brainstorm } : {}),
     defaults: session.defaults,
     pending: [],
     conflicts_resolved: session.conflicts_resolved,

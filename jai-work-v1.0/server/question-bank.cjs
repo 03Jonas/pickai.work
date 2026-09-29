@@ -5,11 +5,15 @@
  *       选项 label 为展示文案，desc 为大白话解释（前端按钮副行）
  */
 
-// ---- 应用类型（A1 向导第 1 步，对齐白名单 3 类） ----
+// ---- 应用类型（A1 向导第 1 步） ----
+// site/portal/tool：C2 白名单内可生成完整 PRD；doc/chat：入口扩展，
+// 送 C2 前由 server 边界映射（doc→portal、chat→site，见 index.cjs /api/prd）
 const APP_TYPES = [
   { key: 'site', name: '官网 / 落地页', type_name: '官网/落地页', desc: '给人看的门面：介绍你的产品、服务、联系方式', examples: '公司官网、个人主页、活动落地页', emoji: '🏠' },
   { key: 'portal', name: '信息展示站', type_name: '信息展示站', desc: '内容多的站点：分类、列表、详情、搜索', examples: '行业资讯站、作品集、资料库', emoji: '📚' },
   { key: 'tool', name: '简单业务工具', type_name: '简单业务工具', desc: '要操作的工具：预约、填表、打卡、留言', examples: '瑜伽馆预约、报名表、打卡工具', emoji: '🧰' },
+  { key: 'doc', name: '上传文档建站', type_name: '上传文档', desc: '把已有的 md / Word / PDF / Excel 丢给 AI，帮你长成网站', examples: '产品手册、课程讲义、价目表', emoji: '📄' },
+  { key: 'chat', name: '随便聊聊', type_name: '头脑风暴', desc: '没想好也没关系，AI 陪你聊着聊着就有思路了', examples: '只有一个模糊念头、想不清楚要什么', emoji: '💬' },
 ];
 
 // ---- 行业模板（A1 向导第 2 步，可跳过；template_id 透传给 C2 存证） ----
@@ -30,6 +34,9 @@ const TEMPLATES = {
     { id: 'checkin_tool', name: '打卡工具', desc: '每日打卡 + 记录' },
     { id: 'community_swap', name: '社区互助', desc: '发布 + 留言 + 收藏' },
   ],
+  // doc：文档内容即素材，无需行业模板；chat：头脑风暴无模板
+  doc: [],
+  chat: [],
 };
 
 // ---- A23 基础敏感词库（MVP 内置版，来源：对话脚本 2.7） ----
@@ -349,22 +356,48 @@ const T5 = {
   ],
 };
 
+// ---- 头脑风暴题组（B：随便聊聊入口专用，free 自由输入；答案落 answers.brainstorm，不进 C2 标准字段） ----
+const B1 = {
+  id: 'B1', section: 'brainstorm', label: '起因', value: 'free',
+  text: '咱先不急着定"要做什么"。最近是因为什么事，让你冒出「想做个东西」的念头？随便说说。',
+};
+const B2 = {
+  id: 'B2', section: 'brainstorm', label: '理想首日', value: 'free',
+  text: '想象它明天就能用：你第一件想拿它做的事是什么？',
+};
+const B3 = {
+  id: 'B3', section: 'brainstorm', label: '参照物', value: 'free', optional: true,
+  text: '见过别人做的类似的东西吗？哪里喜欢、哪里看不上？（没见过就直接说没有）',
+};
+const B4 = {
+  id: 'B4', section: 'brainstorm', label: '给谁用', value: 'free',
+  text: '这东西大概做给谁用？他们和你是什么关系？',
+};
+const B5 = {
+  id: 'B5', section: 'brainstorm', label: '非有不可', value: 'free',
+  text: '聊到现在，你觉得哪一块是「非有不可」的？说出来咱们就把它定下来。',
+};
+
 // ---- 问题注册表 ----
 const QUESTION_MAP = {
   F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12,
   U1, U2, U3, U4, U5, R2: Q_R2, COLOR: Q_COLOR, CONFLICT1: Q_CONFLICT1,
   T1, T2, T3, T4, T5,
+  B1, B2, B3, B4, B5,
 };
 
 // ---- 按类型生成问题序列（对齐演练记录：F5/F12/T3 的 R3/R4 跳过在 askIf 里处理） ----
 function buildQuestionQueue(type) {
   const queue = [];
   const push = (id) => queue.push(id);
+  // 随便聊聊：先头脑风暴（自由聊），再衔接正式问询（通用题组）
+  if (type === 'chat') ['B1', 'B2', 'B3', 'B4', 'B5'].forEach(push);
   // 第一节 功能需求
   ['F1', 'F2', 'F3', 'F4'].forEach(push);
   if (type === 'site') ['F5', 'F6', 'F7'].forEach(push);
   if (type === 'portal') ['F5', 'F8', 'F9'].forEach(push);
   if (type === 'tool') ['F10', 'F11', 'F12'].forEach(push);
+  // 上传文档：文档即素材，直接走通用题组（meta.doc_text 随会话携带）
   // 第二节 用户画像
   ['U1', 'U2', 'U3', 'U4', 'U5'].forEach(push);
   // 第三节 技术架构

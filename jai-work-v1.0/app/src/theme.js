@@ -55,7 +55,14 @@ export function makeTheme(mode) {
       MuiButton: {
         styleOverrides: {
           root: { borderRadius: 10, padding: '8px 20px' },
-          containedPrimary: { boxShadow: 'none', '&:hover': { boxShadow: 'none' } },
+          // 主操作按钮：品牌橙仅做装饰/描边，实心行动按钮统一用青绿 #33CCCC（更沉稳不抢眼）
+          containedPrimary: {
+            boxShadow: 'none',
+            bgcolor: dark ? '#4FD6D6' : '#33CCCC',
+            color: '#fff',
+            '&:hover': { boxShadow: 'none', bgcolor: dark ? '#66DEDE' : '#2BB3B3' },
+            '&.Mui-disabled': { bgcolor: dark ? '#2A4A4A' : '#C9ECEC' },
+          },
         },
       },
       MuiCard: {
