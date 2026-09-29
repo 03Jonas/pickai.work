@@ -298,7 +298,15 @@ async function generate({ prd, answerJson, caller, attempt = 1, errors = [], pre
 
   // 锚点轻校验（先不卡死：home 引用的 main.js 由后续补齐）
   const hasAnchorHtml = parsed.files.some((f) => f.path === REQUIRED_ENTRY);
-  if (!hasAnchorHtml) return { ok: false, error: '锚点输出缺少 home.html', stage: 'parse' };
+  if (!hasAnchorHtml) {
+    // 缺入口属可修复问题 → 走 validate 通道（修复循环），不直接判死
+    return {
+      ok: false,
+      error: '锚点输出缺少 home.html',
+      stage: 'validate',
+      errors: [{ type: 'GENERATE_PARSE', file: REQUIRED_ENTRY, message: `缺少入口 ${REQUIRED_ENTRY}` }],
+    };
+  }
 
   const byPath = new Map(parsed.files.map((f) => [f.path, f]));
   const anchor = { homeHtml: byPath.get(REQUIRED_ENTRY).content, designNotes };

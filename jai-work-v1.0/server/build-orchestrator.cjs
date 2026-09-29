@@ -12,9 +12,16 @@
 
 const path = require('node:path');
 const fs = require('node:fs');
+const os = require('node:os');
 const { execFileSync } = require('node:child_process');
 const c3 = require('../engines/c3-build/src/index');
+const { startServer } = require('../engines/c3-build/src/sandbox');
+const c5 = require('../engines/c5-generate/src/index');
+const llm = require('./llm.cjs');
 const db = require('./db.cjs');
+
+// 修复循环上限（质量+成本双兜底，已定盘）
+const MAX_ATTEMPTS = 3;
 
 // 状态常量
 const STATUS = {
@@ -68,13 +75,15 @@ function getTaskRaw(taskId) {
  * @returns {Promise<{taskId, status}>}
  */
 async function startBuild({ sessionId, prd, answerJson, getSession }) {
-  // 取 prd + answerJson
+  // 取 prd + answerJson（+ 登录用户名，LLM Key 解析用）
+  let sessionUsername = null;
   if (!prd && getSession) {
     const session = getSession(sessionId);
     if (!session) return { ok: false, error: '会话不存在' };
     if (!session.prdResult || !session.prdResult.ok) return { ok: false, error: '需求书未生成' };
     prd = session.prdResult.prd;
     answerJson = session.answerJson;
+    sessionUsername = session.meta?.username || null;
   }
   if (!prd) return { ok: false, error: '缺少 prd' };
 
@@ -102,6 +111,12 @@ async function startBuild({ sessionId, prd, answerJson, getSession }) {
     currentStage: 0,
     prd,
     answerJson,
+    sessionUsername,
+    // T6：LLM 生成闭环状态（attempt=生成轮次；buildSource='llm'|'template'；prevFiles=上轮文件树）
+    attempt: 1,
+    buildSource: null,
+    prevFiles: null,
+    lastErrors: null,
     c3Result: null,
     previewUrl: null,
     testReport: null,
@@ -127,38 +142,79 @@ async function startBuild({ sessionId, prd, answerJson, getSession }) {
   return { ok: true, taskId, status: task.status };
 }
 
-/** 主管线 */
+/** 主管线（T6：while 循环支持修复回跳 BUILDING） */
 async function runPipeline(task) {
-  for (let i = 0; i < STAGES.length; i++) {
+  const BUILDING_IDX = STAGES.findIndex((s) => s.key === 'BUILDING');
+  let i = 0;
+  while (i < STAGES.length) {
     const stage = STAGES[i];
     if (task.status === STATUS.STOPPED) return; // 用户停了
     task.status = stage.key;
     task.currentStage = i;
-    task.stages[i].status = 'running';
-    task.stages[i].startedAt = new Date().toISOString();
+    if (task.stages[i].status !== 'done') {
+      task.stages[i].status = 'running';
+      task.stages[i].startedAt = task.stages[i].startedAt || new Date().toISOString();
+    }
     log(task, `▶ 阶段 ${i + 1}/${STAGES.length}：${stage.label}（${stage.desc}）`);
     db.saveTask(task); // 阶段进入即落库（前端轮询可见 running）
 
     try {
       if (stage.key === 'BUILDING') {
-        // 真实跑 C3 build
-        const r = await c3.build({ prd: task.prd, answerJson: task.answerJson });
-        if (!r.ok) throw new Error(r.error || 'C3 build 失败');
-        task.c3Result = r;
-        task.previewUrl = r.previewUrl;
-        log(task, `   产物: ${r.pages.length} 个页面，工作目录 ${r.workdir}`);
-        log(task, `   预览: ${r.previewUrl}（build 耗时 ${r.buildMs}ms）`);
+        // T6：LLM 生成优先，失败按方案分流（修复循环 / 模板兜底）
+        const built = await buildStage(task);
+        task.buildSource = built.source;
+        task.c3Result = built.c3Result;
+        task.previewUrl = built.c3Result.previewUrl;
+        log(task, `   产物: ${built.c3Result.pages.length} 个页面（来源: ${built.source === 'llm' ? 'LLM 生成' : '成熟模板'}），工作目录 ${built.c3Result.workdir}`);
+        log(task, `   预览: ${built.c3Result.previewUrl}（build 耗时 ${built.c3Result.buildMs}ms）`);
         db.saveTask(task); // previewUrl 就绪即落库
       } else if (stage.key === 'TESTING') {
-        // 测试：HTTP 200 + 关键内容
+        // T7：泛化验收（200/非空/无占位符/资源可达；含站名仅模板路径）
         const tests = await runTests(task);
         task.testReport = tests;
         const passed = tests.filter((t) => t.ok).length;
         log(task, `   测试 ${passed}/${tests.length} 通过`);
         db.saveTask(task); // 测试报告落库
+
         if (passed < tests.length) {
-          const fails = tests.filter((t) => !t.ok).map((t) => t.name).join('、');
-          throw new Error(`测试失败: ${fails}`);
+          const fails = tests.filter((t) => !t.ok);
+
+          if (task.buildSource === 'llm' && task.attempt < MAX_ATTEMPTS) {
+            // 修复循环：带错误上下文回 BUILDING 重新生成
+            task.attempt += 1;
+            task.lastErrors = collectErrors(tests);
+            log(task, `   测试未全过 → 修复循环（第 ${task.attempt}/${MAX_ATTEMPTS} 轮生成）：${fails.map((f) => f.name).join('、')}`);
+            db.saveTask(task);
+            safeStopSandbox(task); // 停旧沙箱，BUILDING 会起新的
+            task.previewUrl = null;
+            i = BUILDING_IDX;
+            continue;
+          }
+
+          if (task.buildSource === 'llm' && task.attempt >= MAX_ATTEMPTS) {
+            // 修复超限 → 静默回退模板兜底（D3：前端提示「已用成熟模板完成」）
+            log(task, `   修复 ${MAX_ATTEMPTS} 轮仍未全过 → 回退成熟模板兜底交付`);
+            safeStopSandbox(task);
+            const tpl = await c3.build({ prd: task.prd, answerJson: task.answerJson });
+            if (!tpl.ok) throw new Error(tpl.error || '模板兜底 build 失败');
+            task.buildSource = 'template';
+            task.c3Result = tpl;
+            task.previewUrl = tpl.previewUrl;
+            task.attemptNote = `已用成熟模板完成`; // D3：静默兜底提示（TESTING 试跑超限）
+            db.saveTask(task);
+            // 重跑测试（模板是成熟产物，必须过）
+            const tests2 = await runTests(task);
+            task.testReport = tests2;
+            const passed2 = tests2.filter((t) => t.ok).length;
+            log(task, `   模板兜底测试 ${passed2}/${tests2.length} 通过`);
+            db.saveTask(task);
+            if (passed2 < tests2.length) {
+              throw new Error(`模板兜底交付测试失败: ${tests2.filter((t) => !t.ok).map((t) => t.name).join('、')}`);
+            }
+          } else {
+            // 模板路径测试失败 → 直接 FAILED（成熟产物不该失败）
+            throw new Error(`测试失败: ${fails.map((f) => f.name).join('、')}`);
+          }
         }
       } else if (stage.key === 'PACKAGING') {
         // 打包：拷贝 workdir 产物 + 部署文档 + PowerShell Compress-Archive 生成真 zip
@@ -184,6 +240,7 @@ async function runPipeline(task) {
       db.saveTask(task); // 阶段失败落库
       throw e;
     }
+    i += 1; // while 前进（修复回跳时由 TESTING 分支显式改写 i）
   }
 
   task.status = STATUS.READY_FOR_REVIEW;
@@ -192,19 +249,146 @@ async function runPipeline(task) {
   db.saveTask(task); // 待验收终态落库
 }
 
-/** 测试：HTTP 200 + 占位符残留 + 关键内容 */
+/**
+ * T6：BUILDING 阶段编排
+ * LLM 生成优先（site 类型 + 有可用 Key），失败按方案分流：
+ * - 生成期 validate 失败且未超限 → 修复循环（attempt++ 带错误上下文重试生成）
+ * - 生成期 call/parse 失败（LLM 挂了/输出不可解析）→ 直接回退模板
+ * - 非 site 类型 / 无 caller → 直接模板路径
+ * @returns {Promise<{source: 'llm'|'template', c3Result: Object}>}
+ */
+async function buildStage(task) {
+  const type = task.prd?.project?.type || 'site';
+  const caller = resolveLlmCaller(task);
+
+  if (caller && type === 'site') {
+    log(task, `尝试 LLM 生成（第 ${task.attempt}/${MAX_ATTEMPTS} 轮，Key 来源 ${caller.config?.source || '?'}）`);
+    const gen = await c5.generate({
+      prd: task.prd,
+      answerJson: task.answerJson,
+      caller,
+      attempt: task.attempt,
+      errors: task.lastErrors || [],
+      prevFiles: task.prevFiles || [],
+    });
+    if (gen.ok) {
+      const c3Result = await materializeLlmFiles(task, gen.files);
+      task.prevFiles = gen.files; // 留给下一轮修复合并
+      task.lastErrors = null;
+      log(task, `   LLM 生成完成: ${gen.files.length} 个文件${gen.summary ? `（${gen.summary}）` : ''}`);
+      return { source: 'llm', c3Result };
+    }
+    task.lastErrors = gen.errors || null;
+    log(task, `   LLM 生成未通过（${gen.stage}）：${gen.error}`);
+    if (gen.stage === 'validate' && task.attempt < MAX_ATTEMPTS) {
+      // 生成期校验失败 → 立即修复重试（不用等试跑）
+      task.attempt += 1;
+      return buildStage(task);
+    }
+    log(task, '   回退成熟模板路径');
+    task.attemptNote = '已用成熟模板完成'; // D3：静默兜底提示（BUILDING 生成期超限）
+  } else if (type === 'site') {
+    log(task, '无可用 LLM Key → 直接走成熟模板路径');
+  }
+
+  // 模板路径（c3.build，S1.2 起的原路径）
+  const r = await c3.build({ prd: task.prd, answerJson: task.answerJson });
+  if (!r.ok) throw new Error(r.error || 'C3 build 失败');
+  return { source: 'template', c3Result: r };
+}
+
+/** LLM caller 解析：登录用户 BYOK 优先，平台 model_configs 兜底；无 Key 返回 null */
+let llmCallerResolver = null; // 测试注入点（QA 闭环测试用 mock；生产恒为 null）
+function resolveLlmCaller(task) {
+  if (llmCallerResolver) return llmCallerResolver(task);
+  try {
+    const u = task.sessionUsername ? db.findUserByUsername(task.sessionUsername) : null;
+    return llm.makeCaller(u ? u.id : null);
+  } catch {
+    return null;
+  }
+}
+
+/** LLM 生成文件树 → 落盘 workdir + 起 C4 沙箱（产物结构对齐 c3Result，供 runTests/runPackage/stopBuild 复用） */
+async function materializeLlmFiles(task, files) {
+  const t0 = Date.now();
+  // path 双保险（c5 validateFileTree 已校验，这里防编排器直接调用时的绕过）
+  const PATH_RE = /^([a-z0-9][a-z0-9-]*\.html|assets\/[a-z0-9][a-z0-9-]*\.(css|js))$/;
+  for (const f of files) {
+    if (!PATH_RE.test(f.path) || f.path.includes('..')) throw new Error(`生成文件 path 非法: ${f.path}`);
+  }
+
+  const wdRoot = path.join(os.tmpdir(), 'jai-gen');
+  if (!fs.existsSync(wdRoot)) fs.mkdirSync(wdRoot, { recursive: true });
+  const workdir = path.join(wdRoot, task.projectId);
+  if (fs.existsSync(workdir)) fs.rmSync(workdir, { recursive: true, force: true });
+  const pagesDir = path.join(workdir, 'src', 'pages');
+  fs.mkdirSync(path.join(pagesDir, 'assets'), { recursive: true });
+
+  for (const f of files) {
+    const dst = path.join(pagesDir, ...f.path.split('/'));
+    fs.mkdirSync(path.dirname(dst), { recursive: true });
+    fs.writeFileSync(dst, f.content, 'utf8');
+  }
+  // 极简 README（runPackage 会拷贝）
+  fs.writeFileSync(path.join(workdir, 'README.md'), [
+    `# ${task.projectName}`,
+    '',
+    '由 JAI-work AI 生成引擎（c5）自动生成。把 `src/pages` 目录部署到任意静态服务器即可，入口 `home.html`。',
+    `生成时间：${new Date().toISOString()}`,
+    '',
+  ].join('\n'), 'utf8');
+
+  const server = await startServer({ workdir: pagesDir });
+  const pageFiles = files.filter((f) => f.path.endsWith('.html')).map((f) => path.join(pagesDir, f.path));
+  return {
+    ok: true,
+    projectId: task.projectId,
+    workdir,
+    previewUrl: `http://localhost:${server.port}`,
+    port: server.port,
+    pages: pageFiles,
+    files: files.length,
+    pidHandle: server.pid,
+    startedAt: new Date().toISOString(),
+    buildMs: Date.now() - t0,
+  };
+}
+
+/** 测试报告 → 错误对象（修复 prompt 消费格式：{type,file,message}） */
+function collectErrors(tests) {
+  return tests.filter((t) => !t.ok).map((t) => {
+    const m = /^(.+?\.html) (.+)$/.exec(t.name); // "home.html HTTP 200" → file=home.html
+    const file = m ? m[1] : '-';
+    let type = 'HTTP';
+    if (/占位符/.test(t.name)) type = 'PLACEHOLDER';
+    else if (/非空|白屏/.test(t.name)) type = 'EMPTY';
+    else if (/assets|资源/.test(t.name)) type = 'REFERENCE';
+    return { type, file, message: `${t.name}：${t.detail || '未通过'}` };
+  });
+}
+
+/** 测试：HTTP 200 + 占位符残留 + 关键内容（T7：泛化验收） */
 async function runTests(task) {
   const tests = [];
   const previewUrl = task.previewUrl;
-  // 期望页面从 C3 实际生成结果动态取（B-108：写死 home/about 是 site 假设，content/form 类型必挂）
+  const isTemplate = task.buildSource !== 'llm';
+  // 期望页面从 C3/C5 实际生成结果动态取（B-108）
   let expectedPages = (task.c3Result?.pages || []).map((p) => path.basename(p));
   if (!expectedPages.length) expectedPages = ['home.html'];
 
   for (const p of expectedPages) {
     const r = await fetchUrl(previewUrl + '/' + p);
     tests.push({ name: `${p} HTTP 200`, ok: r.status === 200, detail: r.status ? `status ${r.status}` : r.error });
-    // 占位符残留（对齐 QA 的「无 {{xxx}} 残留」断言，注入遗漏在线上任务也能被发现）
     if (r.body) {
+      // 非空（T7 新增：LLM 产物白屏探测）
+      const bytes = Buffer.byteLength(r.body, 'utf8');
+      tests.push({
+        name: `${p} 内容非空`,
+        ok: bytes > 100,
+        detail: bytes > 100 ? `${bytes} 字节` : `仅 ${bytes} 字节（疑似白屏）`,
+      });
+      // 占位符残留（对齐 QA 的「无 {{xxx}} 残留」断言，注入遗漏在线上任务也能被发现）
       const leftover = r.body.match(/\{\{[a-zA-Z0-9_]+\}\}/);
       tests.push({
         name: `${p} 无占位符残留`,
@@ -216,13 +400,17 @@ async function runTests(task) {
   // 资源可达
   const cssR = await fetchUrl(previewUrl + '/assets/styles.css');
   tests.push({ name: 'styles.css HTTP 200', ok: cssR.status === 200, detail: cssR.status ? `status ${cssR.status}` : cssR.error });
-  // 站名注入（用首页响应体，各类脚手架 heroTitle 均注入站名）
-  const homeR = await fetchUrl(previewUrl + '/home.html');
-  tests.push({
-    name: 'home 含站名',
-    ok: homeR.body && homeR.body.includes(task.projectName),
-    detail: homeR.body ? `已注入站名 ${task.projectName}` : 'home 未响应',
-  });
+  const jsR = await fetchUrl(previewUrl + '/assets/main.js');
+  tests.push({ name: 'main.js HTTP 200', ok: jsR.status === 200, detail: jsR.status ? `status ${jsR.status}` : jsR.error });
+  // 站名注入（T7：仅模板路径——模板结构固定可保证；LLM 产物不做结构假设）
+  if (isTemplate) {
+    const homeR = await fetchUrl(previewUrl + '/home.html');
+    tests.push({
+      name: 'home 含站名',
+      ok: homeR.body && homeR.body.includes(task.projectName),
+      detail: homeR.body ? `已注入站名 ${task.projectName}` : 'home 未响应',
+    });
+  }
   return tests;
 }
 
@@ -397,11 +585,11 @@ function acceptBuild(taskId) {
   return { ok: true, taskId, status: task.status };
 }
 
-/** 查任务（对外；轻量：剥离 prd/answerJson 大对象） */
+/** 查任务（对外；轻量：剥离 prd/answerJson/prevFiles 大对象） */
 function getTask(taskId) {
   const task = getTaskRaw(taskId);
   if (!task) return null;
-  const { prd, answerJson, ...rest } = task;
+  const { prd, answerJson, prevFiles, ...rest } = task;
   return rest;
 }
 
@@ -480,4 +668,4 @@ for (const t of db.loadTasks()) {
   tasks.set(t.taskId, t);
 }
 
-module.exports = { STATUS, STAGES, startBuild, stopBuild, acceptBuild, getTask, getTaskBySession, runPackage, tasks };
+module.exports = { STATUS, STAGES, startBuild, stopBuild, acceptBuild, getTask, getTaskBySession, runPackage, tasks, __setLlmCallerResolver: (fn) => { llmCallerResolver = fn; } };
