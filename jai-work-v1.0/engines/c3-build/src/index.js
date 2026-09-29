@@ -232,6 +232,123 @@ const COPY_TEMPLATES = {
       svc6Tag: '增值', svc6Name: '咨询服务', svc6Desc: '拿不准的时候，可以来听听我们的建议。', svc6Price: '按需报价',
     },
   },
+  // B 类：预约站（在线预约/订位/到店预约等）—— 三页固定（home/form/thanks），form 页含服务/日期/时段选择
+  // 命中：C2 输出 type=tool 且 F10=reserve（C3 引擎在 build 内做 type→scaffoldType 映射）
+  // 表单提交暂不接后端，JS 拦截后跳 thanks.html（README 给出三扩展路径：后端预约表/日历同步/短信通知）
+  booking: {
+    business: {
+      heroEyebrow: '在线预约 · 高效对接',
+      heroSubtitle: '选好服务项目和时间段，30 秒完成预约，我们按约准时服务。',
+      ctaTitle: '准备好预约了吗？',
+      ctaSub: '选择合适的时间段，顾问将按约为你提供服务',
+      ctaButton: '立即预约',
+      benefit1Title: '时段自选', benefit1Desc: '多个时间段灵活可选，把服务安排在你方便的时间。',
+      benefit2Title: '准时履约', benefit2Desc: '预约成功后我们准时到场，绝不让你白等。',
+      benefit3Title: '随时可改', benefit3Desc: '行程有变？提前联系我们即可免费改期或取消。',
+      faq1Q: '预约后可以改时间吗？',
+      faq1A: '可以。预约开始前联系我们即可免费改期或取消，不收取任何费用。',
+      faq2Q: '预约需要付费吗？',
+      faq3Q: '临时来不了怎么办？',
+      faq2A: '预约本身免费，服务费用按所选项目在服务时结算，先说明白再消费。',
+      faq3A: '提前告知我们即可帮你保留名额或改期，尽量不影响你的后续安排。',
+      formServiceLabel: '服务项目', formDateLabel: '预约日期', formTimeLabel: '时间段',
+      bkSvc1Name: '标准咨询服务', bkSvc2Name: '方案评估', bkSvc3Name: '上门勘查', bkSvc4Name: '专属定制洽谈',
+      bkSlot1: '09:00-11:00', bkSlot2: '11:00-13:00', bkSlot3: '14:00-16:00', bkSlot4: '16:00-18:00',
+      formNameLabel: '你的称呼', formPhoneLabel: '联系电话',
+      formMessageLabel: '补充说明', formSubmitButton: '提交预约', formAgreeText: '我已阅读并同意《隐私政策》，授权处理我的预约信息。',
+      formPrivacyText: '我们仅将你填写的信息用于本次预约安排，不会用于其他用途或分享给第三方。',
+      thanksTitle: '预约成功',
+      thanksSub: '你的预约已提交，我们将按所选时段为你安排服务。',
+      thanksNextTitle: '接下来会这样推进',
+      thanksStep1: '我们会通过你留下的电话确认预约信息与服务细节。',
+      thanksStep2: '预约当日请准时到场，如需改期请提前联系我们。',
+      thanksStep3: '服务完成后我们会回访，收集你的反馈。',
+    },
+    vivid: {
+      heroEyebrow: '占个位 · 一起来玩',
+      heroSubtitle: '挑一个你方便的时段约起来，好玩的体验都在等你。',
+      ctaTitle: '想锁定下一个名额？',
+      ctaSub: '热门时段手慢无，早点预约早点安排',
+      ctaButton: '立即占位',
+      benefit1Title: '名额好抢', benefit1Desc: '四个时段随你挑，手机上 30 秒就能锁定名额。',
+      benefit2Title: '到点就开', benefit2Desc: '约了几点就几点开场，绝不拖泥带水。',
+      benefit3Title: '拉群剧透', benefit3Desc: '预约成功拉你进场群，活动彩蛋第一时间剧透。',
+      faq1Q: '能改期或者退吗？',
+      faq1A: '开场前 24 小时都可以免费改期，名额也可以转让给朋友。',
+      faq2Q: '一个人也能来吗？',
+      faq3Q: '带朋友要另外预约吗？',
+      faq2A: '当然可以，很多朋友就是一个人来、一群人走的，放心冲。',
+      faq3A: '帮朋友多占一个名额就行，备注里写上 TA 的称呼，到场一起签到。',
+      formServiceLabel: '想体验什么', formDateLabel: '哪天来', formTimeLabel: '什么场次',
+      bkSvc1Name: '周末体验场', bkSvc2Name: '主题工作坊', bkSvc3Name: '小组对局', bkSvc4Name: '定制专场',
+      bkSlot1: '10:00-12:00', bkSlot2: '13:00-15:00', bkSlot3: '15:30-17:30', bkSlot4: '19:00-21:00',
+      formNameLabel: '你的昵称', formPhoneLabel: '手机号',
+      formMessageLabel: '想说的话', formSubmitButton: '锁定名额', formAgreeText: '我同意主办方通过我的联系方式发送活动通知。',
+      formPrivacyText: '你填写的所有信息仅用于本次活动安排，不会做其他用途。',
+      thanksTitle: '占位成功！',
+      thanksSub: '名额已经锁定，就等你来现场了！',
+      thanksNextTitle: '接下来的事',
+      thanksStep1: '我们会通过短信/微信发送场次确认与到场提醒。',
+      thanksStep2: '活动当天凭手机号签到入场，别迟到哦。',
+      thanksStep3: '活动后邀请你加入社群，认识更多同好。',
+    },
+    professional: {
+      heroEyebrow: '预约制 · 一对一',
+      heroSubtitle: '所有服务均采用预约制，选择合适时段，确保每位客户获得完整的一对一时间。',
+      ctaTitle: '需要安排专属时间？',
+      ctaSub: '提交预约，我们按约定时段为你保留完整的一对一服务时间',
+      ctaButton: '预约专家',
+      benefit1Title: '专属时段', benefit1Desc: '预约时段全程只服务你一位，沟通不被打扰。',
+      benefit2Title: '提前准备', benefit2Desc: '确认预约后提前了解你的情况，到场直接进入正题。',
+      benefit3Title: '行程可控', benefit3Desc: '所有预约全程可追溯，改期取消均有清晰流程。',
+      faq1Q: '改期或取消的规则是？',
+      faq1A: '预约时段开始前联系我们即可免费改期或取消，全程无隐性费用。',
+      faq2Q: '预约时需要提供哪些信息？',
+      faq3Q: '可以指定服务人员吗？',
+      faq2A: '服务项目、日期与联系方式即可；如有具体诉求可在补充说明中提前告知。',
+      faq3A: '可以。在补充说明中注明期望，确认预约时我们会尽量满足安排。',
+      formServiceLabel: '预约事项', formDateLabel: '预约日期', formTimeLabel: '预约时段',
+      bkSvc1Name: '专业咨询（60 分钟）', bkSvc2Name: '方案评审', bkSvc3Name: '合规诊断', bkSvc4Name: '定制服务洽谈',
+      bkSlot1: '09:30-11:00', bkSlot2: '11:00-12:30', bkSlot3: '14:00-15:30', bkSlot4: '15:30-17:00',
+      formNameLabel: '姓名', formPhoneLabel: '联系电话',
+      formMessageLabel: '需求说明', formSubmitButton: '提交预约申请', formAgreeText: '我同意《隐私政策》与《服务协议》，并确认所填信息真实有效。',
+      formPrivacyText: '本表信息按合规要求加密保存，授权专人查阅，不会泄露给第三方。',
+      thanksTitle: '预约申请已提交',
+      thanksSub: '我们已收到你的预约申请，将按所选时段为你安排。',
+      thanksNextTitle: '我们的处理流程',
+      thanksStep1: '工作人员会在 2 小时内电话确认预约信息与准备事项。',
+      thanksStep2: '确认后为你锁定时段，提前做好服务准备。',
+      thanksStep3: '请按约到场；如需改期，提前联系我们即可免费调整。',
+    },
+    fresh: {
+      heroEyebrow: '约个时间 · 来坐坐',
+      heroSubtitle: '挑个舒服的时段，把一部分时间留给自己，我们备好茶等你。',
+      ctaTitle: '想好哪天过来了吗？',
+      ctaSub: '选个合适的时段约上，来不了随时改，不勉强',
+      ctaButton: '约个时间',
+      benefit1Title: '慢慢挑', benefit1Desc: '一天四个时段，总有一个适合你的节奏。',
+      benefit2Title: '不催不赶', benefit2Desc: '预约制保证每个人都被从容对待，不用排队等位。',
+      benefit3Title: '随时改', benefit3Desc: '临时有事说一声就行，我们理解生活总有意外。',
+      faq1Q: '临时来不了怎么办？',
+      faq1A: '提前说一声就好，帮你改期或保留名额，不会为难你。',
+      faq2Q: '可以约两个人吗？',
+      faq3Q: '带小孩方便吗？',
+      faq2A: '可以呀，备注里说一声，我们会按人数准备好位置和材料。',
+      faq3A: '很欢迎，环境对小朋友友好，备注里写上孩子年龄我们提前安排。',
+      formServiceLabel: '想约什么', formDateLabel: '哪天方便', formTimeLabel: '喜欢的时段',
+      bkSvc1Name: '手作体验', bkSvc2Name: '下午茶位', bkSvc3Name: '小班课程', bkSvc4Name: '包场小聚',
+      bkSlot1: '10:00-12:00', bkSlot2: '13:30-15:30', bkSlot3: '16:00-18:00', bkSlot4: '19:00-21:00',
+      formNameLabel: '怎么称呼你', formPhoneLabel: '联系方式',
+      formMessageLabel: '想说的', formSubmitButton: '就这样约上', formAgreeText: '我同意把这则预约信息送到你们这里。',
+      formPrivacyText: '你填写的信息只用于这次预约安排，不会给任何别人。',
+      thanksTitle: '约好啦',
+      thanksSub: '时段已经为你留好，到时候见。',
+      thanksNextTitle: '接下来',
+      thanksStep1: '我们会通过你留的联系方式发一条确认提醒。',
+      thanksStep2: '到店报手机号就行，其他都交给我们。',
+      thanksStep3: '期待和你见面。',
+    },
+  },
   // C 类：表单收集站（联系咨询/活动报名/意见反馈/订阅等）—— 三页固定（home/form/thanks）
   // 命中：C2 输出 type=tool 且 F10=form（C3 引擎在 build 内做 type→scaffoldType 映射）
   // 表单提交暂不接后端，JS 拦截后跳 thanks.html（README 给出三扩展路径：第三方表单/webhook CRM/自建 submit）
@@ -395,10 +512,14 @@ async function build({ prd, answerJson, scaffoldRoot, workdirRoot, projectId, po
   const pid = projectId || prd.meta?.from?.projectId || `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   log(`项目 ID: ${pid}`);
 
-  // 2. 选脚手架（type='tool' + F10='form' 兼容映射到 scaffolds/form/）
+  // 2. 选脚手架（type='tool' + F10='form'/'reserve' 兼容映射到 scaffolds/form|booking/）
   const type = prd.project.type || 'site';
   let scaffoldType = type;
-  if (type === 'tool' && answerJson?.func?.F10?.label === 'form') scaffoldType = 'form';
+  if (type === 'tool') {
+    const f10 = answerJson?.func?.F10?.label;
+    if (f10 === 'form') scaffoldType = 'form';
+    if (f10 === 'reserve') scaffoldType = 'booking';
+  }
   const sRoot = scaffoldRoot || path.join(__dirname, '../../../scaffolds');
   const scaffoldDir = path.join(sRoot, scaffoldType);
   if (!fs.existsSync(scaffoldDir)) {
@@ -491,6 +612,8 @@ function pickPages(prd, type) {
   if (type === 'content') return ['home.html', 'list.html', 'detail.html'];
   // form 类型三页固定（home/form/thanks）—— 表单收集站结构是确定的
   if (type === 'form') return ['home.html', 'form.html', 'thanks.html'];
+  // booking 类型三页固定（home/form/thanks）—— 预约站结构是确定的（form 页含服务/日期/时段选择）
+  if (type === 'booking') return ['home.html', 'form.html', 'thanks.html'];
   // 其余类型（portal/tool 未接脚手架时）保底只出首页
   return ['home.html'];
 }
