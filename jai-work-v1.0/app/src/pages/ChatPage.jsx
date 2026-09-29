@@ -237,7 +237,14 @@ function MessageBubble({ msg, brand, user, onAnswer, busy }) {
   if (msg.kind === 'user') {
     return (
       <Box sx={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'flex-end', gap: 1 }}>
-        <Paper elevation={0} sx={{ maxWidth: '78%', px: 2, py: 1.2, bgcolor: '#FEF3C7', color: '#1F2937', borderRadius: '14px 14px 4px 14px' }}>
+        <Paper elevation={0} sx={(t) => ({
+          maxWidth: '78%', px: 2, py: 1.2,
+          // 暗色：深灰底浅字；浅色：米黄底深字
+          ...(t.palette.mode === 'dark'
+            ? { bgcolor: '#2E343D', color: '#E5E7EB' }
+            : { bgcolor: '#FEF3C7', color: '#1F2937' }),
+          borderRadius: '14px 14px 4px 14px',
+        })}>
           <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap' }}>{msg.text}</Typography>
         </Paper>
         <ChatAvatar side="user" user={user} />
@@ -272,7 +279,14 @@ function MessageBubble({ msg, brand, user, onAnswer, busy }) {
   return (
     <Box sx={{ display: 'flex', justifyContent: 'flex-start', alignItems: 'flex-start', gap: 1 }}>
       <ChatAvatar side="ai" brand={brand} />
-      <Paper elevation={0} sx={{ maxWidth: '85%', px: 2, py: 1.2, bgcolor: '#F5F6F7', borderRadius: '14px 14px 14px 4px' }}>
+      <Paper elevation={0} sx={(t) => ({
+        maxWidth: '85%', px: 2, py: 1.2,
+        // 暗色：深灰底（浅字由主题继承）；浅色：浅灰底深字
+        ...(t.palette.mode === 'dark'
+          ? { bgcolor: '#232830', color: '#D1D5DB' }
+          : { bgcolor: '#F5F6F7', color: '#1F2937' }),
+        borderRadius: '14px 14px 14px 4px',
+      })}>
         <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap' }}>{msg.text}</Typography>
       </Paper>
     </Box>
