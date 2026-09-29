@@ -58,10 +58,11 @@ export function makeTheme(mode) {
           // 主操作按钮：品牌橙仅做装饰/描边，实心行动按钮统一用青绿 #33CCCC（更沉稳不抢眼）
           containedPrimary: {
             boxShadow: 'none',
-            bgcolor: dark ? '#4FD6D6' : '#33CCCC',
+            // 注意：styleOverrides 是原生 emotion css，不认 sx 的 bgcolor 简写，必须用 background
+            background: dark ? '#4FD6D6' : '#33CCCC',
             color: '#fff',
-            '&:hover': { boxShadow: 'none', bgcolor: dark ? '#66DEDE' : '#2BB3B3' },
-            '&.Mui-disabled': { bgcolor: dark ? '#2A4A4A' : '#C9ECEC' },
+            '&:hover': { boxShadow: 'none', background: dark ? '#66DEDE' : '#2BB3B3' },
+            '&.Mui-disabled': { background: dark ? '#2A4A4A' : '#C9ECEC' },
           },
         },
       },
