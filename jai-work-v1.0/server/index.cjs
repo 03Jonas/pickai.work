@@ -125,10 +125,12 @@ const server = http.createServer(async (req, res) => {
     }
 
     // POST /api/me/avatar 更换头像（登录；body: { dataUrl } base64 图片 ≤2MB → 落 uploads + users.avatar）
+    // 注意：此处在全局 readBody 之前，需自行读取 body
     if (p === '/me/avatar' && req.method === 'POST') {
       const a = auth.requireAuth(req);
       if (!a.ok) return sendJson(res, { error: a.error }, 401);
-      const up = admin.uploadBrandImage(body.dataUrl, 'avatar');
+      const meBody = await readBody(req);
+      const up = admin.uploadBrandImage(meBody.dataUrl, 'avatar');
       if (!up.ok) return sendJson(res, { error: up.error }, up.status || 400);
       db.saveUser({ ...a.user, avatar: up.url });
       return sendJson(res, { ok: true, user: db.publicUser(db.findUserById(a.user.id)) });
@@ -138,7 +140,8 @@ const server = http.createServer(async (req, res) => {
     if (p === '/me/nickname' && req.method === 'POST') {
       const a = auth.requireAuth(req);
       if (!a.ok) return sendJson(res, { error: a.error }, 401);
-      const nickname = String(body.nickname || '').trim().slice(0, 20);
+      const meBody = await readBody(req);
+      const nickname = String(meBody.nickname || '').trim().slice(0, 20);
       db.saveUser({ ...a.user, nickname: nickname || null });
       return sendJson(res, { ok: true, user: db.publicUser(db.findUserById(a.user.id)) });
     }
