@@ -143,6 +143,58 @@ function BrandSection({ title, desc, settings, onChange, keys, defaults = {}, on
   );
 }
 
+/** 协议与政策区块：用户端注册勾选的《用户协议》《个人信息保护政策》正文（多行文本，全局一份） */
+function LegalSection({ settings, onChange, onSaved }) {
+  const t = useT();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const save = async () => {
+    setSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      await api.saveBrand({
+        user_agreement: settings.user_agreement ?? null,
+        privacy_policy: settings.privacy_policy ?? null,
+      });
+      setNotice(t('brand_saved'));
+      onSaved?.(null);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Paper variant="outlined" sx={{ p: 2.5, mb: 2 }}>
+      <Stack direction="row" alignItems="flex-start" justifyContent="space-between" sx={{ mb: 2 }}>
+        <Box>
+          <Typography sx={{ fontWeight: 800, fontSize: 15 }}>{t('brand_legal_title')}</Typography>
+          <Typography variant="body2" color="text.secondary">{t('brand_legal_desc')}</Typography>
+        </Box>
+        <Button variant="contained" onClick={save} disabled={saving}>
+          {saving ? <CircularProgress size={18} color="inherit" /> : t('brand_save')}
+        </Button>
+      </Stack>
+
+      {notice && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setNotice('')}>{notice}</Alert>}
+      {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>{error}</Alert>}
+
+      <TextField label={t('brand_f_ua')} size="small" fullWidth multiline minRows={5} maxRows={14} sx={{ mb: 2 }}
+        placeholder={t('brand_legal_ph')}
+        value={settings.user_agreement || ''}
+        onChange={(e) => onChange({ ...settings, user_agreement: e.target.value })} />
+      <TextField label={t('brand_f_pp')} size="small" fullWidth multiline minRows={5} maxRows={14}
+        placeholder={t('brand_legal_ph')}
+        value={settings.privacy_policy || ''}
+        onChange={(e) => onChange({ ...settings, privacy_policy: e.target.value })} />
+    </Paper>
+  );
+}
+
 export default function BrandPage({ onSaved }) {
   const t = useT();
   const [settings, setSettings] = useState({});
@@ -187,6 +239,7 @@ export default function BrandPage({ onSaved }) {
         defaults={{ title: 'JAI · work', browserTitle: 'JAI · work', slogan: t('brand_def_slogan_app'), logo: '/api/uploads/logo.png', loginBg: '/api/uploads/wallpaper-02-orange.jpg' }}
         onSaved={onSaved}
       />
+      <LegalSection settings={settings} onChange={setSettings} onSaved={onSaved} />
     </Box>
   );
 }

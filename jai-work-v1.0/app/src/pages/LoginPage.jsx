@@ -7,6 +7,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import {
   Box, Paper, Typography, TextField, Button, Alert, CircularProgress, Tabs, Tab,
   IconButton, Tooltip, InputAdornment, Stack, Menu, ListItemButton, ListItemIcon, ListItemText,
+  Checkbox, Link, Dialog, DialogContent,
 } from '@mui/material';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
@@ -61,6 +62,8 @@ export default function LoginPage({ brand, onLogin, mode = 'light', onToggleMode
   const [captcha, setCaptcha] = useState(null);   // { id, svg }
   const [captchaInput, setCaptchaInput] = useState('');
   const [devStamp, setDevStamp] = useState('');   // 开发标记：dev server 启动时刻（判断页面是否最新）
+  const [agreed, setAgreed] = useState(false);    // 注册协议勾选
+  const [legalDoc, setLegalDoc] = useState(null); // { title, content } 协议全文弹窗
   // 开发期取探针时间（仅 DEV；生产不请求）
   useEffect(() => {
     if (!import.meta.env.DEV) return;
@@ -90,7 +93,7 @@ export default function LoginPage({ brand, onLogin, mode = 'light', onToggleMode
     try {
       const data = tab === 0
         ? await api.login(username.trim(), password, captcha?.id, captchaInput.trim())
-        : await api.register(username.trim(), email.trim(), emailCode.trim(), password, inviteCode.trim());
+        : await api.register(username.trim(), email.trim(), emailCode.trim(), password, inviteCode.trim(), agreed);
       onLogin(data.user);
     } catch (err) {
       setError(err.message);
@@ -208,10 +211,26 @@ export default function LoginPage({ brand, onLogin, mode = 'light', onToggleMode
             </Stack>
           )}
           {tab === 1 && (
-            <TextField label={t('invite_code')} size="small" fullWidth sx={{ mb: 3 }}
+            <TextField label={t('invite_code')} size="small" fullWidth sx={{ mb: 2 }}
               value={inviteCode} onChange={(e) => setInviteCode(e.target.value)} required />
           )}
-          <Button type="submit" variant="contained" fullWidth disabled={loading}
+          {tab === 1 && (
+            <Stack direction="row" alignItems="flex-start" spacing={0.5} sx={{ mb: 3 }}>
+              <Checkbox size="small" sx={{ p: 0.5, mt: -0.25 }} checked={agreed}
+                onChange={(e) => setAgreed(e.target.checked)} />
+              <Typography variant="caption" color="text.secondary" sx={{ pt: 0.6 }}>
+                {t('reg_agree_prefix')}
+                <Link component="button" type="button" onClick={() => setLegalDoc({ title: t('doc_title_ua'), content: brand?.user_agreement || '' })} sx={{ mx: 0.25, verticalAlign: 'baseline' }}>
+                  {t('doc_title_ua')}
+                </Link>
+                {t('reg_agree_and')}
+                <Link component="button" type="button" onClick={() => setLegalDoc({ title: t('doc_title_pp'), content: brand?.privacy_policy || '' })} sx={{ mx: 0.25, verticalAlign: 'baseline' }}>
+                  {t('doc_title_pp')}
+                </Link>
+              </Typography>
+            </Stack>
+          )}
+          <Button type="submit" variant="contained" fullWidth disabled={loading || (tab === 1 && !agreed)}
             sx={(t) => ({
               py: 1, color: '#fff',
               // 登录 = 青绿（跟随主题 containedPrimary）；注册 = 品牌橙（区分两个动作）
@@ -230,6 +249,19 @@ export default function LoginPage({ brand, onLogin, mode = 'light', onToggleMode
           </Typography>
         )}
       </Paper>
+
+      {/* 协议全文弹窗（内容来自中台·品牌管理） */}
+      <Dialog open={!!legalDoc} onClose={() => setLegalDoc(null)} maxWidth="sm" fullWidth>
+        <DialogContent sx={{ pt: 3 }}>
+          <Typography variant="h6" sx={{ fontWeight: 700, mb: 1.5 }}>{legalDoc?.title}</Typography>
+          <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', lineHeight: 1.8, color: 'text.primary' }}>
+            {legalDoc?.content || t('doc_empty')}
+          </Typography>
+          <Button variant="contained" fullWidth sx={{ mt: 2 }} onClick={() => { setAgreed(true); setLegalDoc(null); }}>
+            {t('doc_agree_close')}
+          </Button>
+        </DialogContent>
+      </Dialog>
     </Box>
   );
 }

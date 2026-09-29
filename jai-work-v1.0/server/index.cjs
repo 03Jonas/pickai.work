@@ -308,6 +308,12 @@ const server = http.createServer(async (req, res) => {
 
     // POST /api/auth/register（邀请码 + 邮箱验证码注册：新用户 byok_required=1，登录后强制绑定 API Key）
     if (p === '/auth/register') {
+      // 协议勾选强校验：中台配置了任一协议内容时，必须 agreed=true
+      const brandNow = db.getBrandSettings();
+      const hasLegal = String(brandNow.user_agreement || '').trim() || String(brandNow.privacy_policy || '').trim();
+      if (hasLegal && body.agreed !== true) {
+        return sendJson(res, { error: '请先阅读并同意《用户协议》与《个人信息保护政策》' }, 400);
+      }
       const r = auth.registerUser(body);
       if (!r.ok) return sendJson(res, { error: r.error }, r.status || 400);
       const token = auth.createToken(r.user);

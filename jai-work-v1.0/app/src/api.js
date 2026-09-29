@@ -49,8 +49,8 @@ export const api = {
     return data;
   },
   // 邀请码注册：POST /api/auth/register → 注册即登录（新用户 byokRequired=true，需绑定 API Key）
-  async register(username, email, code, password, inviteCode) {
-    const data = await post('/auth/register', { username, email, code, password, inviteCode });
+  async register(username, email, code, password, inviteCode, agreed = true) {
+    const data = await post('/auth/register', { username, email, code, password, inviteCode, agreed });
     localStorage.setItem(TOKEN_KEY, data.token);
     localStorage.setItem(USER_KEY, JSON.stringify(data.user));
     return data;

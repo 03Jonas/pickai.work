@@ -26,6 +26,7 @@ const CONSOLE_MENUS = ['stats', 'tasks', 'users', 'invites', 'accounts', 'models
 const BRAND_KEYS = [
   'console_page_title', 'console_browser_title', 'console_slogan', 'console_logo', 'console_login_bg',
   'app_page_title', 'app_browser_title', 'app_slogan', 'app_logo', 'app_login_bg',
+  'user_agreement', 'privacy_policy', // 注册协议：用户端注册勾选《用户协议》《个人信息保护政策》正文
 ];
 
 /** admin 权限守卫：从 req 解析用户并校验 role=admin */
