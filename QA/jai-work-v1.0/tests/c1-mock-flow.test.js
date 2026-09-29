@@ -31,15 +31,16 @@ const PLAN = {
   T5: 'none',
 };
 
-function run() {
+async function run() {
   const meta = { nickname: 'Jonas', project_name: '瑜伽馆预约', type: 'tool', template_id: 'store_reserve', type_name: '简单业务工具' };
   const session = c1.createSession(meta);
 
   let round = 0;
-  let result = c1.nextQuestion(session, []);
+  let result = null;
   const seen = [];
   const notices = [];
 
+  result = await c1.nextStep(session, [], null);
   while (result.kind === 'question' && round < 40) {
     round += 1;
     seen.push(result.question.id);
@@ -48,7 +49,7 @@ function run() {
     const qid = result.question.id;
     if (!(qid in PLAN)) throw new Error(`问题 ${qid} 不在预设答案表（可能顺序/分支与预期不符）`);
     const value = PLAN[qid];
-    result = c1.handleAnswer(session, {
+    result = await c1.handleAnswer(session, {
       questionId: qid,
       value,
       raw: qid === 'COLOR' ? '粉紫' : undefined,
@@ -105,4 +106,4 @@ function run() {
   console.log('🎉 链路验证全部通过');
 }
 
-run();
+run().catch((e) => { console.error(e); process.exit(1); });

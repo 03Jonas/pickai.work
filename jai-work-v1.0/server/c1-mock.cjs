@@ -8,6 +8,7 @@
 const {
   QUESTION_MAP, buildQuestionQueue, checkBlocked, PAY_DEMOTE_NOTICE,
 } = require('./question-bank.cjs');
+const llm = require('./llm.cjs');
 
 // ---- 会话创建 ----
 function createSession(meta) {
@@ -31,9 +32,16 @@ function createSession(meta) {
     extraQueue: [],      // 追加问题（R2 员工权限 / COLOR 主色调）
     idx: 0,
     done: false,
+    aiAsked: false,      // AI 补充追问只问一次（P2：题库为主 + AI 追问）
+    aiQuestion: null,    // AI 生成的追问题对象（undo 重出用）
     answerJson: null,
     history: [],         // 对话历史（前端渲染用）
   };
+}
+
+// ---- 题目解析：题库 + AI 追问动态题（AI1 不在 QUESTION_MAP，存 session 上） ----
+function resolveQ(session, id) {
+  return QUESTION_MAP[id] || (id === 'AI1' ? session.aiQuestion : null);
 }
 
 // ---- 取下一题（处理 extraQueue + askIf 跳过 + 自动引用） ----
@@ -41,7 +49,9 @@ function nextQuestion(session, notices) {
   // 追加问题优先
   if (session.extraQueue.length > 0) {
     const id = session.extraQueue.shift();
-    return wrapQuestion(session, QUESTION_MAP[id], notices);
+    const q = resolveQ(session, id);
+    if (!q) return nextQuestion(session, notices);
+    return wrapQuestion(session, q, notices);
   }
   // 主队列推进（askIf 不满足 → 自动引用跳过）
   while (session.idx < session.queue.length) {
@@ -84,7 +94,7 @@ function autoReference(session, id) {
 }
 
 function wrapQuestion(session, q, notices) {
-  const isExtra = q.id === 'R2' || q.id === 'COLOR';
+  const isExtra = q.id === 'R2' || q.id === 'COLOR' || q.id === 'AI1';
   const options = q.optionsByType ? q.optionsByType[session.meta.type] : (q.options || []);
   return {
     kind: 'question',
@@ -115,8 +125,8 @@ function progressOf(session) {
   return { total, done: doneCount, section };
 }
 
-// ---- 回答处理 ----
-function handleAnswer(session, payload) {
+// ---- 回答处理（P3：接入 LLM caller，异步；caller 为 null 时全部走规则版，行为与旧版一致） ----
+async function handleAnswer(session, payload, caller) {
   const { questionId, value, raw } = payload || {};
   const notices = [];
 
@@ -134,8 +144,8 @@ function handleAnswer(session, payload) {
     }
   }
 
-  const q = QUESTION_MAP[questionId];
-  if (!q) return nextQuestion(session, notices);
+  const q = resolveQ(session, questionId);
+  if (!q) return nextStep(session, notices, caller);
 
   // A23 合规拦截：所有自由输入题（free）先过词库（头脑风暴 B 组 / 主色调等同样生效）
   if (raw && q.value === 'free' && questionId !== 'FREE') {
@@ -151,8 +161,8 @@ function handleAnswer(session, payload) {
     }
   }
 
-  // 回答前压栈（撤销上一步支持）
-  const isExtra = ['R2', 'COLOR', 'CONFLICT1'].includes(questionId);
+  // 回答前压栈（撤销上一步支持）；AI1 追问题按 extra 处理（undo 后原题重出）
+  const isExtra = ['R2', 'COLOR', 'CONFLICT1', 'AI1'].includes(questionId);
   session.undoStack.push(JSON.stringify({
     answers: session.answers,
     defaults: session.defaults,
@@ -213,12 +223,18 @@ function handleAnswer(session, payload) {
     }
   }
 
+  // P3 判答回执：自由输入（B 组头脑风暴 / AI 追问）后 AI 复述确认一句（失败静默跳过）
+  if (caller && raw && raw.trim() && q.value === 'free') {
+    const receipt = await genReceipt(session, caller, raw.trim());
+    if (receipt) notices.push(receipt);
+  }
+
   // 小节小结话术（下一题节切换时插入）
   const nextId = session.extraQueue.length > 0 ? session.extraQueue[0] : session.queue[session.idx];
   if (nextId === 'U1') notices.push(`功能这块我记下了。接下来我问几个关于"给谁用"的问题。`);
   if (nextId === 'T1') notices.push(`使用者的情况我了解了。最后确认几个技术上的小问题。`);
 
-  return nextQuestion(session, notices);
+  return nextStep(session, notices, caller);
 }
 
 // ---- 写入答案字典（对齐 C2 fixture 结构） ----
@@ -291,4 +307,130 @@ function buildAnswerJson(session) {
   };
 }
 
-module.exports = { createSession, handleAnswer, nextQuestion, undo, buildAnswerJson };
+// ---- 异步推进（P2/P3：题库为主 + AI 补充追问 + AI 收尾语） ----
+// 主队列（题库）与跳过规则完全不变；仅当队列走完且 caller 可用时，追加 1 条 AI 生成
+// 的开放追问（free、可跳过），随后收敛。任何 LLM 失败都静默走回规则版收敛。
+async function nextStep(session, notices, caller) {
+  // 追加问题优先（R2/COLOR/CONFLICT1/AI1）
+  if (session.extraQueue.length > 0) {
+    const id = session.extraQueue.shift();
+    const q = resolveQ(session, id);
+    if (!q) return nextStep(session, notices, caller);
+    return wrapQuestion(session, q, notices);
+  }
+  // 主队列推进（askIf 不满足 → 自动引用跳过）
+  while (session.idx < session.queue.length) {
+    const id = session.queue[session.idx];
+    session.idx += 1;
+    const q = QUESTION_MAP[id];
+    if (!q) continue;
+    const ctx = { type: session.meta.type, ...session.answers };
+    if (q.askIf && !q.askIf(ctx)) {
+      autoReference(session, id);
+      continue;
+    }
+    return wrapQuestion(session, q, notices);
+  }
+  // 队列走完 → AI 补充追问（只问一次，失败跳过）
+  if (caller && !session.aiAsked) {
+    session.aiAsked = true;
+    const fq = await genFollowup(session, caller);
+    if (fq) {
+      session.aiQuestion = fq;
+      const r = wrapQuestion(session, fq, notices);
+      // 进度展示：题库 N 题 + AI 追问 1 题
+      r.progress = { ...r.progress, total: session.queue.length + 1, done: session.queue.length };
+      return r;
+    }
+  }
+  // 收敛（带 AI 收尾语，失败静默）
+  return finalize(session, notices, caller);
+}
+
+// P2：根据已答内容让 LLM 生成 1 条补充追问（开放自由回答）
+async function genFollowup(session, caller) {
+  try {
+    const raws = [];
+    for (const sec of ['func', 'user', 'tech', 'brainstorm']) {
+      for (const [k, v] of Object.entries(session.answers[sec] || {})) {
+        if (v && v.raw) raws.push(`${k}: ${v.raw}`);
+      }
+    }
+    const prompt = [
+      `用户${session.meta.nickname}想在 JAI-work 做一个「${session.meta.type_name || session.meta.type}」类型的应用，项目名「${session.meta.project_name || '未命名'}」。`,
+      '固定题库已经问完，以下是已收集的需求信息：',
+      raws.join('\n') || '（用户几乎没有提供信息）',
+      '',
+      '请提出 1 条最能帮助明确需求的补充追问。要求：',
+      '1. 开放式问题，让用户自由回答，不要出选择题；',
+      '2. 不要重复上面已问过的内容；',
+      '3. 挑信息最模糊、最影响成品效果的一处来问；',
+      '4. 亲切口语，一句话，不超过 60 字。',
+      '只输出 JSON，格式：{"question":"追问内容"}',
+    ].join('\n');
+    const raw = await caller(prompt, { maxTokens: 200, temperature: 0.7, timeout: 20000, json: true });
+    const obj = llm.parseJson(raw);
+    const text = obj && typeof obj.question === 'string' ? obj.question.trim() : '';
+    if (!text || text.length > 120) return null;
+    return { id: 'AI1', section: 'brainstorm', label: 'AI 追问', text, value: 'free', optional: true, isExtra: true };
+  } catch {
+    return null; // LLM 任何异常 → 跳过追问直接收敛
+  }
+}
+
+// P3：自由输入后的 AI 回执（一句复述确认；失败返回 null 静默跳过）
+async function genReceipt(session, caller, raw) {
+  try {
+    const prompt = [
+      `用户${session.meta.nickname}刚刚在需求对话里自由输入了一段话：`,
+      `「${raw.slice(0, 500)}」`,
+      '',
+      '请用一句不超过 40 字的中文回执确认收到，并自然地点出其中的关键意图。',
+      '要求：亲切口语、不复述原句、不提问、不要任何前后缀。直接输出这一句话。',
+    ].join('\n');
+    const text = await caller(prompt, { maxTokens: 100, temperature: 0.6, timeout: 15000 });
+    if (typeof text !== 'string') return null;
+    const line = text.trim().split('\n').map((s) => s.trim()).filter(Boolean)[0] || '';
+    return line && line.length <= 80 ? line : null;
+  } catch {
+    return null;
+  }
+}
+
+// P3：收敛（组装 answerJson + 可选 AI 收尾语）
+async function finalize(session, notices, caller) {
+  session.done = true;
+  session.answerJson = buildAnswerJson(session);
+  let closing = null;
+  if (caller) {
+    try {
+      const raws = [];
+      for (const sec of ['func', 'user', 'tech']) {
+        for (const [, v] of Object.entries(session.answers[sec] || {})) {
+          if (v && v.raw) raws.push(v.raw);
+        }
+      }
+      const prompt = [
+        `用户${session.meta.nickname}刚和 JAI-work 聊完需求，要做的项目是「${session.meta.project_name || '未命名'}」（${session.meta.type_name || session.meta.type}）。`,
+        `收集到的要点：${raws.slice(0, 12).join('；').slice(0, 600)}`,
+        '',
+        '请写一句收尾话术，告诉用户需求已经记全了、接下来会整理成需求方案。',
+        '要求：亲切自然、一句、不超过 50 字、提到项目名、不承诺效果。直接输出这句话。',
+      ].join('\n');
+      const text = await caller(prompt, { maxTokens: 100, temperature: 0.6, timeout: 15000 });
+      if (typeof text === 'string') {
+        const line = text.trim().split('\n').map((s) => s.trim()).filter(Boolean)[0] || '';
+        if (line && line.length <= 80) closing = line;
+      }
+    } catch { /* 收尾语失败静默 */ }
+  }
+  return {
+    kind: 'done',
+    notices,
+    answerJson: session.answerJson,
+    progress: progressOf(session),
+    ...(closing ? { closing } : {}),
+  };
+}
+
+module.exports = { createSession, handleAnswer, nextQuestion, nextStep, undo, buildAnswerJson };

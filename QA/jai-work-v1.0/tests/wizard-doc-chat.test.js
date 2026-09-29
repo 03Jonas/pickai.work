@@ -55,17 +55,17 @@ const XLSX = require(path.join(SERVER, 'node_modules', 'xlsx'));
   assert.strictEqual(s.queue.length, 5 + 4 + 5 + 5, 'queue = B+F+U+T');
   // 依次回答直到收敛
   let guard = 100;
-  let res = c1.nextQuestion(s, []);
+  let res = await c1.nextStep(s, [], null);
   while (res.kind !== 'done' && guard-- > 0) {
     if (res.kind !== 'question') break;
     const q = res.question;
     if (q.value === 'free') {
-      res = c1.handleAnswer(s, { questionId: q.id, value: undefined, raw: q.id === 'B3' ? '' : `关于${q.label}的想法` });
+      res = await c1.handleAnswer(s, { questionId: q.id, value: undefined, raw: q.id === 'B3' ? '' : `关于${q.label}的想法` });
     } else if (q.value === 'multi') {
       const keys = (q.options || []).slice(0, 1).map((o) => o.key);
-      res = c1.handleAnswer(s, { questionId: q.id, value: keys });
+      res = await c1.handleAnswer(s, { questionId: q.id, value: keys });
     } else {
-      res = c1.handleAnswer(s, { questionId: q.id, value: (q.options || [])[0]?.key });
+      res = await c1.handleAnswer(s, { questionId: q.id, value: (q.options || [])[0]?.key });
     }
   }
   assert.strictEqual(res.kind, 'done', 'chat session converged');

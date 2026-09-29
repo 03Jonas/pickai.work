@@ -11,6 +11,7 @@ import UndoRounded from '@mui/icons-material/UndoRounded';
 import RefreshRounded from '@mui/icons-material/RefreshRounded';
 import { api, getStoredUser } from '../api';
 import { useT } from '../i18n';
+import { ErrorAlert } from '../components/ui';
 
 const SECTION_KEY = { func: 'chat_sec_func', user: 'chat_sec_user', tech: 'chat_sec_tech', brainstorm: 'chat_sec_brain' };
 
@@ -62,7 +63,7 @@ export default function ChatPage({ wizard, onDone, onBack }) {
     const news = [];
     for (const n of res.notices || []) news.push({ role: 'ai', kind: 'notice', text: n });
     if (res.kind === 'done') {
-      news.push({ role: 'ai', kind: 'done', text: t('chat_done') });
+      news.push({ role: 'ai', kind: 'done', text: res.closing || t('chat_done') });
       setMessages((m) => [...m, ...news]);
       setProgress({ total: res.progress.total, done: res.progress.total, section: 'tech' });
       onDone(res.answerJson, sessionId);
@@ -161,7 +162,7 @@ export default function ChatPage({ wizard, onDone, onBack }) {
         />
       </Paper>
 
-      {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>{error}</Alert>}
+      <ErrorAlert error={error} onClose={() => setError(null)} />
 
       {/* 消息流 */}
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, minHeight: 420 }}>
@@ -301,11 +302,9 @@ function QuestionBox({ question, onAnswer, busy }) {
                   label={o.label}
                   clickable
                   color={selected.includes(o.key) ? 'primary' : 'default'}
-                  variant="outlined"
+                  variant={selected.includes(o.key) ? 'filled' : 'outlined'}
                   disabled={busy}
                   onClick={() => toggle(o.key)}
-                  sx={(t) => (selected.includes(o.key) && t.palette.mode === 'light'
-                    ? { bgcolor: '#FFF1EB', borderColor: '#FF6633', color: '#C2410C' } : {})}
                 />
               ))}
             </Box>

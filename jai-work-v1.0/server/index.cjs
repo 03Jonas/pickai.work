@@ -25,7 +25,8 @@ const db = require('./db.cjs');
 const auth = require('./auth.cjs');
 const admin = require('./admin-api.cjs');
 const adminB = require('./admin-b.cjs');
-const { createSession, handleAnswer, nextQuestion, undo } = require('./c1-mock.cjs');
+const { createSession, handleAnswer, nextStep, undo } = require('./c1-mock.cjs');
+const llm = require('./llm.cjs');
 const docParse = require('./doc-parse.cjs');
 const build = require('./build-orchestrator.cjs');
 const byok = require('./byok.cjs');
@@ -40,6 +41,16 @@ adminB.seedDefaultWordsIfEmpty();
 
 // B-101：sessions 落库。Map 为运行时缓存，miss 时从 db 惰性加载回填
 const sessions = new Map();
+
+// F 主线：按会话归属用户解析 LLM caller（用户 BYOK → 平台兜底 → null 走规则版）
+function callerFor(meta) {
+  try {
+    const u = meta && meta.username ? db.findUserByUsername(meta.username) : null;
+    return llm.makeCaller(u ? u.id : null);
+  } catch {
+    return null;
+  }
+}
 
 function getSessionSafe(sessionId) {
   if (sessions.has(sessionId)) return sessions.get(sessionId);
@@ -541,7 +552,7 @@ const server = http.createServer(async (req, res) => {
       const session = createSession(body.meta || {});
       sessions.set(session.id, session);
       db.saveSession(session);
-      const first = nextQuestion(session, []);
+      const first = await nextStep(session, [], callerFor(session.meta));
       return sendJson(res, { sessionId: session.id, ...first });
     }
 
@@ -549,7 +560,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/chat') {
       const session = getSessionSafe(body.sessionId);
       if (!session) return sendJson(res, { error: '会话不存在或已过期，请重新开始' }, 404);
-      const result = handleAnswer(session, body.answer || {});
+      const result = await handleAnswer(session, body.answer || {}, callerFor(session.meta));
       db.saveSession(session);
       return sendJson(res, result);
     }
@@ -577,6 +588,22 @@ const server = http.createServer(async (req, res) => {
       // 存量修复：「不需要模板」时 template_id 为 null 会被 C2 必填校验拒绝 → 落 'none'
       if (!aj.meta?.template_id) aj.meta = { ...aj.meta, template_id: 'none' };
       let result = c2.buildPrd(aj);
+      // P4：M8 LLM 润色（仅润色 features desc，失败静默用骨架预置描述，不阻断 PRD）
+      if (result.ok) {
+        try {
+          const pre = c2.prepareAnswerJson(aj);
+          const polished = await c2.polishPrd(result.prd, result.userFacingText, {
+            normalized: pre.normalized,
+            crop: pre.crop,
+            calc: pre.calc,
+            llmCaller: callerFor(aj.meta) || undefined,
+          });
+          if (polished && polished.polished) {
+            result.prd = polished.prd;
+            result.userFacingText = polished.userFacingText;
+          }
+        } catch { /* 润色失败不阻断 PRD 生成 */ }
+      }
       if (result.ok && body.edits && typeof body.edits.name === 'string' && body.edits.name.trim()) {
         const edited = c2.m7.applyEdits(result.prd, { name: body.edits.name.trim() });
         if (edited.ok) {
