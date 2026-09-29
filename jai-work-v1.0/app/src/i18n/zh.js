@@ -197,6 +197,7 @@ export default {
   build_pass: '通过',
   build_fail: '失败',
   build_fail_alert: '开发管线失败：{err}。可在日志中查看详情后重试。',
+  build_template_fallback: 'AI 生成的版本未通过自动验收，本次已自动改用成熟模板完成交付，请放心验收；对效果不满意可重新构建再试。',
   build_stop_alert: '任务已停止，如需继续可重新发起开发。',
   build_info_t: '交付信息',
   build_info_preview: '在线预览：',

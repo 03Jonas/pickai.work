@@ -200,7 +200,7 @@ async function runPipeline(task) {
             task.buildSource = 'template';
             task.c3Result = tpl;
             task.previewUrl = tpl.previewUrl;
-            task.attemptNote = `已用成熟模板完成`; // D3：静默兜底提示（TESTING 试跑超限）
+            task.attemptNote = 'template_fallback'; // D3：静默兜底标记（前端 i18n 映射提示）；TESTING 试跑超限
             db.saveTask(task);
             // 重跑测试（模板是成熟产物，必须过）
             const tests2 = await runTests(task);
@@ -286,7 +286,7 @@ async function buildStage(task) {
       return buildStage(task);
     }
     log(task, '   回退成熟模板路径');
-    task.attemptNote = '已用成熟模板完成'; // D3：静默兜底提示（BUILDING 生成期超限）
+    task.attemptNote = 'template_fallback'; // D3：静默兜底标记（前端 i18n 映射提示）；BUILDING 生成期超限
   } else if (type === 'site') {
     log(task, '无可用 LLM Key → 直接走成熟模板路径');
   }

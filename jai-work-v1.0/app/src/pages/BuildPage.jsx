@@ -190,6 +190,11 @@ export default function BuildPage({ taskId, onRestart }) {
         </Typography>
       </Paper>
 
+      {/* D3：LLM 生成未达标静默回退模板的提示（attemptNote 为服务端固定标记） */}
+      {task.attemptNote === 'template_fallback' && (
+        <Alert severity="info" sx={{ mb: 2 }}>{t('build_template_fallback')}</Alert>
+      )}
+
       {/* 预览 + 日志 */}
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ mb: 2 }}>
         <Paper sx={{ p: 2, flex: 1, minWidth: 0 }}>

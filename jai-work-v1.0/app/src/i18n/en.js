@@ -190,6 +190,7 @@ export default {
   build_pass: 'Pass',
   build_fail: 'Fail',
   build_fail_alert: 'Pipeline failed: {err}. Check the logs, then retry.',
+  build_template_fallback: 'The AI-generated version did not pass final checks, so a proven template was used for this delivery. Feel free to accept it, or rebuild to try another AI-generated version.',
   build_stop_alert: 'Task stopped. Start a new build if you want to continue.',
   build_info_t: 'Delivery info',
   build_info_preview: 'Live preview: ',

@@ -107,7 +107,7 @@ async function run() {
   assert.strictEqual(tB.buildSource, 'template', '场景 B 最终产物应为模板');
   assert.strictEqual(tB.attempt, build.STAGES ? tB.attempt : tB.attempt, 'attempt 读取');
   assert.ok(tB.attempt >= 3, `场景 B 应烧满修复轮次，实际 attempt=${tB.attempt}`);
-  assert.ok(/成熟模板/.test(tB.attemptNote || ''), `attemptNote 应含「成熟模板」提示（D3），实际: ${tB.attemptNote}`);
+  assert.strictEqual(tB.attemptNote, 'template_fallback', `attemptNote 应为 template_fallback 标记（D3），实际: ${tB.attemptNote}`);
   assert.ok(tB.testReport.every((t) => t.ok), '场景 B 模板兜底产物测试应全绿');
   assert.ok((tB.logs || []).some((l) => /回退成熟模板/.test(l)), '日志应记录回退动作');
   console.log(`✅ 场景 B 通过：修复 ${tB.attempt} 轮后静默回退模板兜底交付（attemptNote="${tB.attemptNote}"）`);

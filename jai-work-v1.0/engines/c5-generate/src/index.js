@@ -105,7 +105,8 @@ function localRefs(html) {
   let m;
   while ((m = re.exec(html))) {
     const u = m[1];
-    if (u.startsWith('data:') || u.startsWith('#') || /^[a-z]+:\/\//i.test(u)) continue;
+    // 跳过：锚点、任意 URI scheme（http/https/tel/mailto/sms/whatsapp…，RFC 3986 scheme 语法）
+    if (u.startsWith('#') || u.startsWith('data:') || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(u)) continue;
     if (u.startsWith('/') || u.startsWith('..')) continue; // 越界引用由白名单兜底拦截
     refs.add(u.replace(/[?#].*$/, ''));
   }

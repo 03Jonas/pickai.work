@@ -155,6 +155,7 @@ async function main() {
     assert.strictEqual(sendRes.status, 200, '发码接口应 200');
     const regRes = await httpReq('POST', port, '/auth/register', {
       username: U(3), email: mail3, code: sendRes.data.devCode, password: '123456', inviteCode: CODE(3),
+      agreed: true, // 09-29 注册协议强校验（中台配置协议内容后必须勾选）
     });
     assert.strictEqual(regRes.status, 200, `HTTP 注册应成功：${JSON.stringify(regRes.data)}`);
     const token = regRes.data.token;
