@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import {
   Box, Drawer, List, ListItemButton, ListItemIcon, ListItemText,
-  CssBaseline, Typography, Toolbar, Divider, Menu,
+  CssBaseline, Typography, Toolbar, Divider, Menu, Stack,
 } from '@mui/material';
 import AssignmentOutlinedIcon from '@mui/icons-material/AssignmentOutlined';
 import PeopleOutlineIcon from '@mui/icons-material/PeopleOutline';
@@ -23,6 +23,7 @@ import { api, getStoredUser, clearAuth } from './api';
 import { buildMenus, visibleMenus } from './menus';
 import { LANGS, useT, getLang, setLang } from './i18n';
 import SidePanel from './components/SidePanel';
+import FlagIcon from './components/FlagIcon';
 import LoginPage from './pages/LoginPage';
 import TasksPage from './pages/TasksPage';
 import UsersPage from './pages/UsersPage';
@@ -210,7 +211,12 @@ export default function App({ mode = 'light', onToggleMode }) {
             {LANGS.map((l) => (
               <ListItemButton key={l.code} onClick={() => { setLang(l.code); setLangAnchor(null); }}>
                 <ListItemIcon>{getLang() === l.code ? <CheckIcon fontSize="small" /> : <Box sx={{ width: 20 }} />}</ListItemIcon>
-                <ListItemText primary={l.label} />
+                <ListItemText primary={(
+                  <Stack direction="row" spacing={1} alignItems="center">
+                    <FlagIcon code={l.code} />
+                    <span>{l.label}</span>
+                  </Stack>
+                )} />
               </ListItemButton>
             ))}
           </Menu>

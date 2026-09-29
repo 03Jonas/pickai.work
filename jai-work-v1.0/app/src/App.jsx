@@ -6,7 +6,7 @@ import React, { useState, useEffect } from 'react';
 import {
   Box, AppBar, Toolbar, Typography, Stepper, Step, StepLabel,
   Container, Chip, Alert, Button, IconButton, Menu, MenuItem, Avatar, ListItemIcon,
-  useTheme,
+  Stack, useTheme,
 } from '@mui/material';
 import CheckRoundedIcon from '@mui/icons-material/CheckRounded';
 import FolderOpenOutlinedIcon from '@mui/icons-material/FolderOpenOutlined';
@@ -20,6 +20,7 @@ import Tooltip from '@mui/material/Tooltip';
 import { api, getStoredUser, clearAuth } from './api';
 import { LANGS, useT, getLang, setLang } from './i18n';
 import ByokDialog from './components/ByokDialog';
+import FlagIcon from './components/FlagIcon';
 import MyAppsDrawer from './components/MyAppsDrawer';
 import LoginPage from './pages/LoginPage';
 import WizardPage from './pages/WizardPage';
@@ -145,7 +146,10 @@ function LangMenu() {
             <ListItemIcon>
               {getLang() === l.code ? <CheckIcon fontSize="small" /> : <Box sx={{ width: 18 }} />}
             </ListItemIcon>
-            {l.label}
+            <Stack direction="row" spacing={1} alignItems="center">
+              <FlagIcon code={l.code} />
+              <span>{l.label}</span>
+            </Stack>
           </MenuItem>
         ))}
       </Menu>
