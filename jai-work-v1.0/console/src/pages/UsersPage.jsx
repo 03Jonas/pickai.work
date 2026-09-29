@@ -218,14 +218,16 @@ export default function UsersPage() {
       <FormDialog
         open={!!resetUser} onClose={() => setResetUser(null)}
         title={t('users_reset_title')}
-        busy={pwdSaving}
+        error={resetMsg && !resetMsg.startsWith('✓') ? resetMsg : ''}
         submitLabel={t('users_btn_reset_do')}
         onSubmit={doReset}
       >
         <Typography variant="body2" sx={{ mb: 2 }}>
           用户：{resetUser?.username}（{resetUser?.nickname}）
         </Typography>
-        {resetMsg && <Alert severity={resetMsg.startsWith('✓') ? 'success' : 'error'} sx={{ mb: 2 }}>{resetMsg}</Alert>}
+        {resetMsg && resetMsg.startsWith('✓') && (
+          <Alert severity="success" sx={{ mb: 2 }}>{resetMsg}</Alert>
+        )}
         <TextField label={t('users_f_new_pwd')} type="password" size="small" fullWidth autoFocus
           value={resetPwd} onChange={(e) => setResetPwd(e.target.value)} />
       </FormDialog>
