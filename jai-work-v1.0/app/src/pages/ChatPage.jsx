@@ -130,42 +130,53 @@ export default function ChatPage({ wizard, brand, user, onDone, onBack }) {
   const canUndo = messages.some((m) => m.role === 'user');
 
   return (
-    <Box sx={{ maxWidth: 860, mx: 'auto' }}>
-      {/* 进度条 */}
-      <Paper variant="outlined" sx={{ p: 2, mb: 2, bgcolor: 'background.paper' }}>
-        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
-          <Typography variant="body2" color="text.secondary">
-            {t('chat_current')}<b style={{ color: '#FF6633' }}>{t(SECTION_KEY[progress.section] || 'chat_sec_func')}</b>
-            <span style={{ marginLeft: 12 }}>
-              {t('chat_asked', { done: Math.min(progress.done, progress.total), total: progress.total })}
-            </span>
-          </Typography>
-          <Stack direction="row" spacing={1}>
-            <Tooltip title={t('chat_tip_undo')}>
-              <span>
-                <IconButton size="small" disabled={!canUndo || busy} onClick={goUndo}>
-                  <UndoRounded fontSize="small" />
-                </IconButton>
-              </span>
-            </Tooltip>
-            <Tooltip title={t('chat_tip_restart')}>
-              <IconButton size="small" onClick={restart}>
-                <RefreshRounded fontSize="small" />
+    // 整块白卡（与向导页 StepCard 同风格），灰底上居中，内部为对话流
+    <Paper
+      elevation={0}
+      sx={(t) => ({
+        bgcolor: 'background.paper',
+        border: '1px solid',
+        borderColor: t.palette.mode === 'dark' ? '#343A45' : '#EDF0F5',
+        borderRadius: '16px',
+        p: { xs: 2, md: 3.5 },
+        minHeight: 560,
+        display: 'flex',
+        flexDirection: 'column',
+      })}
+    >
+      {/* 进度区（融进白卡，去边框） */}
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
+        <Typography variant="body2" color="text.secondary">
+          {t('chat_current')}<b style={{ color: '#FF6633' }}>{t(SECTION_KEY[progress.section] || 'chat_sec_func')}</b>
+          <span style={{ marginLeft: 12 }}>
+            {t('chat_asked', { done: Math.min(progress.done, progress.total), total: progress.total })}
+          </span>
+        </Typography>
+        <Stack direction="row" spacing={1}>
+          <Tooltip title={t('chat_tip_undo')}>
+            <span>
+              <IconButton size="small" disabled={!canUndo || busy} onClick={goUndo}>
+                <UndoRounded fontSize="small" />
               </IconButton>
-            </Tooltip>
-          </Stack>
-        </Box>
-        <LinearProgress
-          variant="determinate"
-          value={progress.total ? (progress.done / progress.total) * 100 : 0}
-          sx={{ height: 6, borderRadius: 3 }}
-        />
-      </Paper>
+            </span>
+          </Tooltip>
+          <Tooltip title={t('chat_tip_restart')}>
+            <IconButton size="small" onClick={restart}>
+              <RefreshRounded fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        </Stack>
+      </Box>
+      <LinearProgress
+        variant="determinate"
+        value={progress.total ? (progress.done / progress.total) * 100 : 0}
+        sx={{ height: 6, borderRadius: 3, mb: 2.5 }}
+      />
 
       <ErrorAlert error={error} onClose={() => setError(null)} />
 
       {/* 消息流 */}
-      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, minHeight: 420 }}>
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, flex: 1 }}>
         {messages.map((m, i) => (
           <MessageBubble key={i} msg={m} brand={brand} user={user} onAnswer={answer} busy={busy} />
         ))}
@@ -174,7 +185,7 @@ export default function ChatPage({ wizard, brand, user, onDone, onBack }) {
         )}
         <div ref={bottomRef} />
       </Box>
-    </Box>
+    </Paper>
   );
 }
 

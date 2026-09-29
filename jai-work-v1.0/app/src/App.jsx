@@ -305,7 +305,7 @@ export default function App({ mode = 'light', onToggleMode }) {
   };
 
   return (
-    <Box sx={{ minHeight: '100vh', bgcolor: phase === 'chat' ? 'background.paper' : 'background.default' }}>
+    <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
       <AppBar position="static" color="transparent" elevation={0} sx={{ borderBottom: '1px solid', borderColor: 'divider', bgcolor: 'background.paper' }}>
         <Toolbar sx={{ px: { xs: 2, md: 4 } }}>
           <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1 }}>
