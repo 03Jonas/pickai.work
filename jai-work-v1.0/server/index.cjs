@@ -26,6 +26,7 @@ const auth = require('./auth.cjs');
 const admin = require('./admin-api.cjs');
 const adminB = require('./admin-b.cjs');
 const { createSession, handleAnswer, nextQuestion, undo } = require('./c1-mock.cjs');
+const docParse = require('./doc-parse.cjs');
 const build = require('./build-orchestrator.cjs');
 const byok = require('./byok.cjs');
 const emailCode = require('./email-code.cjs');
@@ -132,7 +133,8 @@ const server = http.createServer(async (req, res) => {
     if (p === '/admin/users' && req.method === 'GET') {
       const a = admin.requireAdmin(req);
       if (!a.ok) return sendJson(res, { error: a.error }, a.status);
-      return sendJson(res, { ok: true, users: db.listUsers().map(db.publicUser) });
+      // 用户列表只显示用户端用户（role=admin 是中台账号，归账号管理页管）
+      return sendJson(res, { ok: true, users: db.listUsers().filter((u) => u.role !== 'admin').map(db.publicUser) });
     }
     // GET /api/admin/templates 模板库
     if (p === '/admin/templates' && req.method === 'GET') {
@@ -435,6 +437,23 @@ const server = http.createServer(async (req, res) => {
     }
 
     // ---- B3 模型管理 ----
+    // POST /api/admin/models/verify 保存前真调一次模型接口验证（对齐用户端 BYOK 验证体验）
+    if (p === '/admin/models/verify' && req.method === 'POST') {
+      const a = admin.requireAdmin(req);
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      let apiKey = body.api_key;
+      // 编辑场景 Key 留空 = 沿用已存 Key 验证
+      if ((!apiKey || !apiKey.trim()) && body.id) {
+        const row = db.findModel(body.id);
+        if (!row) return sendJson(res, { ok: false, error: '模型不存在' }, 404);
+        apiKey = row.api_key;
+      }
+      const r = await byok.verifyKey({
+        provider: body.provider, model: body.model, apiKey, apiBase: body.api_base,
+      });
+      if (!r.ok) return sendJson(res, { ok: false, error: r.error }, r.status === 502 ? 502 : 400);
+      return sendJson(res, { ok: true });
+    }
     // POST /api/admin/models 新增/编辑模型
     if (p === '/admin/models') {
       const a = admin.requireAdmin(req);
@@ -478,6 +497,12 @@ const server = http.createServer(async (req, res) => {
       const r = adminB.saveWord(body);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
+    // POST /api/admin/words/import 批量导入（body: {rows:[{word,level,category,note}], mode:'overwrite'|'skip'}）
+    if (p === '/admin/words/import') {
+      const a = admin.requireAdmin(req);
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      return sendJson(res, { ok: true, ...adminB.importWords(body.rows, body.mode) });
+    }
     // POST /api/admin/words/:id 更新（level/category/enabled/note）
     const wordUpd = /^\/admin\/words\/([^/]+)$/.exec(p);
     if (wordUpd) {
@@ -494,6 +519,21 @@ const server = http.createServer(async (req, res) => {
       if (!a.ok) return sendJson(res, { error: a.error }, a.status);
       db.deleteWord(wordDel[1]);
       return sendJson(res, { ok: true });
+    }
+
+    // POST /api/wizard/parse-doc 上传文档解析（{ name, dataBase64 } → 抽取文本）
+    if (p === '/wizard/parse-doc') {
+      const a = auth.requireAuth(req);
+      if (!a.ok) return sendJson(res, { error: a.error }, 401);
+      const name = String(body.name || '');
+      let buf;
+      try {
+        buf = Buffer.from(String(body.dataBase64 || ''), 'base64');
+      } catch (e) {
+        return sendJson(res, { error: '文件内容解码失败' }, 400);
+      }
+      const r = await docParse.parseDoc(name, buf);
+      return sendJson(res, r, r.ok ? 200 : 400);
     }
 
     // POST /api/session
@@ -528,7 +568,15 @@ const server = http.createServer(async (req, res) => {
       const session = getSessionSafe(body.sessionId);
       if (!session) return sendJson(res, { error: '会话不存在' }, 404);
       if (!session.answerJson) return sendJson(res, { error: '对话尚未收敛，不能生成需求书' }, 400);
-      let result = c2.buildPrd(session.answerJson);
+      // C2 白名单只认 site/portal/tool：doc/chat 在边界映射为最近的可生成类型
+      // （answerJson.meta.type 保留原值存库，仅送入 C2 的副本做别名）
+      const TYPE_ALIAS = { doc: 'portal', chat: 'site' };
+      const aj = { ...session.answerJson };
+      const alias = TYPE_ALIAS[aj.meta?.type];
+      if (alias) aj.meta = { ...aj.meta, type: alias, prd_type_alias: aj.meta.type };
+      // 存量修复：「不需要模板」时 template_id 为 null 会被 C2 必填校验拒绝 → 落 'none'
+      if (!aj.meta?.template_id) aj.meta = { ...aj.meta, template_id: 'none' };
+      let result = c2.buildPrd(aj);
       if (result.ok && body.edits && typeof body.edits.name === 'string' && body.edits.name.trim()) {
         const edited = c2.m7.applyEdits(result.prd, { name: body.edits.name.trim() });
         if (edited.ok) {

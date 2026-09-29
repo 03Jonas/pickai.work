@@ -68,6 +68,7 @@ export const api = {
   // ---- B3 模型管理 ----
   listModels() { return req('GET', '/admin/models'); },
   saveModel(payload) { return req('POST', '/admin/models', payload); },
+  verifyModel(payload) { return req('POST', '/admin/models/verify', payload); },
   toggleModel(id, status) { return req('POST', `/admin/models/${id}/status`, { status }); },
   setDefaultModel(id, isDefault) { return req('POST', `/admin/models/${id}/default`, { isDefault }); },
   deleteModel(id) { return req('POST', `/admin/models/${id}/delete`, {}); },

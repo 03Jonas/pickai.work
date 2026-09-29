@@ -63,6 +63,9 @@ export default function ModelsPage() {
     if (!form.model.trim()) { setFormError(t('models_err_model')); return; }
     setSaving(true);
     try {
+      // 对齐用户端 BYOK：先真调一次模型接口验证，通过才落库（编辑时 Key 留空由服务端沿用已存 Key 验证）
+      const v = await api.verifyModel(form);
+      if (!v.ok) { setFormError(v.error || t('models_verify_fail')); return; }
       await api.saveModel(form);
       setOpen(false);
       load();
@@ -117,11 +120,12 @@ export default function ModelsPage() {
               <TableCell>{t('models_col_model')}</TableCell>
               <TableCell>{t('models_col_apibase')}</TableCell>
               <TableCell>{t('models_col_apikey')}</TableCell>
+              <TableCell>{t('models_col_note')}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
             {rows.length === 0 && !loading && (
-              <TableRow><TableCell colSpan={8} align="center" sx={{ py: 4, color: 'text.secondary' }}>
+              <TableRow><TableCell colSpan={9} align="center" sx={{ py: 4, color: 'text.secondary' }}>
                 {t('models_empty')}
               </TableCell></TableRow>
             )}
@@ -151,6 +155,7 @@ export default function ModelsPage() {
                 <TableCell sx={{ fontWeight: 600 }}>{m.model}</TableCell>
                 <TableCell sx={{ fontSize: 12, color: 'text.secondary' }}>{m.api_base || '-'}</TableCell>
                 <TableCell sx={{ fontSize: 12 }}>{m.api_key || t('models_no_key')}</TableCell>
+                <TableCell sx={{ fontSize: 12, color: 'text.secondary', maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.note || '-'}</TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -177,7 +182,7 @@ export default function ModelsPage() {
         <DialogActions sx={{ px: 3, pb: 2 }}>
           <Button onClick={() => setOpen(false)}>{t('btn_cancel')}</Button>
           <Button variant="contained" disabled={saving} onClick={save}>
-            {saving ? <CircularProgress size={18} /> : t('btn_save')}
+            {saving ? <CircularProgress size={18} /> : t('models_verify_save')}
           </Button>
         </DialogActions>
       </Dialog>
