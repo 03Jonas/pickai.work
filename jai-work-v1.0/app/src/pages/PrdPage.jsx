@@ -10,6 +10,7 @@ import {
 import RocketLaunchRounded from '@mui/icons-material/RocketLaunchRounded';
 import CheckCircleRounded from '@mui/icons-material/CheckCircleRounded';
 import { useT } from '../i18n';
+import { ErrorAlert, BackNextBar } from '../components/ui';
 
 export default function PrdPage({ prdData, onBack, onConfirm, confirmInfo }) {
   const t = useT();
@@ -51,7 +52,7 @@ export default function PrdPage({ prdData, onBack, onConfirm, confirmInfo }) {
 
   return (
     <Box sx={{ maxWidth: 860, mx: 'auto' }}>
-      {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+      <ErrorAlert error={error} />
 
       {/* 需求书头 */}
       <Paper sx={{ p: 3, mb: 2 }}>
@@ -104,12 +105,14 @@ export default function PrdPage({ prdData, onBack, onConfirm, confirmInfo }) {
       </Paper>
 
       {/* 操作 */}
-      <Stack direction="row" spacing={2} justifyContent="flex-end" sx={{ mb: 4 }}>
-        <Button variant="text" onClick={onBack} disabled={busy}>{t('prd_back_edit')}</Button>
-        <Button variant="contained" size="large" startIcon={<RocketLaunchRounded />} disabled={busy} onClick={() => setOpen(true)}>
-          {t('prd_go')}
-        </Button>
-      </Stack>
+      <BackNextBar
+        onBack={onBack}
+        backLabel={t('prd_back_edit')}
+        onNext={() => setOpen(true)}
+        nextLabel={t('prd_go')}
+        busy={busy}
+        nextStartIcon={<RocketLaunchRounded />}
+      />
 
       {/* 二次确认弹窗（防误触） */}
       <Dialog open={open} onClose={() => setOpen(false)} maxWidth="sm" fullWidth>

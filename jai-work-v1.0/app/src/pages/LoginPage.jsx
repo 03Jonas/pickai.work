@@ -15,6 +15,7 @@ import CheckIcon from '@mui/icons-material/Check';
 import { api } from '../api';
 import { LANGS, useT, getLang, setLang } from '../i18n';
 import FlagIcon from '../components/FlagIcon';
+import { ErrorAlert } from '../components/ui';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -157,7 +158,7 @@ export default function LoginPage({ brand, onLogin, mode = 'light', onToggleMode
           <Tab label={t('tab_login')} />
           <Tab label={t('tab_register')} />
         </Tabs>
-        {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+        {error && <ErrorAlert error={error} />}
         {tab === 1 && codeHint && <Alert severity={codeHint.severity} sx={{ mb: 2 }}>{codeHint.text}</Alert>}
         <Box component="form" onSubmit={submit}>
           <TextField label={tab === 0 ? t('username_or_email') : t('username')} size="small" fullWidth sx={{ mb: 2 }}
@@ -213,7 +214,6 @@ export default function LoginPage({ brand, onLogin, mode = 'light', onToggleMode
           <Button type="submit" variant="contained" fullWidth disabled={loading}
             sx={(t) => ({
               py: 1, color: '#fff',
-              '&.Mui-disabled': { color: 'rgba(255,255,255,0.7)' },
               // 登录 = 青绿（跟随主题 containedPrimary）；注册 = 品牌橙（区分两个动作）
               ...(tab === 1 && t.palette.mode === 'light'
                 ? { bgcolor: '#FF6633', '&:hover': { bgcolor: '#E64D1F' } }

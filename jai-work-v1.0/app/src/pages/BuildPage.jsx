@@ -13,6 +13,7 @@ import CheckCircleRounded from '@mui/icons-material/CheckCircleRounded';
 import RefreshRounded from '@mui/icons-material/RefreshRounded';
 import { api } from '../api';
 import { useT } from '../i18n';
+import { ErrorAlert } from '../components/ui';
 
 // 状态 → i18n key / 颜色
 const STATUS_META = {
@@ -91,7 +92,7 @@ export default function BuildPage({ taskId, onRestart }) {
   if (!task) {
     return (
       <Box sx={{ maxWidth: 860, mx: 'auto', py: 6, textAlign: 'center' }}>
-        {error ? <Alert severity="error">{error}</Alert> : (
+        {error ? <ErrorAlert error={error} /> : (
           <>
             <LinearProgress sx={{ mb: 3, maxWidth: 400, mx: 'auto', borderRadius: 3 }} />
             <Typography color="text.secondary">{t('build_starting')}</Typography>
@@ -139,7 +140,7 @@ export default function BuildPage({ taskId, onRestart }) {
 
   return (
     <Box sx={{ maxWidth: 900, mx: 'auto' }}>
-      {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>{error}</Alert>}
+      <ErrorAlert error={error} onClose={() => setError(null)} />
 
       {/* 头部 */}
       <Paper sx={{ p: 3, mb: 2 }}>

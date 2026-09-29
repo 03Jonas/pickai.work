@@ -4,9 +4,10 @@
  * 可编辑：名称 + 补充说明（提交时名称经 m7.applyEdits 进入 PRD）
  */
 import React, { useMemo, useState } from 'react';
-import { Box, Paper, Typography, TextField, Button, Stack, Chip, Divider, Alert } from '@mui/material';
+import { Box, Paper, Typography, TextField, Stack, Chip, Divider } from '@mui/material';
 import EditNoteRounded from '@mui/icons-material/EditNoteRounded';
 import { useT } from '../i18n';
+import { ErrorAlert, BackNextBar } from '../components/ui';
 
 export default function SummaryPage({ wizard, answerJson, onBack, onNext }) {
   const t = useT();
@@ -31,7 +32,7 @@ export default function SummaryPage({ wizard, answerJson, onBack, onNext }) {
 
   return (
     <Box sx={{ maxWidth: 860, mx: 'auto' }}>
-      {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+      <ErrorAlert error={error} />
 
       {/* 应用名称（可编辑） */}
       <Paper sx={{ p: 3, mb: 2 }}>
@@ -92,12 +93,14 @@ export default function SummaryPage({ wizard, answerJson, onBack, onNext }) {
       </Paper>
 
       {/* 操作 */}
-      <Stack direction="row" spacing={2} justifyContent="flex-end">
-        <Button variant="text" onClick={onBack} disabled={busy}>{t('sum_back')}</Button>
-        <Button variant="contained" size="large" onClick={submit} disabled={busy || !name.trim()}>
-          {t('sum_next')}
-        </Button>
-      </Stack>
+      <BackNextBar
+        onBack={onBack}
+        backLabel={t('sum_back')}
+        onNext={submit}
+        nextLabel={t('sum_next')}
+        nextDisabled={!name.trim()}
+        busy={busy}
+      />
     </Box>
   );
 }

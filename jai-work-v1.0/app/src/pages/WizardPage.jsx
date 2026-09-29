@@ -4,14 +4,14 @@
  */
 import React, { useEffect, useState } from 'react';
 import {
-  Box, Card, CardActionArea, CardContent, Typography, Button, TextField,
-  Chip, Stack, Alert, CircularProgress, useTheme, alpha, Paper,
+  Box, Typography, TextField,
+  Chip, Stack, CircularProgress, useTheme, alpha, Paper,
 } from '@mui/material';
-import ArrowForwardRoundedIcon from '@mui/icons-material/ArrowForwardRounded';
 import UploadFileRoundedIcon from '@mui/icons-material/UploadFileRounded';
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
 import { api } from '../api';
 import { useT } from '../i18n';
+import { ErrorAlert, PageLoading, BackNextBar } from '../components/ui';
 
 export default function WizardPage({ onStart }) {
   const t = useT();
@@ -33,11 +33,7 @@ export default function WizardPage({ onStart }) {
   }, []);
 
   if (!meta) {
-    return (
-      <Box sx={{ display: 'flex', justifyContent: 'center', py: 10 }}>
-        <CircularProgress />
-      </Box>
-    );
+    return <PageLoading />;
   }
 
   const templates = meta.templates[type?.key] || [];
@@ -89,7 +85,7 @@ export default function WizardPage({ onStart }) {
 
   return (
     <Box sx={{ maxWidth: 900, mx: 'auto' }}>
-      {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+      <ErrorAlert error={error} />
 
       {/* 第 1 步：应用类型 */}
       {step === 1 && (
@@ -97,70 +93,52 @@ export default function WizardPage({ onStart }) {
           <StepTitle title={t('w_s1_title')} desc={t('w_s1_desc')} />
           <Box sx={{ mt: 3, display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(3, 1fr)' }, gap: 3 }}>
             {meta.appTypes.map((tp) => (
-              <Card
+              <Box
                 key={tp.key}
+                onClick={() => pickType(tp)}
                 sx={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  borderRadius: '12px',
-                  border: '1px solid',
-                  borderColor: dark ? '#343A45' : '#E8ECF2',
-                  boxShadow: 'none',
+                  cursor: 'pointer',
+                  bgcolor: dark ? '#1E242E' : '#FFFFFF',
+                  border: '1px solid', borderColor: dark ? '#343A45' : '#E8ECF2',
+                  borderRadius: '14px',
+                  boxShadow: dark ? 'none' : '0 1px 3px rgba(31,41,55,0.05)',
+                  px: 2.5, py: 3.5,
+                  display: 'flex', flexDirection: 'column', alignItems: 'center',
+                  textAlign: 'center',
                   transition: 'all 0.2s ease',
-                  overflow: 'hidden',
                   '&:hover': {
                     borderColor: 'primary.main',
                     transform: 'translateY(-2px)',
-                    boxShadow: dark ? 'none' : '0 8px 20px rgba(31,41,55,0.07)',
+                    boxShadow: dark ? 'none' : '0 10px 22px rgba(255,102,51,0.1)',
+                    '& .folder-big': { transform: 'scale(1.06)' },
                   },
                 }}
               >
-                <CardActionArea onClick={() => pickType(tp)} sx={{ flexGrow: 1, p: 2.5 }}>
-                  <CardContent sx={{ p: 0 }}>
-                    <Box
-                      sx={{
-                        width: 40, height: 40, borderRadius: '10px',
-                        display: 'flex', alignItems: 'center', justifyContent: 'center',
-                        bgcolor: dark ? 'rgba(255,102,51,0.16)' : '#FFF1EB',
-                      }}
-                    >
-                      <Box component="span" sx={{ fontSize: 22, lineHeight: 1 }}>{tp.emoji}</Box>
-                    </Box>
-                    <Typography variant="h6" sx={{ mt: 2, fontWeight: 700, fontSize: 16 }}>
-                      {tp.name}
-                    </Typography>
-                    <Typography variant="body2" color="text.secondary" sx={{ mt: 1, lineHeight: 1.7 }}>
-                      {tp.desc}
-                    </Typography>
-                    <Box
-                      sx={{
-                        mt: 1.5, display: 'inline-flex', px: 1.25, py: 0.5,
-                        borderRadius: '999px',
-                        bgcolor: dark ? 'rgba(255,102,51,0.12)' : '#FFF1EB',
-                      }}
-                    >
-                      <Typography
-                        variant="caption"
-                        sx={{ fontSize: 12, color: dark ? '#FFB598' : '#B23A12' }}
-                      >
-                        {t('w_example', { examples: tp.examples })}
-                      </Typography>
-                    </Box>
-                  </CardContent>
-                </CardActionArea>
+                {/* 大文件夹图标（双色拟物） */}
                 <Box
-                  sx={{
-                    display: 'flex', alignItems: 'center', gap: 0.75,
-                    px: 2.5, py: 1.25,
-                    borderTop: '1px solid', borderColor: 'divider',
-                  }}
+                  className="folder-big"
+                  component="svg"
+                  viewBox="0 0 64 52"
+                  sx={{ width: 68, height: 56, transition: 'transform 0.2s ease' }}
                 >
-                  <ArrowForwardRoundedIcon sx={{ fontSize: 14, color: 'primary.main' }} />
-                  <Typography variant="caption" color="text.secondary" sx={{ fontSize: 12 }}>
-                    {t('w_next')}
-                  </Typography>
+                  {/* 后盖（深一档） */}
+                  <path
+                    d="M4 8 C4 5.8 5.8 4 8 4 H24 L30 11 H56 C58.2 11 60 12.8 60 15 V44 C60 46.2 58.2 48 56 48 H8 C5.8 48 4 46.2 4 44 Z"
+                    fill={dark ? '#B84A1A' : '#F5A623'}
+                  />
+                  {/* 前盖（亮一档，圆角） */}
+                  <path
+                    d="M4 18 C4 15.8 5.8 14 8 14 H56 C58.2 14 60 15.8 60 18 V44 C60 46.2 58.2 48 56 48 H8 C5.8 48 4 46.2 4 44 Z"
+                    fill={dark ? '#FF7A3D' : '#FFC46B'}
+                  />
                 </Box>
-              </Card>
+                <Typography variant="h6" sx={{ mt: 2, fontWeight: 700, fontSize: 16 }}>
+                  {tp.name}
+                </Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75, lineHeight: 1.7 }}>
+                  {tp.desc}
+                </Typography>
+              </Box>
             ))}
           </Box>
         </>
@@ -216,17 +194,20 @@ export default function WizardPage({ onStart }) {
               </Paper>
             </Box>
           )}
-          <Box sx={{ display: 'flex', gap: 2, mt: 4 }}>
-            <Button variant="text" color="inherit" onClick={() => { setStep(1); setDoc(null); }}>{t('w_back')}</Button>
-            <Button variant="contained" disabled={!doc} onClick={() => setStep(3)}>{t('w_doc_continue')}</Button>
-          </Box>
+          <BackNextBar
+            onBack={() => { setStep(1); setDoc(null); }}
+            backLabel={t('w_back')}
+            onNext={() => setStep(3)}
+            nextLabel={t('w_doc_continue')}
+            nextDisabled={!doc}
+          />
         </StepCard>
       )}
 
       {/* 第 2 步 B：行业模板（可跳过） */}
       {step === 2 && type?.key !== 'doc' && (
         <StepCard>
-          <StepTitle title={t('w_s2_title', { emoji: type.emoji, name: type.name })} desc={t('w_s2_desc')} />
+          <StepTitle title={t('w_s2_title', { name: type.name })} desc={t('w_s2_desc')} />
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, mt: 2.5 }}>
             {templates.map((tp) => (
               <Chip
@@ -234,29 +215,25 @@ export default function WizardPage({ onStart }) {
                 label={tp.name}
                 clickable
                 color={template?.id === tp.id ? 'primary' : 'default'}
-                variant="outlined"
+                variant={template?.id === tp.id ? 'filled' : 'outlined'}
                 onClick={() => setTemplate(tp)}
-                sx={(t) => ({
-                  py: 2.5, px: 1, fontSize: 15,
-                  ...(template?.id === tp.id && t.palette.mode === 'light'
-                    ? { bgcolor: '#FFF1EB', borderColor: '#FF6633', color: '#C2410C' }
-                    : template?.id === tp.id
-                      ? { borderColor: 'primary.main' } : {}),
-                })}
+                sx={{ py: 2.5, px: 1, fontSize: 15 }}
               />
             ))}
             <Chip
               label={t('w_no_tpl')}
               clickable
               variant="outlined"
-              onClick={() => setTemplate(null)}
+              onClick={() => { setTemplate(null); setStep(3); }}
               sx={{ py: 2.5, px: 1, fontSize: 15 }}
             />
           </Box>
-          <Box sx={{ display: 'flex', gap: 2, mt: 4 }}>
-            <Button variant="text" color="inherit" onClick={() => setStep(1)}>{t('w_back')}</Button>
-            <Button variant="contained" onClick={() => setStep(3)}>{t('w_next')}</Button>
-          </Box>
+          <BackNextBar
+            onBack={() => setStep(1)}
+            backLabel={t('w_back')}
+            onNext={() => setStep(3)}
+            nextLabel={t('w_next')}
+          />
         </StepCard>
       )}
 
@@ -290,12 +267,14 @@ export default function WizardPage({ onStart }) {
               sx={{ maxWidth: 300 }}
             />
           </Stack>
-          <Box sx={{ display: 'flex', gap: 2, mt: 4 }}>
-            <Button variant="text" color="inherit" onClick={() => setStep(2)}>{t('w_back')}</Button>
-            <Button variant="contained" size="large" disabled={!canStart} onClick={start}>
-              {t('w_start')}
-            </Button>
-          </Box>
+          <BackNextBar
+            onBack={() => setStep(2)}
+            backLabel={t('w_back')}
+            onNext={start}
+            nextLabel={t('w_start')}
+            nextDisabled={!canStart}
+            nextSize="large"
+          />
         </StepCard>
       )}
     </Box>

@@ -62,7 +62,10 @@ export function makeTheme(mode) {
             background: dark ? '#4FD6D6' : '#33CCCC',
             color: '#fff',
             '&:hover': { boxShadow: 'none', background: dark ? '#66DEDE' : '#2BB3B3' },
-            '&.Mui-disabled': { background: dark ? '#2A4A4A' : '#C9ECEC' },
+            '&.Mui-disabled': {
+              background: dark ? '#2A3038' : '#EEF1F5',
+              color: dark ? '#5A626D' : '#9CA3AF',
+            },
           },
         },
       },
