@@ -113,6 +113,7 @@ export default {
   users_f_username: '用户名（登录用）',
   users_f_pwd: '初始密码（至少 6 位）',
   users_f_nick: '昵称',
+  users_col_email: '邮箱',
   users_err_form: '用户名必填，密码至少 6 位',
   users_col_role: '角色',
   role_admin: '管理员',

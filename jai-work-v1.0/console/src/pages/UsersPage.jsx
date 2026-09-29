@@ -135,6 +135,7 @@ export default function UsersPage() {
               <TableCell sx={{ width: 56 }}>#</TableCell>
               <TableCell>{t('col_status')}</TableCell>
               <TableCell>{t('username')}</TableCell>
+              <TableCell>{t('users_col_email')}</TableCell>
               <TableCell>{t('users_f_nick')}</TableCell>
               <TableCell>{t('users_col_role')}</TableCell>
               <TableCell>{t('col_last_login')}</TableCell>
@@ -143,7 +144,7 @@ export default function UsersPage() {
           </TableHead>
           <TableBody>
             {shown.length === 0 && !loading && (
-              <TableRow><TableCell colSpan={8} align="center" sx={{ py: 5, color: 'text.secondary' }}>
+              <TableRow><TableCell colSpan={9} align="center" sx={{ py: 5, color: 'text.secondary' }}>
                 {rows.length === 0 ? t('users_empty') : t('users_no_match')}
               </TableCell></TableRow>
             )}
@@ -172,6 +173,7 @@ export default function UsersPage() {
                     color={u.status === 'active' ? 'success' : 'error'} variant="outlined" />
                 </TableCell>
                 <TableCell sx={{ fontWeight: 600 }}>{u.username}</TableCell>
+                <TableCell sx={{ fontSize: 12, color: 'text.secondary' }}>{u.email || '-'}</TableCell>
                 <TableCell>{u.nickname || '-'}</TableCell>
                 <TableCell>
                   <Chip size="small" label={u.role === 'admin' ? t('role_admin') : t('role_user')}

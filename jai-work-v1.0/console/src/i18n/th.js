@@ -108,6 +108,7 @@ export default {
   users_f_username: 'ชื่อผู้ใช้ (สำหรับเข้าสู่ระบบ)',
   users_f_pwd: 'รหัสผ่านเริ่มต้น (อย่างน้อย 6 ตัว)',
   users_f_nick: 'ชื่อเล่น',
+  users_col_email: 'อีเมล',
   users_err_form: 'ต้องกรอกชื่อผู้ใช้ และรหัสผ่านอย่างน้อย 6 ตัว',
   users_col_role: 'บทบาท',
   role_admin: 'ผู้ดูแล',

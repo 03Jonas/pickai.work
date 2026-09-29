@@ -175,6 +175,11 @@ export default function InvitesPage() {
                 <TableCell sx={{ maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{iv.note || '-'}</TableCell>
                 <TableCell>
                   {iv.used_by || '-'}
+                  {iv.used_email && (
+                    <Typography variant="caption" display="block" color="text.secondary" sx={{ fontSize: 11 }}>
+                      {iv.used_email}
+                    </Typography>
+                  )}
                   {iv.used_at && (
                     <Typography variant="caption" display="block" color="text.secondary">
                       {new Date(iv.used_at).toLocaleString('zh-CN')}

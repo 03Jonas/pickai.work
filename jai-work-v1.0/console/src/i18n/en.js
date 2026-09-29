@@ -108,6 +108,7 @@ export default {
   users_f_username: 'Username (for sign-in)',
   users_f_pwd: 'Initial password (min 6 chars)',
   users_f_nick: 'Nickname',
+  users_col_email: 'Email',
   users_err_form: 'Username is required, password min 6 chars',
   users_col_role: 'Role',
   role_admin: 'Admin',

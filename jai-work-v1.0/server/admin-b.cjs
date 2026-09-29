@@ -25,17 +25,22 @@ function createInvite(note, customCode) {
   return row;
 }
 function listInvites() {
-  return db.listInvites().map((r) => ({
-    code: r.code, note: r.note, used_by: r.used_by, used_at: r.used_at, created_at: r.created_at,
-    status: r.used_by ? 'used' : 'unused',
-  }));
+  return db.listInvites().map((r) => {
+    // 使用人邮箱联查（used_by 存 username；用户已删除时为 null）
+    const usedEmail = r.used_by ? (db.findUserByUsername(r.used_by)?.email || null) : null;
+    return {
+      code: r.code, note: r.note, used_by: r.used_by, used_email: usedEmail, used_at: r.used_at, created_at: r.created_at,
+      status: r.used_by ? 'used' : 'unused',
+    };
+  });
 }
 function removeInvite(code) { db.deleteInvite(code); return true; }
 
 // ---------- B2 用量统计 ----------
 function getStats() {
   const tasks = db.loadTasks();
-  const users = db.listUsers();
+  // 只统计用户端用户（users 表共用，role=admin 是中台登录账号，不计入）
+  const users = db.listUsers().filter((u) => u.role !== 'admin');
   const statusCount = {};
   const failReasons = {};    // 失败原因归类（取 error 主干）
   const typeCount = {};      // 按 projectType
@@ -161,6 +166,39 @@ function saveWord(body) {
   return { ok: true, word: w };
 }
 
+// 批量导入：mode='overwrite' 覆盖重复词，'skip' 跳过重复词
+function importWords(rows, mode = 'skip') {
+  const result = { inserted: 0, updated: 0, skipped: 0, invalid: 0 };
+  for (const r of Array.isArray(rows) ? rows : []) {
+    const word = String((r && r.word) || '').trim();
+    if (!word) { result.invalid++; continue; }
+    const level = WORD_LEVELS.includes(r.level) ? r.level : 'warn';
+    const exist = db.findWordByText(word);
+    if (exist) {
+      if (mode === 'overwrite') {
+        db.updateWord(exist.id, {
+          level,
+          category: r.category != null && String(r.category).trim() ? String(r.category).trim() : exist.category,
+          note: r.note != null && String(r.note).trim() ? String(r.note).trim() : exist.note,
+        });
+        result.updated++;
+      } else {
+        result.skipped++;
+      }
+    } else {
+      db.saveWord({
+        id: `w_${Date.now().toString(36)}${crypto.randomBytes(2).toString('hex')}`,
+        level, word,
+        category: r.category ? String(r.category).trim() : '自定义',
+        enabled: 1,
+        note: r.note ? String(r.note).trim() : '批量导入',
+      });
+      result.inserted++;
+    }
+  }
+  return result;
+}
+
 function seedDefaultWordsIfEmpty() {
   if (db.listWords().length > 0) return;
   for (const [level, word, category] of DEFAULT_WORDS) {
@@ -178,6 +216,6 @@ module.exports = {
   getStats,
   modelPublic, saveModel,
   getMonitor,
-  saveWord, seedDefaultWordsIfEmpty,
+  saveWord, importWords, seedDefaultWordsIfEmpty,
   WORD_LEVELS,
 };
