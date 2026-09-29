@@ -1,8 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   Box, Paper, Typography, Table, TableHead, TableBody, TableRow, TableCell,
-  Chip, Button, Dialog, DialogTitle, DialogContent, DialogActions,
-  TextField, Alert, CircularProgress, Stack, IconButton, Tooltip, MenuItem, InputAdornment,
+  Chip, Button, TextField, Alert, CircularProgress, Stack, IconButton, Tooltip, MenuItem,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
@@ -14,6 +13,9 @@ import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import { api } from '../api';
 import PagedList from '../components/PagedList';
 import ImportExport from '../components/ImportExport';
+import PageToolbar from '../components/PageToolbar';
+import FilterChips from '../components/FilterChips';
+import FormDialog from '../components/FormDialog';
 import { useT } from '../i18n';
 
 const LEVEL_META = {
@@ -148,28 +150,31 @@ export default function WordsPage() {
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
       {/* 工具行规范：左=主操作（新增 + 导入导出），右=辅助（级别筛选 + 搜索） */}
-      <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 2, flexShrink: 0 }}>
-        <Stack direction="row" spacing={1}>
-          <Button variant="contained" startIcon={<AddIcon />} onClick={openAdd}>{t('words_btn_add')}</Button>
-          <ImportExport
-            name={t('words_name')} fileName="sensitive-words"
-            template={WORDS_TEMPLATE} parseRows={parseRows}
-            getDuplicates={getDuplicates} doImport={doImport}
-            exportData={exportData} onDone={load}
+      <PageToolbar
+        primary={(
+          <>
+            <Button variant="contained" startIcon={<AddIcon />} onClick={openAdd}>{t('words_btn_add')}</Button>
+            <ImportExport
+              name={t('words_name')} fileName="sensitive-words"
+              template={WORDS_TEMPLATE} parseRows={parseRows}
+              getDuplicates={getDuplicates} doImport={doImport}
+              exportData={exportData} onDone={load}
+            />
+          </>
+        )}
+        filters={(
+          <FilterChips
+            options={['all', 'block', 'warn', 'hint'].map((lv) => ({
+              key: lv,
+              label: lv === 'all' ? t('words_filter_all') : t(LEVEL_META[lv].labelKey),
+              color: lv === 'all' ? undefined : LEVEL_META[lv].color,
+            }))}
+            value={filter}
+            onChange={(k) => { setFilter(k); setPagerPage(0); }}
           />
-        </Stack>
-        <Stack direction="row" spacing={1} alignItems="center">
-          {['all', 'block', 'warn', 'hint'].map((lv) => (
-            <Chip key={lv} label={lv === 'all' ? t('words_filter_all') : t(LEVEL_META[lv].labelKey)}
-              color={lv === 'all' ? 'default' : LEVEL_META[lv].color}
-              variant={filter === lv ? 'filled' : 'outlined'}
-              onClick={() => { setFilter(lv); setPagerPage(0); }} />
-          ))}
-          <TextField size="small" placeholder={t('words_search_ph')} sx={{ width: 220 }}
-            value={q} onChange={(e) => { setQ(e.target.value); setPagerPage(0); }}
-            InputProps={{ startAdornment: (<InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment>) }} />
-        </Stack>
-      </Stack>
+        )}
+        search={{ placeholder: t('words_search_ph'), value: q, onChange: (e) => { setQ(e.target.value); setPagerPage(0); } }}
+      />
       {error && <Alert severity="error" sx={{ mb: 2, flexShrink: 0 }}>{error}</Alert>}
 
       <PagedList
@@ -224,33 +229,28 @@ export default function WordsPage() {
       </PagedList>
 
       {/* 添加/编辑弹窗 */}
-      <Dialog open={open} onClose={() => setOpen(false)} maxWidth="xs" fullWidth>
-        <DialogTitle sx={{ fontWeight: 700 }}>{editing ? t('words_dialog_edit') : t('words_dialog_add')}</DialogTitle>
-        <DialogContent>
-          {formError && <Alert severity="error" sx={{ mb: 2 }}>{formError}</Alert>}
-          <Stack spacing={2} sx={{ mt: 1 }}>
-            <TextField label={t('words_f_word')} size="small" fullWidth autoFocus
-              value={form.word} disabled={!!editing}
-              onChange={(e) => setForm({ ...form, word: e.target.value })} />
-            <TextField select label={t('words_f_level')} size="small" fullWidth
-              value={form.level} onChange={(e) => setForm({ ...form, level: e.target.value })}>
-              {Object.entries(LEVEL_META).map(([lv, m]) => (
-                <MenuItem key={lv} value={lv}>{t(m.labelKey)}</MenuItem>
-              ))}
-            </TextField>
-            <TextField label={t('words_f_category')} size="small" fullWidth
-              value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} />
-            <TextField label={t('words_f_note2')} size="small" fullWidth multiline minRows={2}
-              value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
-          </Stack>
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={() => setOpen(false)}>{t('btn_cancel')}</Button>
-          <Button variant="contained" disabled={saving} onClick={save}>
-            {saving ? <CircularProgress size={18} /> : t('btn_save')}
-          </Button>
-        </DialogActions>
-      </Dialog>
+      <FormDialog
+        open={open} onClose={() => setOpen(false)}
+        title={editing ? t('words_dialog_edit') : t('words_dialog_add')}
+        busy={saving} error={formError}
+        onSubmit={save}
+      >
+        <Stack spacing={2} sx={{ mt: 1 }}>
+          <TextField label={t('words_f_word')} size="small" fullWidth autoFocus
+            value={form.word} disabled={!!editing}
+            onChange={(e) => setForm({ ...form, word: e.target.value })} />
+          <TextField select label={t('words_f_level')} size="small" fullWidth
+            value={form.level} onChange={(e) => setForm({ ...form, level: e.target.value })}>
+            {Object.entries(LEVEL_META).map(([lv, m]) => (
+              <MenuItem key={lv} value={lv}>{t(m.labelKey)}</MenuItem>
+            ))}
+          </TextField>
+          <TextField label={t('words_f_category')} size="small" fullWidth
+            value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} />
+          <TextField label={t('words_f_note2')} size="small" fullWidth multiline minRows={2}
+            value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
+        </Stack>
+      </FormDialog>
     </Box>
   );
 }

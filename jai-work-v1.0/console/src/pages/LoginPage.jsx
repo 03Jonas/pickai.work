@@ -9,15 +9,16 @@ import LanguageOutlinedIcon from '@mui/icons-material/LanguageOutlined';
 import CheckIcon from '@mui/icons-material/Check';
 import { api } from '../api';
 import { LANGS, useT, getLang, setLang } from '../i18n';
+import FlagIcon from '../components/FlagIcon';
 
-/** 语言切换按钮（右上角，主题切换旁） */
+/** 语言切换按钮（右上角，主题切换旁；登录背景图上图标用白色保证可读） */
 function LangSwitch() {
   const t = useT();
   const [anchor, setAnchor] = useState(null);
   return (
     <>
       <Tooltip title={t('lang_title')}>
-        <IconButton onClick={(e) => setAnchor(e.currentTarget)} sx={{ position: 'absolute', top: 16, right: 56, zIndex: 2 }}>
+        <IconButton onClick={(e) => setAnchor(e.currentTarget)} sx={{ position: 'absolute', top: 16, right: 56, zIndex: 2, color: '#fff' }}>
           <LanguageOutlinedIcon />
         </IconButton>
       </Tooltip>
@@ -25,7 +26,10 @@ function LangSwitch() {
         {LANGS.map((l) => (
           <ListItemButton key={l.code} onClick={() => { setLang(l.code); setAnchor(null); }}>
             <ListItemIcon>{getLang() === l.code ? <CheckIcon fontSize="small" /> : <Box sx={{ width: 20 }} />}</ListItemIcon>
-            <ListItemText primary={l.label} />
+            <Stack direction="row" spacing={1} alignItems="center">
+              <FlagIcon code={l.code} />
+              <ListItemText primary={l.label} />
+            </Stack>
           </ListItemButton>
         ))}
       </Menu>
@@ -82,7 +86,7 @@ export default function LoginPage({ onLogin, brand, mode = 'light', onToggleMode
       <Tooltip title={mode === 'light' ? t('theme_to_dark') : t('theme_to_light')}>
         <IconButton
           onClick={onToggleMode}
-          sx={{ position: 'absolute', top: 16, right: 16, zIndex: 2 }}
+          sx={{ position: 'absolute', top: 16, right: 16, zIndex: 2, color: '#fff' }}
         >
           {mode === 'light' ? <DarkModeOutlinedIcon /> : <LightModeOutlinedIcon />}
         </IconButton>

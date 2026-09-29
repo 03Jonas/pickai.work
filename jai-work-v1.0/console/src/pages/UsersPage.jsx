@@ -1,16 +1,17 @@
 ﻿import React, { useState, useEffect, useCallback } from 'react';
 import {
   Box, Typography, Table, TableHead, TableBody, TableRow, TableCell,
-  Chip, Button, Dialog, DialogTitle, DialogContent, DialogActions,
-  TextField, Alert, Stack, IconButton, Tooltip, InputAdornment, CircularProgress,
+  Chip, Button, TextField, Alert, Stack, IconButton, Tooltip, CircularProgress,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import BlockIcon from '@mui/icons-material/Block';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import KeyIcon from '@mui/icons-material/Key';
-import SearchIcon from '@mui/icons-material/Search';
 import { api } from '../api';
 import PagedList from '../components/PagedList';
+import PageToolbar from '../components/PageToolbar';
+import FilterChips from '../components/FilterChips';
+import FormDialog from '../components/FormDialog';
 import { useT } from '../i18n';
 
 export default function UsersPage() {
@@ -108,20 +109,25 @@ export default function UsersPage() {
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
       {/* 工具行规范：左=主操作（新增），右=辅助（状态筛选 + 搜索） */}
-      <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 2, flexShrink: 0 }}>
-        <Button variant="contained" startIcon={<AddIcon />} onClick={() => setOpen(true)}>{t('users_btn_add')}</Button>
-        <Stack direction="row" spacing={1} alignItems="center">
-          {[{ key: 'all', label: t('users_filter_all') }, { key: 'active', label: t('users_filter_active') }, { key: 'disabled', label: t('users_filter_disabled') }].map((f) => (
-            <Chip key={f.key} label={f.label}
-              color={filter === f.key ? 'primary' : 'default'}
-              variant={filter === f.key ? 'filled' : 'outlined'}
-              onClick={() => { setFilter(f.key); setPagerPage(0); }} />
-          ))}
-          <TextField size="small" placeholder={t('users_search_ph')} sx={{ width: 220 }}
-            value={q} onChange={(e) => { setQ(e.target.value); setPagerPage(0); }}
-            InputProps={{ startAdornment: (<InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment>) }} />
-        </Stack>
-      </Stack>
+      <PageToolbar
+        primary={(
+          <Button variant="contained" startIcon={<AddIcon />} onClick={() => setOpen(true)}>
+            {t('users_btn_add')}
+          </Button>
+        )}
+        filters={(
+          <FilterChips
+            options={[
+              { key: 'all', label: t('users_filter_all') },
+              { key: 'active', label: t('users_filter_active') },
+              { key: 'disabled', label: t('users_filter_disabled') },
+            ]}
+            value={filter}
+            onChange={(k) => { setFilter(k); setPagerPage(0); }}
+          />
+        )}
+        search={{ placeholder: t('users_search_ph'), value: q, onChange: (e) => { setQ(e.target.value); setPagerPage(0); } }}
+      />
       {error && <Alert severity="error" sx={{ mb: 2, flexShrink: 0 }}>{error}</Alert>}
       <PagedList
         page={safePage} rowsPerPage={rowsPerPage} count={shown.length} loading={loading}
@@ -192,43 +198,37 @@ export default function UsersPage() {
       </PagedList>
 
       {/* 代开账号弹窗 */}
-      <Dialog open={open} onClose={() => setOpen(false)} maxWidth="xs" fullWidth>
-        <DialogTitle sx={{ fontWeight: 700 }}>{t('users_dialog_title')}</DialogTitle>
-        <DialogContent>
-          {formError && <Alert severity="error" sx={{ mb: 2 }}>{formError}</Alert>}
-          <Stack spacing={2} sx={{ mt: 1 }}>
-            <TextField label={t('users_f_username')} size="small" fullWidth
-              value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} />
-            <TextField label={t('users_f_pwd')} type="password" size="small" fullWidth
-              value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
-            <TextField label={t('users_f_nick')} size="small" fullWidth
-              value={form.nickname} onChange={(e) => setForm({ ...form, nickname: e.target.value })} />
-          </Stack>
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={() => setOpen(false)}>{t('btn_cancel')}</Button>
-          <Button variant="contained" disabled={saving} onClick={createUser}>
-            {saving ? <CircularProgress size={18} /> : t('btn_confirm')}
-          </Button>
-        </DialogActions>
-      </Dialog>
+      <FormDialog
+        open={open} onClose={() => setOpen(false)}
+        title={t('users_dialog_title')}
+        busy={saving} error={formError}
+        onSubmit={createUser}
+      >
+        <Stack spacing={2} sx={{ mt: 1 }}>
+          <TextField label={t('users_f_username')} size="small" fullWidth
+            value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} />
+          <TextField label={t('users_f_pwd')} type="password" size="small" fullWidth
+            value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+          <TextField label={t('users_f_nick')} size="small" fullWidth
+            value={form.nickname} onChange={(e) => setForm({ ...form, nickname: e.target.value })} />
+        </Stack>
+      </FormDialog>
 
-      {/* 重置密码弹窗 */}
-      <Dialog open={!!resetUser} onClose={() => setResetUser(null)} maxWidth="xs" fullWidth>
-        <DialogTitle sx={{ fontWeight: 700 }}>{t('users_reset_title')}</DialogTitle>
-        <DialogContent>
-          <Typography variant="body2" sx={{ mb: 2 }}>
-            用户：{resetUser?.username}（{resetUser?.nickname}）
-          </Typography>
-          {resetMsg && <Alert severity={resetMsg.startsWith('✓') ? 'success' : 'error'} sx={{ mb: 2 }}>{resetMsg}</Alert>}
-          <TextField label={t('users_f_new_pwd')} type="password" size="small" fullWidth autoFocus
-            value={resetPwd} onChange={(e) => setResetPwd(e.target.value)} />
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={() => setResetUser(null)}>{t('btn_cancel')}</Button>
-          <Button variant="contained" onClick={doReset}>{t('users_btn_reset_do')}</Button>
-        </DialogActions>
-      </Dialog>
+      {/* 重置密码弹窗（成功提示为动态 severity，由 children 自带） */}
+      <FormDialog
+        open={!!resetUser} onClose={() => setResetUser(null)}
+        title={t('users_reset_title')}
+        busy={pwdSaving}
+        submitLabel={t('users_btn_reset_do')}
+        onSubmit={doReset}
+      >
+        <Typography variant="body2" sx={{ mb: 2 }}>
+          用户：{resetUser?.username}（{resetUser?.nickname}）
+        </Typography>
+        {resetMsg && <Alert severity={resetMsg.startsWith('✓') ? 'success' : 'error'} sx={{ mb: 2 }}>{resetMsg}</Alert>}
+        <TextField label={t('users_f_new_pwd')} type="password" size="small" fullWidth autoFocus
+          value={resetPwd} onChange={(e) => setResetPwd(e.target.value)} />
+      </FormDialog>
     </Box>
   );
 }

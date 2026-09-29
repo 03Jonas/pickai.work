@@ -1,8 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   Box, Typography, Table, TableHead, TableBody, TableRow, TableCell,
-  Chip, Button, Dialog, DialogTitle, DialogContent, DialogActions,
-  TextField, Alert, CircularProgress, Stack, IconButton, Tooltip,
+  Chip, Button, TextField, Alert, CircularProgress, Stack, IconButton, Tooltip,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
@@ -10,6 +9,8 @@ import StarIcon from '@mui/icons-material/Star';
 import StarBorderIcon from '@mui/icons-material/StarBorder';
 import { api } from '../api';
 import PagedList from '../components/PagedList';
+import PageToolbar from '../components/PageToolbar';
+import FormDialog from '../components/FormDialog';
 import { useT } from '../i18n';
 
 export default function ModelsPage() {
@@ -101,9 +102,11 @@ export default function ModelsPage() {
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
       {/* 工具行规范：左=主操作（新增），右=辅助 */}
-      <Stack direction="row" alignItems="center" sx={{ mb: 2, flexShrink: 0 }}>
-        <Button variant="contained" startIcon={<AddIcon />} onClick={openAdd}>{t('models_btn_add')}</Button>
-      </Stack>
+      <PageToolbar
+        primary={(
+          <Button variant="contained" startIcon={<AddIcon />} onClick={openAdd}>{t('models_btn_add')}</Button>
+        )}
+      />
       {error && <Alert severity="error" sx={{ mb: 2, flexShrink: 0 }}>{error}</Alert>}
       <PagedList
         page={safePage} rowsPerPage={rowsPerPage} count={rows.length} loading={loading}
@@ -162,30 +165,27 @@ export default function ModelsPage() {
         </Table>
       </PagedList>
 
-      <Dialog open={open} onClose={() => setOpen(false)} maxWidth="sm" fullWidth>
-        <DialogTitle sx={{ fontWeight: 700 }}>{form.id ? t('models_dialog_edit') : t('models_dialog_add')}</DialogTitle>
-        <DialogContent>
-          {formError && <Alert severity="error" sx={{ mb: 2 }}>{formError}</Alert>}
-          <Stack spacing={2} sx={{ mt: 1 }}>
-            <TextField label={t('models_f_model')} size="small" placeholder={t('models_f_model_ph')}
-              value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} />
-            <TextField label={t('models_f_display')} size="small"
-              value={form.display_name} onChange={(e) => setForm({ ...form, display_name: e.target.value })} />
-            <TextField label={t('models_f_apibase')} size="small"
-              value={form.api_base} onChange={(e) => setForm({ ...form, api_base: e.target.value })} />
-            <TextField label={form.id ? t('models_f_apikey_edit') : t('models_f_apikey_add')} size="small" type="password"
-              value={form.api_key} onChange={(e) => setForm({ ...form, api_key: e.target.value })} />
-            <TextField label={t('models_f_note')} size="small"
-              value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
-          </Stack>
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={() => setOpen(false)}>{t('btn_cancel')}</Button>
-          <Button variant="contained" disabled={saving} onClick={save}>
-            {saving ? <CircularProgress size={18} /> : t('models_verify_save')}
-          </Button>
-        </DialogActions>
-      </Dialog>
+      {/* 添加/编辑弹窗（保存 = 先真调验证再落库，见 save） */}
+      <FormDialog
+        open={open} onClose={() => setOpen(false)} maxWidth="sm"
+        title={form.id ? t('models_dialog_edit') : t('models_dialog_add')}
+        busy={saving} error={formError}
+        submitLabel={t('models_verify_save')}
+        onSubmit={save}
+      >
+        <Stack spacing={2} sx={{ mt: 1 }}>
+          <TextField label={t('models_f_model')} size="small" placeholder={t('models_f_model_ph')}
+            value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} />
+          <TextField label={t('models_f_display')} size="small"
+            value={form.display_name} onChange={(e) => setForm({ ...form, display_name: e.target.value })} />
+          <TextField label={t('models_f_apibase')} size="small"
+            value={form.api_base} onChange={(e) => setForm({ ...form, api_base: e.target.value })} />
+          <TextField label={form.id ? t('models_f_apikey_edit') : t('models_f_apikey_add')} size="small" type="password"
+            value={form.api_key} onChange={(e) => setForm({ ...form, api_key: e.target.value })} />
+          <TextField label={t('models_f_note')} size="small"
+            value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
+        </Stack>
+      </FormDialog>
     </Box>
   );
 }

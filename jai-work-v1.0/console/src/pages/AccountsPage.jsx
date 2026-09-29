@@ -5,8 +5,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Box, Paper, Typography, Table, TableHead, TableBody, TableRow, TableCell,
-  Chip, IconButton, Button, CircularProgress, Alert, Stack, Dialog, DialogTitle,
-  DialogContent, DialogActions, TextField, Checkbox, FormControlLabel, Divider, Tooltip,
+  Chip, IconButton, Button, CircularProgress, Alert, Stack,
+  TextField, Checkbox, FormControlLabel, Divider, Tooltip,
 } from '@mui/material';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import AddIcon from '@mui/icons-material/Add';
@@ -15,6 +15,8 @@ import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import { api } from '../api';
 import { MENUS } from '../menus';
 import PagedList from '../components/PagedList';
+import PageToolbar from '../components/PageToolbar';
+import FormDialog from '../components/FormDialog';
 import { useT } from '../i18n';
 
 /** 权限勾选组（按菜单树分组）；value = key 数组；null = 全部。menuDefs 用生效菜单（含配置后的名称） */
@@ -171,15 +173,19 @@ export default function AccountsPage({ user, menus: menuDefs }) {
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
       {/* 工具行规范：左=主操作（新增），右=辅助（修改密码 / 刷新） */}
-      <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 2, flexShrink: 0 }}>
-        <Button variant="contained" startIcon={<AddIcon />} onClick={openAdd}>{t('accounts_btn_add')}</Button>
-        <Stack direction="row" spacing={1} alignItems="center">
-          <Button variant="outlined" startIcon={<LockOutlinedIcon />} onClick={() => setPwdOpen(true)}>
-            {t('accounts_btn_my_pwd')}
-          </Button>
-          <IconButton onClick={load} disabled={loading}><RefreshIcon /></IconButton>
-        </Stack>
-      </Stack>
+      <PageToolbar
+        primary={(
+          <Button variant="contained" startIcon={<AddIcon />} onClick={openAdd}>{t('accounts_btn_add')}</Button>
+        )}
+        right={(
+          <>
+            <Button variant="outlined" startIcon={<LockOutlinedIcon />} onClick={() => setPwdOpen(true)}>
+              {t('accounts_btn_my_pwd')}
+            </Button>
+            <IconButton onClick={load} disabled={loading}><RefreshIcon /></IconButton>
+          </>
+        )}
+      />
 
       {notice && <Alert severity="success" sx={{ mb: 2, flexShrink: 0 }} onClose={() => setNotice('')}>{notice}</Alert>}
       {error && <Alert severity="error" sx={{ mb: 2, flexShrink: 0 }} onClose={() => setError('')}>{error}</Alert>}
@@ -244,53 +250,44 @@ export default function AccountsPage({ user, menus: menuDefs }) {
       </PagedList>
 
       {/* 新增 / 编辑弹窗 */}
-      <Dialog open={!!dialog} onClose={() => setDialog(null)} maxWidth="sm" fullWidth>
-        <DialogTitle sx={{ fontWeight: 700 }}>
-          {dialog?.mode === 'add' ? t('accounts_dialog_add') : t('accounts_dialog_edit', { username: dialog?.account?.username || '' })}
-        </DialogTitle>
-        <DialogContent>
-          {formError && <Alert severity="error" sx={{ mb: 2, mt: 1 }}>{formError}</Alert>}
-          {dialog?.mode === 'add' ? (
-            <>
-              <TextField label={t('username')} size="small" fullWidth sx={{ mb: 2 }}
-                value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} required />
-              <TextField label={t('accounts_f_pwd')} type="password" size="small" fullWidth sx={{ mb: 2 }}
-                value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required />
-            </>
-          ) : null}
-          <TextField label={t('accounts_f_nick')} size="small" fullWidth sx={{ mb: 2 }}
-            value={form.nickname} onChange={(e) => setForm({ ...form, nickname: e.target.value })} />
-          <Divider sx={{ my: 1 }} />
-          <Typography sx={{ fontWeight: 700, fontSize: 14, mb: 1 }}>{t('accounts_f_perms')}</Typography>
-          <PermissionPicker value={form.permissions} menuDefs={MENU_LIST} onChange={(permissions) => setForm({ ...form, permissions })} />
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={() => setDialog(null)}>{t('btn_cancel')}</Button>
-          <Button variant="contained" onClick={submitDialog} disabled={saving}>
-            {saving ? <CircularProgress size={18} /> : (dialog?.mode === 'add' ? t('btn_confirm') : t('btn_save'))}
-          </Button>
-        </DialogActions>
-      </Dialog>
+      <FormDialog
+        open={!!dialog} onClose={() => setDialog(null)} maxWidth="sm"
+        title={dialog?.mode === 'add' ? t('accounts_dialog_add') : t('accounts_dialog_edit', { username: dialog?.account?.username || '' })}
+        busy={saving} error={formError}
+        submitLabel={dialog?.mode === 'add' ? t('btn_confirm') : t('btn_save')}
+        onSubmit={submitDialog}
+      >
+        {dialog?.mode === 'add' ? (
+          <>
+            <TextField label={t('username')} size="small" fullWidth sx={{ mb: 2 }}
+              value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} required />
+            <TextField label={t('accounts_f_pwd')} type="password" size="small" fullWidth sx={{ mb: 2 }}
+              value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required />
+          </>
+        ) : null}
+        <TextField label={t('accounts_f_nick')} size="small" fullWidth sx={{ mb: 2 }}
+          value={form.nickname} onChange={(e) => setForm({ ...form, nickname: e.target.value })} />
+        <Divider sx={{ my: 1 }} />
+        <Typography sx={{ fontWeight: 700, fontSize: 14, mb: 1 }}>{t('accounts_f_perms')}</Typography>
+        <PermissionPicker value={form.permissions} menuDefs={MENU_LIST} onChange={(permissions) => setForm({ ...form, permissions })} />
+      </FormDialog>
 
       {/* 修改我的密码弹窗 */}
-      <Dialog open={pwdOpen} onClose={() => setPwdOpen(false)} maxWidth="xs" fullWidth>
-        <DialogTitle sx={{ fontWeight: 700 }}>{t('accounts_btn_my_pwd')}</DialogTitle>
-        <DialogContent>
-          {pwdError && <Alert severity="error" sx={{ mb: 2, mt: 1 }}>{pwdError}</Alert>}
-          <TextField label={t('pwd_f_old')} type="password" size="small" fullWidth sx={{ mb: 2 }}
+      <FormDialog
+        open={pwdOpen} onClose={() => setPwdOpen(false)}
+        title={t('accounts_btn_my_pwd')}
+        busy={pwdSaving} error={pwdError}
+        onSubmit={submitPwd}
+      >
+        <Stack spacing={2} sx={{ mt: 1 }}>
+          <TextField label={t('pwd_f_old')} type="password" size="small" fullWidth
             value={pwdForm.oldPassword} onChange={(e) => setPwdForm({ ...pwdForm, oldPassword: e.target.value })} required />
-          <TextField label={t('pwd_f_new')} type="password" size="small" fullWidth sx={{ mb: 2 }}
+          <TextField label={t('pwd_f_new')} type="password" size="small" fullWidth
             value={pwdForm.newPassword} onChange={(e) => setPwdForm({ ...pwdForm, newPassword: e.target.value })} required />
           <TextField label={t('pwd_f_confirm')} type="password" size="small" fullWidth
             value={pwdForm.confirm} onChange={(e) => setPwdForm({ ...pwdForm, confirm: e.target.value })} required />
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={() => setPwdOpen(false)}>{t('btn_cancel')}</Button>
-          <Button variant="contained" onClick={submitPwd} disabled={pwdSaving}>
-            {pwdSaving ? <CircularProgress size={18} /> : t('btn_confirm')}
-          </Button>
-        </DialogActions>
-      </Dialog>
+        </Stack>
+      </FormDialog>
     </Box>
   );
 }

@@ -5,7 +5,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Box, Button, Chip, IconButton, Tooltip, Alert, Stack, TextField, Table, TableHead,
-  TableBody, TableRow, TableCell, Dialog, DialogTitle, DialogContent, DialogActions,
+  TableBody, TableRow, TableCell,
   Typography,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
@@ -15,6 +15,9 @@ import SearchIcon from '@mui/icons-material/Search';
 import InputAdornment from '@mui/material/InputAdornment';
 import { api } from '../api';
 import PagedList from '../components/PagedList';
+import PageToolbar from '../components/PageToolbar';
+import FilterChips from '../components/FilterChips';
+import FormDialog from '../components/FormDialog';
 import { useT } from '../i18n';
 
 const STATUS_FILTERS = [
@@ -113,22 +116,21 @@ export default function InvitesPage() {
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
       {/* 工具行规范：左=主操作（生成），右=辅助（状态筛选 + 搜索） */}
-      <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 2, flexShrink: 0 }}>
-        <Button variant="contained" startIcon={<AddIcon />} onClick={() => { setGenErr(''); setGenOpen(true); }}>
-          {t('invites_btn_gen')}
-        </Button>
-        <Stack direction="row" spacing={1} alignItems="center">
-          {STATUS_FILTERS.map((f) => (
-            <Chip key={f.key} label={t(f.label)}
-              color={filter === f.key ? 'primary' : 'default'}
-              variant={filter === f.key ? 'filled' : 'outlined'}
-              onClick={() => { setFilter(f.key); setPagerPage(0); }} />
-          ))}
-          <TextField size="small" placeholder={t('invites_search_ph')} sx={{ width: 220 }}
-            value={q} onChange={(e) => { setQ(e.target.value); setPagerPage(0); }}
-            InputProps={{ startAdornment: (<InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment>) }} />
-        </Stack>
-      </Stack>
+      <PageToolbar
+        primary={(
+          <Button variant="contained" startIcon={<AddIcon />} onClick={() => { setGenErr(''); setGenOpen(true); }}>
+            {t('invites_btn_gen')}
+          </Button>
+        )}
+        filters={(
+          <FilterChips
+            options={STATUS_FILTERS.map((f) => ({ ...f, label: t(f.label) }))}
+            value={filter}
+            onChange={(k) => { setFilter(k); setPagerPage(0); }}
+          />
+        )}
+        search={{ placeholder: t('invites_search_ph'), value: q, onChange: (e) => { setQ(e.target.value); setPagerPage(0); } }}
+      />
 
       {notice && <Alert severity="success" sx={{ mb: 2, flexShrink: 0 }} onClose={() => setNotice('')}>{notice}</Alert>}
       {error && <Alert severity="error" sx={{ mb: 2, flexShrink: 0 }} onClose={() => setError('')}>{error}</Alert>}
@@ -196,25 +198,22 @@ export default function InvitesPage() {
       </PagedList>
 
       {/* 生成弹窗 */}
-      <Dialog open={genOpen} onClose={() => setGenOpen(false)} maxWidth="xs" fullWidth>
-        <DialogTitle sx={{ fontWeight: 700 }}>{t('invites_gen_title')}</DialogTitle>
-        <DialogContent>
-          {genErr && <Alert severity="error" sx={{ mb: 2, mt: 1 }}>{genErr}</Alert>}
-          <TextField label={t('invites_f_count')} type="number" size="small" fullWidth sx={{ mb: 2 }}
+      <FormDialog
+        open={genOpen} onClose={() => setGenOpen(false)}
+        title={t('invites_gen_title')}
+        busy={genning} error={genErr}
+        onSubmit={gen}
+      >
+        <Stack spacing={2} sx={{ mt: 1 }}>
+          <TextField label={t('invites_f_count')} type="number" size="small" fullWidth
             value={count} onChange={(e) => setCount(e.target.value)}
             InputProps={{ inputProps: { min: 1, max: 50 } }} />
-          <TextField label={t('invites_f_note')} size="small" fullWidth sx={{ mb: 2 }}
+          <TextField label={t('invites_f_note')} size="small" fullWidth
             value={note} onChange={(e) => setNote(e.target.value)} />
           <TextField label={t('invites_f_custom')} size="small" fullWidth
             value={custom} onChange={(e) => setCustom(e.target.value)} />
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={() => setGenOpen(false)}>{t('btn_cancel')}</Button>
-          <Button variant="contained" onClick={gen} disabled={genning}>
-            {genning ? t('invites_gen_ing') : t('btn_confirm')}
-          </Button>
-        </DialogActions>
-      </Dialog>
+        </Stack>
+      </FormDialog>
     </Box>
   );
 }
