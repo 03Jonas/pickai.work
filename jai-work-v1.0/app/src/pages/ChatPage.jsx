@@ -237,7 +237,7 @@ function MessageBubble({ msg, brand, user, onAnswer, busy }) {
   if (msg.kind === 'user') {
     return (
       <Box sx={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'flex-end', gap: 1 }}>
-        <Paper elevation={0} sx={{ maxWidth: '78%', px: 2, py: 1.2, bgcolor: '#218383', color: '#fff', borderRadius: '14px 14px 4px 14px' }}>
+        <Paper elevation={0} sx={{ maxWidth: '78%', px: 2, py: 1.2, bgcolor: '#FEF3C7', color: '#1F2937', borderRadius: '14px 14px 4px 14px' }}>
           <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap' }}>{msg.text}</Typography>
         </Paper>
         <ChatAvatar side="user" user={user} />
