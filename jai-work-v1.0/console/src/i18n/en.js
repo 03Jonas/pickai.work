@@ -144,6 +144,8 @@ export default {
   invites_col_code: 'Invite code',
   invites_col_note: 'Note',
   invites_col_used_by: 'Used by',
+  invites_col_email: 'Email',
+  invites_col_used_at: 'Used at',
   invites_st_unused: 'Unused',
   invites_st_used: 'Used',
   invites_search_ph: 'Search code / note / user…',

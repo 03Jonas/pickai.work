@@ -149,12 +149,14 @@ export default function InvitesPage() {
               <TableCell>{t('invites_col_code')}</TableCell>
               <TableCell>{t('invites_col_note')}</TableCell>
               <TableCell>{t('invites_col_used_by')}</TableCell>
+              <TableCell>{t('invites_col_email')}</TableCell>
               <TableCell>{t('col_created')}</TableCell>
+              <TableCell>{t('invites_col_used_at')}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
             {shown.length === 0 && !loading && (
-              <TableRow><TableCell colSpan={7} align="center" sx={{ py: 5, color: 'text.secondary' }}>
+              <TableRow><TableCell colSpan={8} align="center" sx={{ py: 5, color: 'text.secondary' }}>
                 {rows.length === 0 ? t('invites_empty') : t('invites_no_match')}
               </TableCell></TableRow>
             )}
@@ -175,21 +177,13 @@ export default function InvitesPage() {
                 </TableCell>
                 <TableCell sx={{ fontFamily: 'monospace', fontWeight: 700 }}>{iv.code}</TableCell>
                 <TableCell sx={{ maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{iv.note || '-'}</TableCell>
-                <TableCell>
-                  {iv.used_by || '-'}
-                  {iv.used_email && (
-                    <Typography variant="caption" display="block" color="text.secondary" sx={{ fontSize: 11 }}>
-                      {iv.used_email}
-                    </Typography>
-                  )}
-                  {iv.used_at && (
-                    <Typography variant="caption" display="block" color="text.secondary">
-                      {new Date(iv.used_at).toLocaleString('zh-CN')}
-                    </Typography>
-                  )}
-                </TableCell>
+                <TableCell>{iv.used_by || '-'}</TableCell>
+                <TableCell sx={{ fontSize: 12, color: 'text.secondary' }}>{iv.used_email || '-'}</TableCell>
                 <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
                   {iv.created_at ? new Date(iv.created_at).toLocaleString('zh-CN') : '-'}
+                </TableCell>
+                <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
+                  {iv.used_at ? new Date(iv.used_at).toLocaleString('zh-CN') : '-'}
                 </TableCell>
               </TableRow>
             ))}

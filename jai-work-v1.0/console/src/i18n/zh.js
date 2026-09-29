@@ -150,6 +150,8 @@ export default {
   invites_col_code: '邀请码',
   invites_col_note: '备注',
   invites_col_used_by: '使用人',
+  invites_col_email: '邮箱',
+  invites_col_used_at: '使用时间',
   invites_st_unused: '未使用',
   invites_st_used: '已使用',
   invites_search_ph: '搜索码 / 备注 / 使用人…',

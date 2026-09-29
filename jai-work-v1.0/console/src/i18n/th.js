@@ -144,6 +144,8 @@ export default {
   invites_col_code: 'รหัสเชิญ',
   invites_col_note: 'หมายเหตุ',
   invites_col_used_by: 'ผู้ใช้งาน',
+  invites_col_email: 'อีเมล',
+  invites_col_used_at: 'เวลาที่ใช้',
   invites_st_unused: 'ยังไม่ได้ใช้',
   invites_st_used: 'ใช้แล้ว',
   invites_search_ph: 'ค้นหารหัส / หมายเหตุ / ผู้ใช้…',
