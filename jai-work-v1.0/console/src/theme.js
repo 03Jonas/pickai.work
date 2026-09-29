@@ -63,10 +63,8 @@ export function makeTheme(mode) {
       MuiButton: {
         styleOverrides: {
           root: { borderRadius: 9, padding: '6px 18px' },
-          containedPrimary: {
-            boxShadow: '0px 3px 5px -1px rgba(6, 182, 212, 0.2), 0px 6px 10px 0px rgba(6, 182, 212, 0.14), 0px 1px 18px 0px rgba(6, 182, 212, 0.12)',
-            '&:hover': { boxShadow: '0 2px 8px rgba(6, 182, 212, 0.4)' },
-          },
+          // 所有实心按钮（不分色）一律无投影/发光，杜绝模糊感
+          contained: { boxShadow: 'none', '&:hover': { boxShadow: 'none' }, '&:focus-visible': { boxShadow: 'none' } },
           outlined: { borderRadius: 9 },
         },
       },

@@ -145,7 +145,6 @@ export default function TasksPage({ initialFilterReq }) {
                   bgcolor: 'background.paper',
                   border: '1px solid',
                   borderColor: t.palette.mode === 'dark' ? 'rgba(248,113,113,0.45)' : '#FECACA',
-                  boxShadow: '0 1px 2px rgba(220, 38, 38, 0.08)',
                   '&:hover': { bgcolor: t.palette.mode === 'dark' ? 'rgba(248,113,113,0.12)' : '#FFF7F7' },
                   '& .MuiChip-icon': { color: 'error.main' },
                   '& .MuiChip-label': { color: 'error.main', fontWeight: 600 },
