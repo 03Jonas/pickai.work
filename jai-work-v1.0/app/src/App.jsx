@@ -12,6 +12,7 @@ import CheckRoundedIcon from '@mui/icons-material/CheckRounded';
 import FolderOpenOutlinedIcon from '@mui/icons-material/FolderOpenOutlined';
 import LogoutIcon from '@mui/icons-material/Logout';
 import VpnKeyOutlinedIcon from '@mui/icons-material/VpnKeyOutlined';
+import ManageAccountsOutlinedIcon from '@mui/icons-material/ManageAccountsOutlined';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import LanguageOutlinedIcon from '@mui/icons-material/LanguageOutlined';
@@ -22,6 +23,7 @@ import { LANGS, useT, getLang, setLang } from './i18n';
 import ByokDialog from './components/ByokDialog';
 import FlagIcon from './components/FlagIcon';
 import MyAppsDrawer from './components/MyAppsDrawer';
+import ProfileDialog from './components/ProfileDialog';
 import LoginPage from './pages/LoginPage';
 import WizardPage from './pages/WizardPage';
 import ChatPage from './pages/ChatPage';
@@ -176,6 +178,7 @@ export default function App({ mode = 'light', onToggleMode }) {
   // BYOK 门禁：新注册用户必须绑定并验证 API Key 后才能使用
   const [byokOpen, setByokOpen] = useState(false);
   const [byokMode, setByokMode] = useState('gate'); // gate=强制绑定 manage=主动管理
+  const [profileOpen, setProfileOpen] = useState(false); // 个人中心（头像管理）
 
   // 品牌配置加载 + 浏览器标签页标题生效
   useEffect(() => {
@@ -302,7 +305,7 @@ export default function App({ mode = 'light', onToggleMode }) {
   };
 
   return (
-    <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
+    <Box sx={{ minHeight: '100vh', bgcolor: phase === 'chat' ? 'background.paper' : 'background.default' }}>
       <AppBar position="static" color="transparent" elevation={0} sx={{ borderBottom: '1px solid', borderColor: 'divider', bgcolor: 'background.paper' }}>
         <Toolbar sx={{ px: { xs: 2, md: 4 } }}>
           <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1 }}>
@@ -326,13 +329,17 @@ export default function App({ mode = 'light', onToggleMode }) {
             <FolderOpenOutlinedIcon fontSize="small" color="primary" />
           </IconButton>
           <IconButton onClick={(e) => setUserMenu(e.currentTarget)}>
-            <Avatar sx={{ width: 30, height: 30, bgcolor: 'primary.main', color: '#fff', fontSize: 14 }}>
+            <Avatar src={user.avatarUrl || undefined} sx={{ width: 30, height: 30, bgcolor: 'primary.main', color: '#fff', fontSize: 14 }}>
               {(user.nickname || user.username || '友').slice(0, 1)}
             </Avatar>
           </IconButton>
           <Menu anchorEl={userMenu} open={!!userMenu} onClose={() => setUserMenu(null)}>
             <MenuItem disabled sx={{ minWidth: 160 }}>
               {user.nickname || user.username}（{user.username}）
+            </MenuItem>
+            <MenuItem onClick={() => { setUserMenu(null); setProfileOpen(true); }}>
+              <ListItemIcon><ManageAccountsOutlinedIcon fontSize="small" /></ListItemIcon>
+              {t('profile_title')}
             </MenuItem>
             {user.byokRequired && (
               <MenuItem onClick={() => { setUserMenu(null); setByokMode('manage'); setByokOpen(true); }}>
@@ -364,6 +371,8 @@ export default function App({ mode = 'light', onToggleMode }) {
           <ChatPage
             key={chatSeq}
             wizard={wizard}
+            brand={brand}
+            user={user}
             onDone={onChatDone}
             onBack={() => setPhase('wizard')}
           />
@@ -399,6 +408,12 @@ export default function App({ mode = 'light', onToggleMode }) {
         onSaved={handleByokSaved}
         onClose={handleByokClose}
         onLogout={handleLogout}
+      />
+      <ProfileDialog
+        open={profileOpen}
+        user={user}
+        onClose={() => setProfileOpen(false)}
+        onSaved={(u) => setUser(u)}
       />
       <MyAppsDrawer open={myAppsOpen} onClose={() => setMyAppsOpen(false)} />
     </Box>

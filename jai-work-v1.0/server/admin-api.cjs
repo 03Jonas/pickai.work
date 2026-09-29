@@ -212,8 +212,9 @@ function saveBrand(body) {
   return { ok: true, settings: db.getBrandSettings() };
 }
 
-/** 品牌图片上传：data URL（base64）→ server/data/uploads/，返回可公开访问的 URL */
-function uploadBrandImage(dataUrl) {
+/** 上传图片：data URL（base64）→ server/data/uploads/，返回可公开访问的 URL
+ *  prefix：文件名前缀（brand-* / avatar-*，用于区分用途） */
+function uploadBrandImage(dataUrl, prefix = 'brand') {
   const m = /^data:image\/(png|jpeg|gif|webp|svg\+xml);base64,([A-Za-z0-9+/=\s]+)$/.exec(String(dataUrl || ''));
   if (!m) return { ok: false, status: 400, error: '仅支持 png / jpg / gif / webp / svg 图片的 base64 上传' };
   const ext = m[1] === 'svg+xml' ? 'svg' : (m[1] === 'jpeg' ? 'jpg' : m[1]);
@@ -221,7 +222,7 @@ function uploadBrandImage(dataUrl) {
   if (buf.length === 0) return { ok: false, status: 400, error: '图片内容为空' };
   if (buf.length > 2 * 1024 * 1024) return { ok: false, status: 400, error: '图片不能超过 2MB，请压缩后再上传' };
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-  const file = `brand-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}.${ext}`;
+  const file = `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}.${ext}`;
   fs.writeFileSync(path.join(UPLOADS_DIR, file), buf);
   return { ok: true, url: `/api/uploads/${file}` };
 }

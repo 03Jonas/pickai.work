@@ -5,7 +5,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Box, Paper, Typography, Button, TextField, Chip, Stack,
-  LinearProgress, IconButton, Tooltip, Alert,
+  LinearProgress, IconButton, Tooltip, Alert, Avatar,
 } from '@mui/material';
 import UndoRounded from '@mui/icons-material/UndoRounded';
 import RefreshRounded from '@mui/icons-material/RefreshRounded';
@@ -15,7 +15,7 @@ import { ErrorAlert } from '../components/ui';
 
 const SECTION_KEY = { func: 'chat_sec_func', user: 'chat_sec_user', tech: 'chat_sec_tech', brainstorm: 'chat_sec_brain' };
 
-export default function ChatPage({ wizard, onDone, onBack }) {
+export default function ChatPage({ wizard, brand, user, onDone, onBack }) {
   const t = useT();
   const [sessionId, setSessionId] = useState(null);
   const [messages, setMessages] = useState([]);   // {role, kind, text, question?}
@@ -167,16 +167,10 @@ export default function ChatPage({ wizard, onDone, onBack }) {
       {/* 消息流 */}
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, minHeight: 420 }}>
         {messages.map((m, i) => (
-          <MessageBubble
-            key={i}
-            msg={m}
-            onAnswer={answer}
-            busy={busy}
-            onGoSummary={() => {}}
-          />
+          <MessageBubble key={i} msg={m} brand={brand} user={user} onAnswer={answer} busy={busy} />
         ))}
         {pending && (
-          <QuestionBox question={pending} onAnswer={answer} busy={busy} />
+          <QuestionBox question={pending} brand={brand} onAnswer={answer} busy={busy} />
         )}
         <div ref={bottomRef} />
       </Box>
@@ -198,25 +192,53 @@ function describeAnswer(t, q, value, raw) {
   return `${opt ? opt.label : value}${suppl}`;
 }
 
+// ---- 会话头像：左侧 AI = 平台 logo；右侧用户 = 自定义头像（默认首字母） ----
+function ChatAvatar({ side, brand, user }) {
+  if (side === 'user') {
+    return (
+      <Avatar
+        src={user?.avatarUrl || undefined}
+        sx={{ width: 32, height: 32, fontSize: 13, bgcolor: 'primary.main', color: '#fff', flexShrink: 0 }}
+      >
+        {(user?.nickname || user?.username || '友').slice(0, 1)}
+      </Avatar>
+    );
+  }
+  return (
+    <Avatar
+      src={brand?.app_logo || '/api/uploads/logo.png'}
+      variant="rounded"
+      sx={{ width: 32, height: 32, borderRadius: '8px', bgcolor: 'background.default', flexShrink: 0 }}
+    >
+      J
+    </Avatar>
+  );
+}
+
 // ---- 单条 AI 消息气泡 ----
-function MessageBubble({ msg, onAnswer, busy }) {
+function MessageBubble({ msg, brand, user, onAnswer, busy }) {
   if (msg.kind === 'user') {
     return (
-      <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+      <Box sx={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'flex-end', gap: 1 }}>
         <Paper sx={{ maxWidth: '78%', px: 2, py: 1.2, bgcolor: 'primary.main', color: '#fff', borderRadius: '14px 14px 4px 14px' }}>
           <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap' }}>{msg.text}</Typography>
         </Paper>
+        <ChatAvatar side="user" user={user} />
       </Box>
     );
   }
   if (msg.kind === 'blocked') {
     return (
-      <Alert severity="warning" sx={{ maxWidth: '85%', whiteSpace: 'pre-wrap' }}>{msg.text}</Alert>
+      <Box sx={{ display: 'flex', justifyContent: 'flex-start', alignItems: 'flex-start', gap: 1 }}>
+        <ChatAvatar side="ai" brand={brand} />
+        <Alert severity="warning" sx={{ maxWidth: '85%', whiteSpace: 'pre-wrap' }}>{msg.text}</Alert>
+      </Box>
     );
   }
   if (msg.kind === 'done') {
     return (
-      <Box sx={{ display: 'flex', justifyContent: 'flex-start' }}>
+      <Box sx={{ display: 'flex', justifyContent: 'flex-start', alignItems: 'flex-start', gap: 1 }}>
+        <ChatAvatar side="ai" brand={brand} />
         <Paper sx={(t) => ({
           maxWidth: '85%', px: 2, py: 1.5,
           ...(t.palette.mode === 'dark'
@@ -231,7 +253,8 @@ function MessageBubble({ msg, onAnswer, busy }) {
   }
   // notice / question
   return (
-    <Box sx={{ display: 'flex', justifyContent: 'flex-start' }}>
+    <Box sx={{ display: 'flex', justifyContent: 'flex-start', alignItems: 'flex-start', gap: 1 }}>
+      <ChatAvatar side="ai" brand={brand} />
       <Paper sx={{ maxWidth: '85%', px: 2, py: 1.2, bgcolor: 'background.paper', borderRadius: '14px 14px 14px 4px', border: '1px solid', borderColor: 'divider' }}>
         <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap' }}>{msg.text}</Typography>
       </Paper>
@@ -240,7 +263,7 @@ function MessageBubble({ msg, onAnswer, busy }) {
 }
 
 // ---- 当前问题的作答区 ----
-function QuestionBox({ question, onAnswer, busy }) {
+function QuestionBox({ question, brand, onAnswer, busy }) {
   const t = useT();
   const [typed, setTyped] = useState(false);
   const [selected, setSelected] = useState([]);
@@ -264,7 +287,8 @@ function QuestionBox({ question, onAnswer, busy }) {
   };
 
   return (
-    <Box sx={{ display: 'flex', justifyContent: 'flex-start' }}>
+    <Box sx={{ display: 'flex', justifyContent: 'flex-start', alignItems: 'flex-start', gap: 1 }}>
+      <ChatAvatar side="ai" brand={brand} />
       <Paper sx={{ maxWidth: '88%', p: 2, bgcolor: 'background.paper', borderRadius: '14px 14px 14px 4px', border: '1.5px solid', borderColor: 'primary.main' }}>
         <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap', mb: 1.5, fontWeight: 500 }}>
           <Typewriter text={question.text} onDone={() => setTyped(true)} />

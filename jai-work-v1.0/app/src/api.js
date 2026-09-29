@@ -74,6 +74,18 @@ export const api = {
     localStorage.setItem(USER_KEY, JSON.stringify(data.user));
     return data;
   },
+  // 更换头像：POST /api/me/avatar（dataUrl base64）→ 成功后同步本地缓存 user
+  async updateAvatar(dataUrl) {
+    const data = await post('/me/avatar', { dataUrl });
+    localStorage.setItem(USER_KEY, JSON.stringify(data.user));
+    return data;
+  },
+  // 修改昵称：POST /api/me/nickname → 成功后同步本地缓存 user
+  async updateNickname(nickname) {
+    const data = await post('/me/nickname', { nickname });
+    localStorage.setItem(USER_KEY, JSON.stringify(data.user));
+    return data;
+  },
   // 我的历史任务：GET /api/my/tasks
   myTasks() { return get('/my/tasks'); },
   // GET /api/meta：应用类型 + 行业模板

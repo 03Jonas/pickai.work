@@ -124,6 +124,25 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, { ok: true, user: db.publicUser(a.user) });
     }
 
+    // POST /api/me/avatar 更换头像（登录；body: { dataUrl } base64 图片 ≤2MB → 落 uploads + users.avatar）
+    if (p === '/me/avatar' && req.method === 'POST') {
+      const a = auth.requireAuth(req);
+      if (!a.ok) return sendJson(res, { error: a.error }, 401);
+      const up = admin.uploadBrandImage(body.dataUrl, 'avatar');
+      if (!up.ok) return sendJson(res, { error: up.error }, up.status || 400);
+      db.saveUser({ ...a.user, avatar: up.url });
+      return sendJson(res, { ok: true, user: db.publicUser(db.findUserById(a.user.id)) });
+    }
+
+    // POST /api/me/nickname 修改昵称（登录；body: { nickname } ≤20 字，空则恢复默认空）
+    if (p === '/me/nickname' && req.method === 'POST') {
+      const a = auth.requireAuth(req);
+      if (!a.ok) return sendJson(res, { error: a.error }, 401);
+      const nickname = String(body.nickname || '').trim().slice(0, 20);
+      db.saveUser({ ...a.user, nickname: nickname || null });
+      return sendJson(res, { ok: true, user: db.publicUser(db.findUserById(a.user.id)) });
+    }
+
     // ---- 中台管理 API（admin token）----
     // GET /api/admin/tasks 任务总览
     if (p === '/admin/tasks' && req.method === 'GET') {
