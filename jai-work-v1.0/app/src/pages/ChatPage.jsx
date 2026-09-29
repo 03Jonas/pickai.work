@@ -307,9 +307,10 @@ function QuestionBox({ question, brand, onAnswer, busy }) {
     <Box sx={{ display: 'flex', justifyContent: 'flex-start', alignItems: 'flex-start', gap: 1 }}>
       <ChatAvatar side="ai" brand={brand} />
       <Paper elevation={0} sx={{ maxWidth: '88%', p: 2, bgcolor: 'background.paper', borderRadius: '14px 14px 14px 4px', border: '1.5px solid', borderColor: 'primary.main' }}>
-        <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap', mb: 1.5, fontWeight: 500 }}>
+        {/* 问题标题已在消息流气泡中展示，这里不再重复；仅用隐藏打字机控制选项出现时机 */}
+        <Box component="span" sx={{ display: 'none' }}>
           <Typewriter text={question.text} onDone={() => setTyped(true)} />
-        </Typography>
+        </Box>
 
         {/* 单选：点击即答 */}
         {!isFree && !isMulti && typed && (
