@@ -24,6 +24,7 @@ import ByokDialog from './components/ByokDialog';
 import FlagIcon from './components/FlagIcon';
 import MyAppsDrawer from './components/MyAppsDrawer';
 import ProfileDialog from './components/ProfileDialog';
+import AuthDialog from './components/AuthDialog';
 import LoginPage from './pages/LoginPage';
 import WizardPage from './pages/WizardPage';
 import ChatPage from './pages/ChatPage';
@@ -179,6 +180,8 @@ export default function App({ mode = 'light', onToggleMode }) {
   const [byokOpen, setByokOpen] = useState(false);
   const [byokMode, setByokMode] = useState('gate'); // gate=强制绑定 manage=主动管理
   const [profileOpen, setProfileOpen] = useState(false); // 个人中心（头像管理）
+  const [guest, setGuest] = useState(false);            // 游客模式：可浏览首页，点功能弹登录
+  const [authOpen, setAuthOpen] = useState(false);      // 登录/注册弹窗（游客点功能时）
 
   // 品牌配置加载 + 浏览器标签页标题生效
   useEffect(() => {
@@ -202,6 +205,8 @@ export default function App({ mode = 'light', onToggleMode }) {
   // 登录 / 注册成功统一入口：新注册用户（byokRequired）直接进绑定门禁
   const handleAuthed = (u) => {
     setUser(u);
+    setGuest(false);
+    setAuthOpen(false);
     if (needsByok(u)) {
       setByokMode('gate');
       setByokOpen(true);
@@ -232,6 +237,7 @@ export default function App({ mode = 'light', onToggleMode }) {
   const handleLogout = () => {
     clearAuth();
     setUser(null);
+    setGuest(false); // 退出后回登录页（游客态一并清除）
     setUserMenu(null);
     setByokOpen(false);
   };
@@ -240,10 +246,13 @@ export default function App({ mode = 'light', onToggleMode }) {
   const handleByokSaved = (u) => { setUser(u); };
   const handleByokClose = () => { setByokOpen(false); };
 
-  // 强制登录：未登录只显示登录/注册页，不暴露任何主流程
-  if (!user) {
-    return <LoginPage brand={brand} onLogin={handleAuthed} mode={mode} onToggleMode={onToggleMode} />;
+  // 强制登录：未登录且非游客 → 登录/注册页；游客 → 进主界面浏览，点功能由 gate 拦截
+  if (!user && !guest) {
+    return <LoginPage brand={brand} onLogin={handleAuthed} onGuest={() => setGuest(true)} mode={mode} onToggleMode={onToggleMode} />;
   }
+  const isGuest = !user;
+  // 游客点功能：弹出登录/注册弹窗并中止本次交互
+  const guestGate = isGuest ? () => { setAuthOpen(true); return true; } : null;
 
   const stepIndex = STEPS.findIndex((s) => s.phase === phase);
   const activeStep = stepIndex === -1 ? STEPS.length - 1 : stepIndex;
@@ -325,32 +334,41 @@ export default function App({ mode = 'light', onToggleMode }) {
             </IconButton>
           </Tooltip>
           <LangMenu />
-          <IconButton size="small" sx={{ mr: 1 }} title={t('my_apps')} onClick={() => setMyAppsOpen(true)}>
-            <FolderOpenOutlinedIcon fontSize="small" color="primary" />
-          </IconButton>
-          <IconButton onClick={(e) => setUserMenu(e.currentTarget)}>
-            <Avatar src={user.avatarUrl || undefined} sx={{ width: 30, height: 30, bgcolor: 'primary.main', color: '#fff', fontSize: 14 }}>
-              {(user.nickname || user.username || '友').slice(0, 1)}
-            </Avatar>
-          </IconButton>
-          <Menu anchorEl={userMenu} open={!!userMenu} onClose={() => setUserMenu(null)}>
-            <MenuItem disabled sx={{ minWidth: 160 }}>
-              {user.nickname || user.username}（{user.username}）
-            </MenuItem>
-            <MenuItem onClick={() => { setUserMenu(null); setProfileOpen(true); }}>
-              <ListItemIcon><ManageAccountsOutlinedIcon fontSize="small" /></ListItemIcon>
-              {t('profile_title')}
-            </MenuItem>
-            {user.byokRequired && (
-              <MenuItem onClick={() => { setUserMenu(null); setByokMode('manage'); setByokOpen(true); }}>
-                <ListItemIcon><VpnKeyOutlinedIcon fontSize="small" /></ListItemIcon>
-                {user.apiKeyVerified ? `API Key：${user.apiKeyMasked || t('api_key_bound')}` : t('bind_api_key')}
-              </MenuItem>
-            )}
-            <MenuItem onClick={handleLogout}>
-              <LogoutIcon fontSize="small" sx={{ mr: 1 }} />{t('logout')}
-            </MenuItem>
-          </Menu>
+          {isGuest ? (
+            <Button size="small" variant="contained" sx={{ ml: 1, color: '#fff', whiteSpace: 'nowrap' }}
+              onClick={() => setAuthOpen(true)}>
+              {t('login_register')}
+            </Button>
+          ) : (
+            <>
+              <IconButton size="small" sx={{ mr: 1 }} title={t('my_apps')} onClick={() => setMyAppsOpen(true)}>
+                <FolderOpenOutlinedIcon fontSize="small" color="primary" />
+              </IconButton>
+              <IconButton onClick={(e) => setUserMenu(e.currentTarget)}>
+                <Avatar src={user.avatarUrl || undefined} sx={{ width: 30, height: 30, bgcolor: 'primary.main', color: '#fff', fontSize: 14 }}>
+                  {(user.nickname || user.username || '友').slice(0, 1)}
+                </Avatar>
+              </IconButton>
+              <Menu anchorEl={userMenu} open={!!userMenu} onClose={() => setUserMenu(null)}>
+                <MenuItem disabled sx={{ minWidth: 160 }}>
+                  {user.nickname || user.username}（{user.username}）
+                </MenuItem>
+                <MenuItem onClick={() => { setUserMenu(null); setProfileOpen(true); }}>
+                  <ListItemIcon><ManageAccountsOutlinedIcon fontSize="small" /></ListItemIcon>
+                  {t('profile_title')}
+                </MenuItem>
+                {user.byokRequired && (
+                  <MenuItem onClick={() => { setUserMenu(null); setByokMode('manage'); setByokOpen(true); }}>
+                    <ListItemIcon><VpnKeyOutlinedIcon fontSize="small" /></ListItemIcon>
+                    {user.apiKeyVerified ? `API Key：${user.apiKeyMasked || t('api_key_bound')}` : t('bind_api_key')}
+                  </MenuItem>
+                )}
+                <MenuItem onClick={handleLogout}>
+                  <LogoutIcon fontSize="small" sx={{ mr: 1 }} />{t('logout')}
+                </MenuItem>
+              </Menu>
+            </>
+          )}
           {wizard && (
             <Chip size="small" label={`${wizard.projectName || t('new_project')} · ${wizard.typeName}`} color="primary" variant="outlined" sx={{ ml: 1 }} />
           )}
@@ -366,7 +384,7 @@ export default function App({ mode = 'light', onToggleMode }) {
           </Alert>
         )}
 
-        {phase === 'wizard' && <WizardPage onStart={startChat} />}
+        {phase === 'wizard' && <WizardPage onStart={startChat} gate={guestGate} />}
         {phase === 'chat' && (
           <ChatPage
             key={chatSeq}
@@ -415,7 +433,13 @@ export default function App({ mode = 'light', onToggleMode }) {
         onClose={() => setProfileOpen(false)}
         onSaved={(u) => setUser(u)}
       />
-      <MyAppsDrawer open={myAppsOpen} onClose={() => setMyAppsOpen(false)} />
+      <MyAppsDrawer open={myAppsOpen && !isGuest} onClose={() => setMyAppsOpen(false)} />
+      <AuthDialog
+        open={authOpen}
+        brand={brand}
+        onAuthed={handleAuthed}
+        onClose={() => setAuthOpen(false)}
+      />
     </Box>
   );
 }

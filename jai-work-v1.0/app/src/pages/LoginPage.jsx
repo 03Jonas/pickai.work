@@ -46,7 +46,7 @@ function LangSwitch() {
   );
 }
 
-export default function LoginPage({ brand, onLogin, mode = 'light', onToggleMode }) {
+export default function LoginPage({ brand, onLogin, onGuest, mode = 'light', onToggleMode }) {
   const t = useT();
   const [tab, setTab] = useState(0); // 0=登录 1=注册
   const [username, setUsername] = useState('');
@@ -247,6 +247,12 @@ export default function LoginPage({ brand, onLogin, mode = 'light', onToggleMode
           <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 2, textAlign: 'center' }}>
             {t('register_hint')}
           </Typography>
+        )}
+        {onGuest && (
+          <Button fullWidth variant="text" size="small" sx={{ mt: 1.5 }}
+            onClick={() => { setTab(0); onGuest(); }}>
+            {t('guest_enter')}
+          </Button>
         )}
       </Paper>
 

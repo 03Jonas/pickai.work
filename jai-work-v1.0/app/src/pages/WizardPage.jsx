@@ -13,7 +13,9 @@ import { api } from '../api';
 import { useT } from '../i18n';
 import { ErrorAlert, PageLoading, BackNextBar } from '../components/ui';
 
-export default function WizardPage({ onStart }) {
+export default function WizardPage({ onStart, gate }) {
+  // gate：游客模式拦截器（返回 true=已拦截弹登录，本次交互中止）；登录用户不传
+  const blocked = () => !!(gate && gate());
   const t = useT();
   const theme = useTheme();
   const dark = theme.palette.mode === 'dark';
@@ -40,7 +42,7 @@ export default function WizardPage({ onStart }) {
   const canStart = step === 3 && projectName.trim().length > 0;
 
   const start = () => {
-    if (!canStart) return;
+    if (blocked() || !canStart) return;
     onStart({
       type: type.key,
       typeName: type.type_name,
@@ -55,6 +57,7 @@ export default function WizardPage({ onStart }) {
 
   // 卡片点击路由：doc → 上传步；有模板 → 模板步；无模板（chat）直接起名
   const pickType = (tp) => {
+    if (blocked()) return;
     setType(tp);
     if ((meta.templates[tp.key] || []).length > 0) setStep(2);
     else setStep(tp.key === 'doc' ? 2 : 3);
@@ -62,7 +65,7 @@ export default function WizardPage({ onStart }) {
 
   // 文件选择 → base64 → 服务端解析
   const pickDocFile = (file) => {
-    if (!file || docBusy) return;
+    if (blocked() || !file || docBusy) return;
     setDocBusy(true);
     setError(null);
     const reader = new FileReader();
