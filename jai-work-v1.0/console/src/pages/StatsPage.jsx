@@ -94,6 +94,8 @@ export default function StatsPage() {
   // 非活动态中性色（沿用本页既有取值）
   const track = theme.palette.mode === 'dark' ? '#33302A' : '#EEF0F6';
   const idle = 'action.disabledBackground';
+  // 失败态用主题的柔和玫瑰红（大面积色块下比正红耐看），非 errors 的 error.main
+  const rose = theme.palette.rose.main;
   const days = s.daily.slice(-7);
   const maxDay = Math.max(1, ...days.map((d) => d.count));
   const reasons = mergeReasons(s.failReasons);
@@ -106,7 +108,7 @@ export default function StatsPage() {
   ].map((k) => ({ key: k, n: s.statusCount[k] }));
   const tone = (k) => {
     if (k === 'DELIVERED') return 'success.main';
-    if (k === 'FAILED') return 'error.main';
+    if (k === 'FAILED') return rose;
     return idle;
   };
 
@@ -210,7 +212,10 @@ export default function StatsPage() {
                   </Typography>
                 </Stack>
                 <LinearProgress variant="determinate" value={Math.round((f.count / maxReason) * 100)}
-                  color="error" sx={{ height: 10, borderRadius: 5 }} />
+                  sx={{
+                    height: 10, borderRadius: 5, bgcolor: track,
+                    '& .MuiLinearProgress-bar': { bgcolor: rose },
+                  }} />
               </Box>
             ))}
             <Box sx={{ flex: 1 }} />
