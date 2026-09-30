@@ -178,9 +178,11 @@ export default function ModelsPage() {
             value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} />
           <TextField label={t('models_f_display')} size="small"
             value={form.display_name} onChange={(e) => setForm({ ...form, display_name: e.target.value })} />
-          <TextField label={t('models_f_apibase')} size="small"
+          {/* autoComplete：服务商 api_base / api_key 非站点账号密码，显式声明防浏览器密码管理器误填 */}
+          <TextField label={t('models_f_apibase')} size="small" name="model_api_base" autoComplete="off"
             value={form.api_base} onChange={(e) => setForm({ ...form, api_base: e.target.value })} />
           <TextField label={form.id ? t('models_f_apikey_edit') : t('models_f_apikey_add')} size="small" type="password"
+            name="model_api_key" autoComplete="new-password"
             value={form.api_key} onChange={(e) => setForm({ ...form, api_key: e.target.value })} />
           <TextField label={t('models_f_note')} size="small"
             value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />

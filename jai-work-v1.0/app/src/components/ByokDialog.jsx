@@ -134,7 +134,10 @@ export default function ByokDialog({ open, mode = 'gate', user, onSaved, onClose
                 {t('byok_verifying')}
               </Alert>
             )}
-            <Box component="form" onSubmit={(e) => { e.preventDefault(); if (!busy) submit(); }}>
+            {/* autoComplete：本表单填的是服务商凭证，不是站点账号密码——显式声明防止浏览器密码管理器按
+                「相邻文本字段 + password 字段 = 用户名/密码」启发式自动填充（Chrome 对 password 字段忽略 off，
+                必须用 new-password） */}
+            <Box component="form" autoComplete="off" onSubmit={(e) => { e.preventDefault(); if (!busy) submit(); }}>
               <TextField
                 select label={t('byok_f_provider')} size="small" fullWidth sx={{ mb: 2 }}
                 value={provider} onChange={(e) => pickProvider(e.target.value)} disabled={busy}
@@ -143,12 +146,14 @@ export default function ByokDialog({ open, mode = 'gate', user, onSaved, onClose
               </TextField>
               <TextField
                 label={t('byok_f_model')} size="small" fullWidth sx={{ mb: 2 }}
+                name="byok_model" autoComplete="off"
                 placeholder={t('byok_f_model_ph')}
                 value={model} onChange={(e) => setModel(e.target.value)} disabled={busy} required
               />
               {provider === 'custom' && (
                 <TextField
                   label={t('byok_f_apibase')} size="small" fullWidth sx={{ mb: 2 }}
+                  name="byok_api_base" autoComplete="off"
                   placeholder="https://your-gateway.com/v1"
                   value={apiBase} onChange={(e) => setApiBase(e.target.value)} disabled={busy} required
                 />
@@ -156,6 +161,7 @@ export default function ByokDialog({ open, mode = 'gate', user, onSaved, onClose
               <TextField
                 label={t('byok_f_key')} size="small" fullWidth
                 type={showKey ? 'text' : 'password'}
+                name="byok_api_key" autoComplete="new-password"
                 placeholder="sk-..."
                 value={apiKey} onChange={(e) => setApiKey(e.target.value)} disabled={busy} required
                 InputProps={{
