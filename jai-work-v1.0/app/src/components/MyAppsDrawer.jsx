@@ -48,26 +48,27 @@ export default function MyAppsDrawer({ open, onClose }) {
           </Typography>
         )}
         <List>
-          {rows && rows.map((t) => (
-            <ListItem key={t.taskId} sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2, mb: 1, alignItems: 'flex-start' }}>
+          {/* 注意：行变量必须叫 row —— 叫 t 会遮蔽 i18n 的 t 函数（同 TasksPage 白屏根因） */}
+          {rows && rows.map((row) => (
+            <ListItem key={row.taskId} sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2, mb: 1, alignItems: 'flex-start' }}>
               <ListItemText
                 primary={<Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <Typography sx={{ fontWeight: 600 }}>{t.projectName}</Typography>
-                  <Chip size="small" label={STATUS_KEY[t.status] ? t(STATUS_KEY[t.status]) : t.status} variant="outlined" color={t.status === 'FAILED' ? 'error' : 'default'} />
+                  <Typography sx={{ fontWeight: 600 }}>{row.projectName}</Typography>
+                  <Chip size="small" label={STATUS_KEY[row.status] ? t(STATUS_KEY[row.status]) : row.status} variant="outlined" color={row.status === 'FAILED' ? 'error' : 'default'} />
                 </Box>}
                 secondary={
                   <Box sx={{ mt: 0.5 }}>
                     <Typography variant="caption" display="block" color="text.secondary">
-                      {t.createdAt ? new Date(t.createdAt).toLocaleString('zh-CN') : ''}
+                      {row.createdAt ? new Date(row.createdAt).toLocaleString('zh-CN') : ''}
                     </Typography>
-                    {t.error && <Typography variant="caption" color="error">{t.error}</Typography>}
+                    {row.error && <Typography variant="caption" color="error">{row.error}</Typography>}
                     <Stack direction="row" spacing={1} sx={{ mt: 0.5 }}>
-                      {t.previewUrl && (
-                        <Button size="small" variant="outlined" href={t.previewUrl} target="_blank">{t('apps_preview')}</Button>
+                      {row.previewUrl && (
+                        <Button size="small" variant="outlined" href={row.previewUrl} target="_blank">{t('apps_preview')}</Button>
                       )}
-                      {t.packagePath && (
+                      {row.packagePath && (
                         <Button size="small" variant="outlined" href="#"
-                          onClick={(e) => { e.preventDefault(); alert(t('apps_pkg_pos', { path: t.packagePath })); }}>
+                          onClick={(e) => { e.preventDefault(); alert(t('apps_pkg_pos', { path: row.packagePath })); }}>
                           {t('apps_pkg')}
                         </Button>
                       )}

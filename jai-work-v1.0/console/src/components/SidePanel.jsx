@@ -156,29 +156,30 @@ export default function SidePanel({ user, onNavigate, tasks, onLogout }) {
             {t('side_no_tasks')}
           </Typography>
         )}
+        {/* 注意：行变量必须叫 row —— 叫 t 会遮蔽 i18n 的 t 函数（09-30 白屏根因） */}
         <List dense disablePadding>
-          {recent.map((t) => {
+          {recent.map((row) => {
             const colors = {
               DELIVERED: '#15803D', READY_FOR_REVIEW: '#14B8A6',
               BUILDING: '#2563EB', TESTING: '#6366F1', PACKAGING: '#D97706',
               FAILED: '#DC2626', STOPPED: '#6B7280',
             };
-            const c = colors[t.status] || '#6B7280';
+            const c = colors[row.status] || '#6B7280';
             return (
-              <ListItem key={t.taskId} disableGutters sx={{ alignItems: 'flex-start', py: 0.5 }}>
+              <ListItem key={row.taskId} disableGutters sx={{ alignItems: 'flex-start', py: 0.5 }}>
                 <ListItemAvatar sx={{ minWidth: 32, mt: 0.3 }}>
                   <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: c, mt: 1 }} />
                 </ListItemAvatar>
                 <ListItemText
-                  primary={<Typography sx={{ fontSize: 13, fontWeight: 600 }} noWrap>{t.projectName}</Typography>}
+                  primary={<Typography sx={{ fontSize: 13, fontWeight: 600 }} noWrap>{row.projectName}</Typography>}
                   secondary={
                     <Stack direction="row" spacing={0.5} sx={{ mt: 0.2 }}>
                       <Typography variant="caption" sx={{ fontSize: 11, color: 'text.secondary' }}>
-                        {t.nickname || t('never_logged')}
+                        {row.nickname || t('never_logged')}
                       </Typography>
                       <Typography variant="caption" sx={{ fontSize: 11, color: 'text.secondary' }}>·</Typography>
                       <Typography variant="caption" sx={{ fontSize: 11, color: 'text.secondary' }}>
-                        {timeAgo(t.createdAt)}
+                        {timeAgo(row.createdAt)}
                       </Typography>
                     </Stack>
                   }

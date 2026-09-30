@@ -186,27 +186,28 @@ export default function TasksPage({ initialFilterReq }) {
                 {rows.length === 0 ? t('tasks_empty') : t('tasks_empty_filter')}
               </TableCell></TableRow>
             )}
-            {pagedRows.map((t, idx) => {
+            {/* 注意：行变量必须叫 row —— 叫 t 会遮蔽 i18n 的 t 函数，渲染数据行时直接崩（09-30 白屏根因） */}
+            {pagedRows.map((row, idx) => {
               const seq = safePage * rowsPerPage + idx + 1;
               return (
-                <TableRow key={t.taskId} hover>
+                <TableRow key={row.taskId} hover>
                   <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                    <Tooltip title={t('tasks_tip_detail')}><IconButton size="small" onClick={() => openDetail(t.taskId)}><VisibilityOutlinedIcon fontSize="small" /></IconButton></Tooltip>
-                    {(t.status === 'FAILED' || t.status === 'STOPPED') && (
-                      <Tooltip title={t('tasks_tip_retry')}><IconButton size="small" color="primary" onClick={() => retry(t.taskId)}><ReplayIcon fontSize="small" /></IconButton></Tooltip>
+                    <Tooltip title={t('tasks_tip_detail')}><IconButton size="small" onClick={() => openDetail(row.taskId)}><VisibilityOutlinedIcon fontSize="small" /></IconButton></Tooltip>
+                    {(row.status === 'FAILED' || row.status === 'STOPPED') && (
+                      <Tooltip title={t('tasks_tip_retry')}><IconButton size="small" color="primary" onClick={() => retry(row.taskId)}><ReplayIcon fontSize="small" /></IconButton></Tooltip>
                     )}
                   </TableCell>
                   <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>{seq}</TableCell>
-                  <TableCell><Chip size="small" label={t(statusKey(t.status))} color={statusColor(t.status)} variant="outlined" /></TableCell>
-                  <TableCell sx={{ fontWeight: 600 }}>{t.projectName}</TableCell>
-                  <TableCell>{t.nickname}{t.username ? `（${t.username}）` : ''}</TableCell>
-                  <TableCell>{t.projectType || '-'}</TableCell>
-                  <TableCell>{t.c3Pages ? t('tasks_pages_n', { n: t.c3Pages }) : '-'}</TableCell>
+                  <TableCell><Chip size="small" label={t(statusKey(row.status))} color={statusColor(row.status)} variant="outlined" /></TableCell>
+                  <TableCell sx={{ fontWeight: 600 }}>{row.projectName}</TableCell>
+                  <TableCell>{row.nickname}{row.username ? `（${row.username}）` : ''}</TableCell>
+                  <TableCell>{row.projectType || '-'}</TableCell>
+                  <TableCell>{row.c3Pages ? t('tasks_pages_n', { n: row.c3Pages }) : '-'}</TableCell>
                   <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
-                    {t.createdAt ? new Date(t.createdAt).toLocaleString('zh-CN') : '-'}
+                    {row.createdAt ? new Date(row.createdAt).toLocaleString('zh-CN') : '-'}
                   </TableCell>
                   <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
-                    {t.finishedAt ? new Date(t.finishedAt).toLocaleString('zh-CN') : '—'}
+                    {row.finishedAt ? new Date(row.finishedAt).toLocaleString('zh-CN') : '—'}
                   </TableCell>
                 </TableRow>
               );

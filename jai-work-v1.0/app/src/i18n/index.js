@@ -43,3 +43,10 @@ export function useT() {
     return s;
   };
 }
+
+/** 非 Hook 版翻译（api.js / 错误边界等非组件场景；无语言订阅，切换语言前已创建的字符串不回溯） */
+export function tRaw(key, vars) {
+  let s = DICTS[current]?.[key] ?? DICTS.zh[key] ?? key;
+  if (vars) Object.keys(vars).forEach((k) => { s = s.replace(`{${k}}`, vars[k]); });
+  return s;
+}

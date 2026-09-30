@@ -449,4 +449,17 @@ export default {
   ie_err_import: '导入失败：{msg}',
   ie_err_norows: '文件没有数据行（第一行为表头）',
   ie_err_novalid: '没有有效的数据行',
+
+  // ---- 错误页（「打不开」不白屏兜底）----
+  auth_checking: '正在校验登录状态…',
+  err_code: '错误码',
+  err_render_title: '页面渲染出错',
+  err_render_desc: '该页面在渲染时发生异常，已被拦截，其他功能不受影响。可先点「重试」；若反复出现，请把下方错误码反馈给管理员。',
+  err_404_title: '页面不存在',
+  err_404_desc: '你访问的页面不存在或已被移除。',
+  err_auth_title: '登录状态校验失败',
+  err_auth_desc: '无法确认当前登录状态（网络或服务异常）。请刷新页面重试，或退出后重新登录。',
+  err_btn_retry: '重试',
+  err_btn_reload: '刷新页面',
+  err_btn_home: '返回首页',
 };

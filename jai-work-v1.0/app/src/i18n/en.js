@@ -238,4 +238,16 @@ export default {
   byok_reverify: 'Re-verify & bind',
   byok_custom: 'Custom (OpenAI-compatible)',
   byok_moonshot: 'Moonshot (Kimi)',
+
+  // ---- Error page (never show a blank screen) ----
+  err_code: 'Error code',
+  err_render_title: 'This page failed to render',
+  err_render_desc: 'An exception occurred while rendering this page. It has been contained and other features are unaffected. Try again first; if it keeps happening, report the error code below to your administrator.',
+  err_404_title: 'Page not found',
+  err_404_desc: 'The page you requested does not exist or has been removed.',
+  err_auth_title: 'Session check failed',
+  err_auth_desc: 'Could not verify your session (network or service issue). Reload the page, or sign out and sign in again.',
+  err_btn_retry: 'Try again',
+  err_btn_reload: 'Reload',
+  err_btn_home: 'Back to home',
 };

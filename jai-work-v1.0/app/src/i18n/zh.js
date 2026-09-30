@@ -248,4 +248,16 @@ export default {
   byok_reverify: '重新验证并绑定',
   byok_custom: '自定义（OpenAI 兼容）',
   byok_moonshot: 'Moonshot（Kimi）',
+
+  // ---- 错误页（「打不开」不白屏兜底）----
+  err_code: '错误码',
+  err_render_title: '页面渲染出错',
+  err_render_desc: '该页面在渲染时发生异常，已被拦截，其他功能不受影响。可先点「重试」；若反复出现，请把下方错误码反馈给管理员。',
+  err_404_title: '页面不存在',
+  err_404_desc: '你访问的页面不存在或已被移除。',
+  err_auth_title: '登录状态校验失败',
+  err_auth_desc: '无法确认当前登录状态（网络或服务异常）。请刷新页面重试，或退出后重新登录。',
+  err_btn_retry: '重试',
+  err_btn_reload: '刷新页面',
+  err_btn_home: '返回首页',
 };

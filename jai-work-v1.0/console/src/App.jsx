@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import {
   Box, Drawer, List, ListItemButton, ListItemIcon, ListItemText,
-  CssBaseline, Typography, Toolbar, Divider, Menu, Stack,
+  CssBaseline, Typography, Toolbar, Divider, Menu, Stack, CircularProgress,
 } from '@mui/material';
 import AssignmentOutlinedIcon from '@mui/icons-material/AssignmentOutlined';
 import PeopleOutlineIcon from '@mui/icons-material/PeopleOutline';
@@ -38,8 +38,16 @@ import SkillsPage from './pages/SkillsPage';
 import AccountsPage from './pages/AccountsPage';
 import BrandPage from './pages/BrandPage';
 import InvitesPage from './pages/InvitesPage';
+import ErrorBoundary from './components/ErrorBoundary';
+import ErrorPage from './components/ErrorPage';
 
 const DRAWER_W = 220;
+
+// 可路由页面 key（与下方渲染分支一一对应）；未命中即 404 —— 保证"打不开"有反馈而非空白
+const PAGES = ['stats', 'tasks', 'users', 'invites', 'models', 'words', 'templates', 'workflows', 'skills', 'accounts', 'brand'];
+
+// 会话校验最长等待：超过即认为后端不可达，给错误码而不是一直空白
+const AUTH_CHECK_TIMEOUT_MS = 8000;
 
 // 各页面顶栏副标题定制（值为 i18n key；未配置的页面用 default_sub）
 const PAGE_SUBTITLES = {
@@ -75,6 +83,7 @@ export default function App({ mode = 'light', onToggleMode }) {
   const t = useT();
   const [authed, setAuthed] = useState(!!getStoredUser());
   const [checking, setChecking] = useState(true);
+  const [authTimeout, setAuthTimeout] = useState(false); // 会话校验超时（后端不可达）
   const [page, setPage] = useState('stats');
   const [user, setUser] = useState(getStoredUser());
   const [tasks, setTasks] = useState([]);
@@ -110,10 +119,17 @@ export default function App({ mode = 'light', onToggleMode }) {
 
   useEffect(() => {
     if (!getStoredUser()) { setChecking(false); return; }
+    let finished = false;
+    // 超时兜底：后端不可达时不再无限等待（旧行为是 return null —— 整页空白、无从判断）
+    const timer = setTimeout(() => {
+      if (finished) return;
+      setAuthTimeout(true);
+      setChecking(false);
+    }, AUTH_CHECK_TIMEOUT_MS);
     api.me()
       .then((d) => { setUser(d.user); setAuthed(true); })
       .catch(() => { clearAuth(); setUser(null); setAuthed(false); })
-      .finally(() => setChecking(false));
+      .finally(() => { finished = true; clearTimeout(timer); setChecking(false); });
   }, []);
 
   // 右侧面板用的最新任务（任务列表接口，顺便给 SidePanel 提供数据）
@@ -148,7 +164,29 @@ export default function App({ mode = 'light', onToggleMode }) {
   };
   const handleLogout = () => { clearAuth(); setUser(null); setAuthed(false); };
 
-  if (checking) return null;
+  // 会话校验中：给加载态（而不是 null —— 空白页让用户以为"打不开"）
+  if (checking) {
+    return (
+      <Box sx={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 2 }}>
+        <CircularProgress size={28} />
+        <Typography variant="body2" color="text.secondary">{t('auth_checking')}</Typography>
+      </Box>
+    );
+  }
+  // 校验超时（后端不可达）→ 明确报错，不白屏
+  if (authTimeout && !authed) {
+    return (
+      <ErrorPage
+        status="504"
+        code="ERR-AUTH-TIMEOUT"
+        fullHeight
+        title={t('err_auth_title')}
+        desc={t('err_auth_desc')}
+        onHome={() => { clearAuth(); window.location.reload(); }}
+        homeLabel={t('logout')}
+      />
+    );
+  }
   // 上推动画期间（pre/run）主界面已渲染、登录页以 overlay 形式覆盖，故仅 idle 时走登录页分支
   if (!authed && pushPhase === 'idle') return <LoginPage onLogin={handleLogin} brand={brand} mode={mode} onToggleMode={onToggleMode} />;
 
@@ -279,19 +317,33 @@ export default function App({ mode = 'light', onToggleMode }) {
           </Typography>
         </Box>
 
-        <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-          {page === 'stats' && <StatsPage />}
-          {page === 'tasks' && <TasksPage initialFilterReq={taskFilterReq} />}
-          {page === 'users' && <UsersPage />}
-          {page === 'invites' && <InvitesPage />}
-          {page === 'models' && <ModelsPage />}
-          {page === 'words' && <WordsPage />}
-          {page === 'templates' && <TemplatesPage menuSettings={menuSettings} onMenuSaved={(s) => setMenuSettings(s || {})} />}
-          {page === 'workflows' && <WorkflowsPage />}
-          {page === 'skills' && <SkillsPage />}
-          {page === 'accounts' && <AccountsPage user={user} menus={allMenus} />}
-          {page === 'brand' && <BrandPage onSaved={(s) => setBrand(s)} />}
-        </Box>
+        {/* 页面级错误边界：key=page 让切换页面时自动重置错误态（某页崩了仍能切走） */}
+        <ErrorBoundary key={page}>
+          <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+            {page === 'stats' && <StatsPage />}
+            {page === 'tasks' && <TasksPage initialFilterReq={taskFilterReq} />}
+            {page === 'users' && <UsersPage />}
+            {page === 'invites' && <InvitesPage />}
+            {page === 'models' && <ModelsPage />}
+            {page === 'words' && <WordsPage />}
+            {page === 'templates' && <TemplatesPage menuSettings={menuSettings} onMenuSaved={(s) => setMenuSettings(s || {})} />}
+            {page === 'workflows' && <WorkflowsPage />}
+            {page === 'skills' && <SkillsPage />}
+            {page === 'accounts' && <AccountsPage user={user} menus={allMenus} />}
+            {page === 'brand' && <BrandPage onSaved={(s) => setBrand(s)} />}
+            {/* 未知页面：给 404 而不是空白（侧栏权限变动/URL 直书等场景） */}
+            {!PAGES.includes(page) && (
+              <ErrorPage
+                status="404"
+                code="ERR-ROUTE"
+                title={t('err_404_title')}
+                desc={t('err_404_desc')}
+                onReload={false}
+                onHome={() => setPage(menus[0]?.key || 'stats')}
+              />
+            )}
+          </Box>
+        </ErrorBoundary>
       </Box>
 
       {/* 右侧辅助面板（账号菜单整合在头像处） */}

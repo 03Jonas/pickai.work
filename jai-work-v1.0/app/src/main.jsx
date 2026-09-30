@@ -4,6 +4,7 @@ import { ThemeProvider } from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
 import { makeTheme, getInitialMode, storeMode } from './theme';
 import App from './App';
+import ErrorBoundary from './components/ErrorBoundary';
 
 // 开发期：theme.js 改动后整页重载。
 // 原因：主题对象由 useMemo 按 [mode] 缓存，模块热替换不会重建它 → 只改主题时页面上看不到变化，
@@ -36,7 +37,10 @@ function Root() {
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
-      <App mode={mode} onToggleMode={toggleMode} />
+      {/* 顶层兜底：任何未捕获的渲染异常都出错误页（ERR-RENDER），不再白屏 */}
+      <ErrorBoundary fullHeight>
+        <App mode={mode} onToggleMode={toggleMode} />
+      </ErrorBoundary>
     </ThemeProvider>
   );
 }
