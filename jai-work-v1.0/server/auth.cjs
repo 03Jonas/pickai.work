@@ -4,16 +4,28 @@
  *   hashPassword / verifyPassword —— scrypt 哈希
  *   createToken / verifyToken —— 无状态 token（HMAC 签名，server 持有密钥）
  *   requireAuth(req) —— 从 Authorization: Bearer <token> 解析出用户
- * 边界：MVP 单机版，token 不过期管理（刷新=重登）；密钥进程内生成，重启后旧 token 失效
+ * 边界：MVP 单机版，token 不过期管理（刷新=重登）；密钥持久化在 server/data/.secret，重启不失效
  *       （可接受——SaaS 化时换正式会话存储）
  */
 
 const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
 const db = require('./db.cjs');
 const emailCode = require('./email-code.cjs');
 
-// 进程内密钥（重启即变 → 旧 token 失效，MVP 可接受）
-const SECRET = crypto.randomBytes(32).toString('hex');
+// 密钥持久化：首次生成写入 server/data/.secret，重启复用 → 旧 token 不失效
+// （09-30 踩坑：进程内随机 SECRET，每次重启 server 全员登录态失效，中台页面报「未登录或登录已过期」空白）
+// 写入失败（只读盘等）退回进程内随机，行为与旧版一致
+const SECRET_FILE = path.join(__dirname, 'data', '.secret');
+let SECRET;
+try {
+  SECRET = fs.readFileSync(SECRET_FILE, 'utf8').trim();
+  if (!SECRET) throw new Error('empty');
+} catch {
+  SECRET = crypto.randomBytes(32).toString('hex');
+  try { fs.writeFileSync(SECRET_FILE, SECRET, { encoding: 'utf8' }); } catch { /* 只读环境退回进程内随机 */ }
+}
 const TOKEN_TTL_MS = 7 * 24 * 3600 * 1000; // 7 天
 
 function hashPassword(password) {
