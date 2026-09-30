@@ -101,7 +101,7 @@ export default {
   wf_new_key: '模式标识',
   wf_new_key_hint: '英文小写标识（如 clinic-site / pet-shop），创建后不可修改，用于内部识别',
   wf_new_name: '模式名称',
-  wf_new_note: '创建后可在工作流编辑器里配置提示词与 Skill。列表顺序决定用户端向导卡片的先后，用上移/下移调整。',
+  wf_new_note: '**模式标识由系统自动生成**（`wf-` 开头，创建后不可修改）。创建后可在工作流编辑器里配置提示词与 Skill。列表顺序决定用户端向导卡片的先后，用上移/下移调整。',
   wf_move_up: '上移',
   wf_move_down: '下移',
   wf_delete: '删除',

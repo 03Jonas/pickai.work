@@ -387,9 +387,27 @@ function listModes() {
  * 页面清单、出题队列、送 C2 的类型均继承 baseMode；默认挂 baseMode 的内置模板 Skill。
  * @param {{key?:string, name?:string, desc?:string, baseMode?:string}} body
  */
+/**
+ * 自动生成模式标识：`wf-<时间戳><随机>`，符合 `[a-z][a-z0-9-]{1,23}` 且不撞已有模式。
+ * 中台新建工作流不再让用户填标识（避免为"该起什么 key"纠结），改由系统生成；
+ * AI 草稿仍会自带语义化标识（如 attendance-sheet），那种情况由前端传入。
+ */
+function genModeKey() {
+  for (let i = 0; i < 20; i += 1) {
+    const k = `wf-${Date.now().toString(36).slice(-5)}${Math.random().toString(36).slice(2, 5)}`;
+    if (build.isValidModeKey(k) && !build.isBuiltinMode(k) && !db.loadWorkflow(k)) return k;
+  }
+  return '';
+}
+
 function createMode(body) {
   const b = body || {};
-  const key = String(b.key || '').trim().toLowerCase();
+  let key = String(b.key || '').trim().toLowerCase();
+  // 不传标识 → 系统自动生成
+  if (!key) {
+    key = genModeKey();
+    if (!key) return { ok: false, status: 500, error: '自动生成模式标识失败，请重试' };
+  }
   if (!build.isValidModeKey(key)) {
     return { ok: false, status: 400, error: '模式标识需小写字母开头、只含数字或连字符，长度 2~24（如 clinic-site）' };
   }

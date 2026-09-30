@@ -202,6 +202,24 @@ ok('createMode：可带 input / outputs，非法产出物被归一化', () => {
   db.deleteWorkflow(key);
 });
 
+ok('createMode：不传标识 → 系统自动生成（合法、wf- 开头、两次不撞车）', () => {
+  const r1 = admin.createMode({ name: '自动生成测试', desc: 'x' });
+  assert.equal(r1.ok, true, r1.error);
+  assert.match(r1.mode, /^wf-[a-z0-9]+$/, `标识应自动生成，实际 ${r1.mode}`);
+  assert.equal(build.isValidModeKey(r1.mode), true);
+
+  const r2 = admin.createMode({ name: '自动生成测试 2' });
+  assert.equal(r2.ok, true, r2.error);
+  assert.notEqual(r2.mode, r1.mode, '两次生成的标识不能相同');
+
+  // 手填的语义化标识仍可用（AI 草稿会带）
+  const r3 = admin.createMode({ name: '手填标识', key: 'attendance-sheet' });
+  assert.equal(r3.ok, true, r3.error);
+  assert.equal(r3.mode, 'attendance-sheet');
+
+  for (const k of [r1.mode, r2.mode, r3.mode]) db.deleteWorkflow(k);
+});
+
 // ---- 清理 ----
 snap.restore(db.db, 'workflows', wfSnap);
 console.log(`\n🎉 工作流 v3 测试 ${passed} 项全绿`);

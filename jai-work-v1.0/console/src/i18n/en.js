@@ -97,7 +97,7 @@ export default {
   wf_new_key: 'Mode key',
   wf_new_key_hint: 'Lowercase identifier (e.g. clinic-site / pet-shop). Cannot be changed after creation.',
   wf_new_name: 'Mode name',
-  wf_new_note: 'After creating, configure prompts and Skills in the workflow editor. The list order decides the card order in the user wizard; adjust with the up/down arrows.',
+  wf_new_note: 'The mode key is **generated automatically** (`wf-` prefix, cannot be changed after creation). After creating, configure prompts and Skills in the workflow editor. The list order decides the card order in the user wizard; adjust with the up/down arrows.',
   wf_move_up: 'Move up',
   wf_move_down: 'Move down',
   wf_delete: 'Delete',

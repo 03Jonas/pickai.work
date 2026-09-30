@@ -207,9 +207,7 @@ export default function WorkflowsPage() {
                   </Button>
                 </Stack>
                 {draftMsg && <Alert severity={draftMsg.type} sx={{ py: 0.25 }}>{draftMsg.text}</Alert>}
-                <TextField label={t('wf_new_key')} size="small" required value={draft.key}
-                  helperText={t('wf_new_key_hint')}
-                  onChange={(e) => setDraft((s) => ({ ...s, key: e.target.value.trim().toLowerCase() }))} />
+                {/* 模式标识由系统自动生成（wf-xxx），不再让用户填 —— 避免为命名格式纠结 */}
                 <TextField label={t('wf_new_name')} size="small" required value={draft.name}
                   onChange={(e) => setDraft((s) => ({ ...s, name: e.target.value }))} />
                 <TextField label={t('wf_meta_desc')} size="small" multiline minRows={2} value={draft.desc}
