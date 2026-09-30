@@ -105,6 +105,7 @@ export default {
   w_back: '上一步',
   w_next: '下一步',
   w_s3_title: '给你的idea起个名字',
+  w_s3_outputs: '将交付',
   w_s3_desc: '起个好记的名字，你的应用会以它亮相',
   w_f_name: '名字',
   w_f_name_ph: '例如：瑜伽馆预约',
@@ -215,7 +216,8 @@ export default {
   build_info_t: '交付信息',
   build_info_preview: '在线预览：',
   build_info_test: '测试通过：{ok}/{all} 项',
-  build_info_pkg: '交付文档：',
+  build_info_pkg: '项目文件：',
+  build_download: '下载项目文件',
   build_info_accepted: '验收时间：',
   build_info_cred: '演示账号：',
   build_cred_hint: '（项目含登录功能，密码由系统随机生成，请妥善保存，上线后请立即修改）',
@@ -229,8 +231,24 @@ export default {
   apps_hint: '登录后做的项目都会出现在这里',
   apps_empty: '还没有项目——去做第一个吧',
   apps_preview: '在线预览',
-  apps_pkg: '查看交付包',
-  apps_pkg_pos: '交付包位置：\n{path}',
+  apps_pkg: '下载项目文件',
+
+  // ---- 项目详情 / 继续迭代 ----
+  home_open_hint: '点击进入 · 可继续迭代',
+  proj_back: '返回我的项目',
+  proj_desc_t: '项目描述',
+  proj_desc_empty: '还没有描述——点右上角编辑补一句吧',
+  proj_desc_ph: '一句话说清这个项目是做什么的',
+  proj_desc_max: '最多 {n} 字，超出显示省略号',
+  proj_edit: '编辑描述',
+  proj_save: '保存',
+  proj_cancel: '取消',
+  proj_iterate: '继续迭代',
+  proj_iterate_hint: '继续迭代 = 和 AI 再聊一轮需求，产出下一版（压缩包版本号自动 +0.1）',
+  proj_open_build: '查看开发进度',
+  proj_created: '创建时间：',
+  proj_version: '版本：',
+  proj_files_t: '项目文件',
 
   // ---- BYOK ----
   byok_gate_t: '绑定你的 API Key',
@@ -267,4 +285,23 @@ export default {
   err_btn_retry: '重试',
   err_btn_reload: '刷新页面',
   err_btn_home: '返回首页',
+
+  // ---- 交付页补漏（原先硬编码中文）----
+  build_delivered_desc: '「{name}」已通过自动开发、测试与打包，正式交付。',
+  build_preview: '预览',
+
+  // ---- 继续迭代（撰写 / 上传本轮修改需求）----
+  proj_iterate_title: '继续迭代 · 这一轮想改什么？',
+  proj_iterate_desc: '想到哪写到哪，不用组织语言；也可以直接上传一份修改说明。AI 会先跟你把细节确认清楚，再动手。',
+  proj_iterate_ph: '比如：首页那张大图换成我们门店的照片；联系方式里加上微信二维码；把「关于我们」挪到服务介绍前面……',
+  proj_upload: '上传修改说明',
+  proj_upload_parsing: '正在读取…',
+  proj_upload_ok: '已读取「{name}」，{n} 字',
+  proj_upload_hint: '支持 md / Word / PDF / Excel / 文本',
+  proj_upload_fail: '文件读取失败，请换个格式再试',
+  proj_start_iterate: '开始迭代',
+  proj_iterate_need_input: '先写一句、或传一份说明，再开始吧',
+  proj_history_t: '版本历史',
+  proj_history_current: '当前',
+  proj_request_doc: '（本轮迭代需求）',
 };

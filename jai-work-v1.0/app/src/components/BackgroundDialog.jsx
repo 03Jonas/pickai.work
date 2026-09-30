@@ -5,12 +5,13 @@
  *   自定义背景 → 上传个人图片 + 个人透明度滑杆（默认 15%，拖动结束提交）
  *   无背景     → 不使用背景图，界面纯主题色
  */
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Dialog, DialogTitle, DialogContent, DialogActions, Button, Stack, Typography,
   Box, Slider, CircularProgress, ToggleButton, ToggleButtonGroup,
 } from '@mui/material';
 import WallpaperRounded from '@mui/icons-material/WallpaperRounded';
+import { useImagePicker } from '@shared/hooks/useImagePicker';
 import { api } from '../api';
 import { useT } from '../i18n';
 import { ErrorAlert } from './ui';
@@ -19,7 +20,6 @@ const DEF_OPACITY = 15;
 
 export default function BackgroundDialog({ open, user, defaultBg, onClose, onSaved }) {
   const t = useT();
-  const bgFileRef = useRef(null);
   const [bgBusy, setBgBusy] = useState(false);
   const [mode, setMode] = useState('default');            // default | custom | none
   const [opacityDraft, setOpacityDraft] = useState(DEF_OPACITY); // 拖动中只改草稿，松手提交
@@ -62,23 +62,12 @@ export default function BackgroundDialog({ open, user, defaultBg, onClose, onSav
   const submitBg = (dataUrl) => applyChange(() => api.updateBackground(dataUrl));
   const submitOpacity = (v) => applyChange(() => api.updateBgOpacity(v));
 
-  const pickBgFile = (e) => {
-    const f = e.target.files && e.target.files[0];
-    e.target.value = '';
-    if (!f) return;
-    if (!/^image\/(png|jpeg|webp|gif)$/.test(f.type)) {
-      setError('仅支持 png / jpg / webp / gif 图片');
-      return;
-    }
-    if (f.size > 2 * 1024 * 1024) {
-      setError('图片不能超过 2MB，请压缩后再上传');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => submitBg(String(reader.result || ''));
-    reader.onerror = () => setError('图片读取失败，请重试');
-    reader.readAsDataURL(f);
-  };
+  // 选图（类型/体积校验与 dataUrl 读取由公共层 useImagePicker 统一处理）
+  const bgPicker = useImagePicker({
+    maxMB: 2,
+    onPick: (dataUrl) => submitBg(dataUrl),
+    onError: (msg) => setError(msg),
+  });
 
   const hasCustomBg = !!user?.backgroundUrl;
   const customPreview = user?.backgroundUrl || null;
@@ -123,7 +112,7 @@ export default function BackgroundDialog({ open, user, defaultBg, onClose, onSav
           {mode === 'custom' && (
             <Box sx={{ pr: 1 }}>
               <Button size="small" variant="outlined" startIcon={bgBusy ? <CircularProgress size={14} /> : <WallpaperRounded />}
-                onClick={() => bgFileRef.current?.click()} disabled={bgBusy}>
+                onClick={bgPicker.open} disabled={bgBusy}>
                 {bgBusy ? t('profile_saving') : hasCustomBg ? t('bg_btn_change') : t('profile_bg_upload')}
               </Button>
               {hasCustomBg && (
@@ -145,7 +134,7 @@ export default function BackgroundDialog({ open, user, defaultBg, onClose, onSav
             </Box>
           )}
 
-          <input ref={bgFileRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={pickBgFile} />
+          <input {...bgPicker.inputProps} />
           <ErrorAlert error={error} onClose={() => setError(null)} />
         </Stack>
       </DialogContent>

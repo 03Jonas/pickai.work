@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import path from 'node:path';
 
 export default defineConfig(() => {
   // 开发探针：dev server 启动时刻（本地时间）。页面显示它，与服务重启时间对不上 = 拿到了旧代码。
@@ -20,6 +21,13 @@ export default defineConfig(() => {
         },
       },
     ],
+    // 公共层：与业务中台共享的组件 / hooks / 工厂（见 shared/README.md）
+    resolve: {
+      alias: { '@shared': path.resolve(import.meta.dirname, '../shared') },
+      // shared/ 位于两端目录之外，其 bare import（@mui/* 等）默认解析不到本端 node_modules；
+      // dedupe 强制这些依赖统一从本端根解析，同时保证 React 单实例
+      dedupe: ['react', 'react-dom', '@mui/material', '@mui/icons-material', '@emotion/react', '@emotion/styled'],
+    },
     server: {
       port: 5175,
       host: true,

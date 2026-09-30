@@ -25,32 +25,41 @@ export default function ChatPage({ wizard, brand, user, onDone, onBack }) {
   const [error, setError] = useState(null);
   const listRef = useRef(null);   // 消息区容器（监听高度变化自动贴底）
   const bottomRef = useRef(null);
+  const initRef = useRef(null);   // 建会话请求只发一次（StrictMode 下 effect 会双跑）
 
   // 初始化：创建会话 → 第一题
   useEffect(() => {
+    // React.StrictMode 下 effect 会 mount→cleanup→mount 跑两次。若直接发两次请求，会多建一条
+    // 空会话（DB 垃圾数据）；若用 ref 直接 return，第二次 effect 拿到的是已置 false 的 alive，
+    // 结果被丢弃 → 页面永远空白。故把「请求」缓存起来，只发一次、两次 effect 各自消费结果。
+    // 本页每次进入都是新实例（App 侧用 key={chatSeq} 重置），缓存不会跨会话串味。
+    if (!initRef.current) {
+      initRef.current = api.createSession({
+        nickname: wizard.nickname,
+        project_name: wizard.project_name,
+        description: wizard.description || '',
+        type: wizard.type,
+        template_id: wizard.template_id,
+        type_name: wizard.typeName,
+        // 上传文档入口：抽取文本随会话携带
+        doc_text: wizard.docText,
+        doc_name: wizard.docName,
+        // 继续迭代：原任务 ID（服务端据此注入原项目上下文 + 需求基线）
+        iterateOf: wizard.iterateOf,
+        // v3：用户选定的产出物形态（交付格式；服务端在 build 时快照到 task.artifact）
+        output: wizard.output,
+        // 登录后任务归属账号（server 侧 /api/my/tasks 按此过滤）
+        username: getStoredUser()?.username || undefined,
+      });
+    }
     let alive = true;
-    (async () => {
-      try {
-        const res = await api.createSession({
-          nickname: wizard.nickname,
-          project_name: wizard.project_name,
-          description: wizard.description || '',
-          type: wizard.type,
-          template_id: wizard.template_id,
-          type_name: wizard.typeName,
-          // 上传文档入口：抽取文本随会话携带
-          doc_text: wizard.docText,
-          doc_name: wizard.docName,
-          // 登录后任务归属账号（server 侧 /api/my/tasks 按此过滤）
-          username: getStoredUser()?.username || undefined,
-        });
+    initRef.current
+      .then((res) => {
         if (!alive) return;
         setSessionId(res.sessionId);
         applyResult(res);
-      } catch (e) {
-        if (alive) setError(e.message);
-      }
-    })();
+      })
+      .catch((e) => { if (alive) setError(e.message); });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

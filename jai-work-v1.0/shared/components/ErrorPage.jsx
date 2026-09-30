@@ -1,13 +1,15 @@
 /**
- * JAI-work 用户端 · 通用错误页
+ * 通用错误页 · 公共层
  * 目的：任何"打不开"的情况都不给空白页 —— 一律给出 状态码 + 错误码 + 可行动作。
- * 复用场景：渲染异常（500 ERR-RENDER）/ 启动失败（ERR-BOOT）/ 会话校验超时
+ * 复用场景：渲染异常（500 ERR-RENDER）/ 未知页面（404 ERR-ROUTE）/ 启动失败（ERR-BOOT）/ 会话校验超时
+ *
+ * i18n：t 从 @shared/i18n 的注册实例取（各端 src/i18n/index.js 启动时 registerI18n）。
  */
 import React from 'react';
 import { Box, Typography, Button, Stack, Paper } from '@mui/material';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import HomeOutlinedIcon from '@mui/icons-material/HomeOutlined';
-import { useT } from '../i18n';
+import { useT } from '@shared/i18n';
 
 export default function ErrorPage({
   status = '500', code = 'ERR-RENDER',

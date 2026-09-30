@@ -1,21 +1,20 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState } from 'react';
 import {
-  Box, Paper, Typography, Table, TableHead, TableBody, TableRow, TableCell,
-  Chip, Button, TextField, Alert, CircularProgress, Stack, IconButton, Tooltip, MenuItem,
+  Table, TableHead, TableBody, TableRow, TableCell,
+  Chip, Button, TextField, Stack, IconButton, Tooltip, MenuItem,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
-import SearchIcon from '@mui/icons-material/Search';
 import BlockIcon from '@mui/icons-material/Block';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import { api } from '../api';
-import PagedList from '../components/PagedList';
+import CrudPage from '../components/CrudPage';
 import ImportExport from '../components/ImportExport';
-import PageToolbar from '../components/PageToolbar';
 import FilterChips from '../components/FilterChips';
 import FormDialog from '../components/FormDialog';
+import { useCrudList } from '@shared/hooks/useCrudList';
 import { useT } from '../i18n';
 
 const LEVEL_META = {
@@ -35,35 +34,19 @@ export default function WordsPage() {
     block: 'block', warn: 'warn', hint: 'hint',
     [t('words_level_block')]: 'block', [t('words_level_warn')]: 'warn', [t('words_level_hint')]: 'hint',
   };
-  const [rows, setRows] = useState([]);
-  const [filter, setFilter] = useState('all');     // all / block / warn / hint
-  const [q, setQ] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+
+  // 列表状态（拉取 / 级别筛选 / 搜索 / 分页）统一交给公共 hook
+  const crud = useCrudList({
+    fetcher: async () => (await api.listWords()).words || [],
+    filterFn: (f) => (w) => f === 'all' || w.level === f,
+    searchFn: (kw) => (w) => String(w.word || '').includes(kw) || String(w.category || '').includes(kw),
+  });
+
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(null);    // 编辑中的词条
   const [form, setForm] = useState({ word: '', level: 'block', category: '自定义', note: '' });
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const d = await api.listWords();
-      setRows(d.words || []);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => { load(); }, [load]);
-
-  const filtered = rows.filter((w) =>
-    (filter === 'all' || w.level === filter) &&
-    (!q.trim() || w.word.includes(q.trim()) || (w.category || '').includes(q.trim()))
-  );
 
   const openAdd = () => {
     setEditing(null);
@@ -90,7 +73,7 @@ export default function WordsPage() {
         await api.createWord(form);
       }
       setOpen(false);
-      load();
+      crud.load();
     } catch (err) {
       setFormError(err.message);
     } finally {
@@ -101,7 +84,7 @@ export default function WordsPage() {
   const toggleEnabled = async (w) => {
     try {
       await api.updateWord(w.id, { enabled: !w.enabled });
-      load();
+      crud.load();
     } catch (err) { alert(err.message); }
   };
 
@@ -109,7 +92,7 @@ export default function WordsPage() {
     if (!window.confirm(t('words_del_confirm', { word: w.word }))) return;
     try {
       await api.deleteWord(w.id);
-      load();
+      crud.load();
     } catch (err) { alert(err.message); }
   };
 
@@ -124,7 +107,7 @@ export default function WordsPage() {
   });
 
   const getDuplicates = async (data) => {
-    const existing = new Set(rows.map((w) => w.word));
+    const existing = new Set(crud.rows.map((w) => w.word));
     const seen = new Set(); const dups = [];
     for (const d of data) {
       if (existing.has(d.word) || seen.has(d.word)) dups.push(d.word);
@@ -137,120 +120,105 @@ export default function WordsPage() {
 
   const exportData = async () => ({
     headers: WORDS_TEMPLATE.headers,
-    rows: rows.map((w) => [w.word, t(LEVEL_META[w.level]?.labelKey || w.level), w.category || '', w.note || '']),
+    rows: crud.rows.map((w) => [w.word, t(LEVEL_META[w.level]?.labelKey || w.level), w.category || '', w.note || '']),
   });
 
-  // 分页（筛选 + 搜索后的 filtered 基础上切片）
-  const [pagerPage, setPagerPage] = useState(0);
-  const [rowsPerPage, setRowsPerPage] = useState(10);
-  const maxPage = Math.max(0, Math.ceil(filtered.length / rowsPerPage) - 1);
-  const safePage = Math.min(pagerPage, maxPage);
-  const pagedRows = filtered.slice(safePage * rowsPerPage, safePage * rowsPerPage + rowsPerPage);
-
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
-      {/* 工具行规范：左=主操作（新增 + 导入导出），右=辅助（级别筛选 + 搜索） */}
-      <PageToolbar
-        primary={(
-          <>
-            <Button variant="contained" startIcon={<AddIcon />} onClick={openAdd}>{t('words_btn_add')}</Button>
-            <ImportExport
-              name={t('words_name')} fileName="sensitive-words"
-              template={WORDS_TEMPLATE} parseRows={parseRows}
-              getDuplicates={getDuplicates} doImport={doImport}
-              exportData={exportData} onDone={load}
-            />
-          </>
-        )}
-        filters={(
-          <FilterChips
-            options={['all', 'block', 'warn', 'hint'].map((lv) => ({
-              key: lv,
-              label: lv === 'all' ? t('words_filter_all') : t(LEVEL_META[lv].labelKey),
-              color: lv === 'all' ? undefined : LEVEL_META[lv].color,
-            }))}
-            value={filter}
-            onChange={(k) => { setFilter(k); setPagerPage(0); }}
+    <CrudPage
+      list={crud}
+      primary={(
+        <>
+          <Button variant="contained" startIcon={<AddIcon />} onClick={openAdd}>{t('words_btn_add')}</Button>
+          <ImportExport
+            name={t('words_name')} fileName="sensitive-words"
+            template={WORDS_TEMPLATE} parseRows={parseRows}
+            getDuplicates={getDuplicates} doImport={doImport}
+            exportData={exportData} onDone={crud.load}
           />
-        )}
-        search={{ placeholder: t('words_search_ph'), value: q, onChange: (e) => { setQ(e.target.value); setPagerPage(0); } }}
-      />
-      {error && <Alert severity="error" sx={{ mb: 2, flexShrink: 0 }}>{error}</Alert>}
-
-      <PagedList
-        page={safePage} rowsPerPage={rowsPerPage} count={filtered.length} loading={loading}
-        onPageChange={setPagerPage}
-        onRowsPerPageChange={(n) => { setRowsPerPage(n); setPagerPage(0); }}
-      >
-        <Table size="small" stickyHeader>
-          <TableHead>
-            <TableRow>
-              <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('col_op')}</TableCell>
-              <TableCell sx={{ width: 56 }}>#</TableCell>
-              <TableCell>{t('col_status')}</TableCell>
-              <TableCell>{t('words_col_word')}</TableCell>
-              <TableCell>{t('words_col_level')}</TableCell>
-              <TableCell>{t('words_col_category')}</TableCell>
-              <TableCell>{t('words_col_note')}</TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {filtered.length === 0 && !loading && (
-              <TableRow><TableCell colSpan={7} align="center" sx={{ py: 4, color: 'text.secondary' }}>
-                {t('words_empty')}
-              </TableCell></TableRow>
-            )}
-            {pagedRows.map((w, idx) => {
-              const meta = LEVEL_META[w.level] || LEVEL_META.warn;
-              return (
-                <TableRow key={w.id} hover sx={{ opacity: w.enabled ? 1 : 0.5 }}>
-                  <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                    <Tooltip title={t('btn_edit')}><IconButton size="small" onClick={() => openEdit(w)}><EditOutlinedIcon fontSize="small" /></IconButton></Tooltip>
-                    <Tooltip title={t('btn_del')}><IconButton size="small" color="error" onClick={() => del(w)}><DeleteOutlineIcon fontSize="small" /></IconButton></Tooltip>
-                  </TableCell>
-                  <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>{safePage * rowsPerPage + idx + 1}</TableCell>
-                  <TableCell>
-                    <Chip size="small" label={w.enabled ? t('words_st_enabled') : t('words_st_disabled')}
-                      color={w.enabled ? 'success' : 'default'} variant="outlined" onClick={() => toggleEnabled(w)} />
-                  </TableCell>
-                  <TableCell sx={{ fontWeight: 600 }}>{w.word}</TableCell>
-                  <TableCell>
-                    <Chip size="small" icon={meta.icon} label={t(meta.labelKey)} color={meta.color} variant="outlined" />
-                  </TableCell>
-                  <TableCell>{w.category || '-'}</TableCell>
-                  <TableCell sx={{ fontSize: 12, color: 'text.secondary', maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {w.note || '-'}
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
-      </PagedList>
-
-      {/* 添加/编辑弹窗 */}
-      <FormDialog
-        open={open} onClose={() => setOpen(false)}
-        title={editing ? t('words_dialog_edit') : t('words_dialog_add')}
-        busy={saving} error={formError}
-        onSubmit={save}
-      >
-        <Stack spacing={2} sx={{ mt: 1 }}>
-          <TextField label={t('words_f_word')} size="small" fullWidth autoFocus
-            value={form.word} disabled={!!editing}
-            onChange={(e) => setForm({ ...form, word: e.target.value })} />
-          <TextField select label={t('words_f_level')} size="small" fullWidth
-            value={form.level} onChange={(e) => setForm({ ...form, level: e.target.value })}>
-            {Object.entries(LEVEL_META).map(([lv, m]) => (
-              <MenuItem key={lv} value={lv}>{t(m.labelKey)}</MenuItem>
-            ))}
-          </TextField>
-          <TextField label={t('words_f_category')} size="small" fullWidth
-            value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} />
-          <TextField label={t('words_f_note2')} size="small" fullWidth multiline minRows={2}
-            value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
-        </Stack>
-      </FormDialog>
-    </Box>
+        </>
+      )}
+      filters={(
+        <FilterChips
+          options={['all', 'block', 'warn', 'hint'].map((lv) => ({
+            key: lv,
+            label: lv === 'all' ? t('words_filter_all') : t(LEVEL_META[lv].labelKey),
+            color: lv === 'all' ? undefined : LEVEL_META[lv].color,
+          }))}
+          value={crud.filter}
+          onChange={crud.setFilter}
+        />
+      )}
+      searchPlaceholder={t('words_search_ph')}
+      dialogs={(
+        /* 添加/编辑弹窗 */
+        <FormDialog
+          open={open} onClose={() => setOpen(false)}
+          title={editing ? t('words_dialog_edit') : t('words_dialog_add')}
+          busy={saving} error={formError}
+          onSubmit={save}
+        >
+          <Stack spacing={2} sx={{ mt: 1 }}>
+            <TextField label={t('words_f_word')} size="small" fullWidth autoFocus
+              value={form.word} disabled={!!editing}
+              onChange={(e) => setForm({ ...form, word: e.target.value })} />
+            <TextField select label={t('words_f_level')} size="small" fullWidth
+              value={form.level} onChange={(e) => setForm({ ...form, level: e.target.value })}>
+              {Object.entries(LEVEL_META).map(([lv, m]) => (
+                <MenuItem key={lv} value={lv}>{t(m.labelKey)}</MenuItem>
+              ))}
+            </TextField>
+            <TextField label={t('words_f_category')} size="small" fullWidth
+              value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} />
+            <TextField label={t('words_f_note2')} size="small" fullWidth multiline minRows={2}
+              value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
+          </Stack>
+        </FormDialog>
+      )}
+    >
+      <Table size="small" stickyHeader>
+        <TableHead>
+          <TableRow>
+            <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('col_op')}</TableCell>
+            <TableCell sx={{ width: 56 }}>#</TableCell>
+            <TableCell>{t('col_status')}</TableCell>
+            <TableCell>{t('words_col_word')}</TableCell>
+            <TableCell>{t('words_col_level')}</TableCell>
+            <TableCell>{t('words_col_category')}</TableCell>
+            <TableCell>{t('words_col_note')}</TableCell>
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {crud.total === 0 && !crud.loading && (
+            <TableRow><TableCell colSpan={7} align="center" sx={{ py: 4, color: 'text.secondary' }}>
+              {t('words_empty')}
+            </TableCell></TableRow>
+          )}
+          {crud.pagedRows.map((w, idx) => {
+            const meta = LEVEL_META[w.level] || LEVEL_META.warn;
+            return (
+              <TableRow key={w.id} hover sx={{ opacity: w.enabled ? 1 : 0.5 }}>
+                <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                  <Tooltip title={t('btn_edit')}><IconButton size="small" onClick={() => openEdit(w)}><EditOutlinedIcon fontSize="small" /></IconButton></Tooltip>
+                  <Tooltip title={t('btn_del')}><IconButton size="small" color="error" onClick={() => del(w)}><DeleteOutlineIcon fontSize="small" /></IconButton></Tooltip>
+                </TableCell>
+                <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>{crud.page * crud.rowsPerPage + idx + 1}</TableCell>
+                <TableCell>
+                  <Chip size="small" label={w.enabled ? t('words_st_enabled') : t('words_st_disabled')}
+                    color={w.enabled ? 'success' : 'default'} variant="outlined" onClick={() => toggleEnabled(w)} />
+                </TableCell>
+                <TableCell sx={{ fontWeight: 600 }}>{w.word}</TableCell>
+                <TableCell>
+                  <Chip size="small" icon={meta.icon} label={t(meta.labelKey)} color={meta.color} variant="outlined" />
+                </TableCell>
+                <TableCell>{w.category || '-'}</TableCell>
+                <TableCell sx={{ fontSize: 12, color: 'text.secondary', maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {w.note || '-'}
+                </TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
+    </CrudPage>
   );
 }

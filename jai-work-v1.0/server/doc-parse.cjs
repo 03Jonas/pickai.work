@@ -8,17 +8,22 @@
 const MAX_CHARS = 20000;   // 抽取文本上限（入库/带会话体量可控）
 const MAX_BYTES = 10 * 1024 * 1024;
 
-function clip(text) {
+function clip(text, maxChars = MAX_CHARS) {
   const clean = String(text || '')
     .replace(/\r\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
   if (!clean) return null;
-  const truncated = clean.length > MAX_CHARS;
-  return { text: truncated ? clean.slice(0, MAX_CHARS) : clean, chars: clean.length, truncated };
+  const truncated = clean.length > maxChars;
+  return { text: truncated ? clean.slice(0, maxChars) : clean, chars: clean.length, truncated };
 }
 
-async function parseDoc(fileName, buf) {
+/**
+ * @param {string} fileName
+ * @param {Buffer} buf
+ * @param {{maxChars?:number}} [opts] 抽取文本上限（默认 MAX_CHARS；material 场景可放宽至 100000）
+ */
+async function parseDoc(fileName, buf, opts = {}) {
   if (!fileName || !Buffer.isBuffer(buf) || buf.length === 0) {
     return { ok: false, error: '缺少文件或文件为空' };
   }
@@ -27,6 +32,7 @@ async function parseDoc(fileName, buf) {
   }
   const ext = (String(fileName).split('.').pop() || '').toLowerCase();
   let raw = '';
+  let tables = null; // v3：表格类素材的结构化数据（仅 xlsx/xls 产出）
   const info = {};
 
   try {
@@ -53,6 +59,14 @@ async function parseDoc(fileName, buf) {
       raw = wb.SheetNames
         .map((n) => `## ${n}\n${XLSX.utils.sheet_to_csv(wb.Sheets[n])}`)
         .join('\n\n');
+      // v3：额外保留**表格结构** —— 考勤表 / 台账 / 统计表等场景需要行列对应关系，
+      // 纯 CSV 文本会丢掉"哪一列是什么"的语义。最多取前 5 表 × 500 行，控制体量。
+      tables = wb.SheetNames.slice(0, 5).map((n) => ({
+        sheet: n,
+        rows: XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, blankrows: false, defval: '' })
+          .slice(0, 500)
+          .map((r) => (Array.isArray(r) ? r.map((c) => (c == null ? '' : String(c))) : [])),
+      }));
     } else {
       return { ok: false, error: '不支持的文件格式，请上传 md / docx / pdf / xlsx' };
     }
@@ -60,9 +74,10 @@ async function parseDoc(fileName, buf) {
     return { ok: false, error: `解析失败：${e.message}` };
   }
 
-  const c = clip(raw);
+  const maxChars = Number(opts && opts.maxChars) > 0 ? Math.min(Number(opts.maxChars), 100000) : MAX_CHARS;
+  const c = clip(raw, maxChars);
   if (!c) return { ok: false, error: '没能从文件里读出文字内容' };
-  return { ok: true, ...c, info };
+  return { ok: true, ...c, info, ...(tables ? { tables } : {}) };
 }
 
 module.exports = { parseDoc, MAX_CHARS, MAX_BYTES };

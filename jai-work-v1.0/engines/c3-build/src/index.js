@@ -13,7 +13,7 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const { injectAll } = require('./inject');
-const { startServer, stopServer } = require('./sandbox');
+const { startSandbox, stopSandbox } = require('../../sandbox');
 
 // ---- 默认主题映射（按 U5 风格）----
 const STYLE_PRESETS = {
@@ -582,10 +582,13 @@ async function build({ prd, answerJson, scaffoldRoot, workdirRoot, projectId, po
   log(`注入完成: ${filesWritten} 个文件`);
   log(`生成的页面: ${pageFiles.map((p) => path.basename(p)).join(', ')}`);
 
-  // 9. 启沙箱（B-109：端口交给沙箱 findFreePort 自动探测，替换掉不查占用的 defaultPorts.next）
-  const server = await startServer({ workdir: path.join(workdir, 'src/pages'), port });
-  const usePort = server.port;
-  log(`沙箱已起: http://localhost:${usePort}`);
+  // 9. 启沙箱（B-109：端口交给沙箱自动探测）
+  //    走统一沙箱接口：Docker 可用 → nginx 容器隔离；否则 → 简式沙箱
+  //    （实现与降级策略见 engines/sandbox/index.js；可用 JAI_SANDBOX=simple|docker|auto 覆盖）
+  const sb = await startSandbox({ workdir: path.join(workdir, 'src/pages'), projectId: pid, port });
+  if (!sb.ok) throw new Error(`沙箱启动失败：${sb.error}`);
+  const usePort = sb.port;
+  log(`沙箱已起（${sb.provider}）: http://localhost:${usePort}`);
 
   return {
     ok: true,
@@ -595,7 +598,7 @@ async function build({ prd, answerJson, scaffoldRoot, workdirRoot, projectId, po
     port: usePort,
     pages: pageFiles,
     files: filesWritten,
-    pidHandle: server.pid,
+    pidHandle: sb.pidHandle,
     startedAt: new Date().toISOString(),
     buildMs: Date.now() - t0,
     logs,
@@ -641,4 +644,6 @@ function copyDir(src, dst) {
   }
 }
 
-module.exports = { build, STYLE_PRESETS, COPY_TEMPLATES, stopServer };
+// stopServer 仍按原名导出（build-orchestrator 依赖），内部走统一沙箱的 stopSandbox：
+// 按句柄自动识别简式（pid）/ 容器（{type:'docker'}）实现
+module.exports = { build, STYLE_PRESETS, COPY_TEMPLATES, stopServer: stopSandbox };

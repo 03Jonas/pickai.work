@@ -24,6 +24,13 @@ const llm = require('./llm.cjs');
 const db = require('./db.cjs');
 const testPlan = require('./test-plan.cjs'); // C9 验收测试计划（按 PRD 用例逐条检查）+ C11 产物内容合规
 const { notifyTask } = require('./notify.cjs'); // A15 任务完成/失败通知（未配 SMTP 时静默跳过）
+const { formatVersion } = require('./version.cjs'); // 交付版本号唯一口径（与中台任务列表共用）
+const { ITERATE_MODE } = require('./question-bank.cjs'); // 迭代模式标识（中台「继续迭代」工作流）
+const artifacts = require('../engines/artifacts/index'); // 产出物注册表（v3 可配置工作流框架）
+require('../engines/artifacts/builtin').install(); // 装配内置生成器 / 校验器（幂等，见 engines/artifacts/builtin.js）
+// html 的校验器依赖 server 层的 test-plan（引擎层不反向依赖 server）→ 在此补注册，
+// 保证「注册表声明的 validator」与「实际可解析到的实现」始终一致（见 workflow-v3 / artifact-text 测试）。
+artifacts.registerValidator('html', (ctx) => testPlan.runPlan(ctx.task));
 
 // 修复循环默认上限（质量+成本双兜底，已定盘；可被工作流配置按类型覆盖，1-5）
 const DEFAULT_MAX_ATTEMPTS = 3;
@@ -39,7 +46,7 @@ const DEFAULT_MAX_ATTEMPTS = 3;
 //   无可用 Key → 抛 NO_LLM_KEY，用户端引导去绑定自有 Key（不消耗平台兜底）。
 // nodePrompts: 4 个 LLM 节点的提示词覆盖（空串=用内置；D4 语义：整体替换 system 提示词）
 // nodeSkills:  4 个 LLM 节点挂载的 skill id 数组（执行时拼接注入）
-const CONFIG_VERSION = 2; // v2：模板 Skill 化；旧存档（无 v）在规范化时补内置模板 skill
+const CONFIG_VERSION = 3; // v3：可配置工作流框架（input 输入方式 / outputs 产出物形态 / status 生命周期 / audience 可见范围）
 // 内置 5 模式（用户端向导初始入口）。管理员可在中台「新建工作流」派生细分领域模式（自定义 key）。
 const BUILTIN_MODES = ['site', 'portal', 'tool', 'doc', 'chat'];
 // 兼容别名：旧的按产品类型存的配置（content/form/booking）映射到对应模式
@@ -145,16 +152,30 @@ function resolveBaseMode(mode) {
   return isBuiltinMode(b) ? b : 'site';
 }
 
+/**
+ * 生成用的「基础模式」：迭代模式（继续迭代工作流）跟随会话携带的**原项目类型**，
+ * 其余走 resolveBaseMode（内置=自身；自定义=存档 baseMode）。
+ *
+ * 为什么需要这层：迭代是对**已交付项目**做增量修改，产物形态与页面清单必须跟原项目一致——
+ * 否则一个 portal 项目迭代一次会被当成 5 页官网重做，等于把用户的东西改坏了。
+ * @param {string} mode 任务模式
+ * @param {string} [baseOverride] 会话携带的原项目类型（仅迭代模式会传）
+ */
+function baseModeOf(mode, baseOverride) {
+  if (baseOverride && isBuiltinMode(baseOverride)) return baseOverride;
+  return resolveBaseMode(mode);
+}
+
 /** 该模式生成的目标页面清单：存档里的 pages 优先，否则继承基础模式的内置清单 */
-function modePages(mode) {
+function modePages(mode, baseOverride) {
   const raw = db.loadWorkflow(String(mode || ''));
   const pages = Array.isArray(raw?.pages) ? raw.pages.filter((p) => typeof p === 'string' && PAGE_NAME_RE.test(p)) : [];
   if (pages.length) return pages.slice(0, 12);
-  return MODE_PAGES[resolveBaseMode(mode)] || MODE_PAGES.site;
+  return MODE_PAGES[baseModeOf(mode, baseOverride)] || MODE_PAGES.site;
 }
 
-/** 该模式送 C2 的可生成类型（自定义模式跟随其基础模式） */
-function c2TypeOf(mode) { return MODE_TO_C2_TYPE[resolveBaseMode(mode)] || 'site'; }
+/** 该模式送 C2 的可生成类型（自定义 / 迭代模式跟随其基础模式） */
+function c2TypeOf(mode, baseOverride) { return MODE_TO_C2_TYPE[baseModeOf(mode, baseOverride)] || 'site'; }
 
 /** 规范化工作流配置：未知 key 回退默认；非法值一律回退该基础模式的内置默认（配置坏了不会挂站） */
 function normalizeWorkflowConfig(mode, input) {
@@ -170,12 +191,26 @@ function normalizeWorkflowConfig(mode, input) {
     checks: { ...def.checks },
     nodePrompts: { ...def.nodePrompts },
     nodeSkills: { chat: [], prd: [], generate: [], fix: [] },
+    // ---- v3 新增：可配置工作流框架的配置面（见 docs/jai-work-v1.0/13-可配置工作流框架）----
+    status: 'active',                                      // 生命周期：draft | active | disabled
+    audience: { scope: 'public', roles: [], userIds: [] }, // 可见范围：public | role | user
+    input: {                                               // 配置面 1：输入方式
+      kind: 'qa', cardSkill: null,
+      accept: ['.md', '.docx', '.pdf', '.xlsx', '.csv'], multiple: false, hint: '',
+    },
+    outputs: [artifacts.DEFAULT_ID],                       // 配置面 4：产出物形态（多选，用户端选一种交付）
+    targetPlatform: null,                                  // 仅含编译型产出物时有效（本期暂缓）
   };
   // 旧存档（v1：generator/fallback 时代，或更早的 content/form/booking 时代）：
   // generate 节点没有挂内置模板 skill → 迁移时补上（管理员显式保存过 v2 配置后不再补）
-  const legacy = !input || typeof input !== 'object' || input.v !== CONFIG_VERSION;
+  //
+  // ⚠️ v3 起 CONFIG_VERSION 与「迁移基线」解耦：迁移只针对 v2 之前的存档。
+  // 否则升级到 v3 会把所有 v2 存档误判为旧档 → generate 节点的 skill 被意外回填（行为变化，违反"等价重构"）。
+  const LEGACY_BASELINE = 2;
+  const legacy = !input || typeof input !== 'object' || !(Number(input.v) >= LEGACY_BASELINE);
   if (!input || typeof input !== 'object') {
     for (const k of NODE_KEYS) cfg.nodeSkills[k] = def.nodeSkills[k].slice();
+    if (base === 'doc') cfg.input.kind = 'material'; // 旧行为：doc 模式 = 上传素材
     return cfg;
   }
   const n = parseInt(input.maxFixAttempts, 10);
@@ -216,6 +251,48 @@ function normalizeWorkflowConfig(mode, input) {
     }
     if (Object.keys(meta).length) cfg.meta = meta;
   }
+  // ---- v3：配置面归一化（旧存档按 baseMode 推断，保证与 v2 行为一致）----
+  // 输入方式：v2 时代只有 doc 能上传文件，迁移时按 baseMode 推断，避免行为变化
+  if (legacy && base === 'doc') cfg.input.kind = 'material';
+  if (input.input && typeof input.input === 'object') {
+    const ik = String(input.input.kind || '').trim();
+    if (['qa', 'card', 'material'].includes(ik)) cfg.input.kind = ik;
+    if (typeof input.input.cardSkill === 'string' && input.input.cardSkill.trim()) {
+      cfg.input.cardSkill = input.input.cardSkill.trim().slice(0, 64);
+    }
+    if (Array.isArray(input.input.accept)) {
+      const acc = input.input.accept
+        .filter((x) => typeof x === 'string' && /^\.[a-z0-9]{1,8}$/i.test(x.trim()))
+        .map((x) => x.trim().toLowerCase())
+        .slice(0, 12);
+      if (acc.length) cfg.input.accept = acc;
+    }
+    if (typeof input.input.multiple === 'boolean') cfg.input.multiple = input.input.multiple;
+    if (typeof input.input.hint === 'string') cfg.input.hint = input.input.hint.trim().slice(0, 200);
+  }
+  // 产出物形态：只认注册表里的合法且未暂缓的 id（非法项剔除；全空回退 html）
+  if (input.outputs !== undefined) cfg.outputs = artifacts.normalizeOutputs(input.outputs);
+  // 生命周期
+  const st = String(input.status || '');
+  if (['draft', 'active', 'disabled'].includes(st)) cfg.status = st;
+  // 可见范围
+  if (input.audience && typeof input.audience === 'object') {
+    const scope = String(input.audience.scope || '');
+    if (['public', 'role', 'user'].includes(scope)) {
+      cfg.audience.scope = scope;
+      if (scope === 'role' && Array.isArray(input.audience.roles)) {
+        cfg.audience.roles = input.audience.roles
+          .filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim()).slice(0, 20);
+      }
+      if (scope === 'user' && Array.isArray(input.audience.userIds)) {
+        cfg.audience.userIds = input.audience.userIds.filter((x) => Number.isInteger(x)).slice(0, 200);
+      }
+    }
+  }
+  // 目标平台（仅编译型产出物有意义；本期暂缓）
+  if (typeof input.targetPlatform === 'string' && input.targetPlatform.trim()) {
+    cfg.targetPlatform = input.targetPlatform.trim().slice(0, 20);
+  }
   return cfg;
 }
 
@@ -223,6 +300,19 @@ function normalizeWorkflowConfig(mode, input) {
 function getWorkflowConfig(mode) {
   const key = normalizeModeKey(mode);
   return normalizeWorkflowConfig(key, db.loadWorkflow(key));
+}
+
+/**
+ * 产出物形态推导（v3）：**用户选定 > 工作流配置 outputs[0] > html**
+ * 用户端向导让用户从工作流声明的 outputs 里选一种交付（见 13-可配置工作流框架 §2.4）。
+ * @param {string|null} want 用户端选定的产出物 id（session.meta.output）
+ * @param {object} wf 该模式的工作流配置
+ * @returns {string} 合法且未暂缓的产出物 id
+ */
+function pickArtifact(want, wf) {
+  if (artifacts.isSelectable(want)) return want;
+  const outs = Array.isArray(wf?.outputs) ? wf.outputs : [];
+  return outs.find((id) => artifacts.isSelectable(id)) || artifacts.DEFAULT_ID;
 }
 
 /** 拼 LLM 节点附加块：覆盖提示词 + 挂载 skill 内容（无则空串，调用方模板保持原样） */
@@ -255,7 +345,7 @@ const STATUS = {
 const STAGES = [
   { key: 'BUILDING', label: '开发中', desc: '脚手架注入 + 启动沙箱', dur: 1500 },
   { key: 'TESTING', label: '测试中', desc: '资源可达性 + 页面内容检查', dur: 1200 },
-  { key: 'PACKAGING', label: '打包中', desc: '产物归档 + 部署文档生成', dur: 800 },
+  { key: 'PACKAGING', label: '交付中', desc: '按产出物交付：单文件直出 / 多文件打包', dur: 800 },
   { key: 'READY_FOR_REVIEW', label: '待验收', desc: '可在线预览，等你确认', dur: 0 },
 ];
 
@@ -305,11 +395,15 @@ function getTaskRaw(taskId) {
  * @param {Object} [args.prd] - 直接传 PRD（绕过 session 查询）
  * @param {Object} [args.answerJson] - 直接传 answerJson
  * @param {string} [args.getSession] - 取会话的函数（注入式，便于解耦）
+ * @param {string} [args.sessionUsername] - 归属用户（中台重试等「直接传 prd」的场景显式带上，
+ *   否则任务无归属 → 用户端「我的项目」看不到、版本号分组错误）
  * @returns {Promise<{taskId, status}>}
  */
-async function startBuild({ sessionId, prd, answerJson, getSession }) {
+async function startBuild({ sessionId, prd, answerJson, getSession, sessionUsername: ownerHint = null }) {
   // 取 prd + answerJson（+ 登录用户名，LLM Key 解析用）
-  let sessionUsername = null;
+  let sessionUsername = ownerHint || null;
+  let sessionOutput = null; // v3：用户在向导选定的产出物（交付格式）
+  let sessionMaterial = null; // v3：用户上传的素材（输入方式 = 上传素材时）
   if (!prd && getSession) {
     const session = getSession(sessionId);
     if (!session) return { ok: false, error: '会话不存在' };
@@ -317,6 +411,10 @@ async function startBuild({ sessionId, prd, answerJson, getSession }) {
     prd = session.prdResult.prd;
     answerJson = session.answerJson;
     sessionUsername = session.meta?.username || null;
+    sessionOutput = session.meta?.output || null; // v3：产出物形态（用户在起名页选的交付格式）
+    sessionMaterial = session.meta?.doc_text
+      ? { text: session.meta.doc_text, name: session.meta.doc_name || '' }
+      : null;
   }
   if (!prd) return { ok: false, error: '缺少 prd' };
 
@@ -337,18 +435,26 @@ async function startBuild({ sessionId, prd, answerJson, getSession }) {
 
   // 创建任务
   const taskId = `t_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  const projectName = prd.project?.name || '未命名';
   const task = {
     taskId,
     sessionId,
     projectId: prd.meta?.from?.projectId || `p_${taskId}`,
-    projectName: prd.project?.name || '未命名',
+    projectName,
+    // 交付版本号：同一 idea 名字的首版 v1.0.0，之后每版 +0.1（用于压缩包命名）
+    version: computeVersion(projectName, sessionUsername),
     status: STATUS.PRD_READY,
     stages: STAGES.map((s) => ({ ...s, status: 'pending', startedAt: null, finishedAt: null })),
     currentStage: 0,
     prd,
     answerJson,
     sessionUsername,
-    mode, // 工作模式（site/portal/tool/doc/chat）——工作流配置与 prompt/skill 生效键
+    mode, // 工作模式（site/portal/tool/doc/chat/iterate）——工作流配置与 prompt/skill 生效键
+    // 产出物形态（v3）：用户选定 > 工作流 outputs[0] > html。决定生成器 / 校验器 / 交付形态
+    artifact: pickArtifact(sessionOutput, getWorkflowConfig(mode)),
+    material: sessionMaterial, // v3：上传素材（文件类产出物的生成依据）
+    // 生成用的基础模式：迭代模式跟随原项目类型（决定页面清单与送 C2 的类型），其余同 mode
+    baseMode: answerJson?.meta?.baseMode || null,
     // T6：LLM 生成闭环状态（attempt=生成轮次；buildSource='llm'|'template'；prevFiles=上轮文件树）
     attempt: 1,
     buildSource: null,
@@ -361,6 +467,7 @@ async function startBuild({ sessionId, prd, answerJson, getSession }) {
     previewUrl: null,
     testReport: null,
     packagePath: null,
+    packageName: null, // 压缩包文件名（如「我的咖啡店 v1.0.0.zip」），前端「项目文件」展示用
     error: null,
     startedAt: new Date().toISOString(),
     finishedAt: null,
@@ -459,17 +566,12 @@ async function runPipeline(task) {
           throw err;
         }
       } else if (stage.key === 'PACKAGING') {
-        // 打包：拷贝 workdir 产物 + 部署文档 + PowerShell Compress-Archive 生成真 zip
-        const pkg = await runPackage({
-          c3Result: task.c3Result,
-          projectName: task.projectName,
-          testReport: task.testReport,
-          taskId: task.taskId,
-          credentials: task.credentials, // 产物含账号体系时（admin + 随机密码）写入交付说明
-        });
+        // 交付阶段（语义 = DELIVERY）：按「交付物文件数」决定形态 —— 1 个直接给，≥2 个打包
+        const pkg = await deliverStage(task);
         task.packagePath = pkg.path;
-        log(task, `   产物包: ${pkg.path}（${pkg.sizeKB} KB）${pkg.fileCount ? `，含 ${pkg.fileCount} 个文件` : ''}`);
-        db.saveTask(task); // 打包产物落库
+        task.packageName = pkg.fileName;
+        log(task, `   ${pkg.fileCount > 1 ? '产物包' : '交付物'}: ${pkg.fileName}（${pkg.sizeKB} KB）${pkg.fileCount > 1 ? `，含 ${pkg.fileCount} 个文件` : ''}`);
+        db.saveTask(task); // 交付产物落库
       }
       // 阶段完成
       task.stages[i].status = 'done';
@@ -510,8 +612,146 @@ async function runPipeline(task) {
  * 目标页面清单由「模式」决定（MODE_PAGES），模式差异由各模式挂载的领域知识包（模板 Skill）承载。
  * @returns {Promise<{source: 'llm', c3Result: Object}>}
  */
+/**
+ * 交付阶段（原 PACKAGING，语义 = DELIVERY）—— 见设计文档 §7.4
+ *
+ * **是否打包由一条规则决定，不按产出物类型枚举**：
+ *   最终交付物文件数 = 1 → 直接给该文件；≥ 2 → 打成一个 zip。
+ * 好处：加新产出物时无需再判断"该不该打包"，规则自动覆盖所有形态。
+ *
+ * 当前（T0）：唯一产出物是 html（多文件）→ 恒走 runPackage，与改造前行为完全一致。
+ */
+async function deliverStage(task) {
+  const art = artifacts.get(task.artifact);
+  const files = Array.isArray(task.genFiles) ? task.genFiles : [];
+  // 单文件产出物：直接给文件，不打包
+  if (!art.multiFile && files.length === 1) {
+    return singleFileDeliver({
+      file: files[0], projectName: task.projectName, version: task.version, taskId: task.taskId,
+    });
+  }
+  // 多文件产出物：打包（拷贝产物 + 写部署说明 + Compress-Archive 生成真 zip）
+  return runPackage({
+    c3Result: task.c3Result,
+    projectName: task.projectName,
+    version: task.version,
+    testReport: task.testReport,
+    taskId: task.taskId,
+    credentials: task.credentials,
+  });
+}
+
+/**
+ * 单文件交付（不打 zip）：产物直接落盘为交付物，另写一份人类可读的交付说明。
+ * T2 起使用（md / json / csv / xlsx / docx / pptx 等单文件产出物）。
+ */
+async function singleFileDeliver({ file, projectName, version = null, taskId }) {
+  const outDir = path.join(os.tmpdir(), 'jai-work-deliver', String(taskId));
+  if (fs.existsSync(outDir)) fs.rmSync(outDir, { recursive: true, force: true });
+  fs.mkdirSync(outDir, { recursive: true });
+
+  const buf = Buffer.isBuffer(file?.buffer) ? file.buffer : Buffer.from(String(file?.content || ''), 'utf8');
+  const rawName = path.basename(String(file?.path || file?.name || 'output'));
+  const safeName = sanitizeFileName(rawName.replace(/\.[^.]+$/, '')) + (path.extname(rawName) || '');
+  const outPath = path.join(outDir, safeName);
+  fs.writeFileSync(outPath, buf);
+
+  // 交付说明是旁路（不计入交付物文件数，交付物始终只有 1 个）
+  const note = [
+    `# ${projectName || '交付物'} · 交付说明`, '',
+    `- 交付文件：${safeName}`,
+    `- 大小：${Math.max(1, Math.round(buf.length / 1024))} KB`,
+    version ? `- 版本：${version}` : '',
+    '', '本文件由 JAI-work 自动生成，直接使用上方交付文件即可。',
+  ].filter(Boolean).join('\n');
+  try { fs.writeFileSync(path.join(outDir, '交付说明.md'), note, 'utf8'); } catch { /* 旁路，忽略 */ }
+
+  return {
+    path: outPath, fileName: safeName,
+    sizeKB: Math.max(1, Math.round(buf.length / 1024)), fileCount: 1,
+  };
+}
+
+/**
+ * 文件类产出物落盘（v3）：写到 `workdir/src`，**不起沙箱、无 previewUrl**。
+ * 与 html 的 materializeLlmFiles 分开 —— 后者有 `.html` / `assets` 路径白名单与沙箱预览。
+ */
+function materializeFiles(task, files) {
+  const t0 = Date.now();
+  const wdRoot = path.join(os.tmpdir(), 'jai-gen');
+  if (!fs.existsSync(wdRoot)) fs.mkdirSync(wdRoot, { recursive: true });
+  const workdir = path.join(wdRoot, task.projectId);
+  if (fs.existsSync(workdir)) fs.rmSync(workdir, { recursive: true, force: true });
+  const srcDir = path.join(workdir, 'src');
+  fs.mkdirSync(srcDir, { recursive: true });
+
+  for (const f of files) {
+    const rel = String(f.path || '').replace(/\\/g, '/');
+    // path 双保险（生成器已校验，这里防编排器直接调用时绕过）
+    if (!rel || rel.includes('..') || rel.startsWith('/')) throw new Error(`生成文件 path 非法: ${rel}`);
+    const dst = path.join(srcDir, ...rel.split('/'));
+    fs.mkdirSync(path.dirname(dst), { recursive: true });
+    // 文本类产出物给 content；二进制类（xlsx / docx / pptx）给 buffer
+    fs.writeFileSync(dst, Buffer.isBuffer(f.buffer) ? f.buffer : String(f.content || ''));
+  }
+  return { workdir, previewUrl: null, pages: files.map((f) => f.path), buildMs: Date.now() - t0 };
+}
+
+/**
+ * 文件类产出物的生成阶段（v3）：走注册表里的生成器。
+ * 与 site 路径**共用同一套修复循环语义** —— 生成器返回 errors 即回炉重试，≤ maxFixAttempts 轮。
+ * @param {object} task
+ * @param {object} art 产出物定义（artifacts.get(task.artifact)）
+ * @param {{caller:Function, wf:object, max:number}} env
+ */
+async function buildFileStage(task, art, { caller, wf, max }) {
+  const gen = artifacts.getGenerator(art.generator);
+  if (!gen) {
+    const err = new Error(`未注册的产出物生成器：${art.generator}`);
+    err.code = 'GEN_FAILED';
+    throw err;
+  }
+  const genX = llmNodeExtras('generate', wf);
+  log(task, `LLM 生成（产出物 ${art.id}，第 ${task.attempt}/${max} 轮，Key 来源 ${caller.config?.source || '?'}${genX.override ? '，已用自定义提示词' : ''}${genX.skillText ? '，已挂载领域知识包' : ''}）`);
+
+  const r = await gen({
+    artifact: art,
+    prd: task.prd,
+    answerJson: task.answerJson,
+    caller,
+    config: wf,
+    skillText: genX.skillText,
+    errors: task.lastErrors || [],
+    attempt: task.attempt,
+    prevFiles: task.prevFiles || [],
+    material: task.material || null,
+  });
+
+  if (r.ok) {
+    const c3Result = materializeFiles(task, r.files);
+    task.genFiles = r.files;   // 交付阶段据此判断"单文件直给 / 多文件打包"
+    task.prevFiles = r.files;  // 留给下一轮修复合并
+    task.lastErrors = null;
+    log(task, `   生成完成: ${r.files.length} 个文件${r.summary ? `（${r.summary}）` : ''}`);
+    return { source: 'llm', c3Result };
+  }
+
+  task.lastErrors = r.errors || null;
+  log(task, `   生成未通过（${r.stage || 'gen'}）：${r.error}`);
+  // 解析 / 校验类失败可修复（与 c5 的 stage 语义一致）→ 回炉重试
+  if ((r.stage === 'validate' || r.stage === 'parse') && task.attempt < max) {
+    task.attempt += 1;
+    return buildFileStage(task, art, { caller, wf, max });
+  }
+  const err = new Error(`AI 生成失败（${r.stage || 'gen'}）：${r.error}`);
+  err.code = 'GEN_FAILED';
+  throw err;
+}
+
 async function buildStage(task) {
   const mode = task.mode || task.answerJson?.meta?.type || task.prd?.project?.type || 'site';
+  // 产出物（v3）：任务创建时按工作流 outputs 快照；缺省 html（保持改造前行为不变）
+  if (!task.artifact) task.artifact = artifacts.DEFAULT_ID;
   const wf = task.workflow || getWorkflowConfig(mode);
   const max = wf.maxFixAttempts || DEFAULT_MAX_ATTEMPTS;
   const caller = resolveLlmCaller(task);
@@ -522,10 +762,16 @@ async function buildStage(task) {
     throw err;
   }
 
+  // ---- v3 产出物分流：非 html 的产出物走注册表生成器（文件类，不起沙箱）----
+  const art = artifacts.get(task.artifact);
+  if (art.generator !== 'site') {
+    return buildFileStage(task, art, { caller, wf, max });
+  }
+
   // 节点级提示词覆盖 + skill 挂载（生成节点 / 修复节点分别取）
   const genX = llmNodeExtras('generate', wf);
   const fixX = llmNodeExtras('fix', wf);
-  const pages = modePages(mode);
+  const pages = modePages(mode, task.baseMode);
   // 演示账号凭据（硬规则：「admin + 随机 8 位密码」，规范见 02-原型说明/流程内核 §3.3）
   // 同一任务全程复用一份（修复轮不换密码，避免产物里新旧密码并存）；密码由平台生成后下发，不让 LLM 自己编。
   if (!task.draftCredentials) task.draftCredentials = c5.makeCredentials();
@@ -678,25 +924,64 @@ function collectErrors(tests) {
  * 实现见 test-plan.cjs（本函数只做委托，便于测试注入替换）
  */
 async function runTests(task) {
-  return testPlan.runPlan(task);
+  const art = artifacts.get(task.artifact);
+  // 按产出物分派到注册表里的校验器（html → test-plan，其余 → 结构校验器）
+  const fn = artifacts.getValidator(art.validator);
+  if (!fn) return testPlan.runPlan(task); // 兜底（不应发生：注册表与实现成对）
+  const checks = await fn({ files: task.genFiles || [], artifact: art, prd: task.prd, task });
+  // 与 test-plan 返回形状对齐：{ name, ok, detail, skipped? }
+  return (checks || []).map((c) => ({
+    name: c.name, ok: !!c.ok, detail: c.detail || '', skipped: !!c.skipped,
+  }));
+}
+
+/**
+ * 交付版本号推导（用户需求 2026-10-01）：
+ * 同一「idea 名字」的**每次任务** = 一个版本 —— 首版 v1.0.0，此后每版 +0.1（v1.1.0 / v1.2.0 …），
+ * 按十进制进位（v1.9.0 之后是 v2.0.0）。版本按「名字 + 归属用户」计数，同名不同用户互不干扰。
+ * 口径实现见 server/version.cjs（中台任务列表补算历史任务时共用，避免两处漂移）。
+ * @param {string} projectName idea 名字
+ * @param {string} [username] 归属用户
+ * @returns {string} 形如 v1.0.0
+ */
+function computeVersion(projectName, username) {
+  const seq = db.countTasksByName(projectName || '未命名', username) + 1; // 本次是第几版
+  return formatVersion(seq);
+}
+
+/** 文件名安全化：替换 Windows/Unix 非法字符、压缩空白、去掉结尾点/空格（供 zip 命名） */
+function sanitizeFileName(name) {
+  const cleaned = String(name || '未命名')
+    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/[. ]+$/, '');
+  return (cleaned || '未命名').slice(0, 80);
 }
 
 /**
  * 打包：拷贝 workdir 产物到 pkgDir + 写 DEPLOY.md + PowerShell Compress-Archive 生成 zip
  * @param {Object} args
  * @param {Object} args.c3Result - C3 build 返回值（含 workdir/previewUrl/buildMs）
- * @param {string} args.projectName - 项目名（用于 DEPLOY.md 标题）
+ * @param {string} args.projectName - 项目名（用于 DEPLOY.md 标题 + zip 命名）
+ * @param {string} [args.version] - 交付版本号（如 v1.0.0）；缺省则不加版本后缀（兼容旧调用）
  * @param {Array}  args.testReport - 测试报告（嵌入 DEPLOY.md）
- * @param {string} args.taskId - 任务 ID（用于 zip 文件命名）
+ * @param {string} args.taskId - 任务 ID（用于内部工作目录命名）
  * @param {{username:string, password:string}} [args.credentials] - 产物演示账号（含账号体系时才有）
- * @returns {Promise<{path: string, sizeKB: number, fileCount: number, pkgDir: string}>}
+ * @returns {Promise<{path: string, fileName: string, sizeKB: number, fileCount: number, pkgDir: string}>}
  */
-async function runPackage({ c3Result, projectName, testReport, taskId, credentials = null }) {
+async function runPackage({ c3Result, projectName, version = null, testReport, taskId, credentials = null }) {
   const workdir = c3Result.workdir;
   const previewUrl = c3Result.previewUrl;
   const buildMs = c3Result.buildMs;
 
-  // 1) 准备解压目录（与 zip 同级，便于校验）
+  // 交付压缩包命名：<idea 名字> <版本号>.zip（如「我的咖啡店 v1.0.0.zip」）；
+  // 无版本时退回旧命名 <taskId>_package.zip（兼容 QA / 旧调用）
+  const fileName = version
+    ? `${sanitizeFileName(projectName)} ${version}.zip`
+    : `${taskId}_package.zip`;
+
+  // 1) 准备解压目录（内部用 taskId 命名，与对外的 zip 文件名解耦）
   const pkgDir = path.join(workdir, '..', `${taskId}_package`);
   // 旧的可能残留先清掉
   if (fs.existsSync(pkgDir)) fs.rmSync(pkgDir, { recursive: true, force: true });
@@ -730,7 +1015,7 @@ ${credentials ? `
 - 说明：由平台随机生成；上线后请立即在后台修改，不要把此说明文件一起发布到公网
 ` : ''}
 ## 部署
-1. 解压 \`${taskId}_package.zip\` 到任意目录
+1. 解压 \`${fileName}\` 到任意目录
 2. 把 \`src/pages\` 目录部署到任意静态服务器（Nginx / Apache / CDN / 对象存储 / 宝塔均可）
 3. 默认首页设为 \`home.html\`
 4. 详情见 README.md
@@ -756,7 +1041,7 @@ ${tests || '- 未运行测试'}
   //    其余（Linux/macOS）用系统 zip 命令（Ubuntu 部署前需 `sudo apt install zip`）。
   //    B-114：Windows spawnSync 偶发 EBUSY（前面刚做完大量文件操作，句柄未释放即 spawn），
   //    实测稳定复现 → EBUSY 时退避重试，其他错误直接抛。
-  const zipPath = pkgDir + '.zip';
+  const zipPath = path.join(path.dirname(pkgDir), fileName);
   if (fs.existsSync(zipPath)) fs.unlinkSync(zipPath);
   let lastErr = null;
   if (process.platform === 'win32') {
@@ -790,7 +1075,7 @@ ${tests || '- 未运行测试'}
   fs.rmSync(pkgDir, { recursive: true, force: true });
 
   const zipSizeKB = Math.round(fs.statSync(zipPath).size / 1024 * 100) / 100;
-  return { path: zipPath, sizeKB: zipSizeKB, fileCount, pkgDir };
+  return { path: zipPath, fileName, sizeKB: zipSizeKB, fileCount, pkgDir };
 }
 
 /** 递归拷贝目录（与 c3 引擎同款，但放在这里给 runPackage 用） */
@@ -950,4 +1235,4 @@ for (const t of db.loadTasks()) {
   tasks.set(t.taskId, t);
 }
 
-module.exports = { STATUS, STAGES, startBuild, stopBuild, acceptBuild, getTask, getTaskBySession, runPackage, tasks, WORKFLOW_MODES: BUILTIN_MODES, BUILTIN_MODES, WORKFLOW_DEFAULTS, NODE_KEYS, MODE_TO_C2_TYPE, MODE_PAGES, MODE_TEMPLATE_SKILL, CONFIG_VERSION, normalizeWorkflowConfig, getWorkflowConfig, llmNodeExtras, isBuiltinMode, isValidModeKey, normalizeModeKey, customModes, allModes, nextSortOrder, sortOrderOf, resolveBaseMode, modePages, c2TypeOf, __setLlmCallerResolver: (fn) => { llmCallerResolver = fn; } };
+module.exports = { STATUS, STAGES, startBuild, stopBuild, acceptBuild, getTask, getTaskBySession, runPackage, computeVersion, sanitizeFileName, ITERATE_MODE, baseModeOf, tasks, WORKFLOW_MODES: BUILTIN_MODES, BUILTIN_MODES, WORKFLOW_DEFAULTS, NODE_KEYS, MODE_TO_C2_TYPE, MODE_PAGES, MODE_TEMPLATE_SKILL, CONFIG_VERSION, normalizeWorkflowConfig, getWorkflowConfig, llmNodeExtras, isBuiltinMode, isValidModeKey, normalizeModeKey, customModes, allModes, nextSortOrder, sortOrderOf, resolveBaseMode, modePages, c2TypeOf, __setLlmCallerResolver: (fn) => { llmCallerResolver = fn; } };

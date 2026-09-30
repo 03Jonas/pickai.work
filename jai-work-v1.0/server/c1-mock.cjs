@@ -6,31 +6,55 @@
  */
 
 const {
-  QUESTION_MAP, buildQuestionQueue, PAY_DEMOTE_NOTICE,
+  QUESTION_MAP, buildQuestionQueue, PAY_DEMOTE_NOTICE, ITERATE_MODE,
 } = require('./question-bank.cjs');
 const contentGuard = require('./content-guard.cjs'); // A23 输入侧检测（统一词库：中台敏感词库 + 内置兜底）
 const llm = require('./llm.cjs');
 
 // ---- 会话创建 ----
 function createSession(meta) {
+  // 继续迭代会话：以**原项目的答案字典为基线**起步，本轮只问「改什么」。
+  // 这样收敛出来的 answerJson 仍是完整需求（C2 的 func/user/tech 白名单字段一个不少），
+  // 否则 C2 的必填校验会直接拒掉（见 engines/c2-prd/src/m1-normalize.js 的 REQUIRED_FIELDS）。
+  const base = (meta.iterateBase && typeof meta.iterateBase === 'object') ? meta.iterateBase : null;
+  const { iterateBase, ...rest } = meta; // 基线不进 meta，避免随 answerJson 反复落库膨胀
+  const answers = base
+    ? { func: { ...(base.func || {}) }, user: { ...(base.user || {}) }, tech: { ...(base.tech || {}) }, brainstorm: {} }
+    : { func: {}, user: {}, tech: {}, brainstorm: {} };
+  const queue = buildQuestionQueue(rest.type, rest.baseMode);
+  // 继续迭代：用户在入口处已经「撰写 / 上传」了本轮需求（走 doc_text 通道带进来）→
+  // 直接当作 I2（具体怎么改）的答案，并把 I2 从队列摘掉，不让他把同样的话说第二遍。
+  if (rest.type === ITERATE_MODE && rest.doc_text && queue.includes('I2')) {
+    answers.func.I2 = { label: 'custom', raw: String(rest.doc_text) };
+    queue.splice(queue.indexOf('I2'), 1);
+  }
   return {
     id: `s_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
     meta: {
-      nickname: meta.nickname || '朋友',
-      project_name: meta.project_name || '',
-      type: meta.type,
-      template_id: meta.template_id || null,
-      type_name: meta.type_name || '',
-      baseMode: meta.baseMode || null, // 自定义模式（中台新建）派生的基础模式；决定出题队列
-      username: meta.username || null, // S1.4：登录用户归属（/api/my/tasks 按此过滤）
-      doc_text: meta.doc_text || null, // 「上传文档」入口抽取的文本（随会话携带）
-      doc_name: meta.doc_name || null,
+      nickname: rest.nickname || '朋友',
+      project_name: rest.project_name || '',
+      // B-1xx：description 原先在这里被丢掉 → 首页项目卡片永远显示「还没有描述」。
+      // 向导第 3 步「一句话描述」必填语义，这里如实落库，供 /api/my/tasks 回显。
+      description: String(rest.description || '').trim().slice(0, 100),
+      type: rest.type,
+      template_id: rest.template_id || null,
+      type_name: rest.type_name || '',
+      baseMode: rest.baseMode || null, // 自定义模式（中台新建）派生的基础模式；决定出题队列
+      username: rest.username || null, // S1.4：登录用户归属（/api/my/tasks 按此过滤）
+      doc_text: rest.doc_text || null, // 「上传文档」入口抽取的文本（随会话携带）
+      doc_name: rest.doc_name || null,
+      // v3：用户选定的产出物形态（交付格式）。build 时快照到 task.artifact；
+      // null = 未选，由工作流配置的 outputs[0] 兜底（见 build-orchestrator 的 buildStage）
+      output: rest.output || null,
+      // 继续迭代上下文：原任务 ID + 原项目摘要（供提示词理解「现在是什么样」）
+      iterateOf: rest.iterateOf || null,
+      iterateNote: rest.iterateNote || null,
     },
-    answers: { func: {}, user: {}, tech: {}, brainstorm: {} },
+    answers,
     defaults: [],
     conflicts_resolved: [],
     undoStack: [],       // 回答前快照栈（A2 回退上一步）
-    queue: buildQuestionQueue(meta.type, meta.baseMode),
+    queue,
     extraQueue: [],      // 追加问题（R2 员工权限 / COLOR 主色调）
     idx: 0,
     done: false,
@@ -301,9 +325,25 @@ function undo(session) {
 // ---- 组装 C2 答案字典（对齐 QA/fixtures/c2-answers.js） ----
 function buildAnswerJson(session) {
   const brainstorm = session.answers.brainstorm || {};
+  const func = { ...session.answers.func };
+
+  // 继续迭代：I1/I2/I3 不是 C2 的标准题号（m1-normalize 的 func 白名单只有 F1-F12），
+  // 会被整段丢掉 → 并入 func.F2（核心功能）的补充说明，确保「本轮改什么」真的进 PRD、进生成。
+  if (func.I1 || func.I2 || func.I3) {
+    const parts = [];
+    if (func.I1?.raw) parts.push(`改动范围：${func.I1.raw}`);
+    if (func.I2?.raw) parts.push(`具体改动：${String(func.I2.raw).slice(0, 400)}`);
+    if (func.I3?.raw) parts.push(`保持不动：${String(func.I3.raw).slice(0, 200)}`);
+    if (parts.length) {
+      const note = `（本轮迭代 — ${parts.join('；')}）`;
+      func.F2 = func.F2 ? { ...func.F2, raw: `${func.F2.raw}${note}` } : { label: 'custom', raw: note };
+    }
+  }
+  for (const k of ['I1', 'I2', 'I3', 'I4']) delete func[k];
+
   return {
     meta: { ...session.meta },
-    func: session.answers.func,
+    func,
     user: session.answers.user,
     tech: session.answers.tech,
     // 头脑风暴沉淀（仅 chat 入口有值；C2 normalize 忽略未知段，不影响生成）

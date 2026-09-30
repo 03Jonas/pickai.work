@@ -4,7 +4,7 @@ import { ThemeProvider } from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
 import { makeTheme, getInitialMode, storeMode } from './theme';
 import App from './App';
-import ErrorBoundary from './components/ErrorBoundary';
+import ErrorBoundary from '@shared/components/ErrorBoundary';
 
 // 主题模式状态提升到根：切换 → 重算主题 + 持久化（刷新/再次访问保持上次选择）
 function Root() {

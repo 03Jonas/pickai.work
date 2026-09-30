@@ -11,8 +11,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Box, Paper, Typography, Button, IconButton, Stack, TextField, Tooltip,
-  FormControlLabel, Checkbox, Divider, Alert, Chip, Slider,
+  FormControlLabel, Checkbox, Radio, Divider, Alert, Chip, Slider,
   CircularProgress, useTheme,
+  Dialog, DialogTitle, DialogContent, DialogActions,
 } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import SaveOutlinedIcon from '@mui/icons-material/SaveOutlined';
@@ -33,19 +34,20 @@ import AutoAwesomeOutlinedIcon from '@mui/icons-material/AutoAwesomeOutlined';
 import FactCheckOutlinedIcon from '@mui/icons-material/FactCheckOutlined';
 import BuildOutlinedIcon from '@mui/icons-material/BuildOutlined';
 import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
+import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
 import { api } from '../api';
 import { useT } from '../i18n';
 import SkillPicker from '../components/SkillPicker';
 
 // 节点定义：kind=llm 可配提示词+skill；params 指定该节点承载的参数区块；outputs=只读产物字段
 const NODES = [
-  { key: 'chat', labelKey: 'wf_node_chat', kind: 'llm', icon: <ChatBubbleOutlineIcon />, descKey: 'wf_node_chat_desc', outputs: [['conversation', 'String']] },
+  { key: 'chat', labelKey: 'wf_node_chat', kind: 'llm', icon: <ChatBubbleOutlineIcon />, descKey: 'wf_node_chat_desc', params: ['input'], outputs: [['conversation', 'String']] },
   { key: 'prd', labelKey: 'wf_node_prd', kind: 'llm', icon: <DescriptionOutlinedIcon />, descKey: 'wf_node_prd_desc', outputs: [['prd', 'JSON']] },
   { key: 'confirm', labelKey: 'wf_node_confirm', kind: 'human', icon: <HowToRegOutlinedIcon />, descKey: 'wf_node_confirm_desc', outputs: [] },
   { key: 'generate', labelKey: 'wf_node_generate', kind: 'llm', icon: <AutoAwesomeOutlinedIcon />, descKey: 'wf_node_generate_desc', outputs: [['files', 'Array<File>'], ['summary', 'String']] },
   { key: 'probe', labelKey: 'wf_node_probe', kind: 'fixed', icon: <FactCheckOutlinedIcon />, descKey: 'wf_node_probe_desc', params: ['checks'], outputs: [['report', 'JSON']] },
   { key: 'fix', labelKey: 'wf_node_fix', kind: 'llm', icon: <BuildOutlinedIcon />, descKey: 'wf_node_fix_desc', params: ['maxFixAttempts'], outputs: [['files', 'Array<File>'], ['attemptsLog', 'Array']] },
-  { key: 'package', labelKey: 'wf_node_package', kind: 'fixed', icon: <Inventory2OutlinedIcon />, descKey: 'wf_node_package_desc', outputs: [['zip', 'File']] },
+  { key: 'package', labelKey: 'wf_node_package', kind: 'fixed', icon: <Inventory2OutlinedIcon />, descKey: 'wf_node_package_desc', params: ['outputs'], outputs: [['zip', 'File']] },
 ];
 
 const LLM_NODE_KEYS = NODES.filter((n) => n.kind === 'llm').map((n) => n.key);
@@ -56,6 +58,11 @@ const ZOOM_MIN = 0.6;
 const ZOOM_MAX = 1.4;
 const ZOOM_STEP = 0.1;
 const MONO = 'ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace';
+
+// v3 生命周期状态 → Chip 配色（与 WorkflowsPage 保持一致）
+const STATUS_COLOR = { active: 'success', draft: 'warning', disabled: 'default' };
+// 上传素材可选的文件类型（「输入方式 = 上传素材」时的 accept 多选）
+const ACCEPT_OPTIONS = ['.md', '.txt', '.docx', '.pdf', '.xlsx', '.xls', '.csv', '.pptx', '.png', '.jpg'];
 
 const nodeTone = (kind, dark) => {
   if (kind === 'llm') return { bg: dark ? 'rgba(59,130,246,0.16)' : '#EFF6FF', border: dark ? 'rgba(96,165,250,0.55)' : '#93C5FD', text: dark ? '#BFDBFE' : '#1E40AF' };
@@ -119,6 +126,19 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
   const patchCheck = (k, v) => commit({ ...config, checks: { ...config.checks, [k]: v } });
   // Skill 挂载：接收组件回传的全量 id 数组（顺序 = 后端拼进模型上下文的顺序）
   const setNodeSkills = (k, ids) => commit({ ...config, nodeSkills: { ...config.nodeSkills, [k]: ids } });
+  // ---- v3 配置面：输入方式 / 产出物形态 / 元数据 ----
+  const patchInput = (p) => commit({ ...config, input: { ...config.input, ...p } }, true);
+  const patchAudience = (p) => commit({ ...config, audience: { ...config.audience, ...p } }, true);
+  const toggleAccept = (ext) => {
+    const cur = config.input?.accept || [];
+    patchInput({ accept: cur.includes(ext) ? cur.filter((x) => x !== ext) : [...cur, ext] });
+  };
+  // 产出物多选：至少保留一项（全空会被归一化回退成 html，语义上等于没配）
+  const toggleOutput = (id, on) => {
+    const cur = config.outputs || [];
+    const next = on ? [...new Set([...cur, id])] : cur.filter((x) => x !== id);
+    commit({ ...config, outputs: next.length ? next : cur });
+  };
   const undo = () => { if (hi > 0) { setHi(hi - 1); lastAt.current = 0; } };
   const redo = () => { if (hi < hist.length - 1) { setHi(hi + 1); lastAt.current = 0; } };
 
@@ -133,9 +153,12 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
   const [preview, setPreview] = useState(() => typeof window !== 'undefined' && window.innerWidth >= 1500);
   const [zoom, setZoom] = useState(1);
   const [modelName, setModelName] = useState(null);
+  const [artifactOptions, setArtifactOptions] = useState([]); // v3 产出物形态清单（后端下发）
+  const [metaOpen, setMetaOpen] = useState(false);            // v3 工作流设置弹窗（状态 + 可见范围）
 
   useEffect(() => {
     api.listSkills().then((d) => setSkills(d.skills || [])).catch(() => {});
+    api.listArtifacts().then((d) => setArtifactOptions(d.artifacts || [])).catch(() => {});
     api.listModels()
       .then((d) => {
         const list = (d.models || []).filter((m) => m.status === 'active');
@@ -229,6 +252,11 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
         <ChevronRightIcon sx={{ fontSize: 16, color: 'text.disabled' }} />
         <Typography sx={{ fontSize: 13, color: 'text.secondary', whiteSpace: 'nowrap' }}>{t('wf_breadcrumb')}</Typography>
         <Chip size="small" variant="outlined" label={t('wf_fixed_pipeline')} />
+        <Chip size="small" variant="outlined" color={STATUS_COLOR[config.status] || 'default'}
+          label={t(`wf_status_${config.status || 'active'}`)} />
+        <Button size="small" variant="text" startIcon={<SettingsOutlinedIcon />} onClick={() => setMetaOpen(true)}>
+          {t('wf_settings')}
+        </Button>
         {dirty && <Chip size="small" color="warning" variant="outlined" label={t('wf_unsaved')} />}
         <Box sx={{ flex: 1, minWidth: 8 }} />
         <Button size="small" variant="outlined" startIcon={<RestartAltOutlinedIcon />} onClick={resetAll} disabled={busy}>
@@ -434,6 +462,69 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
                   </Group>
                 )}
 
+                {/* 输入方式（v3 配置面 1）—— 决定"信息怎么进来" */}
+                {(cur.params || []).includes('input') && (
+                  <Group title={t('wf_input_mode')} hint={t('wf_input_mode_hint')}>
+                    <Stack spacing={0.5}>
+                      {['qa', 'card', 'material'].map((k) => (
+                        <FormControlLabel key={k} sx={{ display: 'flex', ml: 0, mt: -0.5 }}
+                          control={<Radio size="small" checked={config.input?.kind === k}
+                            onChange={() => patchInput({ kind: k })} />}
+                          label={<Typography sx={{ fontSize: 13.5 }}>{t(`wf_input_${k}`)}</Typography>} />
+                      ))}
+                    </Stack>
+                    {config.input?.kind === 'card' && (
+                      <Box sx={{ mt: 1.5 }}>
+                        <Typography sx={{ fontSize: 12, color: 'text.secondary', mb: 0.5 }}>{t('wf_input_card_skill')}</Typography>
+                        <SkillPicker
+                          all={skills}
+                          selected={config.input?.cardSkill ? [config.input.cardSkill] : []}
+                          onChange={(ids) => patchInput({ cardSkill: ids[ids.length - 1] || null })}
+                          max={1}
+                        />
+                      </Box>
+                    )}
+                    {config.input?.kind === 'material' && (
+                      <Box sx={{ mt: 1.5 }}>
+                        <Typography sx={{ fontSize: 12, color: 'text.secondary', mb: 0.5 }}>{t('wf_input_accept')}</Typography>
+                        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
+                          {ACCEPT_OPTIONS.map((ext) => {
+                            const on = (config.input?.accept || []).includes(ext);
+                            return (
+                              <Chip key={ext} size="small" label={ext} clickable
+                                color={on ? 'primary' : 'default'} variant={on ? 'filled' : 'outlined'}
+                                onClick={() => toggleAccept(ext)} />
+                            );
+                          })}
+                        </Box>
+                        <FormControlLabel sx={{ display: 'flex', ml: 0, mt: 1 }}
+                          control={<Checkbox size="small" checked={!!config.input?.multiple}
+                            onChange={(e) => patchInput({ multiple: e.target.checked })} />}
+                          label={<Typography sx={{ fontSize: 13.5 }}>{t('wf_input_multiple')}</Typography>} />
+                      </Box>
+                    )}
+                  </Group>
+                )}
+
+                {/* 产出物形态（v3 配置面 4）—— 决定"结果怎么出去" */}
+                {(cur.params || []).includes('outputs') && (
+                  <Group title={t('wf_outputs')} hint={t('wf_outputs_hint')}>
+                    <Stack spacing={0.5}>
+                      {artifactOptions.map((a) => (
+                        <FormControlLabel key={a.id} sx={{ display: 'flex', ml: 0, mt: -0.5 }}
+                          control={<Checkbox size="small" checked={(config.outputs || []).includes(a.id)}
+                            onChange={(e) => toggleOutput(a.id, e.target.checked)} />}
+                          label={<Typography sx={{ fontSize: 13.5 }}>{a.label}</Typography>} />
+                      ))}
+                    </Stack>
+                    {(config.outputs || []).length > 1 && (
+                      <Alert severity="info" sx={{ mt: 1.5, py: 0.25 }}>
+                        <Typography sx={{ fontSize: 12, lineHeight: 1.5 }}>{t('wf_outputs_multi')}</Typography>
+                      </Alert>
+                    )}
+                  </Group>
+                )}
+
                 {/* 探测检查项 */}
                 {(cur.params || []).includes('checks') && (
                   <Group title={t('wf_checks')} hint={t('wf_checks_hint')}>
@@ -557,6 +648,63 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
           </Paper>
         )}
       </Box>
+
+      {/* 工作流设置（v3）：生命周期 + 可见范围 —— 见 13-可配置工作流框架 §三 */}
+      <Dialog open={metaOpen} onClose={() => setMetaOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle sx={{ fontWeight: 700 }}>{t('wf_settings')}</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2.5} sx={{ mt: 1 }}>
+            <Box>
+              <Typography sx={{ fontSize: 13, fontWeight: 700, mb: 0.5 }}>{t('wf_status')}</Typography>
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1, lineHeight: 1.5 }}>
+                {t('wf_status_hint')}
+              </Typography>
+              <Stack direction="row" spacing={1}>
+                {['draft', 'active', 'disabled'].map((k) => (
+                  <Chip key={k} label={t(`wf_status_${k}`)} clickable
+                    color={config.status === k ? 'primary' : 'default'}
+                    variant={config.status === k ? 'filled' : 'outlined'}
+                    onClick={() => commit({ ...config, status: k })} />
+                ))}
+              </Stack>
+            </Box>
+            <Box>
+              <Typography sx={{ fontSize: 13, fontWeight: 700, mb: 0.5 }}>{t('wf_audience')}</Typography>
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1, lineHeight: 1.5 }}>
+                {t('wf_audience_hint')}
+              </Typography>
+              <Stack direction="row" spacing={1}>
+                {['public', 'role', 'user'].map((k) => (
+                  <Chip key={k} label={t(`wf_scope_${k}`)} clickable
+                    color={config.audience?.scope === k ? 'primary' : 'default'}
+                    variant={config.audience?.scope === k ? 'filled' : 'outlined'}
+                    onClick={() => patchAudience({ scope: k })} />
+                ))}
+              </Stack>
+              {config.audience?.scope === 'role' && (
+                <TextField sx={{ mt: 1.5 }} size="small" fullWidth label={t('wf_aud_roles')}
+                  value={(config.audience.roles || []).join(',')}
+                  onChange={(e) => patchAudience({ roles: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })}
+                  helperText={t('wf_aud_roles_hint')} />
+              )}
+              {config.audience?.scope === 'user' && (
+                <TextField sx={{ mt: 1.5 }} size="small" fullWidth label={t('wf_aud_users')}
+                  value={(config.audience.userIds || []).join(',')}
+                  onChange={(e) => patchAudience({
+                    userIds: e.target.value.split(',')
+                      .map((s) => parseInt(s.trim(), 10))
+                      .filter((n) => Number.isInteger(n)),
+                  })}
+                  helperText={t('wf_aud_users_hint')} />
+              )}
+            </Box>
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setMetaOpen(false)}>{t('btn_close')}</Button>
+          <Button variant="contained" onClick={save} disabled={busy}>{t('save')}</Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 }

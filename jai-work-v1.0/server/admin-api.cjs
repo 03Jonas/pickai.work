@@ -19,6 +19,8 @@ const qb = require('./question-bank.cjs');
 const c5 = require('../engines/c5-generate/src/index');
 const llm = require('./llm.cjs');
 const emailCode = require('./email-code.cjs');
+const { buildVersionMap } = require('./version.cjs'); // 版本号列表补算（与打包命名同口径，见 server/version.cjs）
+const artifacts = require('../engines/artifacts/index'); // v3 产出物注册表（中台勾选框数据源）
 
 const SCAFFOLDS_ROOT = path.join(__dirname, '../scaffolds');
 const UPLOADS_DIR = path.join(__dirname, 'data/uploads');
@@ -72,16 +74,21 @@ function requireMenu(req, menuKey) {
 
 /** 任务总览：tasks 表 join sessions 表 → 用户名 + 项目名 */
 function listTasks() {
-  const tasks = db.loadTasks();
-  return tasks
-    .map((t) => {
-      const session = t.sessionId ? db.loadSession(t.sessionId) : null;
+  const entries = db.loadTasks().map((t) => ({
+    t,
+    session: t.sessionId ? db.loadSession(t.sessionId) : null,
+  }));
+  const versionOf = buildVersionMap(entries);
+  return entries
+    .map(({ t, session }) => {
       const username = session?.meta?.username || null;
       const nickname = session?.meta?.nickname || '（未登录）';
       return {
         taskId: t.taskId,
         projectName: t.projectName || '未命名',
         projectType: t.prd?.project?.type || null,
+        // 版本号：同名同用户每跑一次任务 +0.1（历史任务按序号补算）
+        version: t.version || versionOf.get(t.taskId) || null,
         status: t.status,
         username,
         nickname,
@@ -103,11 +110,14 @@ function taskDetail(taskId) {
   if (!raw) return null;
   const t = raw;
   const session = t.sessionId ? db.loadSession(t.sessionId) : null;
+  // 版本号与列表同口径（详情是低频操作，直接复用列表的补算结果）
+  const version = t.version || listTasks().find((x) => x.taskId === taskId)?.version || null;
   return {
     taskId: t.taskId,
     sessionId: t.sessionId,
     projectName: t.projectName || '未命名',
     projectType: t.prd?.project?.type || null,
+    version,
     status: t.status,
     username: session?.meta?.username || null,
     nickname: session?.meta?.nickname || null,
@@ -136,7 +146,10 @@ async function retryTask(taskId) {
   // 停掉可能还活着的旧沙箱
   if (raw.c3Result?.pidHandle) build.stopBuild(taskId);
   // 直接传 prd/answerJson 重跑（不依赖 session 是否还活着）
-  const started = await build.startBuild({ prd, answerJson, sessionId: raw.sessionId });
+  // 归属用户随重试带过去（否则新任务 sessionUsername 为 null → 用户端「我的项目」看不到它，
+  // 版本号也会被分到无归属分组里）
+  const owner = raw.sessionUsername || (raw.sessionId ? db.loadSession(raw.sessionId)?.meta?.username : null) || null;
+  const started = await build.startBuild({ prd, answerJson, sessionId: raw.sessionId, sessionUsername: owner });
   if (!started.ok) return { ok: false, status: 400, error: started.error };
   return { ok: true, taskId: started.taskId, status: started.status };
 }
@@ -394,6 +407,10 @@ function createMode(body) {
     sortOrder: build.nextSortOrder(),
     nodeSkills: { generate: [build.MODE_TEMPLATE_SKILL[baseMode]] }, // 默认继承基础模式的领域知识包
     meta: { name, type_name: name, desc: String(b.desc || '').trim().slice(0, 200) },
+    // v3 配置面：新建时即可指定输入方式 / 产出物形态 / 节点提示词（AI 草稿直接带入；缺省由归一化兜底）
+    input: b.input,
+    outputs: b.outputs,
+    nodePrompts: b.nodePrompts,
   });
   db.saveWorkflow(key, cfg);
   const s = db.listWorkflows().find((w) => w.type === key);
@@ -461,18 +478,148 @@ function saveMode(mode, body) {
  * 用户端向导卡片（GET /api/meta 下发）：内置 5 个 + 中台新建的自定义模式，
  * **按 sortOrder 升序** —— 中台里的排序直接决定用户端看到的顺序。
  */
-function appTypesWithOverrides() {
-  return build.allModes().map(({ mode }) => {
-    const base = qb.APP_TYPES.find((t) => t.key === mode) || {};
-    const ov = build.getWorkflowConfig(mode).meta || {};
-    return {
-      key: mode,
-      name: ov.name || base.name || mode,
-      type_name: ov.type_name || base.type_name || base.name || mode,
-      desc: ov.desc || base.desc || '',
-      baseMode: build.resolveBaseMode(mode),
-    };
+/**
+ * 用户端向导卡片（GET /api/meta 下发）：内置 5 个 + 中台新建的自定义模式，
+ * **按 sortOrder 升序** —— 中台里的排序直接决定用户端看到的顺序。
+ *
+ * v3：按 **status + audience** 过滤（见 13-可配置工作流框架 §三）——
+ *   · status !== 'active'（草稿 / 已禁用）→ 不下发
+ *   · audience.scope = 'public' → 所有人可见
+ *   · 'role' / 'user' → 需登录且匹配当前用户；未登录一律不下发
+ * @param {object|null} user 当前登录用户（null = 未登录）
+ */
+function appTypesWithOverrides(user = null) {
+  return build.allModes()
+    .filter(({ mode }) => {
+      const cfg = build.getWorkflowConfig(mode);
+      if (cfg.status !== 'active') return false; // 草稿 / 已禁用
+      const a = cfg.audience || { scope: 'public' };
+      if (a.scope === 'public') return true;
+      if (!user) return false; // 需身份但未登录
+      if (a.scope === 'role') return (a.roles || []).includes(user.role);
+      if (a.scope === 'user') return (a.userIds || []).includes(user.id);
+      return false;
+    })
+    .map(({ mode }) => {
+      const base = qb.APP_TYPES.find((t) => t.key === mode) || {};
+      const cfg = build.getWorkflowConfig(mode);
+      const ov = cfg.meta || {};
+      return {
+        key: mode,
+        name: ov.name || base.name || mode,
+        type_name: ov.type_name || base.type_name || base.name || mode,
+        desc: ov.desc || base.desc || '',
+        baseMode: build.resolveBaseMode(mode),
+        // v3：把配置面下发给用户端 —— 向导按 input.kind 渲染输入步，按 outputs 展示「将交付」
+        input: cfg.input,
+        outputs: cfg.outputs,
+      };
+    });
+}
+
+/** 产出物注册表（中台「工作流 → 产出物形态」勾选框数据源；deferred 的暂缓项不下发） */function listArtifacts() {
+  return { ok: true, artifacts: artifacts.selectable().map((a) => ({ id: a.id, label: a.label, kind: a.kind })) };
+}
+
+/** 「AI 生成工作流」提示词：内联可选输入方式 / 产出物及适用场景 / 四节点职责（见设计文档 §7.7） */
+function buildDraftPrompt(scene) {
+  return [
+    '你是 JAI-work 的业务中台助手。管理员会描述一个业务场景，请输出一份「工作流配置草稿」。',
+    '',
+    '## 可选输入方式（input.kind，三选一）',
+    '- qa：系统出题，用户逐题回答（适合从零构思）',
+    '- card：按问题卡提问（管理员已备好提问模板）',
+    '- material：用户上传素材（表格 / 文档），AI 基于素材提问（适合「处理已有资料」）',
+    '',
+    '## 可选产出物形态（outputs 多选；用户端会选一种交付）',
+    '- html 网站（门面 / 信息站）｜md Markdown｜docx Word（方案·报告·通知）｜xlsx Excel（台账·统计·考勤）｜pptx PPT（汇报·课件）',
+    '',
+    '## 主流程固定 7 步，不要改动',
+    '需求对话 → 结论生成 → 用户确认 → 生产 → 查缺 → 补漏 → 交付',
+    '你只需给出 4 个 LLM 节点的提示词：',
+    '- chat：怎么问、问几轮、什么时候停止追问',
+    '- prd：怎么把对话固化成结论卡（结构、粒度、纪律）',
+    '- generate：怎么做（输出协议 + 领域做法）',
+    '- fix：怎么改（只改失败的，不回退已通过的）',
+    '',
+    '## 场景描述',
+    scene,
+    '',
+    '## 输出（只输出 JSON，不要任何解释文字）',
+    '{"key":"小写字母开头的短标识","name":"工作流名称","desc":"一句话说明",',
+    ' "input":{"kind":"qa|card|material","accept":[".xlsx"]},',
+    ' "outputs":["xlsx"],',
+    ' "nodePrompts":{"chat":"...","prd":"...","generate":"...","fix":"..."},',
+    ' "suggestedSkills":[{"name":"知识包名","content":"markdown 内容"}]}',
+  ].join('\n');
+}
+
+/**
+ * AI 辅助生成工作流草稿（v3，见设计文档 §7.7）
+ * · 走**平台兜底 Key**（不消耗用户 BYOK）
+ * · 返回值**必须过 `normalizeWorkflowConfig`** —— AI 幻觉不会污染配置
+ * · 草稿默认 `status='draft'`，管理员改完再发布
+ * @param {string} scene 管理员的场景描述
+ */
+async function draftWorkflow(scene) {
+  const text = String(scene || '').trim().slice(0, 2000);
+  if (!text) return { ok: false, status: 400, error: '请先描述你想要的场景' };
+
+  const caller = llm.makeCaller(null, { byokOnly: false }); // 平台兜底模型
+  if (!caller) return { ok: false, status: 503, error: '平台未配置可用模型，无法生成草稿（请先在「模型管理」启用一个）' };
+
+  let raw = '';
+  try {
+    raw = await caller(buildDraftPrompt(text), { maxTokens: 4096, temperature: 0.3, json: true, timeout: 90000 });
+  } catch (e) {
+    return { ok: false, status: 502, error: `模型调用失败：${e.message}` };
+  }
+  const m = String(raw || '').match(/\{[\s\S]*\}/);
+  if (!m) return { ok: false, status: 502, error: '模型没有返回可解析的配置草稿，请重试或手填' };
+
+  let o;
+  try { o = JSON.parse(m[0]); } catch (e) {
+    return { ok: false, status: 502, error: `草稿解析失败：${e.message}` };
+  }
+
+  // key 合法化（AI 可能给出中文或非法字符）
+  let key = String(o.key || '').trim().toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/^-+|-+$/g, '').slice(0, 24);
+  if (!build.isValidModeKey(key) || build.isBuiltinMode(key) || db.loadWorkflow(key)) {
+    key = `wf-${Date.now().toString(36)}`;
+  }
+
+  // ★ 过一遍归一化：非法输入方式 / 产出物 / 超长提示词都会被兜住
+  const cfg = build.normalizeWorkflowConfig(key, {
+    v: build.CONFIG_VERSION,
+    baseMode: 'site',
+    status: 'draft',
+    input: o.input,
+    outputs: o.outputs,
+    nodePrompts: o.nodePrompts,
+    meta: {
+      name: String(o.name || '').trim().slice(0, 40) || '未命名工作流',
+      desc: String(o.desc || '').trim().slice(0, 200),
+    },
   });
+
+  const suggestedSkills = (Array.isArray(o.suggestedSkills) ? o.suggestedSkills : [])
+    .filter((s) => s && typeof s.name === 'string' && typeof s.content === 'string')
+    .slice(0, 3)
+    .map((s) => ({ name: s.name.trim().slice(0, 40), content: s.content.slice(0, 20000) }));
+
+  return {
+    ok: true,
+    model: caller.config?.model || '',
+    draft: {
+      key,
+      name: cfg.meta.name,
+      desc: cfg.meta.desc,
+      input: cfg.input,
+      outputs: cfg.outputs,
+      nodePrompts: cfg.nodePrompts,
+      suggestedSkills,
+    },
+  };
 }
 
 /** Skill 仓库 */
@@ -561,5 +708,6 @@ module.exports = {
   getMenuConfig, saveMenuConfig,
   listModes, saveMode, createMode, deleteMode, moveMode, appTypesWithOverrides,
   listSkills, saveSkill, deleteSkill,
+  listArtifacts, draftWorkflow,
   testWorkflow,
 };

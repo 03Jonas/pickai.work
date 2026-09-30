@@ -11,9 +11,14 @@ import OpenInNewRounded from '@mui/icons-material/OpenInNewRounded';
 import StopCircleRounded from '@mui/icons-material/StopCircleRounded';
 import CheckCircleRounded from '@mui/icons-material/CheckCircleRounded';
 import RefreshRounded from '@mui/icons-material/RefreshRounded';
+import DownloadRounded from '@mui/icons-material/DownloadRounded';
 import { api } from '../api';
 import { useT } from '../i18n';
 import { ErrorAlert } from '../components/ui';
+
+/** 压缩包文件名：优先用后端下发的 packageName，旧数据回退到 packagePath 的 basename */
+const pkgFileName = (task) => task?.packageName
+  || (task?.packagePath ? String(task.packagePath).split(/[\\/]/).pop() : '');
 
 // 状态 → i18n key / 颜色
 const STATUS_META = {
@@ -89,6 +94,14 @@ export default function BuildPage({ taskId, onRestart, onBindKey }) {
     finally { setBusy(false); }
   };
 
+  // 下载「项目文件」压缩包
+  const onDownload = async () => {
+    setError(null);
+    try {
+      await api.downloadBuild(taskId, pkgFileName(task) || undefined);
+    } catch (e) { setError(e.message); }
+  };
+
   if (!task) {
     return (
       <Box sx={{ maxWidth: 860, mx: 'auto', py: 6, textAlign: 'center' }}>
@@ -117,16 +130,25 @@ export default function BuildPage({ taskId, onRestart, onBindKey }) {
     return (
       <Box sx={{ maxWidth: 720, mx: 'auto', textAlign: 'center', py: 4 }}>
         <CheckCircleRounded sx={{ fontSize: 72, color: 'success.main', mb: 2 }} />
-        <Typography variant="h5" sx={{ mb: 1 }}>🎉 {t('build_accept')}</Typography>
+        <Typography variant="h5" sx={{ mb: 1 }}>{t('build_accept')}</Typography>
         <Typography variant="body1" color="text.secondary" sx={{ mb: 3 }}>
-          「{task.projectName}」已通过自动开发、测试与打包，正式交付。
+          {t('build_delivered_desc', { name: task.projectName })}
         </Typography>
+        <ErrorAlert error={error} onClose={() => setError(null)} />
         <Paper variant="outlined" sx={{ p: 3, mb: 3, textAlign: 'left' }}>
           <Typography variant="subtitle2" color="primary" sx={{ mb: 1.5 }}>{t('build_info_t')}</Typography>
           <Stack spacing={1}>
             <Typography variant="body2">{t('build_info_preview')}<a href={task.previewUrl} target="_blank" rel="noreferrer">{task.previewUrl}</a></Typography>
             <Typography variant="body2">{t('build_info_test', { ok: ranTests.filter((x) => x.ok).length, all: ranTests.length })}</Typography>
-            {task.packagePath && <Typography variant="body2">{t('build_info_pkg')}{task.packagePath}</Typography>}
+            {task.packagePath && (
+              <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                <Typography variant="body2">{t('build_info_pkg')}</Typography>
+                <Typography variant="body2" sx={{ fontWeight: 600 }}>{pkgFileName(task)}</Typography>
+                <Button size="small" variant="outlined" startIcon={<DownloadRounded />} onClick={onDownload}>
+                  {t('build_download')}
+                </Button>
+              </Stack>
+            )}
             {task.credentials && (
               <Typography variant="body2">
                 {t('build_info_cred')}
@@ -248,7 +270,7 @@ export default function BuildPage({ taskId, onRestart, onBindKey }) {
           {task.previewUrl ? (
             <iframe
               src={task.previewUrl}
-              title="预览"
+              title={t('build_preview')}
               style={{ width: '100%', height: 260, border: '1px solid rgba(128,128,128,0.35)', borderRadius: 8, background: '#fff' }}
             />
           ) : (

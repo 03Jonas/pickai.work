@@ -4,19 +4,19 @@
  * 昵称 ≤20 字，留空恢复默认；保存时两者有改动才分别提交
  * （界面背景已拆到独立的 BackgroundDialog，顶栏头像菜单「界面背景」进入）
  */
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Dialog, DialogTitle, DialogContent, DialogActions, Button, Avatar, Stack, Typography,
   IconButton, Box, TextField, CircularProgress,
 } from '@mui/material';
 import PhotoCameraRounded from '@mui/icons-material/PhotoCameraRounded';
+import { useImagePicker } from '@shared/hooks/useImagePicker';
 import { api } from '../api';
 import { useT } from '../i18n';
 import { ErrorAlert } from './ui';
 
 export default function ProfileDialog({ open, user, onClose, onSaved }) {
   const t = useT();
-  const fileRef = useRef(null);
   const [preview, setPreview] = useState(null);       // dataUrl（选完即预览）
   const [nickname, setNickname] = useState('');       // 昵称草稿
   const [busy, setBusy] = useState(false);
@@ -34,24 +34,12 @@ export default function ProfileDialog({ open, user, onClose, onSaved }) {
 
   const close = () => { onClose(); };
 
-  // 选文件 → 本地读成 dataURL 预览 + 校验大小
-  const pickFile = (e) => {
-    const f = e.target.files && e.target.files[0];
-    e.target.value = ''; // 允许重复选同一文件
-    if (!f) return;
-    if (!/^image\/(png|jpeg|webp|gif)$/.test(f.type)) {
-      setError('仅支持 png / jpg / webp / gif 图片');
-      return;
-    }
-    if (f.size > 2 * 1024 * 1024) {
-      setError('图片不能超过 2MB，请压缩后再上传');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => setPreview(String(reader.result || ''));
-    reader.onerror = () => setError('图片读取失败，请重试');
-    reader.readAsDataURL(f);
-  };
+  // 选文件 → 本地读成 dataURL 预览（类型/体积校验与读取由公共层 useImagePicker 统一处理）
+  const picker = useImagePicker({
+    maxMB: 2,
+    onPick: (dataUrl) => setPreview(dataUrl),
+    onError: (msg) => setError(msg),
+  });
 
   const dirtyAvatar = !!preview;
   const dirtyNickname = (nickname.trim() || '') !== (user?.nickname || '');
@@ -89,7 +77,7 @@ export default function ProfileDialog({ open, user, onClose, onSaved }) {
             </Avatar>
             <IconButton
               size="small"
-              onClick={() => fileRef.current?.click()}
+              onClick={picker.open}
               disabled={busy}
               sx={{
                 position: 'absolute', right: -4, bottom: -4,
@@ -115,7 +103,7 @@ export default function ProfileDialog({ open, user, onClose, onSaved }) {
             onChange={(e) => setNickname(e.target.value)}
             sx={{ mt: 1 }}
           />
-          <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={pickFile} />
+          <input {...picker.inputProps} />
 
           <ErrorAlert error={error} onClose={() => setError(null)} />
         </Stack>

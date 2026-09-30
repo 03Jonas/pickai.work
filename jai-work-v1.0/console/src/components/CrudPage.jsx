@@ -1,0 +1,48 @@
+/**
+ * JAI-work 业务中台 · 列表页容器
+ *
+ * 把中台列表页的标准骨架串起来，页面只提供「工具行内容 + 表格 + 弹窗」：
+ *   工具行（左主操作 / 右筛选+搜索） → 错误条 → 分页表格容器（内部滚动，整页不滚）
+ *
+ * 用法（配合 useCrudList）：
+ *   const list = useCrudList({ fetcher, filterFn, searchFn });
+ *   <CrudPage list={list}
+ *     primary={<Button>新增</Button>}
+ *     filters={<FilterChips options={...} value={list.filter} onChange={list.setFilter} />}
+ *     searchPlaceholder={t('users_search_ph')}
+ *     dialogs={<FormDialog …/>}>
+ *     <Table size="small" stickyHeader>…</Table>
+ *   </CrudPage>
+ */
+import React from 'react';
+import { Box, Alert } from '@mui/material';
+import PageToolbar from './PageToolbar';
+import PagedList from './PagedList';
+
+export default function CrudPage({ list, primary, filters, searchPlaceholder, right, children, dialogs, banners }) {
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+      <PageToolbar
+        primary={primary}
+        filters={filters}
+        right={right}
+        search={searchPlaceholder
+          ? { placeholder: searchPlaceholder, value: list.q, onChange: (e) => list.setQ(e.target.value) }
+          : undefined}
+      />
+      {banners}
+      {list.error && <Alert severity="error" sx={{ mb: 2, flexShrink: 0 }}>{list.error}</Alert>}
+      <PagedList
+        page={list.page}
+        rowsPerPage={list.rowsPerPage}
+        count={list.total}
+        loading={list.loading}
+        onPageChange={list.setPage}
+        onRowsPerPageChange={list.changeRowsPerPage}
+      >
+        {children}
+      </PagedList>
+      {dialogs}
+    </Box>
+  );
+}

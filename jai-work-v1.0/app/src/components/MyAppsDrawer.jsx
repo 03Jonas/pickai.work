@@ -4,6 +4,7 @@ import {
   Button, CircularProgress, Alert, IconButton, Stack,
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
+import DownloadRounded from '@mui/icons-material/DownloadRounded';
 import { api } from '../api';
 import { useT } from '../i18n';
 
@@ -29,6 +30,16 @@ export default function MyAppsDrawer({ open, onClose }) {
   }, []);
 
   useEffect(() => { if (open) load(); }, [open, load]);
+
+  // 下载项目文件（压缩包）：带 token 取 blob 后浏览器保存
+  const downloadPkg = async (row) => {
+    setError('');
+    try {
+      await api.downloadBuild(row.taskId, row.packageName || undefined);
+    } catch (err) {
+      setError(err.message);
+    }
+  };
 
   return (
     <Drawer anchor="right" open={open} onClose={onClose} PaperProps={{ sx: { width: 460 } }}>
@@ -67,8 +78,8 @@ export default function MyAppsDrawer({ open, onClose }) {
                         <Button size="small" variant="outlined" href={row.previewUrl} target="_blank">{t('apps_preview')}</Button>
                       )}
                       {row.packagePath && (
-                        <Button size="small" variant="outlined" href="#"
-                          onClick={(e) => { e.preventDefault(); alert(t('apps_pkg_pos', { path: row.packagePath })); }}>
+                        <Button size="small" variant="outlined" startIcon={<DownloadRounded />}
+                          onClick={() => downloadPkg(row)}>
                           {t('apps_pkg')}
                         </Button>
                       )}

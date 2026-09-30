@@ -11,13 +11,19 @@ import UploadFileRoundedIcon from '@mui/icons-material/UploadFileRounded';
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
 import { api } from '../api';
 import { useT } from '../i18n';
-import { ErrorAlert, PageLoading, BackNextBar } from '../components/ui';
+import { ErrorAlert, PageLoading, BackNextBar, PROJECT_DESC_MAX } from '../components/ui';
 
 export default function WizardPage({ onStart, gate }) {
   // gate：游客模式拦截器（返回 true=已拦截弹登录，本次交互中止）；登录用户不传
   const blocked = () => !!(gate && gate());
-  // 中台新建的自定义模式没有自己的 key，用其「基础模式」判定入口行为：doc 走「上传文档」步
-  const isDocLike = (tp) => !!(tp && (tp.baseMode || tp.key) === 'doc');
+  // v3：输入方式由工作流配置决定（替代原来的 isDocLike 硬判断，见 13-可配置工作流框架 §2.1）
+  //   qa       系统出题      → 直接进对话
+  //   card     按问题卡提问  → 服务端注入 chat 节点，用户端与 qa 无感
+  //   material 上传素材      → 多一个上传步（accept 由配置决定）
+  const inputOf = (tp) => (tp && tp.input) || { kind: 'qa', accept: ['.md', '.docx', '.pdf', '.xlsx', '.csv'] };
+  const isMaterial = (tp) => inputOf(tp).kind === 'material';
+  // 产出物形态：用户在起名页选一种交付（只有 1 种时不显示选择；html 是网站，不是"文件格式"）
+  const outputsOf = (tp) => (tp?.outputs || []).filter((id) => id && id !== 'html');
   const t = useT();
   const theme = useTheme();
   const dark = theme.palette.mode === 'dark';
@@ -31,6 +37,7 @@ export default function WizardPage({ onStart, gate }) {
   const [error, setError] = useState(null);
   const [doc, setDoc] = useState(null);        // 上传文档解析结果 {name, chars, text, truncated}
   const [docBusy, setDocBusy] = useState(false);
+  const [output, setOutput] = useState(null);  // v3：选定的产出物（交付格式，见 outputsOf）
 
   useEffect(() => {
     api.meta().then(setMeta).catch((e) => setError(e.message));
@@ -42,6 +49,8 @@ export default function WizardPage({ onStart, gate }) {
 
   const templates = meta.templates[type?.key] || [];
   const canStart = step === 3 && projectName.trim().length > 0;
+  // 产出物 id → 中文名（映射由 GET /api/meta 的 artifacts 字段下发，两端共用一份权威源）
+  const labelOf = (id) => (meta.artifacts || []).find((a) => a.id === id)?.label || id;
 
   const start = () => {
     if (blocked() || !canStart) return;
@@ -52,8 +61,10 @@ export default function WizardPage({ onStart, gate }) {
       project_name: projectName.trim(),
       description: description.trim(),
       nickname: nickname.trim() || t('w_default_nick'),
-      // 上传文档：抽取文本随会话携带（doc 类型）
-      ...(isDocLike(type) && doc ? { docText: doc.text, docName: doc.name } : {}),
+      // 上传素材：抽取文本随会话携带（input.kind = 'material'）
+      ...(isMaterial(type) && doc ? { docText: doc.text, docName: doc.name } : {}),
+      // 产出物形态：用户选定的交付格式（只有一种时不传，由服务端按 outputs[0] 兜底）
+      ...(output ? { output } : {}),
     });
   };
 
@@ -61,8 +72,9 @@ export default function WizardPage({ onStart, gate }) {
   const pickType = (tp) => {
     if (blocked()) return;
     setType(tp);
+    setOutput(outputsOf(tp)[0] || null); // 默认选中第一种产出物
     if ((meta.templates[tp.key] || []).length > 0) setStep(2);
-    else setStep(isDocLike(tp) ? 2 : 3);
+    else setStep(isMaterial(tp) ? 2 : 3);
   };
 
   // 文件选择 → base64 → 服务端解析
@@ -150,12 +162,12 @@ export default function WizardPage({ onStart, gate }) {
       )}
 
       {/* 第 2 步 A：上传文档（doc 入口专用） */}
-      {step === 2 && isDocLike(type) && (
+      {step === 2 && isMaterial(type) && (
         <StepCard>
           <StepTitle title={t('w_doc_title')} desc={t('w_doc_desc')} />
           <input
             type="file"
-            accept=".md,.markdown,.txt,.docx,.pdf,.xlsx,.xls"
+            accept={(inputOf(type).accept || []).join(',')}
             style={{ display: 'none' }}
             id="wizard-doc-input"
             onChange={(e) => { const f = e.target.files?.[0]; if (f) pickDocFile(f); e.target.value = ''; }}
@@ -210,7 +222,7 @@ export default function WizardPage({ onStart, gate }) {
       )}
 
       {/* 第 2 步 B：行业模板（可跳过） */}
-      {step === 2 && !isDocLike(type) && (
+      {step === 2 && !isMaterial(type) && (
         <StepCard>
           <StepTitle title={t('w_s2_title', { name: type.name })} desc={t('w_s2_desc')} />
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, mt: 2.5 }}>
@@ -246,6 +258,25 @@ export default function WizardPage({ onStart, gate }) {
       {step === 3 && (
         <StepCard>
           <StepTitle title={t('w_s3_title')} desc={t('w_s3_desc')} />
+          {outputsOf(type).length > 0 && (
+            <Box sx={{ mt: 2.5 }}>
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
+                {t('w_s3_outputs')}
+              </Typography>
+              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+                {outputsOf(type).map((id) => (
+                  <Chip
+                    key={id}
+                    label={labelOf(id)}
+                    clickable
+                    color={output === id ? 'primary' : 'default'}
+                    variant={output === id ? 'filled' : 'outlined'}
+                    onClick={() => setOutput(id)}
+                  />
+                ))}
+              </Box>
+            </Box>
+          )}
           <Stack spacing={2} sx={{ mt: 2 }}>
             <TextField
               label={t('w_f_name')}
@@ -258,10 +289,12 @@ export default function WizardPage({ onStart, gate }) {
               label={t('w_f_desc')}
               placeholder={t('w_f_desc_ph')}
               value={description}
-              onChange={(e) => setDescription(e.target.value)}
+              onChange={(e) => setDescription(e.target.value.slice(0, PROJECT_DESC_MAX))}
               fullWidth
               multiline
               minRows={2}
+              inputProps={{ maxLength: PROJECT_DESC_MAX }}
+              helperText={`${t('proj_desc_max', { n: PROJECT_DESC_MAX })}  ${description.length}/${PROJECT_DESC_MAX}`}
             />
             <TextField
               label={t('w_f_nickname')}

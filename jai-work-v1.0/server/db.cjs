@@ -203,6 +203,29 @@ function firstTaskIdBySession(sessionId) {
   return row ? row.id : null;
 }
 
+/**
+ * 统计同一「idea 名字 + 归属用户」下的任务总数（供打包版本号推导）。
+ * 口径：**每次任务算一版**（不论成功/失败/停止）—— 与中台任务列表的版本列一致。
+ * 用 SQLite json_extract 在库侧过滤，避免整表 JSON.parse（prd 等大对象）。
+ */
+const countTasksByNameStmt = db.prepare(`
+  SELECT COUNT(*) AS n FROM tasks
+  WHERE json_extract(data, '$.projectName') = ?
+    AND COALESCE(json_extract(data, '$.sessionUsername'), '') = ?
+`);
+function countTasksByName(projectName, username) {
+  try {
+    const row = countTasksByNameStmt.get(String(projectName || ''), String(username || ''));
+    return row ? Number(row.n) || 0 : 0;
+  } catch {
+    // 极端情况（SQLite 未编译 JSON1）：回退到整表扫描，正确性优先
+    return loadTasks().filter((t) =>
+      (t.projectName || '') === String(projectName || '') &&
+      String(t.sessionUsername || '') === String(username || '')
+    ).length;
+  }
+}
+
 // ---- 用户（users 表）----
 const upsertUser = db.prepare(`
   INSERT INTO users (id, username, password_hash, nickname, role, status, created_at,
@@ -566,6 +589,7 @@ seedBuiltinSkills();
 
 module.exports = {
   saveSession, loadSession, saveTask, loadTask, loadTasks, loadTasksBySession, firstTaskIdBySession,
+  countTasksByName,
   saveUser, findUserByUsername, findUserByEmail, findUserById, listUsers, publicUser,
   createInvite, listInvites, consumeInvite, consumeInvitePrecheck, deleteInvite,
   saveModel, findModel, listModels, setDefaultModel, deleteModel, defaultModel, publicModel,

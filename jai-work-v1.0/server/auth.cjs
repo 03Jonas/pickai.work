@@ -187,7 +187,13 @@ function changePassword(userId, oldPassword, newPassword) {
   return { ok: true, user: db.findUserById(String(userId)) };
 }
 
+/** 可选鉴权：解析到用户就返回，否则 null（用于按用户过滤的公开接口，如 /api/meta） */
+function optionalUser(req) {
+  const a = requireAuth(req);
+  return a.ok ? a.user : null;
+}
+
 module.exports = {
   hashPassword, verifyPassword, createToken, verifyToken,
-  requireAuth, ensureAdminSeed, registerUser, checkPasswordStrength, changePassword, db,
+  requireAuth, optionalUser, ensureAdminSeed, registerUser, checkPasswordStrength, changePassword, db,
 };

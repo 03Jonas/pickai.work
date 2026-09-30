@@ -6,7 +6,7 @@ import React, { useState, useEffect } from 'react';
 import {
   Box, AppBar, Toolbar, Typography, Stepper, Step, StepLabel,
   Container, Chip, Alert, Button, IconButton, Menu, MenuItem, Avatar, ListItemIcon,
-  Stack, useTheme,
+  useTheme,
 } from '@mui/material';
 import CheckRoundedIcon from '@mui/icons-material/CheckRounded';
 import ArrowBackIosNewRoundedIcon from '@mui/icons-material/ArrowBackIosNewRounded';
@@ -16,13 +16,14 @@ import ManageAccountsOutlinedIcon from '@mui/icons-material/ManageAccountsOutlin
 import WallpaperRoundedIcon from '@mui/icons-material/WallpaperRounded';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
-import LanguageOutlinedIcon from '@mui/icons-material/LanguageOutlined';
-import CheckIcon from '@mui/icons-material/Check';
 import Tooltip from '@mui/material/Tooltip';
 import { api, getStoredUser, clearAuth } from './api';
-import { LANGS, useT, getLang, setLang } from './i18n';
+import { useT } from './i18n';
+import LangMenu from '@shared/components/LangMenu';
+import PushOverlay from '@shared/components/PushOverlay';
+import { useBrand } from '@shared/hooks/useBrand';
+import { usePushTransition, pushTransform } from '@shared/hooks/usePushTransition';
 import ByokDialog from './components/ByokDialog';
-import FlagIcon from './components/FlagIcon';
 import ProfileDialog from './components/ProfileDialog';
 import BackgroundDialog from './components/BackgroundDialog';
 import AuthDialog from './components/AuthDialog';
@@ -33,6 +34,7 @@ import ChatPage from './pages/ChatPage';
 import SummaryPage from './pages/SummaryPage';
 import PrdPage from './pages/PrdPage';
 import BuildPage from './pages/BuildPage';
+import ProjectPage from './pages/ProjectPage';
 
 const STEPS = [
   { labelKey: 'step1', phase: 'wizard' },
@@ -134,34 +136,6 @@ function WizardStepper({ activeStep }) {
   );
 }
 
-/** 语言切换（顶栏：地球图标 + 下拉，当前语言打勾） */
-function LangMenu() {
-  const t = useT();
-  const [anchor, setAnchor] = useState(null);
-  return (
-    <>
-      <Tooltip title={t('lang_title')}>
-        <IconButton size="small" sx={{ mr: 0.5 }} onClick={(e) => setAnchor(e.currentTarget)}>
-          <LanguageOutlinedIcon fontSize="small" />
-        </IconButton>
-      </Tooltip>
-      <Menu anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)}>
-        {LANGS.map((l) => (
-          <MenuItem key={l.code} onClick={() => { setLang(l.code); setAnchor(null); }}>
-            <ListItemIcon>
-              {getLang() === l.code ? <CheckIcon fontSize="small" /> : <Box sx={{ width: 18 }} />}
-            </ListItemIcon>
-            <Stack direction="row" spacing={1} alignItems="center">
-              <FlagIcon code={l.code} />
-              <span>{l.label}</span>
-            </Stack>
-          </MenuItem>
-        ))}
-      </Menu>
-    </>
-  );
-}
-
 export default function App({ mode = 'light', onToggleMode }) {
   const t = useT();
   const [phase, setPhase] = useState('home');       // home=项目列表首页 → wizard=创建向导 → …
@@ -171,12 +145,14 @@ export default function App({ mode = 'light', onToggleMode }) {
   const [prdData, setPrdData] = useState(null);     // { prd, userFacingText }
   const [confirmInfo, setConfirmInfo] = useState(null); // 确认锁定结果
   const [buildTaskId, setBuildTaskId] = useState(null); // 开发任务 ID（A5）
+  const [projectRow, setProjectRow] = useState(null);   // 我的项目 → 项目详情页选中的项目
   const [error, setError] = useState(null);
   const [chatSeq, setChatSeq] = useState(0);        // 对话页重置令牌
   // 登录态（强制登录：未登录只显示登录/注册页）
   const [user, setUser] = useState(getStoredUser());
   const [userMenu, setUserMenu] = useState(null);
-  const [brand, setBrand] = useState({});   // 品牌配置（公开接口）
+  // 品牌配置（公开接口）：加载 + 标签页标题/favicon 生效，由公共层 hook 统一处理
+  const { brand, setBrand } = useBrand({ fetchBrand: api.brand, prefix: 'app', defaultTitle: 'JAI · work' });
   // BYOK 门禁：新注册用户必须绑定并验证 API Key 后才能使用
   const [byokOpen, setByokOpen] = useState(false);
   const [byokMode, setByokMode] = useState('gate'); // gate=强制绑定 manage=主动管理
@@ -185,27 +161,10 @@ export default function App({ mode = 'light', onToggleMode }) {
   const [guest, setGuest] = useState(false);            // 游客模式：可浏览首页，点功能弹登录
   const [authOpen, setAuthOpen] = useState(false);      // 登录/注册弹窗（游客点功能时）
 
-  // 品牌配置加载 + 浏览器标签页标题生效
-  useEffect(() => {
-    api.brand().then((s) => setBrand(s || {})).catch(() => {});
-  }, []);
-  // 品牌生效：浏览器标签页标题 + 图标（favicon 跟随品牌 logo，未配置用内置默认）
-  useEffect(() => {
-    document.title = brand?.app_browser_title || 'JAI · work';
-    const logo = brand?.app_logo || '/api/uploads/logo.png';
-    let link = document.querySelector('link[rel="icon"]');
-    if (!link) {
-      link = document.createElement('link');
-      link.rel = 'icon';
-      document.head.appendChild(link);
-    }
-    if (link.getAttribute('href') !== logo) link.setAttribute('href', logo);
-  }, [brand]);
-
   const needsByok = (u) => !!(u && u.byokRequired && !u.apiKeyVerified);
 
-  // 登录上推动画：pre = 主界面垫到视口下方 + 登录页覆盖其上；run = 两页一起上移；结束回 idle（登录页卸载）
-  const [pushPhase, setPushPhase] = useState('idle');
+  // 登录上推动画（公共层 hook）：pre = 主界面垫到视口下方 + 登录页覆盖其上；run = 两页一起上移
+  const { pushPhase, enterWithPush } = usePushTransition();
 
   // 登录 / 注册成功的落地动作：新注册用户（byokRequired）直接进绑定门禁
   const finishAuth = (u) => {
@@ -216,15 +175,6 @@ export default function App({ mode = 'light', onToggleMode }) {
       setByokMode('gate');
       setByokOpen(true);
     }
-  };
-
-  // 整页上推进入：主界面从视口下方升入，登录页被同步推出视口顶部
-  const enterWithPush = (apply) => {
-    setPushPhase('pre');
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      setPushPhase('run');
-      setTimeout(() => { setPushPhase('idle'); apply(); }, 880);
-    }));
   };
 
   const handleAuthed = (u) => {
@@ -304,6 +254,29 @@ export default function App({ mode = 'light', onToggleMode }) {
     setPhase('chat');
   };
 
+  // 我的项目 → 项目详情
+  const openProject = (row) => { setProjectRow(row); setPhase('project'); };
+
+  // 项目详情 → 查看开发进度（进行中/待验收的任务）
+  const openProjectBuild = (taskId) => { setBuildTaskId(taskId); setPhase('build'); };
+
+  // 项目详情 → 继续迭代：统一走中台「继续迭代」工作流（mode=iterate）。
+  // 原项目名 / 类型 / 需求基线由服务端按 iterateOf 注入，本轮只问「这一轮改什么」；
+  // 用户在弹窗里撰写或上传的需求随会话携带（docText），服务端会直接当作本轮改动答案。
+  const startIterate = (row, request) => {
+    const text = String(request || '').trim();
+    startChat({
+      type: 'iterate',
+      typeName: t('proj_iterate'),
+      template_id: row.templateId || null,
+      project_name: row.projectName,
+      description: row.description || '',
+      iterateOf: row.taskId,
+      ...(text ? { docText: text, docName: t('proj_request_doc') } : {}),
+      nickname: user?.nickname || user?.username || '',
+    });
+  };
+
   // 对话收敛 → 进摘要
   const onChatDone = (json, sid) => {
     setAnswerJson(json);
@@ -350,6 +323,7 @@ export default function App({ mode = 'light', onToggleMode }) {
     setPrdData(null);
     setConfirmInfo(null);
     setBuildTaskId(null);
+    setProjectRow(null);
     setError(null);
     setChatSeq((n) => n + 1);
   };
@@ -357,9 +331,7 @@ export default function App({ mode = 'light', onToggleMode }) {
   return (
     <Box sx={{
       minHeight: '100vh', bgcolor: 'background.default', position: 'relative', zIndex: 0,
-      // 登录上推动画：pre 垫到视口下方（无过渡），run 升入就位；结束回 none 无动画
-      transform: pushPhase === 'pre' ? 'translateY(100%)' : 'none',
-      transition: pushPhase === 'run' ? 'transform 0.85s cubic-bezier(0.65, 0, 0.25, 1)' : 'none',
+      ...pushTransform(pushPhase),
       // 背景图经 ::before 叠加层渲染（zIndex:-1 = 垫在内容之下、主题底色之上），透明度由中台品牌管理统一配置
       ...(bgImage ? {
         '&::before': {
@@ -425,13 +397,18 @@ export default function App({ mode = 'light', onToggleMode }) {
             </>
           )}
           {wizard && (
-            <Chip size="small" label={`${wizard.projectName || t('new_project')} · ${wizard.typeName}`} color="primary" variant="outlined" sx={{ ml: 1 }} />
+            <Chip
+              size="small"
+              // 向导/继续迭代传的都是 project_name（下划线）；这里兼容驼峰，避免恒显示「新项目」
+              label={`${wizard.project_name || wizard.projectName || t('new_project')} · ${wizard.typeName || wizard.type_name || ''}`}
+              color="primary" variant="outlined" sx={{ ml: 1 }}
+            />
           )}
         </Toolbar>
       </AppBar>
 
       <Container maxWidth="lg" sx={{ py: { xs: 2, md: 3 } }}>
-        {phase !== 'home' && <WizardStepper activeStep={activeStep} />}
+        {phase !== 'home' && phase !== 'project' && <WizardStepper activeStep={activeStep} />}
 
         {error && (
           <Alert severity="error" sx={{ maxWidth: 900, mx: 'auto', mb: 2 }} onClose={() => setError(null)}>
@@ -439,7 +416,21 @@ export default function App({ mode = 'light', onToggleMode }) {
           </Alert>
         )}
 
-        {phase === 'home' && <HomePage onCreate={() => setPhase('wizard')} guest={isGuest} />}
+        {phase === 'home' && (
+          <HomePage
+            onCreate={() => setPhase('wizard')}
+            onOpenProject={openProject}
+            guest={isGuest}
+          />
+        )}
+        {phase === 'project' && projectRow && (
+          <ProjectPage
+            row={projectRow}
+            onBack={() => setPhase('home')}
+            onIterate={startIterate}
+            onOpenBuild={openProjectBuild}
+          />
+        )}
         {phase === 'wizard' && (
           <>
             <Box sx={{ maxWidth: 900, mx: 'auto', mb: 1 }}>
@@ -515,15 +506,9 @@ export default function App({ mode = 'light', onToggleMode }) {
       />
 
       {/* 登录页上推 overlay：动画期间覆盖主界面，随 pushPhase=run 被推出视口顶部后卸载 */}
-      {pushPhase !== 'idle' && (
-        <Box sx={{
-          position: 'fixed', inset: 0, zIndex: 1300, overflow: 'hidden',
-          transform: pushPhase === 'run' ? 'translateY(-100%)' : 'none',
-          transition: pushPhase === 'run' ? 'transform 0.85s cubic-bezier(0.65, 0, 0.25, 1)' : 'none',
-        }}>
-          <LoginPage brand={brand} onLogin={() => {}} mode={mode} onToggleMode={onToggleMode} />
-        </Box>
-      )}
+      <PushOverlay phase={pushPhase}>
+        <LoginPage brand={brand} onLogin={() => {}} mode={mode} onToggleMode={onToggleMode} />
+      </PushOverlay>
     </Box>
   );
 }

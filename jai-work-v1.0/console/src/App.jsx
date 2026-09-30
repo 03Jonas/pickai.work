@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import {
   Box, Drawer, List, ListItemButton, ListItemIcon, ListItemText,
-  CssBaseline, Typography, Toolbar, Divider, Menu, Stack, CircularProgress,
+  CssBaseline, Typography, Toolbar, Divider, CircularProgress,
 } from '@mui/material';
 import AssignmentOutlinedIcon from '@mui/icons-material/AssignmentOutlined';
 import PeopleOutlineIcon from '@mui/icons-material/PeopleOutline';
@@ -21,12 +21,14 @@ import MarkEmailReadOutlinedIcon from '@mui/icons-material/MarkEmailReadOutlined
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import LanguageOutlinedIcon from '@mui/icons-material/LanguageOutlined';
-import CheckIcon from '@mui/icons-material/Check';
 import { api, getStoredUser, clearAuth } from './api';
 import { buildMenus, visibleMenus } from './menus';
-import { LANGS, useT, getLang, setLang } from './i18n';
+import { LANGS, useT, getLang } from './i18n';
+import LangMenu from '@shared/components/LangMenu';
+import PushOverlay from '@shared/components/PushOverlay';
+import { useBrand } from '@shared/hooks/useBrand';
+import { usePushTransition, pushTransform } from '@shared/hooks/usePushTransition';
 import SidePanel from './components/SidePanel';
-import FlagIcon from './components/FlagIcon';
 import LoginPage from './pages/LoginPage';
 import TasksPage from './pages/TasksPage';
 import UsersPage from './pages/UsersPage';
@@ -40,8 +42,8 @@ import AccountsPage from './pages/AccountsPage';
 import BrandPage from './pages/BrandPage';
 import MailPage from './pages/MailPage';
 import InvitesPage from './pages/InvitesPage';
-import ErrorBoundary from './components/ErrorBoundary';
-import ErrorPage from './components/ErrorPage';
+import ErrorBoundary from '@shared/components/ErrorBoundary';
+import ErrorPage from '@shared/components/ErrorPage';
 
 const DRAWER_W = 220;
 
@@ -91,7 +93,6 @@ export default function App({ mode = 'light', onToggleMode }) {
   const [page, setPage] = useState('stats');
   const [user, setUser] = useState(getStoredUser());
   const [tasks, setTasks] = useState([]);
-  const [brand, setBrand] = useState(null); // 品牌配置（公开接口，登录页也要用）
   const [menuSettings, setMenuSettings] = useState(null); // 菜单配置（显示名/顺序）
   const [langAnchor, setLangAnchor] = useState(null); // 语言切换菜单
   const [taskFilterReq, setTaskFilterReq] = useState(null); // 侧栏快捷卡 → 任务总览筛选（{key, ts}，ts 保证重复点击也生效）
@@ -102,24 +103,13 @@ export default function App({ mode = 'light', onToggleMode }) {
     if (filter) setTaskFilterReq({ key: filter, ts: Date.now() });
   };
 
-  // 品牌配置：登录前后都加载（标题/标签页/登录页背景）；菜单配置：侧栏名称与顺序
+  // 品牌配置（公开接口，登录页也要用）：加载 + 标签页标题/favicon 生效，由公共层 hook 统一处理
+  const { brand, setBrand } = useBrand({ fetchBrand: api.brand, prefix: 'console', defaultTitle: 'JAI·work 业务中台' });
+
+  // 菜单配置：侧栏名称与顺序
   useEffect(() => {
-    api.brand().then((d) => setBrand(d.settings || {})).catch(() => {});
     api.menuSettings().then((d) => setMenuSettings(d.settings || {})).catch(() => {});
   }, []);
-
-  // 品牌生效：浏览器标签页标题 + 图标（favicon 跟随品牌 logo，未配置用内置默认）
-  useEffect(() => {
-    document.title = (brand && brand.console_browser_title) || 'JAI·work 业务中台';
-    const logo = (brand && brand.console_logo) || '/api/uploads/logo.png';
-    let link = document.querySelector('link[rel="icon"]');
-    if (!link) {
-      link = document.createElement('link');
-      link.rel = 'icon';
-      document.head.appendChild(link);
-    }
-    if (link.getAttribute('href') !== logo) link.setAttribute('href', logo);
-  }, [brand]);
 
   useEffect(() => {
     if (!getStoredUser()) { setChecking(false); return; }
@@ -156,17 +146,11 @@ export default function App({ mode = 'light', onToggleMode }) {
     if (!menus.some((m) => m.key === page)) setPage(menus[0].key);
   }, [authed, menus, page]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // 登录上推动画：pre = 主界面垫到视口下方 + 登录页覆盖其上；run = 两页一起上移；结束回 idle（登录页卸载）
-  const [pushPhase, setPushPhase] = useState('idle');
+  // 登录上推动画（公共层 hook）：pre = 垫到视口下方 → run = 升入 → idle = 结束
+  const { pushPhase, enterWithPush } = usePushTransition();
 
   // 整页上推进入：主界面从视口下方升入，登录页被同步推出视口顶部
-  const handleLogin = (u) => {
-    setPushPhase('pre');
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      setPushPhase('run');
-      setTimeout(() => { setPushPhase('idle'); setUser(u); setAuthed(true); setPage('stats'); }, 880);
-    }));
-  };
+  const handleLogin = (u) => enterWithPush(() => { setUser(u); setAuthed(true); setPage('stats'); });
   const handleLogout = () => { clearAuth(); setUser(null); setAuthed(false); };
 
   // 会话校验中：给加载态（而不是 null —— 空白页让用户以为"打不开"）
@@ -197,9 +181,7 @@ export default function App({ mode = 'light', onToggleMode }) {
 
   return (
     <Box sx={{ display: 'flex', height: '100vh', overflow: 'hidden', bgcolor: 'background.default',
-      // 登录上推动画：pre 垫到视口下方（无过渡），run 升入就位；结束回 none 无动画
-      transform: pushPhase === 'pre' ? 'translateY(100%)' : 'none',
-      transition: pushPhase === 'run' ? 'transform 0.85s cubic-bezier(0.65, 0, 0.25, 1)' : 'none',
+      ...pushTransform(pushPhase),
     }}>
       <CssBaseline />
 
@@ -274,21 +256,13 @@ export default function App({ mode = 'light', onToggleMode }) {
             <ListItemText primary={LANGS.find((l) => l.code === getLang())?.label || '中文'}
               primaryTypographyProps={{ fontSize: 13 }} />
           </ListItemButton>
-          <Menu anchorEl={langAnchor} open={!!langAnchor} onClose={() => setLangAnchor(null)}
-            anchorOrigin={{ vertical: 'top', horizontal: 'right' }}
-            transformOrigin={{ vertical: 'bottom', horizontal: 'left' }}>
-            {LANGS.map((l) => (
-              <ListItemButton key={l.code} onClick={() => { setLang(l.code); setLangAnchor(null); }}>
-                <ListItemIcon>{getLang() === l.code ? <CheckIcon fontSize="small" /> : <Box sx={{ width: 20 }} />}</ListItemIcon>
-                <ListItemText primary={(
-                  <Stack direction="row" spacing={1} alignItems="center">
-                    <FlagIcon code={l.code} />
-                    <span>{l.label}</span>
-                  </Stack>
-                )} />
-              </ListItemButton>
-            ))}
-          </Menu>
+          <LangMenu
+            anchorEl={langAnchor} open={!!langAnchor} onClose={() => setLangAnchor(null)}
+            menuProps={{
+              anchorOrigin: { vertical: 'top', horizontal: 'right' },
+              transformOrigin: { vertical: 'bottom', horizontal: 'left' },
+            }}
+          />
           <ListItemButton sx={{
             borderRadius: 2, px: 1.5, color: 'sidebar.textMuted',
             '&:hover': { bgcolor: 'sidebar.bgHover', color: 'sidebar.text' },
@@ -357,15 +331,9 @@ export default function App({ mode = 'light', onToggleMode }) {
       <SidePanel user={user} onNavigate={handleNavigate} tasks={tasks} onLogout={handleLogout} />
 
       {/* 登录页上推 overlay：动画期间覆盖主界面，随 pushPhase=run 被推出视口顶部后卸载 */}
-      {pushPhase !== 'idle' && (
-        <Box sx={{
-          position: 'fixed', inset: 0, zIndex: 1300, overflow: 'hidden',
-          transform: pushPhase === 'run' ? 'translateY(-100%)' : 'none',
-          transition: pushPhase === 'run' ? 'transform 0.85s cubic-bezier(0.65, 0, 0.25, 1)' : 'none',
-        }}>
-          <LoginPage onLogin={() => {}} brand={brand} mode={mode} onToggleMode={onToggleMode} />
-        </Box>
-      )}
+      <PushOverlay phase={pushPhase}>
+        <LoginPage onLogin={() => {}} brand={brand} mode={mode} onToggleMode={onToggleMode} />
+      </PushOverlay>
     </Box>
   );
 }

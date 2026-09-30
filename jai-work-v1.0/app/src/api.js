@@ -1,58 +1,29 @@
 /**
- * JAI-work · S1.1 前端 · API 层（对齐 server/index.js 接口契约）
+ * JAI-work · S1.1 前端 · API 层（对齐 server/index.cjs 接口契约）
+ * token 管理、请求封装与统一错误在公共层 @shared/api；本文件只声明本端端点清单。
  */
-const BASE = '/api';
-const TOKEN_KEY = 'jai_app_token';
-const USER_KEY = 'jai_app_user';
+import { createApiClient } from '@shared/api';
 
-export function getToken() { return localStorage.getItem(TOKEN_KEY) || ''; }
-export function getStoredUser() {
-  try { return JSON.parse(localStorage.getItem(USER_KEY) || 'null'); } catch { return null; }
-}
-export function clearAuth() {
-  localStorage.removeItem(TOKEN_KEY);
-  localStorage.removeItem(USER_KEY);
-}
+const client = createApiClient({
+  tokenKey: 'jai_app_token',
+  userKey: 'jai_app_user',
+  requestErrorText: (status) => `请求失败（${status}）`,
+});
 
-async function post(path, body) {
-  const headers = { 'Content-Type': 'application/json' };
-  const token = getToken();
-  if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(`${BASE}${path}`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(body || {}),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(data.error || `请求失败（${res.status}）`);
-  }
-  return data;
-}
-
-async function get(path) {
-  const headers = {};
-  const token = getToken();
-  if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(`${BASE}${path}`, { headers });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `请求失败（${res.status}）`);
-  return data;
-}
+export const { getToken, getStoredUser, clearAuth } = client;
+const { get, post, setAuth, setUser } = client;
 
 export const api = {
   // 登录：POST /api/auth/login（用户名/邮箱 + 密码 + 图形验证码）→ 存 token + user
   async login(username, password, captchaId, captcha) {
     const data = await post('/auth/login', { username, password, captchaId, captcha });
-    localStorage.setItem(TOKEN_KEY, data.token);
-    localStorage.setItem(USER_KEY, JSON.stringify(data.user));
+    setAuth(data);
     return data;
   },
   // 邀请码注册：POST /api/auth/register → 注册即登录（新用户 byokRequired=true，需绑定 API Key）
   async register(username, email, code, password, inviteCode, agreed = true) {
     const data = await post('/auth/register', { username, email, code, password, inviteCode, agreed });
-    localStorage.setItem(TOKEN_KEY, data.token);
-    localStorage.setItem(USER_KEY, JSON.stringify(data.user));
+    setAuth(data);
     return data;
   },
   // 发送注册邮箱验证码：POST /api/auth/email-code（未配 SMTP 时开发模式返回 devCode）
@@ -64,26 +35,26 @@ export const api = {
   me() { return get('/auth/me'); },
   // 品牌配置（公开）：页面标题 / 标签页标题 / logo / 登录背景
   async brand() {
-    const res = await fetch(`${BASE}/brand`);
+    const res = await fetch('/api/brand');
     const data = await res.json().catch(() => ({}));
     return data.settings || {};
   },
   // 绑定/重绑 API Key：POST /api/byok/verify → 验证通过返回更新后的 user
   async verifyByok(payload) {
     const data = await post('/byok/verify', payload);
-    localStorage.setItem(USER_KEY, JSON.stringify(data.user));
+    setUser(data.user);
     return data;
   },
   // 更换头像：POST /api/me/avatar（dataUrl base64）→ 成功后同步本地缓存 user
   async updateAvatar(dataUrl) {
     const data = await post('/me/avatar', { dataUrl });
-    localStorage.setItem(USER_KEY, JSON.stringify(data.user));
+    setUser(data.user);
     return data;
   },
   // 修改昵称：POST /api/me/nickname → 成功后同步本地缓存 user
   async updateNickname(nickname) {
     const data = await post('/me/nickname', { nickname });
-    localStorage.setItem(USER_KEY, JSON.stringify(data.user));
+    setUser(data.user);
     return data;
   },
   // 自定义界面背景：POST /api/me/background（dataUrl 为空 = 清除恢复默认）→ 成功后同步本地缓存 user
@@ -92,26 +63,35 @@ export const api = {
     const body = { dataUrl };
     if (opacity !== undefined) body.opacity = opacity;
     const data = await post('/me/background', body);
-    localStorage.setItem(USER_KEY, JSON.stringify(data.user));
+    setUser(data.user);
     return data;
   },
   // 仅调背景透明度（不动背景图）
   async updateBgOpacity(opacity) {
     const data = await post('/me/background', { opacity });
-    localStorage.setItem(USER_KEY, JSON.stringify(data.user));
+    setUser(data.user);
     return data;
   },
   // 明确不使用背景图（存哨兵 'none'，优先级高于平台默认）
   async setBackgroundNone() {
     const data = await post('/me/background', { none: true });
-    localStorage.setItem(USER_KEY, JSON.stringify(data.user));
+    setUser(data.user);
     return data;
   },
   // 我的历史任务：GET /api/my/tasks
   myTasks() { return get('/my/tasks'); },
+  // 修改项目描述：POST /api/my/tasks/:taskId/description（存量项目补录描述用）
+  updateTaskDescription(taskId, description) {
+    return post(`/my/tasks/${taskId}/description`, { description });
+  },
   // GET /api/meta：应用类型 + 行业模板
+  // v3：必须带 token —— 服务端按 status + audience 过滤工作流列表；
+  // 不带 token 时只能看到 public 的工作流（"仅限 admin / 指定用户"的会看不到）。
   async meta() {
-    const res = await fetch(`${BASE}/meta`);
+    const token = getToken();
+    const res = await fetch('/api/meta', {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
     return res.json();
   },
   // POST /api/wizard/parse-doc：上传文档解析（{ name, dataBase64 } → 抽取文本）
@@ -141,7 +121,7 @@ export const api = {
   // ---- S1.2 · build 任务状态机 ----
   // GET /api/build/:id：查任务状态（轮询，不抛错）
   async getBuild(taskId) {
-    const res = await fetch(`${BASE}/build/${taskId}`);
+    const res = await fetch(`/api/build/${taskId}`);
     return res.json();
   },
   // POST /api/build：启动开发任务（需已确认的 session）
@@ -155,5 +135,25 @@ export const api = {
   // POST /api/build/:id/accept：验收交付
   acceptBuild(taskId) {
     return post(`/build/${taskId}/accept`, {});
+  },
+  // GET /api/build/:id/download：下载「项目文件」压缩包（带 token 取 blob 后浏览器直接保存）
+  async downloadBuild(taskId, fileName) {
+    const token = getToken();
+    const res = await fetch(`/api/build/${taskId}/download`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error || `下载失败（${res.status}）`);
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName || 'package.zip';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
   },
 };

@@ -18,7 +18,20 @@ const STATUS_COLOR = {
   STOPPED: 'default', DRAFTING: 'default', PRD_READY: 'default',
 };
 const statusColor = (s) => STATUS_COLOR[s] || 'default';
-const statusKey = (s) => `st_${String(s || 'unknown').toLowerCase()}`;
+// 状态 → i18n key。READY_FOR_REVIEW 的 key 是 st_review（不是机械推导出的 st_ready_for_review），
+// 少了这条映射就会在列表里直接显示未翻译的 key 名（09-30 中台任务总览「状态列英文」根因）。
+const STATUS_I18N = { READY_FOR_REVIEW: 'st_review' };
+const statusKey = (s) => STATUS_I18N[s] || `st_${String(s || 'unknown').toLowerCase()}`;
+
+// 项目类型 → i18n key（后端存的是 site/portal/tool/doc/chat，原来是直接渲染英文 key）。
+// 中台新建的自定义模式没有对应词条 → 回退原样显示。
+const TYPE_I18N = {
+  site: 'ttype_site',
+  portal: 'ttype_portal',
+  tool: 'ttype_tool',
+  doc: 'ttype_doc',
+  chat: 'ttype_chat',
+};
 
 // 状态筛选（纯前端过滤，任务量级小不走接口参数）；
 // 「进行中」= 开发中/测试中/打包中 三态归并（均为构建管线运行态，单独筛意义不大）
@@ -100,6 +113,9 @@ export default function TasksPage({ initialFilterReq }) {
     }
   };
 
+  // 项目类型展示：内置 5 类走三语映射；自定义模式回退原值；空值显示 -
+  const typeText = (v) => (v ? (TYPE_I18N[v] ? t(TYPE_I18N[v]) : v) : '-');
+
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
       <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 2, flexShrink: 0 }}>
@@ -173,9 +189,9 @@ export default function TasksPage({ initialFilterReq }) {
               <TableCell sx={{ width: 56 }}>#</TableCell>
               <TableCell>{t('col_status')}</TableCell>
               <TableCell>{t('tasks_col_project')}</TableCell>
+              <TableCell>{t('tasks_col_version')}</TableCell>
               <TableCell>{t('tasks_col_user')}</TableCell>
               <TableCell>{t('tasks_col_type')}</TableCell>
-              <TableCell>{t('tasks_col_pages')}</TableCell>
               <TableCell>{t('tasks_col_started')}</TableCell>
               <TableCell>{t('tasks_col_finished')}</TableCell>
             </TableRow>
@@ -200,9 +216,11 @@ export default function TasksPage({ initialFilterReq }) {
                   <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>{seq}</TableCell>
                   <TableCell><Chip size="small" label={t(statusKey(row.status))} color={statusColor(row.status)} variant="outlined" /></TableCell>
                   <TableCell sx={{ fontWeight: 600 }}>{row.projectName}</TableCell>
+                  <TableCell sx={{ fontFamily: 'monospace', fontSize: 12.5, whiteSpace: 'nowrap' }}>
+                    {row.version || '—'}
+                  </TableCell>
                   <TableCell>{row.nickname}{row.username ? `（${row.username}）` : ''}</TableCell>
-                  <TableCell>{row.projectType || '-'}</TableCell>
-                  <TableCell>{row.c3Pages ? t('tasks_pages_n', { n: row.c3Pages }) : '-'}</TableCell>
+                  <TableCell sx={{ whiteSpace: 'nowrap' }}>{typeText(row.projectType)}</TableCell>
                   <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
                     {row.createdAt ? new Date(row.createdAt).toLocaleString('zh-CN') : '-'}
                   </TableCell>
@@ -225,7 +243,8 @@ export default function TasksPage({ initialFilterReq }) {
           {detailData && !detailData.error && (
             <Stack spacing={1.5} divider={<Divider />}>
               <DetailRow k={t('tasks_k_task_id')} v={detailData.taskId} mono />
-              <DetailRow k={t('tasks_k_project')} v={`${detailData.projectName}（${detailData.projectType || t('tasks_unknown_type')}）`} />
+              <DetailRow k={t('tasks_k_project')} v={`${detailData.projectName}（${detailData.projectType ? typeText(detailData.projectType) : t('tasks_unknown_type')}）`} />
+              <DetailRow k={t('tasks_k_version')} v={detailData.version || '—'} mono />
               <DetailRow k={t('tasks_k_user')} v={`${detailData.nickname || '-'}${detailData.username ? `（${detailData.username}）` : ''}`} />
               <DetailRow k={t('col_status')} v={<Chip size="small" label={t(statusKey(detailData.status))} color={statusColor(detailData.status)} variant="outlined" />} />
               <DetailRow k={t('tasks_k_pages')} v={detailData.prdSummary ? `${t('tasks_pages_n', { n: detailData.prdSummary.pages })} / ${t('tasks_func_n', { n: detailData.prdSummary.features })}` : '-'} />

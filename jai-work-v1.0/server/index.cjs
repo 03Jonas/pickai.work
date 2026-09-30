@@ -20,6 +20,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const c2 = require('../engines/c2-prd');
+const artifacts = require('../engines/artifacts/index'); // v3 产出物注册表（/api/meta 下发用）
 const qb = require('./question-bank.cjs');
 const db = require('./db.cjs');
 const auth = require('./auth.cjs');
@@ -33,9 +34,14 @@ const byok = require('./byok.cjs');
 const emailCode = require('./email-code.cjs');
 const captcha = require('./captcha.cjs');
 const contentGuard = require('./content-guard.cjs'); // 统一敏感词库：中台改词后清缓存即时生效
-const rl = require('./rate-limit.cjs'); // 生产加固：登录/注册/发码/绑定Key/构建 防爆破与刷量
+const { guard, rateLimit } = require('./guard.cjs'); // 鉴权/限流守卫：收编 53 处鉴权样板（限流桶内部驱动 rate-limit.cjs）
+const { sendJson, readBody, errorResponse } = require('./http-kit.cjs'); // HTTP 基础件：请求体限长 + 统一错误响应
+const { buildVersionMap } = require('./version.cjs'); // 版本号补算（与打包命名 / 中台任务总览同口径）
 
 const PORT = process.env.JAI_SERVER_PORT || 3101;
+
+// 项目「一句话描述」最长字数（首页卡片 / 项目详情页超出显示省略号；服务端同步截断兜底）
+const PROJECT_DESC_MAX = 100;
 
 // 首次启动建种子管理员 + 内置敏感词基础词库
 auth.ensureAdminSeed();
@@ -74,21 +80,26 @@ function getSessionSafe(sessionId) {
   return s || null;
 }
 
-const readBody = (req) =>
-  new Promise((resolve, reject) => {
-    let data = '';
-    req.on('data', (chunk) => { data += chunk; });
-    req.on('end', () => {
-      try { resolve(data ? JSON.parse(data) : {}); } catch (e) { reject(e); }
-    });
-    req.on('error', reject);
-  });
+/**
+ * 原项目摘要（继续迭代用）：把上一版的 PRD 压成几行，让 AI 知道「这个项目现在长什么样」，
+ * 才有可能只改该改的地方。仅作提示词上下文，不参与生成结构。
+ */
+function summarizePrdForIterate(task) {
+  const prd = task && task.prd;
+  if (!prd) return null;
+  const nameOf = (x) => (x && (x.name || x.title || x.file || x.id)) || '';
+  const pages = (prd.pages || []).map(nameOf).filter(Boolean).slice(0, 12);
+  const feats = (prd.features || []).map(nameOf).filter(Boolean).slice(0, 12);
+  const lines = [`项目：${task.projectName || '未命名'}`];
+  if (pages.length) lines.push(`现有页面：${pages.join('、')}`);
+  if (feats.length) lines.push(`现有功能：${feats.join('、')}`);
+  const desc = prd.project?.desc || prd.project?.description;
+  if (desc) lines.push(`一句话简介：${String(desc).slice(0, 120)}`);
+  return lines.join('\n');
+}
 
-const sendJson = (res, obj, status = 200) => {
-  res.statusCode = status;
-  res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.end(JSON.stringify(obj));
-};
+// readBody / sendJson 已收编到 server/http-kit.cjs
+// （readBody 现在带请求体大小上限 8MB；sendJson 保持原契约）
 
 // CORS：默认允许前端 dev server（5175 app / 5180 console）跨端口访问；
 // 部署到服务器时用 JAI_CORS_ORIGINS 追加（逗号分隔，如 https://erp.example.com,https://center.example.com）
@@ -130,21 +141,29 @@ const server = http.createServer(async (req, res) => {
     // GET /api/meta
     if (p === '/meta' && req.method === 'GET') {
       // 应用类型卡片文案：内置 + 中台工作流模块的覆盖值（中台改文案 → 用户端卡片实时更新）
-      return sendJson(res, { appTypes: admin.appTypesWithOverrides(), templates: qb.TEMPLATES });
+      // 注意：迭代工作流（继续迭代）不是「新建项目」入口，必须从向导首屏隐藏——
+      // 它只由「我的项目 → 项目详情 → 继续迭代」触发，否则用户新建时会看到一张无从下手的卡片。
+      // v3：按 status + audience 过滤 —— 草稿/禁用不下发；未登录只下发 public，登录后按角色/用户匹配。
+      return sendJson(res, {
+        appTypes: admin.appTypesWithOverrides(auth.optionalUser(req)).filter((x) => x.key !== build.ITERATE_MODE),
+        templates: qb.TEMPLATES,
+        // v3：产出物形态清单（id → 名称），供用户端展示「将交付」并让用户选一种（见 §2.4）
+        artifacts: artifacts.selectable().map((a) => ({ id: a.id, label: a.label, kind: a.kind })),
+      });
     }
 
     // GET /api/auth/me（token 校验，返回当前用户）
     if (p === '/auth/me' && req.method === 'GET') {
-      const a = auth.requireAuth(req);
-      if (!a.ok) return sendJson(res, { error: a.error }, 401);
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
       return sendJson(res, { ok: true, user: db.publicUser(a.user) });
     }
 
     // POST /api/me/avatar 更换头像（登录；body: { dataUrl } base64 图片 ≤2MB → 落 uploads + users.avatar）
     // 注意：此处在全局 readBody 之前，需自行读取 body
     if (p === '/me/avatar' && req.method === 'POST') {
-      const a = auth.requireAuth(req);
-      if (!a.ok) return sendJson(res, { error: a.error }, 401);
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
       const meBody = await readBody(req);
       const up = admin.uploadBrandImage(meBody.dataUrl, 'avatar');
       if (!up.ok) return sendJson(res, { error: up.error }, up.status || 400);
@@ -154,8 +173,8 @@ const server = http.createServer(async (req, res) => {
 
     // POST /api/me/nickname 修改昵称（登录；body: { nickname } ≤20 字，空则恢复默认空）
     if (p === '/me/nickname' && req.method === 'POST') {
-      const a = auth.requireAuth(req);
-      if (!a.ok) return sendJson(res, { error: a.error }, 401);
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
       const meBody = await readBody(req);
       const nickname = String(meBody.nickname || '').trim().slice(0, 20);
       db.saveUser({ ...a.user, nickname: nickname || null });
@@ -167,8 +186,8 @@ const server = http.createServer(async (req, res) => {
     //   dataUrl 字段存在：有值=上传新图，空串/null=清除背景（回平台默认）；字段不存在=背景不动
     //   opacity 字段存在：0-100 数字/字符串（钳位存储），null=清除个人透明度；字段不存在=不动
     if (p === '/me/background' && req.method === 'POST') {
-      const a = auth.requireAuth(req);
-      if (!a.ok) return sendJson(res, { error: a.error }, 401);
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
       const meBody = await readBody(req);
       let url = a.user.background || null;
       if (meBody.none === true) {
@@ -198,70 +217,70 @@ const server = http.createServer(async (req, res) => {
     // ---- 中台管理 API（admin token）----
     // GET /api/admin/tasks 任务总览
     if (p === '/admin/tasks' && req.method === 'GET') {
-      const a = admin.requireAdmin(req);
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
       return sendJson(res, { ok: true, tasks: admin.listTasks() });
     }
     // GET /api/admin/tasks/:id 详情
     const adminTaskGet = /^\/admin\/tasks\/([^/]+)$/.exec(p);
     if (adminTaskGet && req.method === 'GET') {
-      const a = admin.requireAdmin(req);
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
       const detail = admin.taskDetail(adminTaskGet[1]);
       if (!detail) return sendJson(res, { error: '任务不存在' }, 404);
       return sendJson(res, { ok: true, task: detail });
     }
     // GET /api/admin/users 用户列表
     if (p === '/admin/users' && req.method === 'GET') {
-      const a = admin.requireAdmin(req);
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
       // 用户列表只显示用户端用户（role=admin 是中台账号，归账号管理页管）
       return sendJson(res, { ok: true, users: db.listUsers().filter((u) => u.role !== 'admin').map(db.publicUser) });
     }
     // GET /api/admin/templates 模板库
     if (p === '/admin/templates' && req.method === 'GET') {
-      const a = admin.requireAdmin(req);
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
       return sendJson(res, { ok: true, templates: admin.listTemplates() });
     }
 
     // ---- 中台 B 系列（B1 邀请码 / B2 统计 / B3 模型 / B5 监控 / B12 敏感词）----
     // GET /api/admin/invites 邀请码列表
     if (p === '/admin/invites' && req.method === 'GET') {
-      const a = admin.requireAdmin(req);
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
       return sendJson(res, { ok: true, invites: adminB.listInvites() });
     }
     // GET /api/admin/stats 用量统计
     if (p === '/admin/stats' && req.method === 'GET') {
-      const a = admin.requireAdmin(req);
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
       return sendJson(res, { ok: true, stats: adminB.getStats() });
     }
     // GET /api/admin/models 模型列表
     if (p === '/admin/models' && req.method === 'GET') {
-      const a = admin.requireAdmin(req);
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
       return sendJson(res, { ok: true, models: db.listModels().map(adminB.modelPublic) });
     }
     // GET /api/admin/monitor 任务监控（运行中任务 + 最近失败）
     if (p === '/admin/monitor' && req.method === 'GET') {
-      const a = admin.requireAdmin(req);
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
       return sendJson(res, { ok: true, monitor: adminB.getMonitor() });
     }
     // GET /api/admin/words 敏感词列表
     if (p === '/admin/words' && req.method === 'GET') {
-      const a = admin.requireAdmin(req);
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
       return sendJson(res, { ok: true, words: db.listWords() });
     }
 
     // ---- 账号管理（中台登录账号，menu=accounts）----
     // GET /api/admin/console-accounts 中台账号列表
     if (p === '/admin/console-accounts' && req.method === 'GET') {
-      const a = admin.requireMenu(req, 'accounts');
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'menu:accounts');
+      if (!a.ok) return;
       return sendJson(res, { ok: true, accounts: admin.listConsoleAccounts(), menus: admin.CONSOLE_MENUS });
     }
 
@@ -285,26 +304,37 @@ const server = http.createServer(async (req, res) => {
 
     // GET /api/menus 菜单配置（登录即可读：前端据此构建侧栏菜单的名称与顺序）
     if (p === '/menus' && req.method === 'GET') {
-      const a = auth.requireAuth(req);
-      if (!a.ok) return sendJson(res, { error: a.error }, 401);
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
       return sendJson(res, admin.getMenuConfig());
     }
 
     // GET /api/my/tasks（登录用户自己的任务：session.meta.username 匹配）
     if (p === '/my/tasks' && req.method === 'GET') {
-      const a = auth.requireAuth(req);
-      if (!a.ok) return sendJson(res, { error: a.error }, 401);
-      const mine = db.loadTasks()
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
+      const entries = db.loadTasks()
         .map((t) => ({ t, s: t.sessionId ? db.loadSession(t.sessionId) : null }))
-        .filter(({ s }) => s?.meta?.username === a.user.username)
+        .filter(({ s }) => s?.meta?.username === a.user.username);
+      // 版本号与中台任务总览同口径：改造前的历史任务没有 t.version，按「同名同用户 + 创建时间升序」补算
+      const versionOf = buildVersionMap(entries.map(({ t, s }) => ({ t, session: s })));
+      const mine = entries
         .map(({ t, s }) => ({
           taskId: t.taskId,
+          sessionId: t.sessionId || null,
           projectName: t.projectName || '未命名',
           description: s.meta.description || '',
+          // 「继续迭代」要用：同类型 / 同模板 / 同名再走一遍对话，产出下一版
+          type: s.meta.type || null,
+          typeName: s.meta.type_name || s.meta.type || null,
+          templateId: s.meta.template_id || null,
           status: t.status,
           createdAt: t.startedAt || t.createdAt || null,
+          acceptedAt: t.acceptedAt || null,
           previewUrl: t.previewUrl || null,
           packagePath: t.packagePath || null,
+          packageName: t.packageName || (t.packagePath ? path.basename(t.packagePath) : null),
+          version: t.version || versionOf.get(t.taskId) || null,
           error: t.error || null,
         }))
         .sort((x, y) => String(y.createdAt).localeCompare(String(x.createdAt) || ''));
@@ -327,6 +357,34 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, { ok: true, task });
     }
 
+    // GET /api/build/:id/download（下载「项目文件」压缩包；需登录 + 归属校验）
+    // 产物包内含演示账号等敏感信息，故区别于状态查询接口：强制鉴权 + 归属校验，
+    // 仅任务归属用户本人或平台管理员可下载（防越权枚举 taskId 拿包）。
+    const buildDlMatch = /^\/build\/([^/]+)\/download$/.exec(p);
+    if (buildDlMatch && req.method === 'GET') {
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
+      const task = build.getTask(buildDlMatch[1]);
+      if (!task) return sendJson(res, { error: '任务不存在' }, 404);
+      const owner = task.sessionUsername || null;
+      const isAdmin = a.user && a.user.role === 'admin';
+      if (owner && owner !== a.user.username && !isAdmin) {
+        return sendJson(res, { error: '无权下载该项目的文件' }, 403);
+      }
+      if (!task.packagePath || !fs.existsSync(task.packagePath)) {
+        return sendJson(res, { error: '项目文件不存在或已被清理' }, 404);
+      }
+      const fileName = task.packageName || path.basename(task.packagePath);
+      const buf = fs.readFileSync(task.packagePath);
+      // 非 ASCII 文件名：RFC 5987 用 filename* 传 UTF-8，另给 ASCII 回退
+      const asciiName = fileName.replace(/[^\x20-\x7e]/g, '_').replace(/"/g, '');
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Length', buf.length);
+      res.setHeader('Content-Disposition', `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(fileName)}`);
+      res.end(buf);
+      return;
+    }
+
     // GET /api/auth/captcha（登录图形验证码：返回 id + 内联 SVG，5 分钟有效、一次性）
     // JAI_CAPTCHA_DEV=1 时附带 devText（QA/体验用；生产环境不要设置）
     if (p === '/auth/captcha' && req.method === 'GET') {
@@ -341,42 +399,48 @@ const server = http.createServer(async (req, res) => {
     // DELETE /api/admin/skills/:id 删除 skill
     // 注意：必须挂在下方 `req.method !== 'POST'` 全局 405 守卫之前（项目硬规范，B 类坑）
     if (p === '/admin/modes' && req.method === 'GET') {
-      const a = admin.requireMenu(req, 'workflows');
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'menu:workflows');
+      if (!a.ok) return;
       return sendJson(res, admin.listModes());
     }
+    // GET /api/admin/artifacts 产出物形态清单（工作流编辑器「产出物形态」勾选框）
+    if (p === '/admin/artifacts' && req.method === 'GET') {
+      const a = guard(req, res, 'menu:workflows');
+      if (!a.ok) return;
+      return sendJson(res, admin.listArtifacts());
+    }
     if (p === '/admin/skills' && req.method === 'GET') {
-      const a = admin.requireMenu(req, 'skills');
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'menu:skills');
+      if (!a.ok) return;
       return sendJson(res, admin.listSkills());
     }
     const delSkill = /^\/admin\/skills\/([^/]+)$/.exec(p);
     if (delSkill && req.method === 'DELETE') {
-      const a = admin.requireMenu(req, 'skills');
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'menu:skills');
+      if (!a.ok) return;
       const r = admin.deleteSkill(decodeURIComponent(delSkill[1]));
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
     // DELETE /api/admin/modes/:mode 删除自定义工作流（内置 5 个由 API 层拒绝）
     const delMode = /^\/admin\/modes\/([^/]+)$/.exec(p);
     if (delMode && req.method === 'DELETE') {
-      const a = admin.requireMenu(req, 'workflows');
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'menu:workflows');
+      if (!a.ok) return;
       const r = admin.deleteMode(decodeURIComponent(delMode[1]));
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
     // 兼容旧路由（v1 类型级配置 → 已迁移到 /admin/modes，保留读取别名避免前端旧缓存 404）
     if (p === '/admin/workflows' && req.method === 'GET') {
-      const a = admin.requireMenu(req, 'workflows');
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'menu:workflows');
+      if (!a.ok) return;
       return sendJson(res, admin.listModes());
     }
 
     // GET /api/admin/mail 邮件服务配置（授权码脱敏；供中台「邮件服务」页回显）
     // 必须挂在下方 405 守卫之前（项目硬规范）
     if (p === '/admin/mail' && req.method === 'GET') {
-      const a = admin.requireMenu(req, 'mail');
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'menu:mail');
+      if (!a.ok) return;
       return sendJson(res, admin.getMailConfig());
     }
 
@@ -385,8 +449,7 @@ const server = http.createServer(async (req, res) => {
 
     // POST /api/auth/login（用户名或邮箱 + 密码 + 图形验证码 → token）
     if (p === '/auth/login') {
-      const gate = rl.check(`login:${rl.clientIp(req)}`, 10, 60_000);
-      if (!gate.ok) return sendJson(res, { error: `登录尝试过于频繁，请 ${Math.ceil(gate.retryAfterMs / 1000)} 秒后再试` }, 429);
+      if (!rateLimit(req, res, { bucket: 'login', limit: 10, windowMs: 60_000, label: '登录尝试' })) return;
       const cap = captcha.verify(body.captchaId, body.captcha);
       if (!cap.ok) return sendJson(res, { error: cap.error }, 401);
       const loginId = String(body.username || '').trim();
@@ -405,8 +468,7 @@ const server = http.createServer(async (req, res) => {
 
     // POST /api/auth/register（邀请码 + 邮箱验证码注册：新用户 byok_required=1，登录后强制绑定 API Key）
     if (p === '/auth/register') {
-      const gate = rl.check(`register:${rl.clientIp(req)}`, 5, 10 * 60_000);
-      if (!gate.ok) return sendJson(res, { error: `注册请求过于频繁，请 ${Math.ceil(gate.retryAfterMs / 1000)} 秒后再试` }, 429);
+      if (!rateLimit(req, res, { bucket: 'register', limit: 5, windowMs: 10 * 60_000, label: '注册请求' })) return;
       // 协议勾选强校验：中台配置了任一协议内容时，必须 agreed=true
       const brandNow = db.getBrandSettings();
       const hasLegal = String(brandNow.user_agreement || '').trim() || String(brandNow.privacy_policy || '').trim();
@@ -421,18 +483,16 @@ const server = http.createServer(async (req, res) => {
 
     // POST /api/auth/email-code（注册邮箱验证码：60s 重发冷却，10 分钟有效；未配 SMTP 时开发模式返回 devCode）
     if (p === '/auth/email-code') {
-      const gate = rl.check(`mailcode:${rl.clientIp(req)}`, 5, 10 * 60_000);
-      if (!gate.ok) return sendJson(res, { error: `获取验证码过于频繁，请 ${Math.ceil(gate.retryAfterMs / 1000)} 秒后再试` }, 429);
+      if (!rateLimit(req, res, { bucket: 'mailcode', limit: 5, windowMs: 10 * 60_000, label: '获取验证码' })) return;
       const r = await emailCode.sendCode(String(body.email || ''));
       return sendJson(res, r.ok ? r : { error: r.error }, r.ok ? 200 : r.status || 400);
     }
 
     // POST /api/byok/verify（登录用户验证并绑定自己的 API Key）
     if (p === '/byok/verify') {
-      const a = auth.requireAuth(req);
-      if (!a.ok) return sendJson(res, { error: a.error }, 401);
-      const gate = rl.check(`byok:${a.user.id}`, 10, 60_000);
-      if (!gate.ok) return sendJson(res, { error: `操作过于频繁，请 ${Math.ceil(gate.retryAfterMs / 1000)} 秒后再试` }, 429);
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
+      if (!rateLimit(req, res, { bucket: 'byok', key: a.user.id, limit: 10, windowMs: 60_000, label: '操作' })) return;
       const r = await byok.verifyKey(body);
       if (!r.ok) return sendJson(res, { ok: false, error: r.error }, r.status === 502 ? 502 : 400);
       const updated = byok.saveUserKey(a.user, body, r);
@@ -441,8 +501,8 @@ const server = http.createServer(async (req, res) => {
 
     // POST /api/admin/menus 保存菜单配置（{items: [{key, label, sort}]}）
     if (p === '/admin/menus') {
-      const a = admin.requireAdmin(req);
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
       const r = admin.saveMenuConfig(body);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
@@ -451,38 +511,45 @@ const server = http.createServer(async (req, res) => {
     // GET /api/admin/modes 见上方全局 405 守卫之前
     // POST /api/admin/modes 新建自定义工作流 {key, name, desc?, baseMode?}（细分领域模式）
     if (p === '/admin/modes' && req.method === 'POST') {
-      const a = admin.requireMenu(req, 'workflows');
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'menu:workflows');
+      if (!a.ok) return;
       const r = admin.createMode(body);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // POST /api/admin/workflows/draft AI 生成工作流草稿 {prompt}（走平台兜底 Key；只返回草稿，不落库）
+    if (p === '/admin/workflows/draft' && req.method === 'POST') {
+      const a = guard(req, res, 'menu:workflows');
+      if (!a.ok) return;
+      const r = await admin.draftWorkflow(body.prompt);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
     // POST /api/admin/modes/:mode/move 排序 {dir:'up'|'down'}（直接决定用户端向导卡片顺序）
     const moveModeM = /^\/admin\/modes\/([^/]+)\/move$/.exec(p);
     if (moveModeM && req.method === 'POST') {
-      const a = admin.requireMenu(req, 'workflows');
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'menu:workflows');
+      if (!a.ok) return;
       const r = admin.moveMode(decodeURIComponent(moveModeM[1]), body.dir);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
     // POST /api/admin/modes/:mode 保存模式 {meta?, config?}（文案 + 节点配置）
     const saveModeM = /^\/admin\/modes\/([^/]+)$/.exec(p);
     if (saveModeM && req.method === 'POST') {
-      const a = admin.requireMenu(req, 'workflows');
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'menu:workflows');
+      if (!a.ok) return;
       const r = admin.saveMode(decodeURIComponent(saveModeM[1]), body);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
     // 兼容旧路由：POST /api/admin/workflows {type, config}
     if (p === '/admin/workflows' && req.method === 'POST') {
-      const a = admin.requireMenu(req, 'workflows');
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'menu:workflows');
+      if (!a.ok) return;
       const r = admin.saveMode(body.type, body);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
     // POST /api/admin/workflow/test 工作流试跑（中台专用：平台兜底模型跑生成节点）
     if (p === '/admin/workflow/test' && req.method === 'POST') {
-      const a = admin.requireMenu(req, 'workflows');
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'menu:workflows');
+      if (!a.ok) return;
       const r = await admin.testWorkflow(body.mode, body);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
@@ -490,16 +557,16 @@ const server = http.createServer(async (req, res) => {
     // ---- Skill 仓库（menu=skills）----
     // POST /api/admin/skills 新增/更新 skill {id?, name, description?, content, enabled?}
     if (p === '/admin/skills' && req.method === 'POST') {
-      const a = admin.requireMenu(req, 'skills');
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'menu:skills');
+      if (!a.ok) return;
       const r = admin.saveSkill(body);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
 
     // POST /api/console/change-password（登录账号自助修改密码：校验原密码 + 强度）
     if (p === '/console/change-password') {
-      const a = auth.requireAuth(req);
-      if (!a.ok) return sendJson(res, { error: a.error }, 401);
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
       const r = auth.changePassword(a.user.id, String(body.oldPassword || ''), String(body.newPassword || ''));
       if (!r.ok) return sendJson(res, { error: r.error }, r.status || 400);
       return sendJson(res, { ok: true });
@@ -508,16 +575,16 @@ const server = http.createServer(async (req, res) => {
     // ---- 账号管理（menu=accounts）----
     // POST /api/admin/console-accounts 新增中台账号 {username, password, nickname?, permissions?}
     if (p === '/admin/console-accounts') {
-      const a = admin.requireMenu(req, 'accounts');
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'menu:accounts');
+      if (!a.ok) return;
       const r = admin.createConsoleAccount(body);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
     // POST /api/admin/console-accounts/:id 编辑中台账号 {nickname?, permissions?}
     const acctUpd = /^\/admin\/console-accounts\/([^/]+)$/.exec(p);
     if (acctUpd) {
-      const a = admin.requireMenu(req, 'accounts');
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'menu:accounts');
+      if (!a.ok) return;
       const r = admin.updateConsoleAccount(acctUpd[1], body);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
@@ -525,15 +592,15 @@ const server = http.createServer(async (req, res) => {
     // ---- 品牌管理（menu=brand）----
     // POST /api/admin/brand 保存品牌配置 {settings: {key: value}}
     if (p === '/admin/brand') {
-      const a = admin.requireMenu(req, 'brand');
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'menu:brand');
+      if (!a.ok) return;
       const r = admin.saveBrand(body);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
     // POST /api/admin/brand/upload 上传品牌图片 {dataUrl}
     if (p === '/admin/brand/upload') {
-      const a = admin.requireMenu(req, 'brand');
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'menu:brand');
+      if (!a.ok) return;
       const r = admin.uploadBrandImage(body.dataUrl);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
@@ -541,23 +608,23 @@ const server = http.createServer(async (req, res) => {
     // ---- 邮件服务（menu=mail）----
     // POST /api/admin/mail 保存邮件服务配置 {settings: {mail_host, mail_user, mail_pass, ...}}
     if (p === '/admin/mail') {
-      const a = admin.requireMenu(req, 'mail');
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'menu:mail');
+      if (!a.ok) return;
       const r = admin.saveMailConfig(body);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
     // POST /api/admin/mail/test 发送测试邮件 {to, settings?}（settings 为页面上未保存的表单值）
     if (p === '/admin/mail/test') {
-      const a = admin.requireMenu(req, 'mail');
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'menu:mail');
+      if (!a.ok) return;
       const r = await admin.testMail(body);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
 
     // POST /api/admin/users 代开账号（仅 admin）
     if (p === '/admin/users') {
-      const a = admin.requireAdmin(req);
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
       const username = String(body.username || '').trim();
       const password = String(body.password || '');
       const nickname = String(body.nickname || username);
@@ -580,8 +647,8 @@ const server = http.createServer(async (req, res) => {
     // POST /api/admin/users/:id/toggle 启停（仅 admin）
     const userToggle = /^\/admin\/users\/([^/]+)\/toggle$/.exec(p);
     if (userToggle) {
-      const a = admin.requireAdmin(req);
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
       const target = db.findUserById(userToggle[1]);
       if (!target) return sendJson(res, { error: '用户不存在' }, 404);
       if (target.id === a.user.id) return sendJson(res, { error: '不能停用当前登录的账号自己' }, 400);
@@ -595,8 +662,8 @@ const server = http.createServer(async (req, res) => {
     // POST /api/admin/tasks/:id/retry 失败重试（仅 admin）
     const taskRetry = /^\/admin\/tasks\/([^/]+)\/retry$/.exec(p);
     if (taskRetry) {
-      const a = admin.requireAdmin(req);
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
       const r = await admin.retryTask(taskRetry[1]);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
@@ -604,8 +671,8 @@ const server = http.createServer(async (req, res) => {
     // ---- B1 邀请码 ----
     // POST /api/admin/invites 生成邀请码（{ count?, note?, code? }）
     if (p === '/admin/invites') {
-      const a = admin.requireAdmin(req);
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
       const count = Math.min(Math.max(parseInt(body.count, 10) || 1, 1), 50);
       const note = body.note ? String(body.note).trim() : null;
       const out = [];
@@ -623,8 +690,8 @@ const server = http.createServer(async (req, res) => {
     // POST /api/admin/invites/:code/delete 删除邀请码
     const inviteDel = /^\/admin\/invites\/([^/]+)\/delete$/.exec(p);
     if (inviteDel) {
-      const a = admin.requireAdmin(req);
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
       adminB.removeInvite(decodeURIComponent(inviteDel[1]));
       return sendJson(res, { ok: true });
     }
@@ -633,8 +700,8 @@ const server = http.createServer(async (req, res) => {
     // POST /api/admin/users/:id/reset-password（{ password }）
     const userReset = /^\/admin\/users\/([^/]+)\/reset-password$/.exec(p);
     if (userReset) {
-      const a = admin.requireAdmin(req);
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
       const target = db.findUserById(userReset[1]);
       if (!target) return sendJson(res, { error: '用户不存在' }, 404);
       const newPwd = String(body.password || '');
@@ -646,8 +713,8 @@ const server = http.createServer(async (req, res) => {
     // ---- B3 模型管理 ----
     // POST /api/admin/models/verify 保存前真调一次模型接口验证（对齐用户端 BYOK 验证体验）
     if (p === '/admin/models/verify' && req.method === 'POST') {
-      const a = admin.requireAdmin(req);
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
       let apiKey = body.api_key;
       // 编辑场景 Key 留空 = 沿用已存 Key 验证
       if ((!apiKey || !apiKey.trim()) && body.id) {
@@ -663,16 +730,16 @@ const server = http.createServer(async (req, res) => {
     }
     // POST /api/admin/models 新增/编辑模型
     if (p === '/admin/models') {
-      const a = admin.requireAdmin(req);
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
       const r = adminB.saveModel(body);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
     // POST /api/admin/models/:id/status 启停
     const modelStatus = /^\/admin\/models\/([^/]+)\/status$/.exec(p);
     if (modelStatus) {
-      const a = admin.requireAdmin(req);
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
       const row = db.findModel(modelStatus[1]);
       if (!row) return sendJson(res, { error: '模型不存在' }, 404);
       const m = db.saveModel({ ...row, status: body.status === 'disabled' ? 'disabled' : 'active', id: row.id });
@@ -681,8 +748,8 @@ const server = http.createServer(async (req, res) => {
     // POST /api/admin/models/:id/default 设为默认
     const modelDefault = /^\/admin\/models\/([^/]+)\/default$/.exec(p);
     if (modelDefault) {
-      const a = admin.requireAdmin(req);
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
       const m = db.setDefaultModel(modelDefault[1], body.isDefault !== false);
       if (!m) return sendJson(res, { error: '模型不存在' }, 404);
       return sendJson(res, { ok: true, model: adminB.modelPublic(m) });
@@ -690,8 +757,8 @@ const server = http.createServer(async (req, res) => {
     // POST /api/admin/models/:id/delete 删除
     const modelDel = /^\/admin\/models\/([^/]+)\/delete$/.exec(p);
     if (modelDel) {
-      const a = admin.requireAdmin(req);
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
       db.deleteModel(modelDel[1]);
       return sendJson(res, { ok: true });
     }
@@ -699,16 +766,16 @@ const server = http.createServer(async (req, res) => {
     // ---- B12 敏感词 ----
     // POST /api/admin/words 新增词条
     if (p === '/admin/words') {
-      const a = admin.requireAdmin(req);
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
       const r = adminB.saveWord(body);
       contentGuard.invalidate(); // 词库变更 → 清缓存，输入侧与产物侧检查立即用新词表
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
     // POST /api/admin/words/import 批量导入（body: {rows:[{word,level,category,note}], mode:'overwrite'|'skip'}）
     if (p === '/admin/words/import') {
-      const a = admin.requireAdmin(req);
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
       const r = adminB.importWords(body.rows, body.mode);
       contentGuard.invalidate();
       return sendJson(res, { ok: true, ...r });
@@ -716,8 +783,8 @@ const server = http.createServer(async (req, res) => {
     // POST /api/admin/words/:id 更新（level/category/enabled/note）
     const wordUpd = /^\/admin\/words\/([^/]+)$/.exec(p);
     if (wordUpd) {
-      const a = admin.requireAdmin(req);
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
       const w = db.updateWord(wordUpd[1], body);
       if (!w) return sendJson(res, { error: '词条不存在' }, 404);
       contentGuard.invalidate();
@@ -726,8 +793,8 @@ const server = http.createServer(async (req, res) => {
     // POST /api/admin/words/:id/delete 删除
     const wordDel = /^\/admin\/words\/([^/]+)\/delete$/.exec(p);
     if (wordDel) {
-      const a = admin.requireAdmin(req);
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
       db.deleteWord(wordDel[1]);
       contentGuard.invalidate();
       return sendJson(res, { ok: true });
@@ -735,8 +802,8 @@ const server = http.createServer(async (req, res) => {
 
     // POST /api/wizard/parse-doc 上传文档解析（{ name, dataBase64 } → 抽取文本）
     if (p === '/wizard/parse-doc') {
-      const a = auth.requireAuth(req);
-      if (!a.ok) return sendJson(res, { error: a.error }, 401);
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
       const name = String(body.name || '');
       let buf;
       try {
@@ -751,7 +818,24 @@ const server = http.createServer(async (req, res) => {
     // POST /api/session
     if (p === '/session') {
       const meta = { ...(body.meta || {}) };
-      meta.baseMode = build.resolveBaseMode(meta.type); // 自定义模式（中台新建）派生自哪个基础模式 → 决定出题
+      // 继续迭代：从原任务取上下文（原项目名 / 类型 / 答案基线 / 原项目摘要），
+      // 让本轮只问「改什么」，且产物形态跟随原项目而不是固定 site
+      if (meta.type === build.ITERATE_MODE) {
+        const orig = meta.iterateOf ? db.loadTask(String(meta.iterateOf)) : null;
+        if (orig) {
+          meta.project_name = meta.project_name || orig.projectName || '';
+          const origMode = orig.mode || orig.answerJson?.meta?.type || 'site';
+          // 关键：迭代的 baseMode = 原项目类型（决定页面清单与送 C2 的类型）
+          meta.baseMode = build.isBuiltinMode(origMode) ? origMode : build.resolveBaseMode(origMode);
+          // 答案基线：本轮只补「改什么」，原 func/user/tech 直接带过来，收敛出的仍是完整需求
+          meta.iterateBase = orig.answerJson
+            ? { func: orig.answerJson.func, user: orig.answerJson.user, tech: orig.answerJson.tech }
+            : null;
+          meta.iterateNote = summarizePrdForIterate(orig);
+          meta.type_name = meta.type_name || orig.answerJson?.meta?.type_name || origMode;
+        }
+      }
+      if (!meta.baseMode) meta.baseMode = build.resolveBaseMode(meta.type); // 自定义模式（中台新建）派生自哪个基础模式 → 决定出题
       const session = createSession(meta);
       sessions.set(session.id, session);
       db.saveSession(session);
@@ -785,7 +869,7 @@ const server = http.createServer(async (req, res) => {
       // C2 白名单只认 site/portal/tool：doc/chat/中台新建的自定义模式在边界映射为最近的可生成类型
       // （answerJson.meta.type 保留原值存库，仅送入 C2 的副本做别名）
       const aj = { ...session.answerJson };
-      const c2Type = build.c2TypeOf(session.meta?.type);
+      const c2Type = build.c2TypeOf(session.meta?.type, session.meta?.baseMode);
       if (aj.meta && c2Type !== aj.meta.type) aj.meta = { ...aj.meta, type: c2Type, prd_type_alias: aj.meta.type };
       // 存量修复：「不需要模板」时 template_id 为 null 会被 C2 必填校验拒绝 → 落 'none'
       if (!aj.meta?.template_id) aj.meta = { ...aj.meta, template_id: 'none' };
@@ -835,10 +919,32 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, locked);
     }
 
+    // POST /api/my/tasks/:taskId/description（改项目描述；需登录 + 归属校验）
+    // 存量项目（改造前创建）的 description 在建会话时被丢掉了，这里给一条补录/修改的路径。
+    const myDescMatch = /^\/my\/tasks\/([^/]+)\/description$/.exec(p);
+    if (myDescMatch) {
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
+      const task = build.getTask(myDescMatch[1]);
+      if (!task) return sendJson(res, { error: '任务不存在' }, 404);
+      const owner = task.sessionUsername || null;
+      const isAdmin = a.user && a.user.role === 'admin';
+      if (owner && owner !== a.user.username && !isAdmin) {
+        return sendJson(res, { error: '无权修改该项目' }, 403);
+      }
+      if (!task.sessionId) return sendJson(res, { error: '该项目没有可编辑的会话' }, 400);
+      const session = getSessionSafe(task.sessionId) || db.loadSession(task.sessionId);
+      if (!session) return sendJson(res, { error: '会话不存在' }, 404);
+      session.meta = session.meta || {};
+      session.meta.description = String(body.description || '').trim().slice(0, PROJECT_DESC_MAX);
+      sessions.set(session.id, session);
+      db.saveSession(session);
+      return sendJson(res, { ok: true, description: session.meta.description });
+    }
+
     // POST /api/build
     if (p === '/build') {
-      const gate = rl.check(`build:${rl.clientIp(req)}`, 20, 60_000);
-      if (!gate.ok) return sendJson(res, { error: `构建请求过于频繁，请 ${Math.ceil(gate.retryAfterMs / 1000)} 秒后再试` }, 429);
+      if (!rateLimit(req, res, { bucket: 'build', limit: 20, windowMs: 60_000, label: '构建请求' })) return;
       const r = await build.startBuild({
         sessionId: body.sessionId,
         getSession: (sid) => getSessionSafe(sid),
@@ -862,7 +968,8 @@ const server = http.createServer(async (req, res) => {
 
     return sendJson(res, { error: `未知接口 ${p}` }, 404);
   } catch (err) {
-    return sendJson(res, { error: `服务异常：${err.message}` }, 500);
+    // 统一错误响应：4xx 回显业务错误，5xx 只回通用文案（不把内部报错细节暴露给客户端）
+    return errorResponse(res, err);
   }
 });
 

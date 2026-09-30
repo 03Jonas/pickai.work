@@ -1,0 +1,7 @@
+{
+  "name": "jai-work-shared",
+  "private": true,
+  "version": "0.1.0",
+  "description": "JAI-work 前端公共层：跨用户端（app）与业务中台（console）复用的组件、hooks 与工厂",
+  "type": "module"
+}

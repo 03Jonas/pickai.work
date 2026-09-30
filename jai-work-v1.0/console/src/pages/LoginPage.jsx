@@ -9,7 +9,7 @@ import LanguageOutlinedIcon from '@mui/icons-material/LanguageOutlined';
 import CheckIcon from '@mui/icons-material/Check';
 import { api } from '../api';
 import { LANGS, useT, getLang, setLang } from '../i18n';
-import FlagIcon from '../components/FlagIcon';
+import FlagIcon from '@shared/components/FlagIcon';
 import { DEF_COPYRIGHT, DEF_ICP } from './BrandPage';
 
 /** 语言切换按钮（右上角，主题切换旁；登录背景图上图标用白色保证可读） */
@@ -100,7 +100,7 @@ export default function LoginPage({ onLogin, brand, mode = 'light', onToggleMode
           sx={{ display: 'block', width: 96, height: 96, borderRadius: 3, objectFit: 'contain', mb: 1, mx: 'auto' }} />
         <Typography variant="h5" sx={{ fontWeight: 700, mb: 0.5, textAlign: 'center' }}>{pageTitle}</Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 3, textAlign: 'center' }}>
-          {sub} · 管理入口
+          {sub} · {t('login_admin_entry')}
         </Typography>
         {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
         <Box component="form" onSubmit={submit}>

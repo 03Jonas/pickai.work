@@ -7,6 +7,19 @@
  */
 import { Alert, Box, Button, CircularProgress, useTheme } from '@mui/material';
 
+/** 项目「一句话描述」最长字数（与后端 server/index.cjs 的 PROJECT_DESC_MAX 保持一致） */
+export const PROJECT_DESC_MAX = 100;
+
+/** 多行截断省略号：超出 maxLines 行显示 …（配合 Typography 使用，展开传给 sx） */
+export const ellipsisSx = (maxLines = 2) => ({
+  display: '-webkit-box',
+  WebkitBoxOrient: 'vertical',
+  WebkitLineClamp: maxLines,
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  wordBreak: 'break-word',
+});
+
 /** 页面级错误条。error 为空时渲染 null；onClose 可选（带关闭按钮） */
 export function ErrorAlert({ error, onClose }) {
   if (!error) return null;

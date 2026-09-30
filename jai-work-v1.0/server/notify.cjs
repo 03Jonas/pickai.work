@@ -4,8 +4,11 @@
  * 【解决的问题】任务跑完或失败时没有任何通知，非技术用户只能一直盯着页面等。
  * 全库原先只有注册验证码邮件，任务节点是零通知。
  *
- * 【渠道】邮件（复用 email-code.cjs 的 SMTP 客户端，零新增依赖）。
- * 未配置 SMTP（环境变量 JAI_SMTP_*）时**静默跳过**，不影响构建主流程。
+ * 【渠道】按「渠道（channel）」组织，每个渠道独立 try、互不影响：
+ *   - 内置 email 渠道（复用 email-code.cjs 的 SMTP 客户端，零新增依赖）
+ *     未配置 SMTP（环境变量 JAI_SMTP_*）时**静默跳过**，不影响构建主流程
+ *   - 扩展新渠道：registerChannel('webhook', async (task, event, mail) => ({ ok, to?, error? }))
+ *     渠道按注册顺序执行，任一渠道成功即视为通知成功（不阻断其余渠道）
  *
  * 【开关】JAI_NOTIFY=0 关闭全部任务通知。
  *
@@ -79,33 +82,59 @@ function buildMail(task, event) {
   };
 }
 
+// ---- 渠道注册表 ----
+// 每个渠道：async (task, event, mail) => { ok:boolean, to?:string, error?:string, skipped?:string }
+const CHANNELS = new Map();
+
+/** 注册通知渠道（扩展点：webhook / 企微 / 钉钉 等） */
+function registerChannel(name, fn) { CHANNELS.set(name, fn); return name; }
+/** 已注册渠道名 */
+function listChannels() { return [...CHANNELS.keys()]; }
+
+// 内置渠道：邮件
+registerChannel('email', async (task, event, mail) => {
+  if (!isSmtpConfigured()) return { ok: false, skipped: 'no-smtp' };
+  const to = resolveEmail(task);
+  if (!to) return { ok: false, skipped: 'no-email' };
+  const r = await sendMail(to, mail.subject, mail.text);
+  if (!r.ok) return { ok: false, error: r.error };
+  return { ok: true, to };
+});
+
 /**
- * 发送任务通知（尽力而为，不抛错）
+ * 发送任务通知（尽力而为，不抛错）。
+ * 依次尝试所有已注册渠道；任一成功即 ok=true。全部失败时保持旧契约：
+ * 有 error 就返回 error，否则返回第一个 skipped 原因。
+ *
  * @param {object} task 任务对象
  * @param {'ready'|'failed'|'stopped'} event 事件类型
- * @returns {Promise<{ok:boolean, skipped?:string, error?:string, to?:string}>}
+ * @returns {Promise<{ok:boolean, to?:string, skipped?:string, error?:string, channels?:Array}>}
  */
 async function notifyTask(task, event) {
   if (!task) return { ok: false, skipped: 'no-task' };
   if (process.env.JAI_NOTIFY === '0') return { ok: false, skipped: 'disabled' };
-  if (!isSmtpConfigured()) return { ok: false, skipped: 'no-smtp' };
 
-  const to = resolveEmail(task);
-  if (!to) return { ok: false, skipped: 'no-email' };
-
-  const { subject, text } = buildMail(task, event);
-  try {
-    const r = await sendMail(to, subject, text);
-    if (!r.ok) {
-      console.warn(`[notify] 通知邮件发送失败（${task.taskId} → ${to}）：${r.error}`);
-      return { ok: false, error: r.error };
+  const mail = buildMail(task, event);
+  const results = [];
+  for (const [name, fn] of CHANNELS) {
+    try {
+      results.push({ channel: name, ...(await fn(task, event, mail)) });
+    } catch (e) {
+      // 单个渠道出意外不能影响其他渠道，更不能影响主流程
+      console.warn(`[notify] 渠道 ${name} 异常（${task.taskId}）：${e.message}`);
+      results.push({ channel: name, ok: false, error: e.message });
     }
-    return { ok: true, to };
-  } catch (e) {
-    // 兜底：任何意外都不能影响主流程
-    console.warn(`[notify] 通知异常（${task.taskId}）：${e.message}`);
-    return { ok: false, error: e.message };
   }
+
+  const hit = results.find((r) => r.ok);
+  if (hit) return { ok: true, to: hit.to, channels: results };
+
+  const failed = results.find((r) => r.error);
+  if (failed) {
+    console.warn(`[notify] 通知失败（${task.taskId}）：${failed.error}`);
+    return { ok: false, error: failed.error, channels: results };
+  }
+  return { ok: false, skipped: (results[0] && results[0].skipped) || 'no-channel', channels: results };
 }
 
-module.exports = { notifyTask, buildMail, ERROR_HINTS };
+module.exports = { notifyTask, buildMail, ERROR_HINTS, registerChannel, listChannels };

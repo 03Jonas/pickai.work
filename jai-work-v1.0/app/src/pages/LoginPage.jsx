@@ -15,7 +15,7 @@ import LanguageOutlinedIcon from '@mui/icons-material/LanguageOutlined';
 import CheckIcon from '@mui/icons-material/Check';
 import { api } from '../api';
 import { LANGS, useT, getLang, setLang } from '../i18n';
-import FlagIcon from '../components/FlagIcon';
+import FlagIcon from '@shared/components/FlagIcon';
 import { ErrorAlert } from '../components/ui';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;

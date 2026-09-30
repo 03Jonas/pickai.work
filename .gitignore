@@ -1,5 +1,6 @@
 # WorkBuddy 系统数据（含工作记忆，绝不入库）
 .workbuddy/
+.workbuddy-ai/
 
 # Node
 node_modules/

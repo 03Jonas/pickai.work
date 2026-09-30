@@ -365,7 +365,15 @@ waitListen().then(async () => {
   db.db.prepare("DELETE FROM users WHERE username LIKE 'wfq_%'").run();
   snap.restore(db.db, 'workflows', wfSnap);
   assert.equal(build.getWorkflowConfig('site').maxFixAttempts !== undefined, true, '还原后仍可读到 site 配置');
-  assert.equal(admin.listModes().modes.length, 5);
+  // 还原后：内置 5 模式必须齐全。
+  // ⚠️ 不硬编码总数 —— 库中可能已有真实的自定义模式（如中台建的「继续迭代」iterate），
+  //    硬编码 5 会在这种库上误报（2026-10-01 修正；测试第 47 行已清空表，故中途断言仍为 5）。
+  const restoredModes = admin.listModes().modes;
+  assert.equal(
+    ['site', 'portal', 'tool', 'doc', 'chat'].every((k) => restoredModes.some((m) => m.mode === k)),
+    true,
+    '还原后内置 5 模式齐全',
+  );
 
   console.log(`\n🎉 工作流 v2 测试 ${passed} 项全绿`);
 });

@@ -2,10 +2,10 @@
  * JAI-work 业务中台 · 账号管理
  * 管理中台登录账号（role=admin）：新增 / 编辑（昵称 + 菜单权限勾选）/ 停用启用 / 自助修改密码。
  */
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
-  Box, Paper, Typography, Table, TableHead, TableBody, TableRow, TableCell,
-  Chip, IconButton, Button, CircularProgress, Alert, Stack,
+  Box, Typography, Table, TableHead, TableBody, TableRow, TableCell,
+  Chip, IconButton, Button, Alert, Stack,
   TextField, Checkbox, FormControlLabel, Divider, Tooltip,
 } from '@mui/material';
 import RefreshIcon from '@mui/icons-material/Refresh';
@@ -16,9 +16,9 @@ import PlayCircleOutlineIcon from '@mui/icons-material/PlayCircleOutline';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import { api } from '../api';
 import { MENUS } from '../menus';
-import PagedList from '../components/PagedList';
-import PageToolbar from '../components/PageToolbar';
+import CrudPage from '../components/CrudPage';
 import FormDialog from '../components/FormDialog';
+import { useCrudList } from '@shared/hooks/useCrudList';
 import { useT } from '../i18n';
 
 /** 权限勾选组（按菜单树分组）；value = key 数组；null = 全部。menuDefs 用生效菜单（含配置后的名称） */
@@ -57,11 +57,12 @@ function PermissionPicker({ value, onChange, menuDefs }) {
 export default function AccountsPage({ user, menus: menuDefs }) {
   const t = useT();
   const MENU_LIST = menuDefs && menuDefs.length ? menuDefs : MENUS;
-  const [rows, setRows] = useState([]);
-  const [menus, setMenus] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+
+  // 列表状态（拉取 / 分页）统一交给公共 hook；本页无筛选与搜索
+  const crud = useCrudList({
+    fetcher: async () => (await api.listAccounts()).accounts || [],
+  });
 
   // 弹窗：add / edit
   const [dialog, setDialog] = useState(null); // { mode, account? }
@@ -74,29 +75,6 @@ export default function AccountsPage({ user, menus: menuDefs }) {
   const [pwdForm, setPwdForm] = useState({ oldPassword: '', newPassword: '', confirm: '' });
   const [pwdError, setPwdError] = useState('');
   const [pwdSaving, setPwdSaving] = useState(false);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const d = await api.listAccounts();
-      setRows(d.accounts || []);
-      setMenus(d.menus || []);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => { load(); }, [load]);
-
-  // 分页
-  const [pagerPage, setPagerPage] = useState(0);
-  const [rowsPerPage, setRowsPerPage] = useState(10);
-  const maxPage = Math.max(0, Math.ceil(rows.length / rowsPerPage) - 1);
-  const safePage = Math.min(pagerPage, maxPage);
-  const pagedRows = rows.slice(safePage * rowsPerPage, safePage * rowsPerPage + rowsPerPage);
 
   const openAdd = () => {
     setForm({ username: '', nickname: '', password: '', permissions: null });
@@ -124,7 +102,7 @@ export default function AccountsPage({ user, menus: menuDefs }) {
         setNotice(t('accounts_updated', { username: form.username }));
       }
       setDialog(null);
-      load();
+      crud.load();
     } catch (err) {
       setFormError(err.message);
     } finally {
@@ -135,9 +113,9 @@ export default function AccountsPage({ user, menus: menuDefs }) {
   const toggle = async (account) => {
     try {
       await api.toggleUser(account.id, account.status === 'active' ? 'disabled' : 'active');
-      load();
+      crud.load();
     } catch (err) {
-      setError(err.message);
+      crud.setError(err.message);
     }
   };
 
@@ -173,125 +151,120 @@ export default function AccountsPage({ user, menus: menuDefs }) {
   };
 
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
-      {/* 工具行规范：左=主操作（新增），右=辅助（修改密码 / 刷新） */}
-      <PageToolbar
-        primary={(
-          <Button variant="contained" startIcon={<AddIcon />} onClick={openAdd}>{t('accounts_btn_add')}</Button>
-        )}
-        right={(
-          <>
-            <Button variant="outlined" startIcon={<LockOutlinedIcon />} onClick={() => setPwdOpen(true)}>
-              {t('accounts_btn_my_pwd')}
-            </Button>
-            <IconButton onClick={load} disabled={loading}><RefreshIcon /></IconButton>
-          </>
-        )}
-      />
+    <CrudPage
+      list={crud}
+      banners={notice
+        ? <Alert severity="success" sx={{ mb: 2, flexShrink: 0 }} onClose={() => setNotice('')}>{notice}</Alert>
+        : null}
+      primary={(
+        <Button variant="contained" startIcon={<AddIcon />} onClick={openAdd}>{t('accounts_btn_add')}</Button>
+      )}
+      right={(
+        <>
+          <Button variant="outlined" startIcon={<LockOutlinedIcon />} onClick={() => setPwdOpen(true)}>
+            {t('accounts_btn_my_pwd')}
+          </Button>
+          <IconButton onClick={crud.load} disabled={crud.loading}><RefreshIcon /></IconButton>
+        </>
+      )}
+      dialogs={(
+        <>
+          {/* 新增 / 编辑弹窗 */}
+          <FormDialog
+            open={!!dialog} onClose={() => setDialog(null)} maxWidth="sm"
+            title={dialog?.mode === 'add' ? t('accounts_dialog_add') : t('accounts_dialog_edit', { username: dialog?.account?.username || '' })}
+            busy={saving} error={formError}
+            submitLabel={dialog?.mode === 'add' ? t('btn_confirm') : t('btn_save')}
+            onSubmit={submitDialog}
+          >
+            {dialog?.mode === 'add' ? (
+              <>
+                <TextField label={t('username')} size="small" fullWidth sx={{ mb: 2 }}
+                  value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} required />
+                <TextField label={t('accounts_f_pwd')} type="password" size="small" fullWidth sx={{ mb: 2 }}
+                  value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required />
+              </>
+            ) : null}
+            <TextField label={t('accounts_f_nick')} size="small" fullWidth sx={{ mb: 2 }}
+              value={form.nickname} onChange={(e) => setForm({ ...form, nickname: e.target.value })} />
+            <Divider sx={{ my: 1 }} />
+            <Typography sx={{ fontWeight: 700, fontSize: 14, mb: 1 }}>{t('accounts_f_perms')}</Typography>
+            <PermissionPicker value={form.permissions} menuDefs={MENU_LIST} onChange={(permissions) => setForm({ ...form, permissions })} />
+          </FormDialog>
 
-      {notice && <Alert severity="success" sx={{ mb: 2, flexShrink: 0 }} onClose={() => setNotice('')}>{notice}</Alert>}
-      {error && <Alert severity="error" sx={{ mb: 2, flexShrink: 0 }} onClose={() => setError('')}>{error}</Alert>}
-
-      <PagedList
-        page={safePage} rowsPerPage={rowsPerPage} count={rows.length} loading={loading}
-        onPageChange={setPagerPage}
-        onRowsPerPageChange={(n) => { setRowsPerPage(n); setPagerPage(0); }}
-      >
-        <Table size="small" stickyHeader>
-          <TableHead>
-            <TableRow>
-              <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('col_op')}</TableCell>
-              <TableCell sx={{ width: 56 }}>#</TableCell>
-              <TableCell>{t('col_status')}</TableCell>
-              <TableCell>{t('username')}</TableCell>
-              <TableCell>{t('accounts_f_nick')}</TableCell>
-              <TableCell>{t('accounts_col_perms')}</TableCell>
-              <TableCell>{t('col_last_login')}</TableCell>
-              <TableCell>{t('col_created')}</TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {rows.length === 0 && !loading && (
-              <TableRow><TableCell colSpan={8} align="center" sx={{ py: 5, color: 'text.secondary' }}>
-                {t('accounts_empty')}
-              </TableCell></TableRow>
-            )}
-            {pagedRows.map((a, idx) => (
-              <TableRow key={a.id} hover>
-                <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                  <Tooltip title={t('accounts_tip_edit')}>
-                    <IconButton size="small" onClick={() => openEdit(a)}><EditOutlinedIcon fontSize="small" /></IconButton>
+          {/* 修改我的密码弹窗 */}
+          <FormDialog
+            open={pwdOpen} onClose={() => setPwdOpen(false)}
+            title={t('accounts_btn_my_pwd')}
+            busy={pwdSaving} error={pwdError}
+            onSubmit={submitPwd}
+          >
+            <Stack spacing={2} sx={{ mt: 1 }}>
+              <TextField label={t('pwd_f_old')} type="password" size="small" fullWidth
+                value={pwdForm.oldPassword} onChange={(e) => setPwdForm({ ...pwdForm, oldPassword: e.target.value })} required />
+              <TextField label={t('pwd_f_new')} type="password" size="small" fullWidth
+                value={pwdForm.newPassword} onChange={(e) => setPwdForm({ ...pwdForm, newPassword: e.target.value })} required />
+              <TextField label={t('pwd_f_confirm')} type="password" size="small" fullWidth
+                value={pwdForm.confirm} onChange={(e) => setPwdForm({ ...pwdForm, confirm: e.target.value })} required />
+            </Stack>
+          </FormDialog>
+        </>
+      )}
+    >
+      <Table size="small" stickyHeader>
+        <TableHead>
+          <TableRow>
+            <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('col_op')}</TableCell>
+            <TableCell sx={{ width: 56 }}>#</TableCell>
+            <TableCell>{t('col_status')}</TableCell>
+            <TableCell>{t('username')}</TableCell>
+            <TableCell>{t('accounts_f_nick')}</TableCell>
+            <TableCell>{t('accounts_col_perms')}</TableCell>
+            <TableCell>{t('col_last_login')}</TableCell>
+            <TableCell>{t('col_created')}</TableCell>
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {crud.rows.length === 0 && !crud.loading && (
+            <TableRow><TableCell colSpan={8} align="center" sx={{ py: 5, color: 'text.secondary' }}>
+              {t('accounts_empty')}
+            </TableCell></TableRow>
+          )}
+          {crud.pagedRows.map((a, idx) => (
+            <TableRow key={a.id} hover>
+              <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                <Tooltip title={t('accounts_tip_edit')}>
+                  <IconButton size="small" onClick={() => openEdit(a)}><EditOutlinedIcon fontSize="small" /></IconButton>
+                </Tooltip>
+                {a.id !== user?.id && (
+                  <Tooltip title={a.status === 'active' ? t('st_disabled') : t('st_active')}>
+                    <IconButton size="small" color={a.status === 'active' ? 'warning' : 'success'} onClick={() => toggle(a)}>
+                      {a.status === 'active' ? <BlockOutlinedIcon fontSize="small" /> : <PlayCircleOutlineIcon fontSize="small" />}
+                    </IconButton>
                   </Tooltip>
-                  {a.id !== user?.id && (
-                    <Tooltip title={a.status === 'active' ? t('st_disabled') : t('st_active')}>
-                      <IconButton size="small" color={a.status === 'active' ? 'warning' : 'success'} onClick={() => toggle(a)}>
-                        {a.status === 'active' ? <BlockOutlinedIcon fontSize="small" /> : <PlayCircleOutlineIcon fontSize="small" />}
-                      </IconButton>
-                    </Tooltip>
-                  )}
-                </TableCell>
-                <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>{safePage * rowsPerPage + idx + 1}</TableCell>
-                <TableCell>
-                  <Chip size="small" color={a.status === 'active' ? 'success' : 'default'} variant="outlined"
-                    label={a.status === 'active' ? t('st_active') : t('chip_disabled')} />
-                </TableCell>
-                <TableCell sx={{ fontWeight: 600 }}>
-                  {a.username}
-                  {a.id === user?.id && <Chip size="small" label={t('accounts_chip_current')} sx={{ ml: 1 }} />}
-                </TableCell>
-                <TableCell>{a.nickname || '-'}</TableCell>
-                <TableCell sx={{ maxWidth: 320 }}>{permSummary(a)}</TableCell>
-                <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
-                  {a.lastLoginAt ? new Date(a.lastLoginAt).toLocaleString('zh-CN') : t('never_logged')}
-                </TableCell>
-                <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
-                  {a.created_at ? new Date(a.created_at).toLocaleString('zh-CN') : '-'}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </PagedList>
-
-      {/* 新增 / 编辑弹窗 */}
-      <FormDialog
-        open={!!dialog} onClose={() => setDialog(null)} maxWidth="sm"
-        title={dialog?.mode === 'add' ? t('accounts_dialog_add') : t('accounts_dialog_edit', { username: dialog?.account?.username || '' })}
-        busy={saving} error={formError}
-        submitLabel={dialog?.mode === 'add' ? t('btn_confirm') : t('btn_save')}
-        onSubmit={submitDialog}
-      >
-        {dialog?.mode === 'add' ? (
-          <>
-            <TextField label={t('username')} size="small" fullWidth sx={{ mb: 2 }}
-              value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} required />
-            <TextField label={t('accounts_f_pwd')} type="password" size="small" fullWidth sx={{ mb: 2 }}
-              value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required />
-          </>
-        ) : null}
-        <TextField label={t('accounts_f_nick')} size="small" fullWidth sx={{ mb: 2 }}
-          value={form.nickname} onChange={(e) => setForm({ ...form, nickname: e.target.value })} />
-        <Divider sx={{ my: 1 }} />
-        <Typography sx={{ fontWeight: 700, fontSize: 14, mb: 1 }}>{t('accounts_f_perms')}</Typography>
-        <PermissionPicker value={form.permissions} menuDefs={MENU_LIST} onChange={(permissions) => setForm({ ...form, permissions })} />
-      </FormDialog>
-
-      {/* 修改我的密码弹窗 */}
-      <FormDialog
-        open={pwdOpen} onClose={() => setPwdOpen(false)}
-        title={t('accounts_btn_my_pwd')}
-        busy={pwdSaving} error={pwdError}
-        onSubmit={submitPwd}
-      >
-        <Stack spacing={2} sx={{ mt: 1 }}>
-          <TextField label={t('pwd_f_old')} type="password" size="small" fullWidth
-            value={pwdForm.oldPassword} onChange={(e) => setPwdForm({ ...pwdForm, oldPassword: e.target.value })} required />
-          <TextField label={t('pwd_f_new')} type="password" size="small" fullWidth
-            value={pwdForm.newPassword} onChange={(e) => setPwdForm({ ...pwdForm, newPassword: e.target.value })} required />
-          <TextField label={t('pwd_f_confirm')} type="password" size="small" fullWidth
-            value={pwdForm.confirm} onChange={(e) => setPwdForm({ ...pwdForm, confirm: e.target.value })} required />
-        </Stack>
-      </FormDialog>
-    </Box>
+                )}
+              </TableCell>
+              <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>{crud.page * crud.rowsPerPage + idx + 1}</TableCell>
+              <TableCell>
+                <Chip size="small" color={a.status === 'active' ? 'success' : 'default'} variant="outlined"
+                  label={a.status === 'active' ? t('st_active') : t('chip_disabled')} />
+              </TableCell>
+              <TableCell sx={{ fontWeight: 600 }}>
+                {a.username}
+                {a.id === user?.id && <Chip size="small" label={t('accounts_chip_current')} sx={{ ml: 1 }} />}
+              </TableCell>
+              <TableCell>{a.nickname || '-'}</TableCell>
+              <TableCell sx={{ maxWidth: 320 }}>{permSummary(a)}</TableCell>
+              <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
+                {a.lastLoginAt ? new Date(a.lastLoginAt).toLocaleString('zh-CN') : t('never_logged')}
+              </TableCell>
+              <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
+                {a.created_at ? new Date(a.created_at).toLocaleString('zh-CN') : '-'}
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </CrudPage>
   );
 }

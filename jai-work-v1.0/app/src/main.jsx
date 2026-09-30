@@ -4,7 +4,7 @@ import { ThemeProvider } from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
 import { makeTheme, getInitialMode, storeMode } from './theme';
 import App from './App';
-import ErrorBoundary from './components/ErrorBoundary';
+import ErrorBoundary from '@shared/components/ErrorBoundary';
 
 // 开发期：theme.js 改动后整页重载。
 // 原因：主题对象由 useMemo 按 [mode] 缓存，模块热替换不会重建它 → 只改主题时页面上看不到变化，

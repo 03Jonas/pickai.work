@@ -9,9 +9,9 @@ import AddCircleOutlineRoundedIcon from '@mui/icons-material/AddCircleOutlineRou
 import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
 import { api } from '../api';
 import { useT } from '../i18n';
-import { ErrorAlert, PageLoading } from '../components/ui';
+import { ErrorAlert, PageLoading, ellipsisSx } from '../components/ui';
 
-export default function HomePage({ onCreate, guest = false }) {
+export default function HomePage({ onCreate, onOpenProject, guest = false }) {
   const t = useT();
   const theme = useTheme();
   const dark = theme.palette.mode === 'dark';
@@ -79,20 +79,23 @@ export default function HomePage({ onCreate, guest = false }) {
           </Typography>
         </Box>
 
-        {/* 项目卡片：名称 + 描述 */}
+        {/* 项目卡片：名称 + 描述（点击进入项目，可继续迭代）；描述超 2 行截断显示 … */}
         {rows.map((p) => (
-          <Box key={p.taskId} sx={{ ...cardSx, cursor: 'default' }}>
+          <Box key={p.taskId} onClick={() => onOpenProject && onOpenProject(p)} sx={cardSx}>
             <FolderOutlinedIcon
               className="card-icon" sx={{
                 fontSize: 60, transition: 'transform 0.2s ease',
                 color: dark ? '#FF7A3D' : '#F5A623',
               }}
             />
-            <Typography variant="h6" sx={{ mt: 2, fontWeight: 700, fontSize: 16 }}>
+            <Typography variant="h6" sx={{ mt: 2, fontWeight: 700, fontSize: 16, width: '100%', ...ellipsisSx(1) }}>
               {p.projectName}
             </Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75, lineHeight: 1.7 }}>
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75, lineHeight: 1.7, width: '100%', ...ellipsisSx(2) }}>
               {p.description || t('home_no_desc')}
+            </Typography>
+            <Typography variant="caption" sx={{ mt: 'auto', pt: 1.5, color: 'primary.main', fontWeight: 600 }}>
+              {t('home_open_hint')}
             </Typography>
           </Box>
         ))}

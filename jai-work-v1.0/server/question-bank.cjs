@@ -415,6 +415,41 @@ const B5 = {
   text: '聊到现在，你觉得哪一块是「非有不可」的？说出来咱们就把它定下来。',
 };
 
+// ---- 继续迭代专属题组（中台「继续迭代」工作流） ----
+// 语义：对**已交付**的项目做一轮修改，不从零立项。
+// 所以只问「这一轮改什么」，不问「你要做什么产品 / 给谁用 / 要哪些功能」——
+// 后者由原项目的答案字典作为基线带过来（见 c1-mock.createSession 的 iterateBase）。
+// 用户可自行撰写，也可上传修改说明文档（走既有 doc_text 通道）。
+const ITERATE_MODE = 'iterate';
+const I1 = {
+  id: 'I1', section: 'func', label: '改动范围', value: 'multi',
+  text: '这一轮想动哪些地方？（可以多选，也可以直接跳过自己写）',
+  options: [
+    { key: 'text', label: '改文字内容', desc: '标题、介绍、措辞' },
+    { key: 'layout', label: '改页面排布', desc: '板块顺序、布局结构' },
+    { key: 'content', label: '加内容 / 换素材', desc: '新增板块、替换图文' },
+    { key: 'style', label: '改配色样式', desc: '主色、整体风格' },
+    { key: 'func', label: '改功能', desc: '表单、预约、列表这类能操作的' },
+  ],
+};
+const I2 = {
+  id: 'I2', section: 'func', label: '具体怎么改', value: 'free',
+  text: '具体说说想改成什么样？（改哪里、改成什么样，想到哪写到哪；也可以上传一份修改说明）',
+};
+const I3 = {
+  id: 'I3', section: 'func', label: '保持不动', value: 'free', optional: true,
+  text: '有没有哪些地方这一轮一定要保持原样、不能动的？（没有就直接跳过）',
+};
+const I4 = {
+  id: 'I4', section: 'func', label: '范围确认', value: 'single',
+  text: '最后确认一下这一轮的范围：',
+  options: [
+    { key: 'only', label: '就改上面说的这些', desc: '其他一律保持原样' },
+    { key: 'more', label: '还有想改的', desc: '我再补充几条' },
+  ],
+};
+const ITERATE_QUEUE = ['I1', 'I2', 'I3', 'I4'];
+
 // ---- 问题注册表 ----
 const QUESTION_MAP = {
   F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12,
@@ -422,6 +457,7 @@ const QUESTION_MAP = {
   U1, U2, U3, U4, U5, R2: Q_R2, COLOR: Q_COLOR, CONFLICT1: Q_CONFLICT1,
   T1, T2, T3, T4, T5,
   B1, B2, B3, B4, B5,
+  I1, I2, I3, I4,
 };
 
 // ---- 按模式生成问题序列（mode = 用户端向导第 1 步选的入口 key：site/portal/tool/doc/chat） ----
@@ -434,6 +470,8 @@ function buildQuestionQueue(mode, baseMode) {
   const push = (id) => queue.push(id);
   const m = String(mode || '');
   const bm = String(baseMode || '');
+  // 继续迭代：不从头立项，只问「这一轮改什么」（4 题）——原项目的需求由答案基线带过来
+  if (m === ITERATE_MODE) return ITERATE_QUEUE.slice();
   const type = QUEUE_MODES.includes(m) ? m : (QUEUE_MODES.includes(bm) ? bm : 'site');
   // 随便聊聊：先头脑风暴（自由聊），再衔接正式问询（通用题组）
   if (type === 'chat') ['B1', 'B2', 'B3', 'B4', 'B5'].forEach(push);
@@ -472,4 +510,5 @@ const PAY_DEMOTE_NOTICE =
 module.exports = {
   APP_TYPES, TEMPLATES, BLOCK_WORDS, MEDICAL_WORDS,
   QUESTION_MAP, buildQuestionQueue, sectionSummary, PAY_DEMOTE_NOTICE,
+  ITERATE_MODE, ITERATE_QUEUE,
 };

@@ -12,8 +12,10 @@
     "node": ">=22.5.0"
   },
   "dependencies": {
+    "html-to-docx": "^1.8.0",
     "mammoth": "^1.13.0",
     "pdf-parse": "^2.4.5",
-    "xlsx": "^0.18.5"
+    "pptxgenjs": "^4.0.1",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   }
 }
