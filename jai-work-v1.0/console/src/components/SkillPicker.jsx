@@ -123,6 +123,10 @@ export default function SkillPicker({ all = [], selected = [], onChange, max = 1
                   color={m.missing ? 'error' : (m.disabled ? 'warning' : 'primary')}
                   variant={m.missing || m.disabled ? 'outlined' : 'filled'}
                   onDelete={() => remove(m.id)}
+                  sx={{
+                    maxWidth: '100%',
+                    '& .MuiChip-label': { overflow: 'hidden', textOverflow: 'ellipsis' },
+                  }}
                 />
               </Tooltip>
             );
