@@ -15,6 +15,7 @@
 ```
 仓库根/
 ├── .tools/                        # 公共层 · 运行工具脚本与配置（start-dev/kill-ports/run-tests…）
+│   └── deploy-ubuntu/             #   Ubuntu 生产部署包（Nginx 反代 / systemd 守护 / certbot HTTPS）
 ├── common/                        # 公共层 · 跨版本跨产品共享的模板与配置
 ├── docs/
 │   └── jai-work-v1.0/             # 归档层 · v1.0 产品文档（发布后冻结）
@@ -35,6 +36,7 @@
 │       └── bugs/                  #   BUGS.md 缺陷清单
 ├── jai-work-v1.0/                   # 代码层 · v1.0 正式版完整源代码（可直接部署）
 │   ├── server/                    #   共享后端（3101）：C1 对话 / build 编排 / SQLite 落库 / 鉴权 / 中台 API
+│   │                              #   ＋ 生产加固：凭证加密（keyvault）/ 端点限流（rate-limit）/ WAL / 并发闸门
 │   ├── app/                       #   用户端前端（5175）：向导 / 对话 / PRD 确认 / 构建进度
 │   ├── console/                   #   业务中台前端（5180）：工作流 / Skill / 用户 / 任务 / 模型 / 敏感词
 │   ├── engines/                   #   c2-prd / c3-build / c4-docker / c5-generate / c6-package（CommonJS，零框架依赖）
@@ -88,6 +90,8 @@ node QA/jai-work-v1.0/tests/c6-package.test.js
 
 # 清理沙箱残留进程（3001-3999）
 # 见 .tools/（待固化为脚本）
+
+# 生产部署（Ubuntu）：照 .tools/deploy-ubuntu/README.md 走（Nginx + systemd + certbot HTTPS）
 ```
 
 ### 环境变量（部署时按需设置，均有本地开发默认值）
@@ -98,6 +102,7 @@ node QA/jai-work-v1.0/tests/c6-package.test.js
 | `JAI_ADMIN_USER` / `JAI_ADMIN_PASS` | `admin` / `<weak-default-pwd>` | 种子管理员（仅 users 表为空时创建；生产部署务必覆盖） |
 | `JAI_CORS_ORIGINS` | 本地 5175/5180 | 额外允许的跨域来源，逗号分隔 |
 | `JAI_DEMO_DELAY` | 开 | 设为 `0` 关闭构建阶段间演示等待（测试/CI/真实交付提速） |
+| `JAI_MAX_CONCURRENT_BUILDS` | `2` | 并发构建上限，超出的任务排队（防打爆 CPU/内存/LLM 配额） |
 
 ## 产品与设计文档入口
 
