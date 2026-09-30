@@ -139,9 +139,21 @@ ok('模式文案覆盖 → appTypesWithOverrides 叠加（用户端卡片同步�
   const site = admin.appTypesWithOverrides().find((x) => x.key === 'site');
   assert.ok(site.desc.includes('门面'));
   // 清空覆盖 → 回内置
-  admin.saveMode('portal', { meta: { name: '', desc: '', examples: '', emoji: '', type_name: '' } });
+  admin.saveMode('portal', { meta: { name: '', desc: '', type_name: '' } });
   const restored = admin.appTypesWithOverrides().find((x) => x.key === 'portal');
   assert.ok(restored.desc.includes('内容多'));
+});
+ok('废弃字段：meta 不再含 examples / emoji（中台列表与用户端下发均已移除）', () => {
+  // 老存档里可能残留这两个键，normalize 白名单应自动剔除
+  admin.saveMode('tool', { meta: { name: `工具${TS}`, examples: '残留示例', emoji: '🧰', type_name: '' } });
+  const m = admin.listModes().modes.find((x) => x.mode === 'tool');
+  assert.ok(!('examples' in m.meta), 'listModes meta 不应含 examples');
+  assert.ok(!('emoji' in m.meta), 'listModes meta 不应含 emoji');
+  assert.equal(m.meta.name, `工具${TS}`);
+  const at = admin.appTypesWithOverrides().find((x) => x.key === 'tool');
+  assert.ok(!('examples' in at), '/api/meta 下发不应含 examples');
+  assert.ok(!('emoji' in at), '/api/meta 下发不应含 emoji');
+  admin.saveMode('tool', { meta: { name: '', desc: '', type_name: '' } });
 });
 ok('saveMode 未知模式 → 400；listModes 返回 5 模式且带 meta/config', () => {
   assert.equal(admin.saveMode('hack', {}).status, 400);

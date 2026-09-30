@@ -89,9 +89,10 @@ function normalizeWorkflowConfig(mode, input) {
     }
   }
   // 模式文案覆盖（同步用户端向导卡片；留空字段不写入 → 由下发层回退 APP_TYPES 内置文案）
+  // 白名单只保留真正会下发的字段（examples / emoji 已废弃，历史存档里的这两个键会被自动剔除）
   if (input.meta && typeof input.meta === 'object') {
     const meta = {};
-    for (const k of ['name', 'desc', 'examples', 'emoji', 'type_name']) {
+    for (const k of ['name', 'desc', 'type_name']) {
       if (typeof input.meta[k] === 'string' && input.meta[k].trim()) meta[k] = input.meta[k].trim().slice(0, 200);
     }
     if (Object.keys(meta).length) cfg.meta = meta;

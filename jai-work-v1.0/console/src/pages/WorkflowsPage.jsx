@@ -57,7 +57,7 @@ export default function WorkflowsPage() {
 
   const resetMeta = async (mode) => {
     try {
-      const r = await api.saveMode(mode, { meta: { name: '', desc: '', examples: '', emoji: '', type_name: '' } });
+      const r = await api.saveMode(mode, { meta: { name: '', desc: '', type_name: '' } });
       setModes((list) => list.map((m) => (m.mode === r.mode ? r : m)));
     } catch (e) {
       setError(e.message);
@@ -110,31 +110,33 @@ export default function WorkflowsPage() {
               <TableCell>{t('col_status')}</TableCell>
               <TableCell>{t('wf_meta_name')}</TableCell>
               <TableCell>{t('wf_meta_desc')}</TableCell>
-              <TableCell>{t('wf_meta_examples')}</TableCell>
               <TableCell>{t('wf_generator')}</TableCell>
               <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('wf_max_fix')}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
             {modes.length === 0 && !loading && (
-              <TableRow><TableCell colSpan={8} align="center" sx={{ py: 4, color: 'text.secondary' }}>
+              <TableRow><TableCell colSpan={7} align="center" sx={{ py: 4, color: 'text.secondary' }}>
                 {t('wf_empty')}
               </TableCell></TableRow>
             )}
-            {pagedRows.map((m, idx) => (
-              <TableRow key={m.mode} hover>
+            {/* 注意：行变量必须叫 row —— 叫 t 会遮蔽 i18n 的 t 函数（09-30 白屏根因） */}
+            {pagedRows.map((row, idx) => (
+              <TableRow key={row.mode} hover>
                 <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                  <Button size="small" startIcon={<TuneOutlinedIcon />} onClick={() => setEditing(m.mode)}>
-                    {t('wf_edit_flow')}
-                  </Button>
+                  <Tooltip title={t('wf_edit_flow')}>
+                    <IconButton size="small" onClick={() => setEditing(row.mode)}>
+                      <TuneOutlinedIcon fontSize="small" />
+                    </IconButton>
+                  </Tooltip>
                   <Tooltip title={t('wf_edit_meta')}>
-                    <IconButton size="small" onClick={() => setMetaEdit({ mode: m.mode, meta: { ...m.meta } })}>
+                    <IconButton size="small" onClick={() => setMetaEdit({ mode: row.mode, meta: { ...row.meta } })}>
                       <EditOutlinedIcon fontSize="small" />
                     </IconButton>
                   </Tooltip>
-                  {m.meta.overridden && (
+                  {row.meta.overridden && (
                     <Tooltip title={t('wf_reset_meta')}>
-                      <IconButton size="small" onClick={() => resetMeta(m.mode)}>
+                      <IconButton size="small" onClick={() => resetMeta(row.mode)}>
                         <RestartAltOutlinedIcon fontSize="small" />
                       </IconButton>
                     </Tooltip>
@@ -142,22 +144,17 @@ export default function WorkflowsPage() {
                 </TableCell>
                 <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>{safePage * rowsPerPage + idx + 1}</TableCell>
                 <TableCell>
-                  <Chip size="small" variant="outlined" color={m.meta.overridden ? 'primary' : 'default'}
-                    label={m.meta.overridden ? t('wf_customized') : t('wf_builtin')} />
+                  <Chip size="small" variant="outlined" color={row.meta.overridden ? 'primary' : 'default'}
+                    label={row.meta.overridden ? t('wf_customized') : t('wf_builtin')} />
                 </TableCell>
-                <TableCell sx={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
-                  <Box component="span" sx={{ mr: 0.75 }}>{m.meta.emoji}</Box>{m.meta.name}
-                </TableCell>
+                <TableCell sx={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{row.meta.name}</TableCell>
                 <TableCell sx={{ fontSize: 12.5, color: 'text.secondary', ...ellipsis }}>
-                  <Tooltip title={m.meta.desc || ''}><span>{m.meta.desc}</span></Tooltip>
-                </TableCell>
-                <TableCell sx={{ fontSize: 12.5, color: 'text.secondary', maxWidth: 280, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  <Tooltip title={m.meta.examples || ''}><span>{m.meta.examples}</span></Tooltip>
+                  <Tooltip title={row.meta.desc || ''}><span>{row.meta.desc}</span></Tooltip>
                 </TableCell>
                 <TableCell>
-                  <Chip size="small" label={m.config.generator === 'auto' ? t('wf_gen_auto') : t('wf_gen_template')} />
+                  <Chip size="small" label={row.config.generator === 'auto' ? t('wf_gen_auto') : t('wf_gen_template')} />
                 </TableCell>
-                <TableCell sx={{ whiteSpace: 'nowrap' }}>{m.config.maxFixAttempts}</TableCell>
+                <TableCell sx={{ whiteSpace: 'nowrap' }}>{row.config.maxFixAttempts}</TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -174,10 +171,6 @@ export default function WorkflowsPage() {
                 onChange={(e) => setMetaEdit((s) => ({ ...s, meta: { ...s.meta, name: e.target.value } }))} />
               <TextField label={t('wf_meta_desc')} size="small" multiline minRows={2} value={metaEdit.meta.desc}
                 onChange={(e) => setMetaEdit((s) => ({ ...s, meta: { ...s.meta, desc: e.target.value } }))} />
-              <TextField label={t('wf_meta_examples')} size="small" value={metaEdit.meta.examples}
-                onChange={(e) => setMetaEdit((s) => ({ ...s, meta: { ...s.meta, examples: e.target.value } }))} />
-              <TextField label={t('wf_meta_emoji')} size="small" sx={{ width: 140 }} value={metaEdit.meta.emoji}
-                onChange={(e) => setMetaEdit((s) => ({ ...s, meta: { ...s.meta, emoji: e.target.value } }))} />
               <Alert severity="info" sx={{ py: 0.5 }}>{t('wf_meta_sync_hint')}</Alert>
             </Stack>
           )}

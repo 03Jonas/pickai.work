@@ -95,7 +95,6 @@ export default {
   w_doc_read_ok: 'Done! All {chars} characters are in good hands',
   w_doc_truncated: ' (too long, first 20,000 chars kept)',
   w_doc_continue: "This one's perfect — let's go",
-  w_example: 'Examples: {examples}',
   w_s2_title: '{name} · Any matching template?',
   w_s2_desc: "A template saves you time — but starting from scratch works just as well",
   w_no_tpl: 'No template, let’s just talk',

@@ -11,6 +11,8 @@ import {
 import RefreshIcon from '@mui/icons-material/Refresh';
 import AddIcon from '@mui/icons-material/Add';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
+import BlockOutlinedIcon from '@mui/icons-material/BlockOutlined';
+import PlayCircleOutlineIcon from '@mui/icons-material/PlayCircleOutline';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import { api } from '../api';
 import { MENUS } from '../menus';
@@ -221,9 +223,11 @@ export default function AccountsPage({ user, menus: menuDefs }) {
                     <IconButton size="small" onClick={() => openEdit(a)}><EditOutlinedIcon fontSize="small" /></IconButton>
                   </Tooltip>
                   {a.id !== user?.id && (
-                    <Button size="small" sx={{ ml: 1 }} onClick={() => toggle(a)}>
-                      {a.status === 'active' ? t('st_disabled') : t('st_active')}
-                    </Button>
+                    <Tooltip title={a.status === 'active' ? t('st_disabled') : t('st_active')}>
+                      <IconButton size="small" color={a.status === 'active' ? 'warning' : 'success'} onClick={() => toggle(a)}>
+                        {a.status === 'active' ? <BlockOutlinedIcon fontSize="small" /> : <PlayCircleOutlineIcon fontSize="small" />}
+                      </IconButton>
+                    </Tooltip>
                   )}
                 </TableCell>
                 <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>{safePage * rowsPerPage + idx + 1}</TableCell>

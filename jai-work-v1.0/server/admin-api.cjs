@@ -275,8 +275,6 @@ function modeMeta(mode) {
     name: ov.name || base.name || mode,
     type_name: ov.type_name || base.type_name || base.name || mode,
     desc: ov.desc || base.desc || '',
-    examples: ov.examples || base.examples || '',
-    emoji: ov.emoji || base.emoji || '🧩',
     overridden: Object.keys(ov).length > 0, // 是否被中台改过（与内置文案有差异）
   };
 }
@@ -322,8 +320,6 @@ function appTypesWithOverrides() {
       name: ov.name || base.name,
       type_name: ov.type_name || base.type_name,
       desc: ov.desc || base.desc,
-      examples: ov.examples || base.examples,
-      emoji: ov.emoji || base.emoji,
     };
   });
 }

@@ -222,7 +222,7 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
           <IconButton size="small" onClick={onBack}><ArrowBackIcon fontSize="small" /></IconButton>
         </Tooltip>
         <Typography sx={{ fontWeight: 800, fontSize: 16, whiteSpace: 'nowrap' }}>
-          {meta?.emoji || '🧩'} {meta?.name || mode}
+          {meta?.name || mode}
         </Typography>
         <ChevronRightIcon sx={{ fontSize: 16, color: 'text.disabled' }} />
         <Typography sx={{ fontSize: 13, color: 'text.secondary', whiteSpace: 'nowrap' }}>{t('wf_breadcrumb')}</Typography>

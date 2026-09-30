@@ -8,12 +8,13 @@
 // ---- 应用类型（A1 向导第 1 步） ----
 // site/portal/tool：C2 白名单内可生成完整 PRD；doc/chat：入口扩展，
 // 送 C2 前由 server 边界映射（doc→portal、chat→site，见 index.cjs /api/prd）
+// 字段只有 name / type_name / desc：examples、emoji 已废弃（用户端卡片不读取，中台也不展示）
 const APP_TYPES = [
-  { key: 'site', name: '官网 / 落地页', type_name: '官网/落地页', desc: '给人看的门面：介绍你的产品、服务、联系方式', examples: '公司官网、个人主页、活动落地页', emoji: '🏠' },
-  { key: 'portal', name: '信息展示站', type_name: '信息展示站', desc: '内容多的站点：分类、列表、详情、搜索', examples: '行业资讯站、作品集、资料库', emoji: '📚' },
-  { key: 'tool', name: '简单业务工具', type_name: '简单业务工具', desc: '要操作的工具：预约、填表、打卡、留言', examples: '瑜伽馆预约、报名表、打卡工具', emoji: '🧰' },
-  { key: 'doc', name: '上传文档建站', type_name: '上传文档', desc: '把已有的 md / Word / PDF / Excel 丢给 AI，帮你长成网站', examples: '产品手册、课程讲义、价目表', emoji: '📄' },
-  { key: 'chat', name: '随便聊聊', type_name: '头脑风暴', desc: '没想好也没关系，AI 陪你聊着聊着就有思路了', examples: '只有一个模糊念头、想不清楚要什么', emoji: '💬' },
+  { key: 'site', name: '官网 / 落地页', type_name: '官网/落地页', desc: '给人看的门面：介绍你的产品、服务、联系方式' },
+  { key: 'portal', name: '信息展示站', type_name: '信息展示站', desc: '内容多的站点：分类、列表、详情、搜索' },
+  { key: 'tool', name: '简单业务工具', type_name: '简单业务工具', desc: '要操作的工具：预约、填表、打卡、留言' },
+  { key: 'doc', name: '上传文档建站', type_name: '上传文档', desc: '把已有的 md / Word / PDF / Excel 丢给 AI，帮你长成网站' },
+  { key: 'chat', name: '随便聊聊', type_name: '头脑风暴', desc: '没想好也没关系，AI 陪你聊着聊着就有思路了' },
 ];
 
 // ---- 行业模板（A1 向导第 2 步，可跳过；template_id 透传给 C2 存证） ----

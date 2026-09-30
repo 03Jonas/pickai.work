@@ -99,7 +99,6 @@ export default {
   w_doc_read_ok: '读完了！{chars} 字都在掌握中',
   w_doc_truncated: '（内容太长，已取前 2 万字）',
   w_doc_continue: '没问题，就它了',
-  w_example: '例子：{examples}',
   w_s2_title: '{name} · 有没有对口的模板？',
   w_s2_desc: '有模板能省不少事；不想用？咱们从零开始聊也一样',
   w_no_tpl: '不需要模板，直接聊',
