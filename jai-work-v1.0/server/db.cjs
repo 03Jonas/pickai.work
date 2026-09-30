@@ -87,6 +87,11 @@ db.exec(`
     value      TEXT,
     updated_at TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS mail_settings (
+    key        TEXT PRIMARY KEY,
+    value      TEXT,
+    updated_at TEXT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS menu_settings (
     key        TEXT PRIMARY KEY,
     label      TEXT,
@@ -290,6 +295,31 @@ function saveBrandSettings(obj) {
 function getBrandSettings() {
   const out = {};
   for (const row of allBrand.all()) out[row.key] = row.value;
+  return out;
+}
+
+// ---- 邮件服务设置（mail_settings，key-value 单值表）----
+// 独立于 brand_settings：后者经公开接口 GET /api/brand 全量返回，SMTP 授权码不能混在里面。
+const upsertMail = db.prepare(`
+  INSERT INTO mail_settings (key, value, updated_at) VALUES (?, ?, ?)
+  ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+`);
+const allMail = db.prepare('SELECT key, value FROM mail_settings');
+
+/** 批量保存邮件服务配置 { key: value }（value 为 null 时删除该 key） */
+function saveMailSettings(obj) {
+  if (!obj || typeof obj !== 'object') return;
+  for (const [k, v] of Object.entries(obj)) {
+    if (!k) continue;
+    if (v == null) db.prepare('DELETE FROM mail_settings WHERE key = ?').run(String(k));
+    else upsertMail.run(String(k), String(v), now());
+  }
+}
+
+/** 读取全部邮件服务配置 → { key: value } */
+function getMailSettings() {
+  const out = {};
+  for (const row of allMail.all()) out[row.key] = row.value;
   return out;
 }
 
@@ -526,6 +556,7 @@ module.exports = {
   saveModel, findModel, listModels, setDefaultModel, deleteModel, defaultModel, publicModel,
   saveWord, findWordById, findWordByText, listWords, updateWord, deleteWord, wordsByLevel,
   saveBrandSettings, getBrandSettings, saveMenuSettings, loadMenuSettings,
+  saveMailSettings, getMailSettings,
   saveWorkflow, loadWorkflow, listWorkflows, deleteWorkflow,
   saveSkill, loadSkill, listSkills, deleteSkill, seedBuiltinSkills,
   db,

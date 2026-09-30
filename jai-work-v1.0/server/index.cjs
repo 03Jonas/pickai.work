@@ -32,6 +32,7 @@ const build = require('./build-orchestrator.cjs');
 const byok = require('./byok.cjs');
 const emailCode = require('./email-code.cjs');
 const captcha = require('./captcha.cjs');
+const contentGuard = require('./content-guard.cjs'); // 统一敏感词库：中台改词后清缓存即时生效
 
 const PORT = process.env.JAI_SERVER_PORT || 3101;
 
@@ -370,6 +371,14 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, admin.listModes());
     }
 
+    // GET /api/admin/mail 邮件服务配置（授权码脱敏；供中台「邮件服务」页回显）
+    // 必须挂在下方 405 守卫之前（项目硬规范）
+    if (p === '/admin/mail' && req.method === 'GET') {
+      const a = admin.requireMenu(req, 'mail');
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      return sendJson(res, admin.getMailConfig());
+    }
+
     if (req.method !== 'POST') return sendJson(res, { error: `不支持的请求方法 ${req.method}` }, 405);
     const body = await readBody(req);
 
@@ -517,6 +526,22 @@ const server = http.createServer(async (req, res) => {
       const a = admin.requireMenu(req, 'brand');
       if (!a.ok) return sendJson(res, { error: a.error }, a.status);
       const r = admin.uploadBrandImage(body.dataUrl);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+
+    // ---- 邮件服务（menu=mail）----
+    // POST /api/admin/mail 保存邮件服务配置 {settings: {mail_host, mail_user, mail_pass, ...}}
+    if (p === '/admin/mail') {
+      const a = admin.requireMenu(req, 'mail');
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const r = admin.saveMailConfig(body);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // POST /api/admin/mail/test 发送测试邮件 {to, settings?}（settings 为页面上未保存的表单值）
+    if (p === '/admin/mail/test') {
+      const a = admin.requireMenu(req, 'mail');
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const r = await admin.testMail(body);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
 
@@ -668,13 +693,16 @@ const server = http.createServer(async (req, res) => {
       const a = admin.requireAdmin(req);
       if (!a.ok) return sendJson(res, { error: a.error }, a.status);
       const r = adminB.saveWord(body);
+      contentGuard.invalidate(); // 词库变更 → 清缓存，输入侧与产物侧检查立即用新词表
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
     // POST /api/admin/words/import 批量导入（body: {rows:[{word,level,category,note}], mode:'overwrite'|'skip'}）
     if (p === '/admin/words/import') {
       const a = admin.requireAdmin(req);
       if (!a.ok) return sendJson(res, { error: a.error }, a.status);
-      return sendJson(res, { ok: true, ...adminB.importWords(body.rows, body.mode) });
+      const r = adminB.importWords(body.rows, body.mode);
+      contentGuard.invalidate();
+      return sendJson(res, { ok: true, ...r });
     }
     // POST /api/admin/words/:id 更新（level/category/enabled/note）
     const wordUpd = /^\/admin\/words\/([^/]+)$/.exec(p);
@@ -683,6 +711,7 @@ const server = http.createServer(async (req, res) => {
       if (!a.ok) return sendJson(res, { error: a.error }, a.status);
       const w = db.updateWord(wordUpd[1], body);
       if (!w) return sendJson(res, { error: '词条不存在' }, 404);
+      contentGuard.invalidate();
       return sendJson(res, { ok: true, word: w });
     }
     // POST /api/admin/words/:id/delete 删除
@@ -691,6 +720,7 @@ const server = http.createServer(async (req, res) => {
       const a = admin.requireAdmin(req);
       if (!a.ok) return sendJson(res, { error: a.error }, a.status);
       db.deleteWord(wordDel[1]);
+      contentGuard.invalidate();
       return sendJson(res, { ok: true });
     }
 

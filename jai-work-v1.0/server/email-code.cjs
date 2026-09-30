@@ -1,19 +1,23 @@
 /**
- * JAI-work · 邮箱验证码模块（零依赖：node:tls / node:net / node:crypto）
+ * JAI-work · 邮箱验证码 / 通用发信模块（零依赖：node:tls / node:net / node:crypto）
  * 职责：
  *   sendCode(email)      —— 生成 6 位验证码并发送到邮箱（60s 重发冷却，10 分钟有效，最多 5 次尝试）
  *   verifyCode(email, c) —— 校验并消费（一次性）
- *   isSmtpConfigured()   —— 是否已配置 SMTP（环境变量）
+ *   sendMail(to, sub, text) —— 通用发信（notify.cjs 任务通知复用）
+ *   sendTestMail(to, override) —— 中台配置页「发送测试」用，可用未保存的表单值直接试发
+ *   isSmtpConfigured()   —— 是否已配置 SMTP；smtpSource() —— 配置来源 db | env
  * 发信：自研极简 SMTP 客户端（隐式 TLS 465 / 可配置明文口用于测试，AUTH LOGIN）。
- * 配置（环境变量）：
- *   JAI_SMTP_HOST / JAI_SMTP_PORT(默认465) / JAI_SMTP_USER / JAI_SMTP_PASS / JAI_SMTP_FROM
- *   JAI_SMTP_TLS=0 关闭 TLS（仅本地联调/测试用）
- * 未配置 SMTP 时为开发模式：验证码打印到服务端控制台，并在 API 响应中带 devCode（仅限体验环境）。
+ * 配置优先级：
+ *   ① 中台「邮件服务」页写入 mail_settings 表（推荐，改配置不用重启）
+ *   ② 环境变量兜底：JAI_SMTP_HOST / JAI_SMTP_PORT(默认465) / JAI_SMTP_USER / JAI_SMTP_PASS / JAI_SMTP_FROM / JAI_SMTP_FROM_NAME
+ *      JAI_SMTP_TLS=0 关闭 TLS（仅本地联调/测试用）
+ * 两者都没有 → 开发模式：验证码打印到服务端控制台，并在 API 响应中带 devCode（仅限体验环境）。
  */
 
 const tls = require('node:tls');
 const net = require('node:net');
 const crypto = require('node:crypto');
+const db = require('./db.cjs');
 
 const CODE_TTL_MS = 10 * 60 * 1000;      // 验证码有效期 10 分钟
 const RESEND_COOLDOWN_MS = 60 * 1000;    // 重发冷却 60s
@@ -24,21 +28,64 @@ const store = new Map(); // key: email → { code, exp, lastSent, attempts }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
-function smtpConf() {
-  const host = process.env.JAI_SMTP_HOST;
-  const user = process.env.JAI_SMTP_USER;
-  const pass = process.env.JAI_SMTP_PASS;
+/**
+ * 把一份「扁平配置对象」规整成发信参数；host / user / pass 三者齐才算有效。
+ * 字段名与中台表单、环境变量、mail_settings 三处保持一致（host/port/user/pass/from/fromName/secure）。
+ */
+function normalizeConf(s = {}) {
+  const host = String(s.host || '').trim();
+  const user = String(s.user || '').trim();
+  const pass = String(s.pass || '').trim();
   if (!host || !user || !pass) return null;
   return {
     host,
-    port: parseInt(process.env.JAI_SMTP_PORT, 10) || 465,
+    port: parseInt(s.port, 10) || 465,
     user, pass,
-    from: process.env.JAI_SMTP_FROM || user,
-    tls: process.env.JAI_SMTP_TLS !== '0',
+    from: String(s.from || '').trim() || user,
+    fromName: String(s.fromName || '').trim() || 'JAI-work',
+    tls: s.secure !== '0' && s.secure !== false && s.secure !== 'false',
   };
 }
 
+/** 来源②：环境变量配置 */
+function confFromEnv() {
+  return normalizeConf({
+    host: process.env.JAI_SMTP_HOST,
+    port: process.env.JAI_SMTP_PORT,
+    user: process.env.JAI_SMTP_USER,
+    pass: process.env.JAI_SMTP_PASS,
+    from: process.env.JAI_SMTP_FROM,
+    fromName: process.env.JAI_SMTP_FROM_NAME,
+    secure: process.env.JAI_SMTP_TLS === '0' ? '0' : '1',
+  });
+}
+
+/** 来源①：中台「邮件服务」页配置（mail_settings 表） */
+function confFromDb() {
+  let s = null;
+  try { s = db.getMailSettings(); } catch { return null; }
+  if (!s || s.mail_enabled === '0') return null;
+  return normalizeConf({
+    host: s.mail_host,
+    port: s.mail_port,
+    user: s.mail_user,
+    pass: s.mail_pass,
+    from: s.mail_from,
+    fromName: s.mail_from_name,
+    secure: s.mail_secure,
+  });
+}
+
+/** 生效配置：中台配置优先，环境变量兜底，都没有 → null（开发模式） */
+function smtpConf() { return confFromDb() || confFromEnv(); }
+
 function isSmtpConfigured() { return !!smtpConf(); }
+/** 配置来源：'db' | 'env' | null（供中台页面提示） */
+function smtpSource() {
+  if (confFromDb()) return 'db';
+  if (confFromEnv()) return 'env';
+  return null;
+}
 
 // ---- 极简 SMTP 客户端（命令-响应状态机，多行响应以「码+空格」结尾判定）----
 function smtpSend({ conf, to, subject, text }) {
@@ -89,7 +136,7 @@ function smtpSend({ conf, to, subject, text }) {
 
     function payload() {
       const head = [
-        `From: =?UTF-8?B?${b64('JAI-work')}?= <${conf.from}>`,
+        `From: =?UTF-8?B?${b64(conf.fromName || 'JAI-work')}?= <${conf.from}>`,
         `To: <${to}>`,
         `Subject: =?UTF-8?B?${b64(subject)}?=`,
         'MIME-Version: 1.0',
@@ -150,6 +197,47 @@ async function sendCode(rawEmail) {
   return { ok: true, message: '验证码已发送，请查收邮箱（注意垃圾邮件箱）' };
 }
 
+/**
+ * 通用发信（notify.cjs 任务通知复用）。返回 { ok, error?, skipped? }
+ * 未配置 SMTP → { ok:false, skipped:'no-smtp' }（调用方静默跳过，不影响主流程）。
+ */
+async function sendMail(to, subject, text, override) {
+  const email = String(to || '').trim().toLowerCase();
+  if (!EMAIL_RE.test(email)) return { ok: false, status: 400, error: '收件邮箱格式不正确' };
+  const conf = (override && normalizeConf(override)) || smtpConf();
+  if (!conf) return { ok: false, skipped: 'no-smtp' };
+  try {
+    await smtpSend({ conf, to: email, subject, text });
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+}
+
+/**
+ * 中台「邮件服务」页的测试发信：可用页面上**尚未保存**的表单值直接试发。
+ * override 里 pass 为空时回退到已保存的授权码（页面脱敏回显不会带回密码）。
+ */
+async function sendTestMail(rawTo, override = {}) {
+  const to = String(rawTo || '').trim();
+  if (!EMAIL_RE.test(to)) return { ok: false, status: 400, error: '请填写正确的收件邮箱' };
+  let conf = null;
+  if (override && Object.keys(override).length) {
+    const merged = { ...override };
+    if (!merged.pass) merged.pass = (confFromDb() || confFromEnv() || {}).pass;
+    conf = normalizeConf(merged);
+  }
+  if (!conf) conf = smtpConf();
+  if (!conf) return { ok: false, status: 400, error: '邮件服务未配置完整（服务器地址 / 账号 / 授权码）' };
+  const text = `这是一封来自 JAI-work 的测试邮件。\n\n收到它说明邮件服务已配置成功，注册验证码与任务通知都可以正常发出。\n\n发信服务器：${conf.host}:${conf.port}`;
+  try {
+    await smtpSend({ conf, to, subject: 'JAI-work 邮件服务测试', text });
+  } catch (e) {
+    return { ok: false, status: 502, error: `测试邮件发送失败：${e.message}` };
+  }
+  return { ok: true, message: '测试邮件已发出，请查收（注意垃圾邮件箱）' };
+}
+
 /** 校验并消费验证码。返回 { ok, error?, status? } */
 function verifyCode(rawEmail, rawCode) {
   const email = String(rawEmail || '').trim().toLowerCase();
@@ -164,4 +252,7 @@ function verifyCode(rawEmail, rawCode) {
   return { ok: true };
 }
 
-module.exports = { sendCode, verifyCode, isSmtpConfigured, EMAIL_RE };
+module.exports = {
+  sendCode, verifyCode, sendMail, sendTestMail,
+  isSmtpConfigured, smtpSource, normalizeConf, EMAIL_RE,
+};

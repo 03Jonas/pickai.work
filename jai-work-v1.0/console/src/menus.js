@@ -15,6 +15,7 @@ export const MENUS = [
   { key: 'skills', label: 'Skill 仓库', group: '运营管理' },
   { key: 'accounts', label: '账号管理', group: '系统管理' },
   { key: 'brand', label: '品牌管理', group: '系统管理' },
+  { key: 'mail', label: '邮件服务', group: '系统管理' },
 ];
 
 /**

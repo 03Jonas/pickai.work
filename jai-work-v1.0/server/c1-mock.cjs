@@ -6,8 +6,9 @@
  */
 
 const {
-  QUESTION_MAP, buildQuestionQueue, checkBlocked, PAY_DEMOTE_NOTICE,
+  QUESTION_MAP, buildQuestionQueue, PAY_DEMOTE_NOTICE,
 } = require('./question-bank.cjs');
+const contentGuard = require('./content-guard.cjs'); // A23 输入侧检测（统一词库：中台敏感词库 + 内置兜底）
 const llm = require('./llm.cjs');
 
 // ---- 会话创建 ----
@@ -136,7 +137,7 @@ async function handleAnswer(session, payload, caller) {
 
   // A23 合规拦截：自由输入先过词库
   if (questionId === 'FREE' && raw) {
-    const hit = checkBlocked(raw);
+    const hit = contentGuard.checkInput(raw);
     if (hit) {
       if (hit.type === 'blocked') {
         return {
@@ -153,7 +154,7 @@ async function handleAnswer(session, payload, caller) {
 
   // A23 合规拦截：所有自由输入题（free）先过词库（头脑风暴 B 组 / 主色调等同样生效）
   if (raw && q.value === 'free' && questionId !== 'FREE') {
-    const hit = checkBlocked(raw);
+    const hit = contentGuard.checkInput(raw);
     if (hit) {
       if (hit.type === 'blocked') {
         return {

@@ -17,6 +17,7 @@ import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined';
 import ConfirmationNumberOutlinedIcon from '@mui/icons-material/ConfirmationNumberOutlined';
 import AccountTreeOutlinedIcon from '@mui/icons-material/AccountTreeOutlined';
 import MenuBookOutlinedIcon from '@mui/icons-material/MenuBookOutlined';
+import MarkEmailReadOutlinedIcon from '@mui/icons-material/MarkEmailReadOutlined';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import LanguageOutlinedIcon from '@mui/icons-material/LanguageOutlined';
@@ -37,6 +38,7 @@ import WorkflowsPage from './pages/WorkflowsPage';
 import SkillsPage from './pages/SkillsPage';
 import AccountsPage from './pages/AccountsPage';
 import BrandPage from './pages/BrandPage';
+import MailPage from './pages/MailPage';
 import InvitesPage from './pages/InvitesPage';
 import ErrorBoundary from './components/ErrorBoundary';
 import ErrorPage from './components/ErrorPage';
@@ -44,7 +46,7 @@ import ErrorPage from './components/ErrorPage';
 const DRAWER_W = 220;
 
 // 可路由页面 key（与下方渲染分支一一对应）；未命中即 404 —— 保证"打不开"有反馈而非空白
-const PAGES = ['stats', 'tasks', 'users', 'invites', 'models', 'words', 'templates', 'workflows', 'skills', 'accounts', 'brand'];
+const PAGES = ['stats', 'tasks', 'users', 'invites', 'models', 'words', 'templates', 'workflows', 'skills', 'accounts', 'brand', 'mail'];
 
 // 会话校验最长等待：超过即认为后端不可达，给错误码而不是一直空白
 const AUTH_CHECK_TIMEOUT_MS = 8000;
@@ -57,6 +59,7 @@ const PAGE_SUBTITLES = {
   templates: 'sub_templates',
   workflows: 'sub_workflows',
   skills: 'sub_skills',
+  mail: 'sub_mail',
 };
 
 // 菜单图标映射（定义与分组见 menus.js，与 server CONSOLE_MENUS 白名单对齐）
@@ -72,6 +75,7 @@ const MENU_ICONS = {
   skills: <MenuBookOutlinedIcon />,
   accounts: <ManageAccountsOutlinedIcon />,
   brand: <PaletteOutlinedIcon />,
+  mail: <MarkEmailReadOutlinedIcon />,
 };
 
 // 用户端入口地址（部署不写死）：构建时可用 VITE_APP_URL 覆盖；
@@ -331,6 +335,7 @@ export default function App({ mode = 'light', onToggleMode }) {
             {page === 'skills' && <SkillsPage />}
             {page === 'accounts' && <AccountsPage user={user} menus={allMenus} />}
             {page === 'brand' && <BrandPage onSaved={(s) => setBrand(s)} />}
+            {page === 'mail' && <MailPage />}
             {/* 未知页面：给 404 而不是空白（侧栏权限变动/URL 直书等场景） */}
             {!PAGES.includes(page) && (
               <ErrorPage

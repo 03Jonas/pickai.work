@@ -105,4 +105,9 @@ export const api = {
   // ---- 菜单配置（显示名/顺序）----
   menuSettings() { return req('GET', '/menus'); },
   saveMenuSettings(items) { return req('POST', '/admin/menus', { items }); },
+  // ---- 邮件服务（SMTP 配置 + 测试发信）----
+  // 说明：返回的 settings.mail_pass 恒为空串（服务端不回显授权码），mail_passSet 表示已存过授权码
+  mail() { return req('GET', '/admin/mail'); },
+  saveMail(settings) { return req('POST', '/admin/mail', { settings }); },
+  testMail(to, settings) { return req('POST', '/admin/mail/test', { to, settings }); },
 };

@@ -464,17 +464,12 @@ function sectionSummary(section, answers) {
 const PAY_DEMOTE_NOTICE =
   '说明一下：在线支付涉及资金安全和合规要求，JAI-work 第一版暂不承接支付功能，会在交付后作为二期增量升级。你的需求我先记下。';
 
-// ---- 敏感词检测（A23 输入侧规则层） ----
-function checkBlocked(text) {
-  if (!text) return null;
-  const hit = BLOCK_WORDS.find((w) => text.includes(w));
-  if (hit) return { word: hit, type: 'blocked' };
-  const med = MEDICAL_WORDS.find((w) => text.includes(w));
-  if (med) return { word: med, type: 'medical' };
-  return null;
-}
-
+// ---- 敏感词检测已迁出本文件 ----
+// 原 checkBlocked（只认硬编码词表）已由 server/content-guard.cjs 取代：
+// 统一取「中台敏感词库（DB sensitive_words）+ 内置兜底词」，输入侧（A23）与
+// 产物侧（C11）共用同一套词库。BLOCK_WORDS / MEDICAL_WORDS 仍在此定义，
+// 作为 content-guard 的内置兜底词来源，不再直接参与检测。
 module.exports = {
   APP_TYPES, TEMPLATES, BLOCK_WORDS, MEDICAL_WORDS,
-  QUESTION_MAP, buildQuestionQueue, sectionSummary, PAY_DEMOTE_NOTICE, checkBlocked,
+  QUESTION_MAP, buildQuestionQueue, sectionSummary, PAY_DEMOTE_NOTICE,
 };

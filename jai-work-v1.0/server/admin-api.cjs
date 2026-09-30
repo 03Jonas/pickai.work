@@ -18,12 +18,13 @@ const build = require('./build-orchestrator.cjs');
 const qb = require('./question-bank.cjs');
 const c5 = require('../engines/c5-generate/src/index');
 const llm = require('./llm.cjs');
+const emailCode = require('./email-code.cjs');
 
 const SCAFFOLDS_ROOT = path.join(__dirname, '../scaffolds');
 const UPLOADS_DIR = path.join(__dirname, 'data/uploads');
 
 /** 中台菜单白名单（与 console 前端 menus.js 对齐） */
-const CONSOLE_MENUS = ['stats', 'tasks', 'users', 'invites', 'accounts', 'models', 'words', 'templates', 'workflows', 'skills', 'brand'];
+const CONSOLE_MENUS = ['stats', 'tasks', 'users', 'invites', 'accounts', 'models', 'words', 'templates', 'workflows', 'skills', 'brand', 'mail'];
 
 /** 品牌配置 key 白名单 */
 const BRAND_KEYS = [
@@ -31,6 +32,22 @@ const BRAND_KEYS = [
   'app_page_title', 'app_browser_title', 'app_slogan', 'app_logo', 'app_login_bg', 'app_default_bg', 'app_default_bg_opacity',
   'footer_copyright', 'footer_icp', // 登录页底部版权信息 + 备案号（中台/用户端共用一对）
   'user_agreement', 'privacy_policy', // 注册协议：用户端注册勾选《用户协议》《个人信息保护政策》正文
+];
+
+/** 邮件服务配置 key 白名单（存 mail_settings 表，字段名与 email-code.cjs 对齐） */
+const MAIL_KEYS = [
+  'mail_enabled', 'mail_host', 'mail_port', 'mail_user', 'mail_pass',
+  'mail_from', 'mail_from_name', 'mail_secure',
+];
+
+/** 常用邮箱服务商预设（中台「邮件服务」页下拉用） */
+const MAIL_PRESETS = [
+  { key: 'qq', name: 'QQ 邮箱', host: 'smtp.qq.com', port: 465, secure: '1', hint: '邮箱设置 → 账户 → 开启 SMTP 服务，会得到 16 位授权码（不是登录密码）' },
+  { key: 'qqex', name: '腾讯企业邮', host: 'smtp.exmail.qq.com', port: 465, secure: '1', hint: '邮箱设置 → 客户端设置 → 开启 SMTP；密码填登录密码或客户端专用密码' },
+  { key: '163', name: '163 邮箱', host: 'smtp.163.com', port: 465, secure: '1', hint: '设置 → POP3/SMTP/IMAP → 开启 SMTP 服务，授权码即密码' },
+  { key: 'aliyun', name: '阿里云邮件推送', host: 'smtpdm.aliyun.com', port: 465, secure: '1', hint: '需先在阿里云控制台配置发信地址，并给域名配好 SPF/DKIM 解析' },
+  { key: 'gmail', name: 'Gmail', host: 'smtp.gmail.com', port: 465, secure: '1', hint: '需开启两步验证后生成「应用专用密码」' },
+  { key: 'custom', name: '自定义 SMTP', host: '', port: 465, secure: '1', hint: '填服务商提供的 SMTP 服务器地址，建议使用 SSL 加密端口 465' },
 ];
 
 /** admin 权限守卫：从 req 解析用户并校验 role=admin */
@@ -202,6 +219,56 @@ function updateConsoleAccount(id, body) {
 /** 读取全部品牌配置（公开） */
 function getBrand() {
   return { ok: true, settings: db.getBrandSettings(), keys: BRAND_KEYS };
+}
+
+/**
+ * 读取邮件服务配置。授权码不回显明文（只给 mail_passSet 布尔），
+ * source='db' 表示中台配置生效、'env' 表示环境变量兜底、null 表示未配置（发信走开发模式）。
+ */
+function getMailConfig() {
+  const s = db.getMailSettings();
+  const passSet = !!String(s.mail_pass || '').trim();
+  const clean = { ...s };
+  delete clean.mail_pass;
+  return {
+    ok: true,
+    settings: { ...clean, mail_pass: '', mail_passSet: passSet },
+    keys: MAIL_KEYS,
+    presets: MAIL_PRESETS,
+    source: emailCode.smtpSource(),
+    configured: emailCode.isSmtpConfigured(),
+    envHost: process.env.JAI_SMTP_HOST || null, // 环境变量兜底时的服务器地址（便于排查）
+  };
+}
+
+/** 保存邮件服务配置 {settings}：仅白名单 key；mail_pass 传空视为「保留原授权码」 */
+function saveMailConfig(body) {
+  const settings = body && typeof body.settings === 'object' ? body.settings : null;
+  if (!settings) return { ok: false, status: 400, error: '缺少 settings 对象' };
+  const clean = {};
+  for (const [k, v] of Object.entries(settings)) {
+    if (!MAIL_KEYS.includes(k)) continue;
+    if (k === 'mail_pass' && !String(v == null ? '' : v).trim()) continue; // 空 = 不改
+    clean[k] = v == null ? null : String(v);
+  }
+  db.saveMailSettings(clean);
+  return { ...getMailConfig(), message: '邮件服务配置已保存' };
+}
+
+/** 发送测试邮件 {to, settings?}：settings 为页面上尚未保存的表单值（可选，密码留空则用已存授权码） */
+async function testMail(body) {
+  const s = (body && body.settings) || {};
+  const override = s.mail_host ? {
+    host: s.mail_host,
+    port: s.mail_port,
+    user: s.mail_user,
+    pass: s.mail_pass,
+    from: s.mail_from,
+    fromName: s.mail_from_name,
+    secure: s.mail_secure,
+  } : {};
+  const r = await emailCode.sendTestMail(body && body.to, override);
+  return { ok: !!r.ok, status: r.status, error: r.error, message: r.message };
 }
 
 /** 保存品牌配置 {settings: {key: value}}，仅白名单 key 落库 */
@@ -485,10 +552,11 @@ async function testWorkflow(mode, body) {
 }
 
 module.exports = {
-  requireAdmin, requireMenu, CONSOLE_MENUS, BRAND_KEYS,
+  requireAdmin, requireMenu, CONSOLE_MENUS, BRAND_KEYS, MAIL_KEYS, MAIL_PRESETS,
   listTasks, taskDetail, retryTask, listTemplates,
   listConsoleAccounts, createConsoleAccount, updateConsoleAccount,
   getBrand, saveBrand, uploadBrandImage, readUpload,
+  getMailConfig, saveMailConfig, testMail,
   getMenuConfig, saveMenuConfig,
   listModes, saveMode, createMode, deleteMode, moveMode, appTypesWithOverrides,
   listSkills, saveSkill, deleteSkill,

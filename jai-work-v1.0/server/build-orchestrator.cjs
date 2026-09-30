@@ -20,6 +20,8 @@ const c5 = require('../engines/c5-generate/src/index');
 const c4docker = require('../engines/c4-docker/src/index');
 const llm = require('./llm.cjs');
 const db = require('./db.cjs');
+const testPlan = require('./test-plan.cjs'); // C9 验收测试计划（按 PRD 用例逐条检查）+ C11 产物内容合规
+const { notifyTask } = require('./notify.cjs'); // A15 任务完成/失败通知（未配 SMTP 时静默跳过）
 
 // 修复循环默认上限（质量+成本双兜底，已定盘；可被工作流配置按类型覆盖，1-5）
 const DEFAULT_MAX_ATTEMPTS = 3;
@@ -351,13 +353,21 @@ async function startBuild({ sessionId, prd, answerJson, getSession }) {
   db.saveTask(task); // 创建即落库
 
   // 异步推进（不 await）
-  runPipeline(task).catch((e) => {
+  runPipeline(task).catch(async (e) => {
     log(task, `❌ 管线异常: ${e.message}`);
     task.status = STATUS.FAILED;
     task.error = e.message;
-    task.errorCode = e.code || null; // NO_LLM_KEY / GEN_FAILED / TEST_FAILED → 前端按码给引导
+    task.errorCode = e.code || null; // NO_LLM_KEY / GEN_FAILED / TEST_FAILED / CONTENT_BLOCKED → 前端按码给引导
     task.finishedAt = new Date().toISOString();
     db.saveTask(task);
+    // A15 通知：任务失败（同样尽力而为，通知本身出问题不能影响状态落库）
+    try {
+      const n = await notifyTask(task, 'failed');
+      if (n.ok) {
+        log(task, `   📧 失败通知已发送至 ${n.to}`);
+        db.saveTask(task);
+      }
+    } catch { /* 通知是旁路，忽略 */ }
   });
 
   return { ok: true, taskId, status: task.status };
@@ -390,21 +400,24 @@ async function runPipeline(task) {
         log(task, `   预览: ${built.c3Result.previewUrl}（build 耗时 ${built.c3Result.buildMs}ms）`);
         db.saveTask(task); // previewUrl 就绪即落库
       } else if (stage.key === 'TESTING') {
-        // T7：泛化验收（200/非空/无占位符/资源可达；含站名仅模板路径）
+        // C9：按 PRD 用例逐条检查 + 通用质量项 + 产物内容合规（实现见 test-plan.cjs）
         const tests = await runTests(task);
         task.testReport = tests;
-        const passed = tests.filter((t) => t.ok).length;
-        log(task, `   测试 ${passed}/${tests.length} 通过`);
+        // 标注为「未验证」的项（如需要后端的用例）不计入判定，只在报告里如实展示
+        const ran = tests.filter((t) => !t.skipped);
+        const skipped = tests.length - ran.length;
+        const passed = ran.filter((t) => t.ok).length;
+        log(task, `   测试 ${passed}/${ran.length} 通过${skipped ? `，另有 ${skipped} 项本版无法验证（已标注）` : ''}`);
         db.saveTask(task); // 测试报告落库
 
-        if (passed < tests.length) {
-          const fails = tests.filter((t) => !t.ok);
+        if (passed < ran.length) {
+          const fails = ran.filter((t) => !t.ok);
           const max = task.workflow?.maxFixAttempts || DEFAULT_MAX_ATTEMPTS;
 
           if (task.attempt < max) {
             // 修复循环：带错误上下文回 BUILDING 重新生成
             task.attempt += 1;
-            task.lastErrors = collectErrors(tests);
+            task.lastErrors = collectErrors(fails);
             log(task, `   测试未全过 → 修复循环（第 ${task.attempt}/${max} 轮生成）：${fails.map((f) => f.name).join('、')}`);
             db.saveTask(task);
             safeStopSandbox(task); // 停旧沙箱，BUILDING 会起新的
@@ -414,7 +427,8 @@ async function runPipeline(task) {
           }
           // 已无模板兜底：修复超限 = 任务失败（用户可一键重试）
           const err = new Error(`测试失败（已修复 ${max} 轮）：${fails.map((f) => f.name).join('、')}`);
-          err.code = 'TEST_FAILED';
+          // 命中合规词库单独给错误码，前端可给更准确的引导文案
+          err.code = fails.some((f) => /内容合规/.test(f.name)) ? 'CONTENT_BLOCKED' : 'TEST_FAILED';
           throw err;
         }
       } else if (stage.key === 'PACKAGING') {
@@ -448,6 +462,16 @@ async function runPipeline(task) {
   task.finishedAt = new Date().toISOString();
   log(task, `✅ 全部完成，进入待验收`);
   db.saveTask(task); // 待验收终态落库
+
+  // A15 通知：任务完成（待验收）。未配 SMTP → 静默跳过，不影响主流程
+  const n = await notifyTask(task, 'ready');
+  if (n.ok) {
+    log(task, `   📧 完成通知已发送至 ${n.to}`);
+    db.saveTask(task);
+  } else if (n.error) {
+    log(task, `   通知邮件发送失败：${n.error}`);
+    db.saveTask(task);
+  }
 }
 
 /**
@@ -611,48 +635,12 @@ function collectErrors(tests) {
   });
 }
 
-/** 测试：HTTP 200 + 占位符残留 + 关键内容（验收项可按工作流配置开关） */
+/**
+ * 验收测试（C9）：按 PRD 用例逐条检查 + 通用质量项 + 产物内容合规
+ * 实现见 test-plan.cjs（本函数只做委托，便于测试注入替换）
+ */
 async function runTests(task) {
-  const tests = [];
-  const previewUrl = task.previewUrl;
-  const checks = task.workflow?.checks || {};
-  // 期望页面从 C3/C5 实际生成结果动态取（B-108）
-  let expectedPages = (task.c3Result?.pages || []).map((p) => path.basename(p));
-  if (!expectedPages.length) expectedPages = ['home.html'];
-
-  for (const p of expectedPages) {
-    const r = await fetchUrl(previewUrl + '/' + p);
-    tests.push({ name: `${p} HTTP 200`, ok: r.status === 200, detail: r.status ? `status ${r.status}` : r.error });
-    if (r.body) {
-      // 非空（LLM 产物白屏探测；可按工作流配置关）
-      if (checks.content !== false) {
-        const bytes = Buffer.byteLength(r.body, 'utf8');
-        tests.push({
-          name: `${p} 内容非空`,
-          ok: bytes > 100,
-          detail: bytes > 100 ? `${bytes} 字节` : `仅 ${bytes} 字节（疑似白屏）`,
-        });
-      }
-      // 占位符残留（对齐 QA 的「无 {{xxx}} 残留」断言；可按工作流配置关）
-      if (checks.placeholder !== false) {
-        const leftover = r.body.match(/\{\{[a-zA-Z0-9_]+\}\}/);
-        tests.push({
-          name: `${p} 无占位符残留`,
-          ok: !leftover,
-          detail: leftover ? `残留 ${leftover[0]}` : '已全量注入',
-        });
-      }
-    }
-  }
-  // 资源可达（可按工作流配置关）
-  if (checks.assets !== false) {
-    const cssR = await fetchUrl(previewUrl + '/assets/styles.css');
-    tests.push({ name: 'styles.css HTTP 200', ok: cssR.status === 200, detail: cssR.status ? `status ${cssR.status}` : cssR.error });
-    const jsR = await fetchUrl(previewUrl + '/assets/main.js');
-    tests.push({ name: 'main.js HTTP 200', ok: jsR.status === 200, detail: jsR.status ? `status ${jsR.status}` : jsR.error });
-  }
-  // 站名注入检查已随模板路径一起移除：唯一产物路径是 LLM 生成，不对其做结构假设
-  return tests;
+  return testPlan.runPlan(task);
 }
 
 /**
@@ -878,19 +866,6 @@ function execFileAsync(cmd, args, timeoutMs = 30000) {
       if (code === 0) resolve({ stdout, stderr });
       else reject(new Error(`${cmd} 退出码 ${code}：${stderr.slice(0, 500) || stdout.slice(0, 500)}`));
     });
-  });
-}
-
-function fetchUrl(url) {
-  return new Promise((resolve) => {
-    const http = require('node:http');
-    const req = http.get(url, (res) => {
-      let data = '';
-      res.on('data', (c) => { data += c; });
-      res.on('end', () => resolve({ status: res.statusCode, body: data }));
-    });
-    req.on('error', (e) => resolve({ error: e.message }));
-    req.setTimeout(5000, () => { req.destroy(); resolve({ error: 'timeout' }); });
   });
 }
 
