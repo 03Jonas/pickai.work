@@ -281,7 +281,7 @@ export default function BrandPage({ onSaved }) {
         desc={t('brand_console_desc')}
         settings={settings} onChange={setSettings}
         keys={{ title: 'console_page_title', browserTitle: 'console_browser_title', slogan: 'console_slogan', copyright: 'footer_copyright', icp: 'footer_icp', logo: 'console_logo', loginBg: 'console_login_bg' }}
-        defaults={{ title: 'JAI·work 业务中台', browserTitle: 'JAI·work 业务中台', slogan: t('brand_def_slogan_console'), copyright: DEF_COPYRIGHT, icp: DEF_ICP, logo: '/api/uploads/logo.png', loginBg: '/api/uploads/wallpaper-01-tile.jpg' }}
+        defaults={{ title: '业务中台', browserTitle: 'JAI·work 业务中台', slogan: 'JAI·work 业务中台', copyright: DEF_COPYRIGHT, icp: DEF_ICP, logo: '/api/uploads/logo.png', loginBg: '/api/uploads/wallpaper-01-tile.jpg' }}
         onSaved={onSaved}
       />
       <BrandSection

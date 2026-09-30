@@ -218,7 +218,7 @@ export default function App({ mode = 'light', onToggleMode }) {
             sx={{ width: 32, height: 32, borderRadius: 2, objectFit: 'contain', bgcolor: 'background.paper' }} />
           <Box>
             <Typography sx={{ fontWeight: 800, fontSize: 16, color: 'sidebar.text', lineHeight: 1.1 }}>
-              {brand?.console_page_title || 'JAI·work 业务中台'}
+              {brand?.console_page_title || '业务中台'}
             </Typography>
             <Typography sx={{ fontSize: 11, color: 'sidebar.textMuted', lineHeight: 1.2 }}>
               {brand?.console_slogan || t('sidebar_sub')}

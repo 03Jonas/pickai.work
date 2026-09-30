@@ -445,7 +445,6 @@ export default {
   brand_f_copyright: 'Copyright notice (shown at the bottom of both sign-in pages)',
   brand_f_icp: 'ICP filing number (shown at the bottom of both sign-in pages)',
   brand_reset_default: 'Restore default',
-  brand_def_slogan_console: 'Business admin console',
   brand_def_slogan_app: 'No code, all flow',
   brand_upload: 'Upload image',
   brand_uploading: 'Uploading',

@@ -451,7 +451,6 @@ export default {
   brand_f_copyright: '网站版权信息（显示在中台/用户端登录页底部）',
   brand_f_icp: '网站备案号（显示在中台/用户端登录页底部）',
   brand_reset_default: '恢复默认',
-  brand_def_slogan_console: '业务管理后台',
   brand_def_slogan_app: '不写一行代码，把你的想法交付成私有部署的软件',
   brand_upload: '上传图片',
   brand_uploading: '上传中',

@@ -445,7 +445,6 @@ export default {
   brand_f_copyright: 'ข้อความลิขสิทธิ์เว็บไซต์ (แสดงด้านล่างของหน้าเข้าสู่ระบบทั้งสองฝั่ง)',
   brand_f_icp: 'หมายเลขจดแจ้ง ICP (แสดงด้านล่างของหน้าเข้าสู่ระบบทั้งสองฝั่ง)',
   brand_reset_default: 'กลับค่าเริ่มต้น',
-  brand_def_slogan_console: 'คอนโซลบริหารธุรกิจ',
   brand_def_slogan_app: 'ไม่ต้องเขียนโค้ด ก็ได้ดั่งใจ',
   brand_upload: 'อัปโหลดรูป',
   brand_uploading: 'กำลังอัปโหลด',
