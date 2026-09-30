@@ -111,6 +111,7 @@ export default function PrdPage({ prdData, onBack, onConfirm, confirmInfo }) {
         onNext={() => setOpen(true)}
         nextLabel={t('prd_go')}
         busy={busy}
+        busyLabel={t('ui_generating')}
         nextStartIcon={<RocketLaunchRounded />}
       />
 

@@ -106,6 +106,8 @@ export default {
   w_next: '下一步',
   w_s3_title: '给你的idea起个名字',
   w_s3_outputs: '将交付',
+  chat_thinking: 'AI 正在思考…',
+  ui_generating: '生成中…',
   w_s3_desc: '起个好记的名字，你的应用会以它亮相',
   w_f_name: '名字',
   w_f_name_ph: '例如：瑜伽馆预约',

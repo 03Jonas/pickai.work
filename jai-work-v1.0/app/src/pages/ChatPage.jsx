@@ -5,7 +5,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Box, Paper, Typography, Button, TextField, Chip, Stack,
-  LinearProgress, IconButton, Tooltip, Alert, Avatar,
+  LinearProgress, IconButton, Tooltip, Alert, Avatar, CircularProgress,
 } from '@mui/material';
 import UndoRounded from '@mui/icons-material/UndoRounded';
 import RefreshRounded from '@mui/icons-material/RefreshRounded';
@@ -200,6 +200,8 @@ export default function ChatPage({ wizard, brand, user, onDone, onBack }) {
         {pending && (
           <QuestionBox question={pending} brand={brand} onAnswer={answer} busy={busy} />
         )}
+        {/* AI 响应可能较慢：给明确的「思考中」反馈，避免用户以为卡住 */}
+        {busy && <ThinkingBubble brand={brand} />}
       </Box>
     </Paper>
   );
@@ -304,6 +306,31 @@ function MessageBubble({ msg, brand, user, onAnswer, busy }) {
 }
 
 // ---- 当前问题的作答区 ----
+/**
+ * AI 思考中的占位气泡（AI 响应有时较慢，给明确反馈，避免用户以为界面卡住）
+ * 样式与 AI 消息气泡保持一致（左对齐 + 头像 + 圆角尾巴）
+ */
+function ThinkingBubble({ brand }) {
+  const t = useT();
+  return (
+    <Box sx={{ display: 'flex', justifyContent: 'flex-start', alignItems: 'center', gap: 1 }}>
+      <ChatAvatar side="ai" brand={brand} />
+      <Paper elevation={0} sx={(th) => ({
+        px: 2, py: 1.2,
+        bgcolor: th.palette.mode === 'dark' ? '#2E343D' : '#FFFFFF',
+        border: '1px solid',
+        borderColor: th.palette.mode === 'dark' ? '#343A45' : '#E8ECF2',
+        borderRadius: '14px 14px 14px 4px',
+      })}>
+        <Stack direction="row" spacing={1} alignItems="center">
+          <CircularProgress size={13} thickness={5} />
+          <Typography variant="body2" color="text.secondary">{t('chat_thinking')}</Typography>
+        </Stack>
+      </Paper>
+    </Box>
+  );
+}
+
 function QuestionBox({ question, brand, onAnswer, busy }) {
   const t = useT();
   const [typed, setTyped] = useState(false);
@@ -399,7 +426,7 @@ function QuestionBox({ question, brand, onAnswer, busy }) {
           <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
             <TextField
               size="small"
-              placeholder={t('chat_free_ph')}
+              placeholder={busy ? t('chat_thinking') : t('chat_free_ph')}
               value={freeText}
               onChange={(e) => setFreeText(e.target.value)}
               fullWidth

@@ -50,7 +50,7 @@ export function PageLoading() {
  * @param {string} nextSize     主按钮尺寸（默认 'medium'）
  */
 export function BackNextBar({
-  onBack, backLabel, onNext, nextLabel,
+  onBack, backLabel, onNext, nextLabel, busyLabel,
   nextDisabled = false, busy = false, nextStartIcon, nextSize,
 }) {
   const theme = useTheme();
@@ -77,11 +77,12 @@ export function BackNextBar({
         <Button
           variant="contained"
           size={nextSize}
-          startIcon={nextStartIcon}
+          // busy 时把图标换成转圈 +（可选）换成进行中文案 —— AI 响应较慢时避免用户以为卡住
+          startIcon={busy ? <CircularProgress size={16} color="inherit" /> : nextStartIcon}
           disabled={busy || nextDisabled}
           onClick={onNext}
         >
-          {nextLabel}
+          {busy && busyLabel ? busyLabel : nextLabel}
         </Button>
       )}
     </Box>

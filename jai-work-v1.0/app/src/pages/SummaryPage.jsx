@@ -117,6 +117,7 @@ export default function SummaryPage({ wizard, answerJson, onBack, onNext }) {
         nextLabel={t('sum_next')}
         nextDisabled={!name.trim()}
         busy={busy}
+        busyLabel={t('ui_generating')}
       />
     </Box>
   );

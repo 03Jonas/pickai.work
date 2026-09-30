@@ -102,6 +102,8 @@ export default {
   w_next: 'Next',
   w_s3_title: 'Name your idea',
   w_s3_outputs: 'Deliverable',
+  chat_thinking: 'AI is thinking…',
+  ui_generating: 'Generating…',
   w_s3_desc: 'Pick a memorable name — your app will show up under it',
   w_f_name: 'Name',
   w_f_name_ph: 'e.g. Yoga studio booking',
