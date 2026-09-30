@@ -8,7 +8,7 @@
  *  3. HTTP 全流程（server.listen(0) 随机端口）：
  *     注册 → POST /me/background 上传（≤2MB 校验、非法 dataUrl 拒绝）→ me 带 backgroundUrl
  *     → 空dataUrl 清除恢复默认 → 非登录 401
- *  4. 测试产物（uploads/userbg-*）自清理
+ *  4. 测试产物（uploads/userbg-*）自清理；品牌配置走「快照 → 还原」，绝不 DELETE 真实配置
  */
 
 const assert = require('node:assert');
@@ -28,6 +28,7 @@ const U = (n) => `userbg_${TS}_${n}`;
 const MAIL = (n) => `userbg_${TS}_${n}@test.local`;
 const CODE = (n) => `USERBG${TS}${n}`;
 const UPLOADS = path.join(SRV, 'data', 'uploads');
+const snap = require('./helpers/db-snapshot.cjs');
 // 1×1 红色 png
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
@@ -44,11 +45,25 @@ function cleanup() {
   }
   db.db.prepare("DELETE FROM users WHERE username LIKE 'userbg\\_%' ESCAPE '\\'").run();
   db.db.prepare("DELETE FROM invite_codes WHERE code LIKE 'USERBG%'").run();
-  db.db.prepare("DELETE FROM brand_settings WHERE key IN ('app_default_bg', 'app_default_bg_opacity')").run();
 }
+
+// 品牌配置是「用户的真实数据」：本测试与生产共用同一个 db 文件，只能「快照 → 还原」，
+// 绝不能用 DELETE 清理 —— 否则会抹掉用户在中台设的默认背景图
+// （2026-09-30 事故，详见 helpers/db-snapshot.cjs 注释）。
+const BRAND_WHERE = "key IN ('app_default_bg', 'app_default_bg_opacity')";
+let brandSnap = [];
+let brandBefore = { bg: null, op: null };
+const readBrand = () => {
+  const s = db.getBrandSettings();
+  return { bg: s.app_default_bg ?? null, op: s.app_default_bg_opacity ?? null };
+};
+const restoreBrand = () => snap.restore(db.db, 'brand_settings', brandSnap, BRAND_WHERE);
+
 try { createdUsernames = db.listUsers().map((u) => u.username).filter((u) => u.startsWith('userbg_')); } catch { /* 首跑无残留 */ }
 cleanup();
 createdUsernames = [];
+brandSnap = snap.snapshot(db.db, 'brand_settings', BRAND_WHERE); // 测试写库前记录真实值
+brandBefore = readBrand();
 
 function httpReq(method, port, p, body, token) {
   return new Promise((resolve, reject) => {
@@ -189,10 +204,10 @@ async function main() {
     console.log(`  ❌ 测试异常：${e.message}`);
   }
   cleanup();
-  check('测试数据自清理（用户/邀请码/品牌键/上传文件）',
+  restoreBrand();
+  check('测试数据自清理（用户/邀请码已删，品牌配置已还原为测试前的真实值）',
     db.listUsers().every((u) => !u.username.startsWith('userbg_'))
-    && db.getBrandSettings().app_default_bg == null
-    && db.getBrandSettings().app_default_bg_opacity == null);
+    && JSON.stringify(readBrand()) === JSON.stringify(brandBefore));
   console.log(`\n结果：${pass} 通过 / ${fail} 失败`);
   process.exit(fail ? 1 : 0);
 })();

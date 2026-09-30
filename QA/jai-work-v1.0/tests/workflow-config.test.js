@@ -37,9 +37,14 @@ function ok(name, fn) {
 const TS = Date.now().toString(36);
 console.log('— 工作流 v2 —');
 
-// ---- 清理可能残留（上次失败）----
+// ---- 起手：备份真实存档 → 清空，让用例在「全内置默认」的干净环境跑 ----
 db.db.prepare("DELETE FROM users WHERE username LIKE 'wfq_%'").run();
-db.db.prepare('DELETE FROM workflows WHERE type IN (?, ?, ?)').run('portal', 'site', 'tool');
+// 工作流存档是「用户的真实数据」：本测试与生产共用同一个 db 文件。
+// 旧写法直接 DELETE 会把中台对内置模式的文案/提示词自定义一并抹掉，
+// 现改为「快照 → 清空 → 还原」（见 helpers/db-snapshot.cjs 注释）。
+const snap = require('./helpers/db-snapshot.cjs');
+const wfSnap = snap.snapshot(db.db, 'workflows');
+db.db.prepare('DELETE FROM workflows').run();
 
 // 1) 默认配置（v2：唯一路径 = LLM，模板下沉为内置 Skill）
 ok('五模式内置默认：统一 LLM 路径 + 各挂内置模板 Skill，nodePrompts/nodeSkills 槽齐全', () => {
@@ -354,14 +359,12 @@ waitListen().then(async () => {
     assert.equal(delBuiltin.status, 400);
   });
 
-  // ---- 清理（恢复内置默认语义）----
+  // ---- 清理：删测试用户/技能，工作流存档还原为测试前的真实值（不清他人配置）----
   server.close();
-  // 本用例改过内置文案/排序、并建过自定义模式 → 清空工作流存档即回到「全部内置默认」。
-  // ⚠️ 会一并清掉中台对内置模式的文案/提示词自定义（项目测试脚本约定，勿在生产库跑）。
-  db.db.prepare('DELETE FROM workflows').run();
-  db.db.prepare("DELETE FROM users WHERE username LIKE 'wfq_%'").run();
   if (skillId) db.deleteSkill(skillId);
-  assert.equal(build.getWorkflowConfig('site').maxFixAttempts, 3);
+  db.db.prepare("DELETE FROM users WHERE username LIKE 'wfq_%'").run();
+  snap.restore(db.db, 'workflows', wfSnap);
+  assert.equal(build.getWorkflowConfig('site').maxFixAttempts !== undefined, true, '还原后仍可读到 site 配置');
   assert.equal(admin.listModes().modes.length, 5);
 
   console.log(`\n🎉 工作流 v2 测试 ${passed} 项全绿`);

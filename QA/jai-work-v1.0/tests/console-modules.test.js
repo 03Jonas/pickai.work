@@ -18,6 +18,7 @@ const path = require('node:path');
 
 const db = require(path.join(__dirname, '../../../jai-work-v1.0/server/db.cjs'));
 const { server } = require(path.join(__dirname, '../../../jai-work-v1.0/server/index.cjs'));
+const snap = require('./helpers/db-snapshot.cjs');
 
 const TS = Date.now().toString(36);
 const U = (n) => `mod_${TS}_${n}`;
@@ -25,15 +26,34 @@ const TINY_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAf
 
 console.log('— 开始 账号管理/品牌管理 冒烟测试 —');
 
-function cleanup() {
+function cleanupUsers() {
   db.db.prepare("DELETE FROM users WHERE username LIKE 'mod\\_%' ESCAPE '\\'").run();
-  // 品牌与菜单配置写库后清理，避免污染真实环境（默认标题回归代码内兜底值）
-  db.db.prepare("DELETE FROM brand_settings WHERE key LIKE 'console_%' OR key LIKE 'app_%'").run();
-  db.db.prepare('DELETE FROM menu_settings').run();
+}
+
+// 品牌/菜单配置是「用户的真实数据」：本测试与生产共用同一个 db 文件，只能「快照 → 还原」，
+// 绝不能用 DELETE 清理（2026-09-30 事故：同类清理把用户在中台设的默认背景图删了，
+// 表现为「昨晚设好、今天不见了」；详见 helpers/db-snapshot.cjs 注释）。
+const BRAND_WHERE = "key LIKE 'console_%' OR key LIKE 'app_%'";
+let brandSnap = [];
+let menuSnap = [];
+let configBefore = '';
+let configBackedUp = false;
+const readConfig = () => JSON.stringify({
+  brand: db.db.prepare('SELECT * FROM brand_settings ORDER BY key').all(),
+  menu: db.db.prepare('SELECT * FROM menu_settings ORDER BY key').all(),
+});
+function restoreConfig() {
+  if (!configBackedUp) return; // 未备份成功就不动，避免误清空
+  snap.restore(db.db, 'brand_settings', brandSnap, BRAND_WHERE);
+  snap.restore(db.db, 'menu_settings', menuSnap);
 }
 
 async function main() {
-  cleanup();
+  cleanupUsers();
+  brandSnap = snap.snapshot(db.db, 'brand_settings', BRAND_WHERE);
+  menuSnap = snap.snapshot(db.db, 'menu_settings');
+  configBefore = readConfig();
+  configBackedUp = true;
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
   const post = async (p, body, token) => {
@@ -157,7 +177,9 @@ async function main() {
   console.log('✅ 菜单配置：保存/读取正常，非法 key 被白名单忽略，未登录 401');
 
   server.close();
-  cleanup();
+  cleanupUsers();
+  restoreConfig();
+  assert.strictEqual(readConfig(), configBefore, '品牌/菜单配置应还原为测试前的真实值');
   console.log('🎉 账号管理/品牌管理 冒烟测试全部通过');
   process.exit(0);
 }
@@ -165,5 +187,6 @@ async function main() {
 main().catch((e) => {
   console.error('❌ 测试失败:', e.message);
   try { server.close(); } catch { /* 忽略 */ }
+  try { cleanupUsers(); restoreConfig(); } catch { /* 忽略 */ }
   process.exit(1);
 });
