@@ -96,7 +96,9 @@ export default function StatsPage() {
   const idle = 'action.disabledBackground';
   // 失败态用主题的柔和玫瑰红（大面积色块下比正红耐看），非 errors 的 error.main
   const rose = theme.palette.rose.main;
-  const days = s.daily.slice(-7);
+  const days = s.daily.slice(-14);
+  // 14 根柱时每格仅约 26px，柱间距收窄给柱子让位（7 天时维持原间距）
+  const barGap = days.length > 10 ? 0.5 : 1;
   const maxDay = Math.max(1, ...days.map((d) => d.count));
   const reasons = mergeReasons(s.failReasons);
   const maxReason = reasons[0]?.count || 1;
@@ -159,7 +161,7 @@ export default function StatsPage() {
         <Grid item xs={12} md={7}>
           <Paper variant="outlined" sx={{ p: 2, height: '100%' }}>
             <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 2 }}>{t('stats_trend')}</Typography>
-            <Box sx={{ display: 'flex', alignItems: 'flex-end', gap: 1, height: 128 }}>
+            <Box sx={{ display: 'flex', alignItems: 'flex-end', gap: barGap, height: 128 }}>
               {days.map((d) => (
                 <Box key={d.day} sx={{
                   flex: 1, display: 'flex', flexDirection: 'column',
@@ -180,10 +182,13 @@ export default function StatsPage() {
                 </Box>
               ))}
             </Box>
-            <Box sx={{ display: 'flex', gap: 1, mt: 1 }}>
-              {days.map((d) => (
-                <Typography key={d.day} sx={{ flex: 1, textAlign: 'center', fontSize: 11, color: 'text.secondary' }}>
-                  {d.day.slice(5)}
+            <Box sx={{ display: 'flex', gap: barGap, mt: 1 }}>
+              {days.map((d, i) => (
+                <Typography key={d.day} sx={{
+                  flex: 1, textAlign: 'center', fontSize: 11, color: 'text.secondary', whiteSpace: 'nowrap',
+                }}>
+                  {/* 柱子多于 10 根时标签会重叠，从末尾起每隔一根显示（保证最新一天有标签） */}
+                  {(days.length - 1 - i) % (days.length > 10 ? 2 : 1) === 0 ? d.day.slice(5) : ''}
                 </Typography>
               ))}
             </Box>

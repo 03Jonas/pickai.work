@@ -489,7 +489,7 @@ export default {
   stats_mix_total: '共 {n} 个',
   stats_mini_running: '运行中',
   stats_mini_waiting: '待验收',
-  stats_trend: '近 7 天任务趋势',
+  stats_trend: '近 14 天任务趋势',
   stats_fail_dist: '失败原因分布',
   stats_fail_empty: '暂无失败任务 🎉',
   stats_fail_total: '合计 {n} 次失败',

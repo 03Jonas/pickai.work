@@ -476,7 +476,7 @@ export default {
   stats_mix_total: '{n} total',
   stats_mini_running: 'Running',
   stats_mini_waiting: 'For review',
-  stats_trend: 'Task trend (last 7 days)',
+  stats_trend: 'Task trend (last 14 days)',
   stats_fail_dist: 'Failure reasons',
   stats_fail_empty: 'No failed tasks 🎉',
   stats_fail_total: '{n} failures in total',

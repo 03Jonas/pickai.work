@@ -476,7 +476,7 @@ export default {
   stats_mix_total: 'รวม {n}',
   stats_mini_running: 'กำลังทำงาน',
   stats_mini_waiting: 'รอตรวจรับ',
-  stats_trend: 'แนวโน้มงาน 7 วันล่าสุด',
+  stats_trend: 'แนวโน้มงาน 14 วันล่าสุด',
   stats_fail_dist: 'สาเหตุความล้มเหลว',
   stats_fail_empty: 'ไม่มีงานล้มเหลว 🎉',
   stats_fail_total: 'ล้มเหลวรวม {n} ครั้ง',
