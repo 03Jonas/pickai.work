@@ -708,31 +708,35 @@ ${tests || '- 未运行测试'}
   }
   const sizeKB = Math.round(totalBytes / 1024 * 100) / 100;
 
-  // 6) 调用 PowerShell Compress-Archive 生成真 zip（Windows native，零依赖）
+  // 6) 生成真 zip —— 跨平台：Windows 用 PowerShell Compress-Archive（native），
+  //    其余（Linux/macOS）用系统 zip 命令（Ubuntu 部署前需 `sudo apt install zip`）。
   //    B-114：Windows spawnSync 偶发 EBUSY（前面刚做完大量文件操作，句柄未释放即 spawn），
-  //    实测稳定复现 → EBUSY 时退避重试，其他错误直接抛
+  //    实测稳定复现 → EBUSY 时退避重试，其他错误直接抛。
   const zipPath = pkgDir + '.zip';
   if (fs.existsSync(zipPath)) fs.unlinkSync(zipPath);
-  // PowerShell 单引号字符串转义（路径含 ' 时不会破命令）
-  const psq = (s) => String(s).replace(/'/g, "''");
-  const psArgs = [
-    '-NoProfile', '-NonInteractive', '-Command',
-    `Compress-Archive -Path '${psq(pkgDir)}/*' -DestinationPath '${psq(zipPath)}' -Force`,
-  ];
   let lastErr = null;
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    try {
-      await execFileAsync('powershell', psArgs, 30000);
-      lastErr = null;
-      break;
-    } catch (e) {
-      lastErr = e;
-      if (!/EBUSY/i.test(String(e.message))) break;
-      await sleep(attempt * 400);
+  if (process.platform === 'win32') {
+    const psq = (s) => String(s).replace(/'/g, "''");
+    const psArgs = [
+      '-NoProfile', '-NonInteractive', '-Command',
+      `Compress-Archive -Path '${psq(pkgDir)}/*' -DestinationPath '${psq(zipPath)}' -Force`,
+    ];
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try { await execFileAsync('powershell', psArgs, 30000); lastErr = null; break; }
+      catch (e) { lastErr = e; if (!/EBUSY/i.test(String(e.message))) break; await sleep(attempt * 400); }
     }
+  } else {
+    // Linux/macOS：在 pkgDir 内递归打包内容（zip 根为 src/、DEPLOY.md，不含顶层目录）
+    try {
+      await execFileAsync('zip', ['-r', '-q', zipPath, '.'], 30000, { cwd: pkgDir });
+      lastErr = null;
+    } catch (e) { lastErr = e; }
   }
   if (lastErr) {
-    throw new Error(`PowerShell Compress-Archive 失败: ${lastErr.message}`);
+    const tip = process.platform === 'win32'
+      ? `PowerShell Compress-Archive 失败: ${lastErr.message}`
+      : `zip 命令失败（Ubuntu 请先执行 \`sudo apt install zip\`）: ${lastErr.message}`;
+    throw new Error(tip);
   }
   if (!fs.existsSync(zipPath)) {
     throw new Error(`zip 文件未生成: ${zipPath}`);
@@ -787,10 +791,19 @@ function stopBuild(taskId) {
  */
 function isJaiSandboxProc(pid) {
   try {
-    const out = execFileSync('powershell', [
-      '-NoProfile', '-NonInteractive', '-Command',
-      `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`,
-    ], { stdio: 'pipe', timeout: 8000 }).toString();
+    if (process.platform === 'win32') {
+      const out = execFileSync('powershell', [
+        '-NoProfile', '-NonInteractive', '-Command',
+        `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`,
+      ], { stdio: 'pipe', timeout: 8000 }).toString();
+      return /jai-c4/i.test(out);
+    }
+    // Linux：直接读 /proc/<pid>/cmdline（最稳，无需 spawn 子进程）；macOS 无 /proc 回退 ps
+    if (process.platform === 'linux' && fs.existsSync(`/proc/${pid}`)) {
+      const cmdline = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').replace(/\0/g, ' ');
+      return /jai-c4/i.test(cmdline);
+    }
+    const out = execFileSync('ps', ['-p', String(pid), '-o', 'args='], { stdio: 'pipe', timeout: 8000 }).toString();
     return /jai-c4/i.test(out);
   } catch { return false; } // 进程已死 / 查询失败 → 视为无需处理
 }
@@ -848,10 +861,10 @@ function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
  * async 包装 spawn（B-114）：部分 Node runtime（如 WorkBuddy 托管版）spawnSync 稳定
  * 报 EBUSY 而异步 spawn 正常，统一走异步；失败时错误信息带 stderr 便于排查。
  */
-function execFileAsync(cmd, args, timeoutMs = 30000) {
+function execFileAsync(cmd, args, timeoutMs = 30000, opts = {}) {
   return new Promise((resolve, reject) => {
     const { spawn } = require('node:child_process');
-    const proc = spawn(cmd, args, { stdio: 'pipe' });
+    const proc = spawn(cmd, args, { stdio: 'pipe', ...opts });
     let stdout = '';
     let stderr = '';
     const timer = setTimeout(() => {
