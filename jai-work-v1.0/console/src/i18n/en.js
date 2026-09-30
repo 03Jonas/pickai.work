@@ -61,6 +61,8 @@ export default {
   sub_skills: 'A Skill is a markdown knowledge block. Upload or paste one, then mount it on any workflow node to inject it into the model context.',
   // ---- Workflows · mode list ----
   wf_customized: 'Customized',
+  wf_builtin: 'Built-in',
+  wf_empty: 'No workflow modes',
   wf_examples: 'Use cases',
   wf_edit_meta: 'Edit copy',
   wf_reset_meta: 'Reset to built-in copy',

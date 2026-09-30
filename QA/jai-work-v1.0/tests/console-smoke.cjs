@@ -24,6 +24,7 @@ const CONSOLE_URL = process.env.CONSOLE_URL || 'http://localhost:5180/';
 const PORT = Number(process.env.CDP_PORT || 9223);
 const SHOTS = process.argv.includes('--shots');
 const ONLY = process.env.CLICK_TEXT || '';
+const TEXT_CHARS = Number(process.env.TEXT_CHARS || 120); // 报告里保留的主区文本长度（排查时可调大）
 const ARTIFACTS = path.join(__dirname, 'artifacts');
 
 // 中台菜单（与 console/src/menus.js 对齐）；页面 key 用于报告定位
@@ -149,7 +150,7 @@ async function getJson(url, tries = 40) {
       return JSON.stringify({
         title: document.querySelector('main h5')?.textContent || '',
         mainLen: main ? main.innerHTML.length : -1,
-        mainText: main ? main.innerText.slice(0, 120) : '',
+        mainText: main ? main.innerText.slice(0, ${TEXT_CHARS}) : '',
         errPage: !!document.querySelector('main [data-jai-errorpage]'),
       });
     })()`) || '{}');

@@ -64,6 +64,8 @@ export default {
   sub_skills: 'Skill = markdown 领域知识片段，上传或粘贴后可在工作流节点挂载，生成时注入模型上下文',
   // ---- 工作流 · 模式列表 ----
   wf_customized: '已自定义',
+  wf_builtin: '内置默认',
+  wf_empty: '暂无工作模式',
   wf_examples: '适用场景',
   wf_edit_meta: '编辑文案',
   wf_reset_meta: '恢复内置文案',
