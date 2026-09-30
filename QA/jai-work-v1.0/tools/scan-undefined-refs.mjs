@@ -64,8 +64,14 @@ function collectLocals(src) {
 
 function collectJsxTags(src) {
   const tags = new Set();
-  // 去注释，防示例代码误报
-  const body = src.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\/\/[^\n]*/g, ' ');
+  // 去注释 + 去字符串/模板字面量，防示例代码与"类型描述文本"误报
+  // （例：outputs: [['files', 'Array<File>']] 里的 <File> 不是 JSX）
+  const body = src
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/\/\/[^\n]*/g, ' ')
+    .replace(/'(?:[^'\\\n]|\\.)*'/g, "''")
+    .replace(/"(?:[^"\\\n]|\\.)*"/g, '""')
+    .replace(/`(?:[^`\\]|\\.)*`/g, '``');
   for (const m of body.matchAll(/<(\/?)([A-Z][\w$]*)/g)) tags.add(m[2]);
   return tags;
 }
