@@ -2,7 +2,7 @@
  * JAI-work · C5 生成引擎（T4 · LLM 写代码闭环 · 阶段 1 静态页）
  * 职责：PRD → 逐页调用 LLM 生成静态站文件树 → 解析校验 → 返回 files
  *
- * 设计要点（docs/jai-work-v1.0/07-LLM生成闭环-技术方案.md §2）：
+ * 设计要点（docs/jai-work-v1.0/07-LLM生成闭环-技术方案/07-LLM生成闭环-技术方案.md §2）：
  * 1. 逐页生成：第 1 次调用出 assets/styles.css + home.html（定基调），后续每页一次
  * 2. few-shot 锚点：site 脚手架单页裁剪示例，让 LLM 看着合格样例写
  * 3. 安全围栏：path 白名单 / 入口必含 home.html / 单文件 ≤200KB / 文件数 ≤12
