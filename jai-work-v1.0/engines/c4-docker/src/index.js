@@ -2,7 +2,7 @@
  * JAI-work · C4 容器沙箱（T10 · B-102 · 阶段 2）
  * 职责：用 Docker 容器隔离运行 LLM 生成的静态站（不可信代码），提供 previewUrl
  *
- * 设计（docs/07-LLM生成闭环-技术方案.md + 06 任务表 T10）：
+ * 设计（docs/jai-work-v1.0/07-LLM生成闭环-技术方案.md §7 + 06 开发任务表 T10）：
  * 1. 检测优先：isDockerAvailable() 为 false 时调用方应回退简式沙箱（c3-build/src/sandbox.js）
  * 2. 静态站容器：nginx:alpine + 只读挂载 workdir（LLM 产物不可信，:ro 防篡改宿主机）
  * 3. 资源限制：--memory / --cpus，防失控

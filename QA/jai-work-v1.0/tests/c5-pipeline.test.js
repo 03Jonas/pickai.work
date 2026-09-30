@@ -2,7 +2,8 @@
  * JAI-work · T6/T8 · LLM 生成闭环管线集成测试（mock LLM）
  * 运行：node QA/jai-work-v1.0/tests/c5-pipeline.test.js
  *
- * 覆盖（docs/07-LLM生成闭环-技术方案.md §6-T8 兜底路径重点验证）：
+ * 覆盖（docs/jai-work-v1.0/07-LLM生成闭环-技术方案.md §6-T8；失败路径与错误码重点验证：
+ *   场景 A = LLM 正常交付 / B = 修复超限 GEN_FAILED / C = 无可用 Key NO_LLM_KEY）：
  * 1. 场景 A：mock LLM 全绿 → 产物 buildSource='llm'，测试全过，READY_FOR_REVIEW
  * 2. 场景 B：mock LLM 反复产坏 → 修复循环烧满 3 轮 → 任务 FAILED（errorCode=GEN_FAILED）
  * 3. 场景 C：无可用 Key → 任务 FAILED（errorCode=NO_LLM_KEY，用户端据此引导绑 Key）

@@ -18,20 +18,27 @@
 ├── common/                        # 公共层 · 跨版本跨产品共享的模板与配置
 ├── docs/
 │   └── jai-work-v1.0/             # 归档层 · v1.0 产品文档（发布后冻结）
-│       ├── 01-业务需求/           #   PRD、功能清单、战略定盘
+│       ├── 01-业务需求/           #   PRD、功能清单、战略定盘、双端落地计划、S1.4 验收报告
 │       ├── 02-原型说明/           #   对话脚本、应用模板骨架、流程内核
-│       ├── 03-指标定义/           #   平台指标（北极星/漏斗/口径）
-│       └── 04-技术方案/           #   C1 Prompt、C2 实现方案、MVP 管线
+│       ├── 03-指标定义/           #   平台指标（待补，见 06 任务表 P3-1）
+│       ├── 04-技术方案/           #   C1 Prompt、C2 实现方案、MVP 管线方案
+│       ├── 05-交接文档.md          #   换机 Checklist + 硬规范（09-29 快照）
+│       ├── 06-开发任务表.md        #   ★ 全项目唯一权威任务源（任务全景矩阵 + 待办）
+│       ├── 07-LLM生成闭环-技术方案.md  # P1 闭环设计（⚠️ D3 已废弃，见 99-归档）
+│       ├── 08-法务文档/           #   用户协议、个人信息保护政策
+│       ├── 09-工作流v2-*.md       #   工作流模块设计（模式列表/节点编辑器/Skill 仓库）
+│       └── 99-归档/               #   ⛔ 已废弃的技术路线 + 已砍功能（不是待办）
 ├── QA/
 │   └── jai-work-v1.0/             # 归档层 · v1.0 测试与缺陷（发布后冻结）
-│       ├── tests/                 #   测试用例 + fixtures/ + screenshots/
+│       ├── tests/                 #   测试用例 + fixtures/ + screenshots/ + artifacts/（gitignore）
+│       ├── tools/                 #   check-i18n / scan-undefined-refs 等扫描工具
 │       └── bugs/                  #   BUGS.md 缺陷清单
 ├── jai-work-v1.0/                   # 代码层 · v1.0 正式版完整源代码（可直接部署）
 │   ├── server/                    #   共享后端（3101）：C1 对话 / build 编排 / SQLite 落库 / 鉴权 / 中台 API
 │   ├── app/                       #   用户端前端（5175）：向导 / 对话 / PRD 确认 / 构建进度
-│   ├── console/                   #   业务中台前端（5180）：用户 / 任务 / 模型配置 / 敏感词管理
-│   ├── engines/                   #   c2-prd / c3-build 引擎（CommonJS，零框架依赖）
-│   ├── scaffolds/                 #   脚手架模板库（site / content / form）
+│   ├── console/                   #   业务中台前端（5180）：工作流 / Skill / 用户 / 任务 / 模型 / 敏感词
+│   ├── engines/                   #   c2-prd / c3-build / c4-docker / c5-generate / c6-package（CommonJS，零框架依赖）
+│   ├── scaffolds/                 #   脚手架模板库（site / content / form / booking）※已降级为模板 Skill 内容来源
 │   ├── start-jai-work.cjs         #   本地一键启动（同时拉起三端，Ctrl+C 全停）
 │   └── start-jai-work.bat
 ├── .gitignore
@@ -94,6 +101,14 @@ node QA/jai-work-v1.0/tests/c6-package.test.js
 
 ## 产品与设计文档入口
 
+> **先读 `docs/jai-work-v1.0/06-开发任务表.md`** —— 它是全项目唯一权威任务源，
+> 含「文档地图」（每份文档是现行/历史/废弃）+「任务全景矩阵」（功能清单逐条落地状态）+「待办」。
+
+- **任务与进度**（权威） → `docs/jai-work-v1.0/06-开发任务表.md`
 - 产品战略与 PRD → `docs/jai-work-v1.0/01-业务需求/`
 - 对话脚本与骨架 → `docs/jai-work-v1.0/02-原型说明/`
+- 技术方案 → `docs/jai-work-v1.0/04-技术方案/`、`07-LLM生成闭环-技术方案.md`、`09-工作流v2-*.md`
+- 换机交接 / 硬规范 → `docs/jai-work-v1.0/05-交接文档.md`（09-29 快照）
+- 法务文本 → `docs/jai-work-v1.0/08-法务文档/`
 - 缺陷清单 → `QA/jai-work-v1.0/bugs/BUGS.md`
+- ⛔ **已废弃方案 / 已砍功能** → `docs/jai-work-v1.0/99-归档/`（**不是待办**，别照着做）
