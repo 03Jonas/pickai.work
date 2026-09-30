@@ -219,15 +219,7 @@ export default function LoginPage({ brand, onLogin, onGuest, mode = 'light', onT
             </Stack>
           )}
           <Button type="submit" variant="contained" fullWidth disabled={loading || (tab === 1 && !agreed)}
-            sx={(t) => ({
-              py: 1, color: '#fff',
-              // 登录 = 青绿（跟随主题 containedPrimary）；注册 = 品牌橙（区分两个动作）
-              ...(tab === 1 && t.palette.mode === 'light'
-                ? { bgcolor: '#FF6633', '&:hover': { bgcolor: '#E64D1F' } }
-                : tab === 1
-                  ? { bgcolor: 'primary.main', '&:hover': { bgcolor: 'primary.dark' } }
-                  : {}),
-            })}>
+            sx={{ py: 1, color: '#fff' }}>
             {loading ? <CircularProgress size={20} color="inherit" /> : (tab === 0 ? t('login_btn') : t('register_btn'))}
           </Button>
         </Box>
