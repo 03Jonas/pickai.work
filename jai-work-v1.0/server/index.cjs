@@ -33,6 +33,7 @@ const byok = require('./byok.cjs');
 const emailCode = require('./email-code.cjs');
 const captcha = require('./captcha.cjs');
 const contentGuard = require('./content-guard.cjs'); // 统一敏感词库：中台改词后清缓存即时生效
+const rl = require('./rate-limit.cjs'); // 生产加固：登录/注册/发码/绑定Key/构建 防爆破与刷量
 
 const PORT = process.env.JAI_SERVER_PORT || 3101;
 
@@ -384,6 +385,8 @@ const server = http.createServer(async (req, res) => {
 
     // POST /api/auth/login（用户名或邮箱 + 密码 + 图形验证码 → token）
     if (p === '/auth/login') {
+      const gate = rl.check(`login:${rl.clientIp(req)}`, 10, 60_000);
+      if (!gate.ok) return sendJson(res, { error: `登录尝试过于频繁，请 ${Math.ceil(gate.retryAfterMs / 1000)} 秒后再试` }, 429);
       const cap = captcha.verify(body.captchaId, body.captcha);
       if (!cap.ok) return sendJson(res, { error: cap.error }, 401);
       const loginId = String(body.username || '').trim();
@@ -402,6 +405,8 @@ const server = http.createServer(async (req, res) => {
 
     // POST /api/auth/register（邀请码 + 邮箱验证码注册：新用户 byok_required=1，登录后强制绑定 API Key）
     if (p === '/auth/register') {
+      const gate = rl.check(`register:${rl.clientIp(req)}`, 5, 10 * 60_000);
+      if (!gate.ok) return sendJson(res, { error: `注册请求过于频繁，请 ${Math.ceil(gate.retryAfterMs / 1000)} 秒后再试` }, 429);
       // 协议勾选强校验：中台配置了任一协议内容时，必须 agreed=true
       const brandNow = db.getBrandSettings();
       const hasLegal = String(brandNow.user_agreement || '').trim() || String(brandNow.privacy_policy || '').trim();
@@ -416,6 +421,8 @@ const server = http.createServer(async (req, res) => {
 
     // POST /api/auth/email-code（注册邮箱验证码：60s 重发冷却，10 分钟有效；未配 SMTP 时开发模式返回 devCode）
     if (p === '/auth/email-code') {
+      const gate = rl.check(`mailcode:${rl.clientIp(req)}`, 5, 10 * 60_000);
+      if (!gate.ok) return sendJson(res, { error: `获取验证码过于频繁，请 ${Math.ceil(gate.retryAfterMs / 1000)} 秒后再试` }, 429);
       const r = await emailCode.sendCode(String(body.email || ''));
       return sendJson(res, r.ok ? r : { error: r.error }, r.ok ? 200 : r.status || 400);
     }
@@ -424,6 +431,8 @@ const server = http.createServer(async (req, res) => {
     if (p === '/byok/verify') {
       const a = auth.requireAuth(req);
       if (!a.ok) return sendJson(res, { error: a.error }, 401);
+      const gate = rl.check(`byok:${a.user.id}`, 10, 60_000);
+      if (!gate.ok) return sendJson(res, { error: `操作过于频繁，请 ${Math.ceil(gate.retryAfterMs / 1000)} 秒后再试` }, 429);
       const r = await byok.verifyKey(body);
       if (!r.ok) return sendJson(res, { ok: false, error: r.error }, r.status === 502 ? 502 : 400);
       const updated = byok.saveUserKey(a.user, body, r);
@@ -828,6 +837,8 @@ const server = http.createServer(async (req, res) => {
 
     // POST /api/build
     if (p === '/build') {
+      const gate = rl.check(`build:${rl.clientIp(req)}`, 20, 60_000);
+      if (!gate.ok) return sendJson(res, { error: `构建请求过于频繁，请 ${Math.ceil(gate.retryAfterMs / 1000)} 秒后再试` }, 429);
       const r = await build.startBuild({
         sessionId: body.sessionId,
         getSession: (sid) => getSessionSafe(sid),

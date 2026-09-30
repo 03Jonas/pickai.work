@@ -264,6 +264,24 @@ const DEMO_DELAY = process.env.JAI_DEMO_DELAY !== '0';
 // 任务存储：Map 为运行时缓存，db 为持久层（重启恢复见文件底部）
 const tasks = new Map();
 
+// ---- 构建并发闸门（生产多用户：限制同时进行的构建数，超出的排队，防打爆 CPU/内存/LLM 配额）----
+// 上限可用环境变量 JAI_MAX_CONCURRENT_BUILDS 覆盖（默认 2）。
+function maxConcurrent() {
+  const n = parseInt(process.env.JAI_MAX_CONCURRENT_BUILDS, 10);
+  return Number.isFinite(n) && n >= 1 ? n : 2;
+}
+let activeBuilds = 0;
+const buildQueue = []; // 等待槽位的 resolve 回调
+function acquireBuildSlot() {
+  if (activeBuilds < maxConcurrent()) { activeBuilds++; return Promise.resolve(); }
+  return new Promise((resolve) => buildQueue.push(resolve));
+}
+function releaseBuildSlot() {
+  const next = buildQueue.shift();
+  if (next) next(); // 槽位直接移交，activeBuilds 不变
+  else activeBuilds = Math.max(0, activeBuilds - 1);
+}
+
 /** 写库快照（Map 与 db 双向一致） */
 function persist(task) {
   db.saveTask(task);
@@ -352,23 +370,30 @@ async function startBuild({ sessionId, prd, answerJson, getSession }) {
   log(task, `工作流: 模式 ${mode}，LLM 生成，修复上限 ${wf.maxFixAttempts} 轮，领域知识包 ${(wf.nodeSkills.generate || []).length} 个`);
   db.saveTask(task); // 创建即落库
 
-  // 异步推进（不 await）
-  runPipeline(task).catch(async (e) => {
-    log(task, `❌ 管线异常: ${e.message}`);
-    task.status = STATUS.FAILED;
-    task.error = e.message;
-    task.errorCode = e.code || null; // NO_LLM_KEY / GEN_FAILED / TEST_FAILED / CONTENT_BLOCKED → 前端按码给引导
-    task.finishedAt = new Date().toISOString();
+  // 异步推进（不 await）：先取构建槽位（生产多用户防打爆），再跑管线
+  if (activeBuilds >= maxConcurrent() || buildQueue.length > 0) {
+    log(task, `⏳ 已排队（前方 ${buildQueue.length} 个构建等待，并发上限 ${maxConcurrent()}）`);
     db.saveTask(task);
-    // A15 通知：任务失败（同样尽力而为，通知本身出问题不能影响状态落库）
-    try {
-      const n = await notifyTask(task, 'failed');
-      if (n.ok) {
-        log(task, `   📧 失败通知已发送至 ${n.to}`);
-        db.saveTask(task);
-      }
-    } catch { /* 通知是旁路，忽略 */ }
-  });
+  }
+  acquireBuildSlot()
+    .then(() => runPipeline(task))
+    .catch(async (e) => {
+      log(task, `❌ 管线异常: ${e.message}`);
+      task.status = STATUS.FAILED;
+      task.error = e.message;
+      task.errorCode = e.code || null; // NO_LLM_KEY / GEN_FAILED / TEST_FAILED / CONTENT_BLOCKED → 前端按码给引导
+      task.finishedAt = new Date().toISOString();
+      db.saveTask(task);
+      // A15 通知：任务失败（同样尽力而为，通知本身出问题不能影响状态落库）
+      try {
+        const n = await notifyTask(task, 'failed');
+        if (n.ok) {
+          log(task, `   📧 失败通知已发送至 ${n.to}`);
+          db.saveTask(task);
+        }
+      } catch { /* 通知是旁路，忽略 */ }
+    })
+    .finally(() => releaseBuildSlot());
 
   return { ok: true, taskId, status: task.status };
 }

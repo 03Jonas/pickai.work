@@ -15,11 +15,19 @@ const { DatabaseSync } = require('node:sqlite');
 const path = require('node:path');
 const fs = require('node:fs');
 const { BUILTIN_SKILLS } = require('./builtin-skills.cjs');
+const keyvault = require('./keyvault.cjs');
 
 const DATA_DIR = path.join(__dirname, 'data');
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
 const db = new DatabaseSync(path.join(DATA_DIR, 'jai-work.db'));
+
+// 生产多用户并发加固：WAL 允许读写并发（多用户同时注册/存任务不再相互阻塞），
+// busy_timeout 让偶发写锁等待重试而不是直接抛 "database is locked"。
+db.exec('PRAGMA journal_mode = WAL');
+db.exec('PRAGMA busy_timeout = 5000');
+db.exec('PRAGMA synchronous = NORMAL');
+db.exec('PRAGMA foreign_keys = ON');
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS sessions (
@@ -225,27 +233,34 @@ function saveUser(user) {
     : (typeof user.api_key_meta === 'string' ? user.api_key_meta : JSON.stringify(user.api_key_meta));
   const perms = user.menu_permissions == null ? null
     : (typeof user.menu_permissions === 'string' ? user.menu_permissions : JSON.stringify(user.menu_permissions));
+  // BYOK Key 加密落库（AES-256-GCM，密钥派生自 data/.secret）；空值/已密文原样处理
   upsertUser.run(String(user.id), String(user.username), user.password_hash,
     user.nickname || null, user.role || 'user', user.status || 'active', user.created_at || now(),
-    user.byok_required ? 1 : 0, user.api_key || null, meta, perms, user.last_login_at || null,
+    user.byok_required ? 1 : 0, user.api_key ? keyvault.encrypt(user.api_key) : null, meta, perms, user.last_login_at || null,
     user.email || null, user.avatar || null, user.background || null, user.bg_opacity || null);
 }
 
+// 读出的 api_key 为密文 → 解密后返回，对上层（publicUser / llm.cjs）透明
+function decUser(row) {
+  if (row && row.api_key) row.api_key = keyvault.decrypt(row.api_key);
+  return row;
+}
+
 function findUserByUsername(username) {
-  return getUserByUsername.get(String(username)) || null;
+  return decUser(getUserByUsername.get(String(username)) || null);
 }
 
 function findUserByEmail(email) {
   const e = String(email || '').trim().toLowerCase();
-  return e ? (getUserByEmail.get(e) || null) : null;
+  return e ? decUser(getUserByEmail.get(e) || null) : null;
 }
 
 function findUserById(id) {
-  return getUserById.get(String(id)) || null;
+  return decUser(getUserById.get(String(id)) || null);
 }
 
 function listUsers() {
-  return allUsers.all();
+  return allUsers.all().map(decUser);
 }
 
 // 对外字段裁剪（绝不带 password_hash 与明文 api_key；BYOK 只回掩码与校验状态）
