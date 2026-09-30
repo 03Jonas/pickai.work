@@ -88,8 +88,11 @@ async function run() {
     if (['READY_FOR_REVIEW', 'DELIVERED', 'FAILED', 'STOPPED'].includes(task.status)) break;
     await new Promise((s) => setTimeout(s, 600));
   }
-  assert.strictEqual(task.status, 'READY_FOR_REVIEW', `任务应就绪，实际 ${task.status}（${task.error || ''}）`);
-  console.log(`5️⃣ 任务完成：${task.projectName} → ${task.status}（预览 ${task.previewUrl}）`);
+  // 产物唯一路径 = LLM 生成（2026-09-30 定案），且用户端只用自有 BYOK：
+  // 本测试用户未绑定 Key → 构建应失败并给出 NO_LLM_KEY（这正是要验证的引导语义）
+  assert.strictEqual(task.status, 'FAILED', `未绑 Key 的用户构建应失败，实际 ${task.status}（${task.error || ''}）`);
+  assert.strictEqual(task.errorCode, 'NO_LLM_KEY', `应返回 NO_LLM_KEY，实际 ${task.errorCode}`);
+  console.log(`5️⃣ 未绑 Key 构建：${task.projectName} → ${task.status}（${task.errorCode} ✓ "必须绑 Key"语义生效）`);
 
   // 6) 中台任务总览应包含该项目（且能识别出非登录用户）
   const tl = await get('/admin/tasks', token);
@@ -112,13 +115,15 @@ async function run() {
   assert.ok(tpls.body.templates.length >= 3, '模板库应含 site/content/form');
   console.log(`8️⃣ 用户列表 ${users.body.users.length} 人 / 模板库 ${tpls.body.templates.map((t) => t.key).join(', ')} ✓`);
 
-  // 9) 验收该任务（模拟中台/用户验收）
+  // 9) FAILED 任务不可验收（状态机保护）
   const acc = await post(`/build/${found.taskId}/accept`);
-  assert.strictEqual(acc.body.ok, true, '验收应通过');
-  console.log('9️⃣ 任务验收 → DELIVERED ✓');
+  assert.strictEqual(acc.body.ok, false, 'FAILED 任务不应可验收');
+  console.log('9️⃣ FAILED 任务验收被拒（状态机保护 ✓）');
 
   console.log('\n🎉 中台 API 冒烟测试全部通过');
   console.log(`   管理员: admin ｜ 冒烟任务: ${found.taskId}`);
 }
 
-run().catch((e) => { console.error('\n❌ 失败:', e.message); console.error(e.stack); process.exit(1); });
+run()
+  .then(() => process.exit(0))
+  .catch((e) => { console.error('\n❌ 失败:', e.message); console.error(e.stack); process.exit(1); });

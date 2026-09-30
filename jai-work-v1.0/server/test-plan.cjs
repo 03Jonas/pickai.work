@@ -59,6 +59,20 @@ function classifyCase(text) {
   return 'unknown';
 }
 
+/** 剥掉标签/脚本/样式，取页面可见文本（用于"内容是否真的展示出来"的判定） */
+function visibleText(html) {
+  return String(html || '')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** 「内容正常展示」的可见文本门槛（约一段正文 + 导航；低于此判为占位或未渲染） */
+const MIN_VISIBLE_CHARS = 150;
+
 function fetchUrl(url) {
   return new Promise((resolve) => {
     const http = require('node:http');
@@ -239,11 +253,13 @@ async function runPlan(task) {
           detail: `未验证 — 本版产物不含 ${target}`,
         });
       } else {
-        const bytes = Buffer.byteLength(bodyOf(target), 'utf8');
+        const chars = visibleText(bodyOf(target)).length;
         tests.push({
           ...base,
-          ok: bytes > 300,
-          detail: bytes > 300 ? `${target} 内容已渲染（${bytes} 字节）` : `${target} 内容过少（${bytes} 字节）`,
+          ok: chars >= MIN_VISIBLE_CHARS,
+          detail: chars >= MIN_VISIBLE_CHARS
+            ? `${target} 内容已正常展示（可见文本 ${chars} 字）`
+            : `${target} 可见内容过少（${chars} 字，疑似占位或未渲染）`,
         });
       }
 
@@ -259,4 +275,4 @@ async function runPlan(task) {
   return tests;
 }
 
-module.exports = { runPlan, classifyCase, PAGE_HINT };
+module.exports = { runPlan, classifyCase, PAGE_HINT, visibleText, MIN_VISIBLE_CHARS };

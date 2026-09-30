@@ -42,8 +42,18 @@ const getRaw = async (url) => {
   return { status: res.status, text: await res.text() };
 };
 
-/** mock HTML（自洽，不引用本地资源 → 必过 c5 校验） */
-const okHtml = (t) => `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>JAI-work 平台官网 · ${t}</title></head><body><h1>JAI-work 平台官网</h1><p>${t}</p></body></html>`;
+/** mock HTML（自洽，不引用本地资源 → 必过 c5 校验）；
+ *  内容量按"合格产物"给足：C9 会按 PRD 用例逐条检查（页面可见内容 / 表单 / 联系方式） */
+const CONTACT_FORM = '<form action="#"><input type="text" name="name" placeholder="你的称呼"><input type="tel" name="phone" placeholder="联系电话"><button type="submit">提交</button></form>';
+const okHtml = (t) => `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>JAI-work 平台官网 · ${t}</title></head>
+<body>
+<nav><a href="home.html">首页</a><a href="about.html">关于我们</a><a href="service.html">服务</a><a href="contact.html">联系我们</a></nav>
+<h1>JAI-work 平台官网</h1>
+<p>${t} 页面：用中文描述你在做的产品或服务，JAI-work 会把它变成可以私有化部署的网站与工具。</p>
+<p>我们提供从需求对话、方案确认到自动开发、自动测试与打包交付的完整链路，普通人也能独立完成。</p>
+<p>联系方式：电话 020-8888-6666，邮箱 hello@example.com，地址广州市天河区。</p>
+${t === 'contact' ? CONTACT_FORM : ''}
+</body></html>`;
 
 /** mock LLM：从 prompt 抽取目标 path，返回合法文件树 */
 function mockCaller() {

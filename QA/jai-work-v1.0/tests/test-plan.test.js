@@ -20,8 +20,11 @@ const TEST_WORD = '测试违禁词汇齐';
 const TEST_WORD_ID = 'w_qa_testplan';
 
 const PAGE = (title, extra = '') => `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>${title}</title></head>
-<body><nav><a href="home.html">首页</a><a href="list.html">列表</a></nav>
-<h1>${title}</h1><p>这是一段足够长的正文内容，用来避免被判为白屏，测试站点信息展示正常。</p>
+<body><nav><a href="home.html">首页</a><a href="list.html">列表</a><a href="detail.html">详情</a></nav>
+<h1>${title}</h1>
+<p>这是 ${title} 页面的正文内容。测试站点用于验证「按需求逐条检查」的逻辑是否正确执行，这里提供足够长度的可见文本，避免被判定为内容过少或未渲染。</p>
+<p>页面结构完整，包含导航、页脚、标题与正文段落，能够通过内容展示类检查项；联系方式与表单另行补充。</p>
+<p>如需了解更多信息，欢迎随时与我们取得联系，我们会尽快回复你的咨询。</p>
 ${extra}</body></html>`;
 
 const FORM = '<form action="#"><input type="text" name="name"><textarea name="msg"></textarea><button>提交</button></form>';

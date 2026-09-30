@@ -85,4 +85,6 @@ async function run() {
   console.log('\n🎉 C4 容器沙箱冒烟测试全部通过（回退路径；容器真跑待 T9 Docker 就绪）');
 }
 
-run().catch((e) => { console.error('❌ 测试失败:', e.message); console.error(e.stack); process.exit(1); });
+run()
+  .then(() => process.exit(0)) // 显式退出：简式沙箱回退路径的句柄/定时器会让事件循环不结束
+  .catch((e) => { console.error('❌ 测试失败:', e.message); console.error(e.stack); process.exit(1); });

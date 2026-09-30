@@ -115,6 +115,7 @@ async function main() {
     const codeRes = await emailCode.sendCode(mail2);
     const reg = await httpReq('POST', port, '/auth/register', {
       username: U(2), email: mail2, code: codeRes.devCode, password: '123456', inviteCode: CODE(2),
+      agreed: true, // 注册协议强校验（2026-09-29 落地）：未勾选会被 400 拒绝
     });
     assert.strictEqual(reg.status, 200, `注册应成功：${JSON.stringify(reg.data)}`);
     const token = reg.data.token;

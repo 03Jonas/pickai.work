@@ -12,8 +12,15 @@ const http = require('node:http');
 
 const BASE = 'http://localhost:5175';
 
-/** mock HTML（自洽，不引用任何本地资源 → 必过 c5 校验） */
-const okHtml = (t = 'x') => `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>${t}</title></head><body><h1>${t}</h1></body></html>`;
+/** mock HTML（自洽，不引用任何本地资源 → 必过 c5 校验）；
+ *  内容量按"合格产物"给足：C9 会按 PRD 用例逐条检查（页面可见内容、联系方式等） */
+const okHtml = (t = 'x') => `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>${t} · JAI-work 官网测试</title></head><body>
+<nav><a href="home.html">首页</a><a href="about.html">关于我们</a><a href="service.html">服务</a><a href="contact.html">联系我们</a></nav>
+<h1>${t}</h1>
+<p>这是 ${t} 页面的正文内容。JAI-work 官网测试站点，用于验证任务状态机与生成编排链路是否正常工作。</p>
+<p>我们提供专业的服务，欢迎随时联系我们。联系电话：020-8888-6666，邮箱：hello@example.com，地址：广州市天河区。</p>
+<footer>© 2026 JAI-work 官网测试</footer>
+</body></html>`;
 
 /** mock LLM：从 prompt 中抽取目标 path，返回合法文件树（锚点返回 css+html，逐页返回单页） */
 function mockCaller() {
@@ -128,6 +135,12 @@ async function run() {
   // 2) 轮询状态直到 READY_FOR_REVIEW
   console.log('步骤 2: 轮询任务状态');
   const final = await pollTask(taskId, 20000);
+  if (final.status !== 'READY_FOR_REVIEW') {
+    console.error(`   失败原因: ${final.error || '(无)'}  错误码: ${final.errorCode || '(无)'}`);
+    const bad = (final.testReport || []).filter((t) => !t.ok || t.skipped);
+    console.error(`   自检报告（未通过/未验证 ${bad.length} 条）:`);
+    for (const t of bad.slice(0, 12)) console.error(`     - ${t.name} | ${t.detail}`);
+  }
   assert.strictEqual(final.status, 'READY_FOR_REVIEW', `任务应收敛到 READY_FOR_REVIEW，实际 ${final.status}`);
   assert.ok(final.previewUrl, '应返回 previewUrl');
   assert.ok(final.c3Result, '应返回 c3Result');

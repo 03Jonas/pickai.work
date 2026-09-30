@@ -31,3 +31,6 @@ jai-work-v1.0/server/data/
 # 系统文件
 .DS_Store
 Thumbs.db
+
+# 本地环境备忘（含测试账号口令，绝不入库）
+地址.txt

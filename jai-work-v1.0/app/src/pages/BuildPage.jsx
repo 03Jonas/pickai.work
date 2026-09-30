@@ -109,6 +109,10 @@ export default function BuildPage({ taskId, onRestart, onBindKey }) {
   const running = !TERMINAL.has(task.status) && task.status !== 'READY_FOR_REVIEW';
 
   // ---- 已交付终态 ----
+  // C9 测试报告口径：标注为「未验证」的项（如需要后端的用例）不计入通过率，只如实列出
+  const ranTests = (task.testReport || []).filter((x) => !x.skipped);
+  const unverifiedCount = (task.testReport || []).length - ranTests.length;
+
   if (task.status === 'DELIVERED') {
     return (
       <Box sx={{ maxWidth: 720, mx: 'auto', textAlign: 'center', py: 4 }}>
@@ -121,7 +125,7 @@ export default function BuildPage({ taskId, onRestart, onBindKey }) {
           <Typography variant="subtitle2" color="primary" sx={{ mb: 1.5 }}>{t('build_info_t')}</Typography>
           <Stack spacing={1}>
             <Typography variant="body2">{t('build_info_preview')}<a href={task.previewUrl} target="_blank" rel="noreferrer">{task.previewUrl}</a></Typography>
-            <Typography variant="body2">{t('build_info_test', { ok: task.testReport?.filter((x) => x.ok).length || 0, all: task.testReport?.length || 0 })}</Typography>
+            <Typography variant="body2">{t('build_info_test', { ok: ranTests.filter((x) => x.ok).length, all: ranTests.length })}</Typography>
             {task.packagePath && <Typography variant="body2">{t('build_info_pkg')}{task.packagePath}</Typography>}
             {task.acceptedAt && <Typography variant="body2" color="text.secondary">{t('build_info_accepted')}{new Date(task.acceptedAt).toLocaleString('zh-CN')}</Typography>}
           </Stack>
@@ -238,11 +242,24 @@ export default function BuildPage({ taskId, onRestart, onBindKey }) {
       {/* 测试报告 */}
       {task.testReport && (
         <Paper sx={{ p: 2.5, mb: 2 }}>
-          <Typography variant="subtitle2" color="primary" sx={{ mb: 1 }}>{t('build_test')}</Typography>
+          <Typography variant="subtitle2" color="primary" sx={{ mb: 1 }}>
+            {t('build_test')}
+            {unverifiedCount > 0 && (
+              <Typography component="span" variant="caption" color="text.secondary" sx={{ ml: 1 }}>
+                {t('build_unverified_note', { n: unverifiedCount })}
+              </Typography>
+            )}
+          </Typography>
           <Stack spacing={0.6}>
             {task.testReport.map((tr, i) => (
               <Stack key={i} direction="row" spacing={1} alignItems="center">
-                <Chip size="small" label={tr.ok ? t('build_pass') : t('build_fail')} color={tr.ok ? 'success' : 'error'} sx={{ height: 20, fontSize: 11 }} />
+                <Chip
+                  size="small"
+                  label={tr.skipped ? t('build_unverified') : (tr.ok ? t('build_pass') : t('build_fail'))}
+                  color={tr.skipped ? 'default' : (tr.ok ? 'success' : 'error')}
+                  variant={tr.skipped ? 'outlined' : 'filled'}
+                  sx={{ height: 20, fontSize: 11 }}
+                />
                 <Typography variant="body2">{tr.name}</Typography>
                 <Typography variant="body2" color="text.secondary">— {tr.detail}</Typography>
               </Stack>
@@ -261,6 +278,11 @@ export default function BuildPage({ taskId, onRestart, onBindKey }) {
           >
             <Typography sx={{ fontWeight: 700, mb: 0.5 }}>{t('build_no_key_title')}</Typography>
             {t('build_no_key_desc')}
+          </Alert>
+        ) : task.errorCode === 'CONTENT_BLOCKED' ? (
+          <Alert severity="warning" sx={{ mb: 2 }}>
+            <Typography sx={{ fontWeight: 700, mb: 0.5 }}>{t('build_content_blocked_title')}</Typography>
+            {t('build_content_blocked_desc')}
           </Alert>
         ) : (
           <Alert severity="error" sx={{ mb: 2 }}>{t('build_fail_alert', { err: task.error || '?' })}</Alert>
