@@ -9,7 +9,6 @@ import {
   Stack, useTheme,
 } from '@mui/material';
 import CheckRoundedIcon from '@mui/icons-material/CheckRounded';
-import FolderOpenOutlinedIcon from '@mui/icons-material/FolderOpenOutlined';
 import ArrowBackIosNewRoundedIcon from '@mui/icons-material/ArrowBackIosNewRounded';
 import LogoutIcon from '@mui/icons-material/Logout';
 import VpnKeyOutlinedIcon from '@mui/icons-material/VpnKeyOutlined';
@@ -24,7 +23,6 @@ import { api, getStoredUser, clearAuth } from './api';
 import { LANGS, useT, getLang, setLang } from './i18n';
 import ByokDialog from './components/ByokDialog';
 import FlagIcon from './components/FlagIcon';
-import MyAppsDrawer from './components/MyAppsDrawer';
 import ProfileDialog from './components/ProfileDialog';
 import BackgroundDialog from './components/BackgroundDialog';
 import AuthDialog from './components/AuthDialog';
@@ -177,7 +175,6 @@ export default function App({ mode = 'light', onToggleMode }) {
   const [chatSeq, setChatSeq] = useState(0);        // 对话页重置令牌
   // 登录态（强制登录：未登录只显示登录/注册页）
   const [user, setUser] = useState(getStoredUser());
-  const [myAppsOpen, setMyAppsOpen] = useState(false);
   const [userMenu, setUserMenu] = useState(null);
   const [brand, setBrand] = useState({});   // 品牌配置（公开接口）
   // BYOK 门禁：新注册用户必须绑定并验证 API Key 后才能使用
@@ -398,9 +395,6 @@ export default function App({ mode = 'light', onToggleMode }) {
             </Button>
           ) : (
             <>
-              <IconButton size="small" sx={{ mr: 1 }} title={t('my_apps')} onClick={() => setMyAppsOpen(true)}>
-                <FolderOpenOutlinedIcon fontSize="small" color="primary" />
-              </IconButton>
               <IconButton onClick={(e) => setUserMenu(e.currentTarget)}>
                 <Avatar src={user.avatarUrl || undefined} sx={{ width: 30, height: 30, bgcolor: 'primary.main', color: '#fff', fontSize: 14 }}>
                   {(user.nickname || user.username || '友').slice(0, 1)}
@@ -512,7 +506,6 @@ export default function App({ mode = 'light', onToggleMode }) {
         onClose={() => setBgOpen(false)}
         onSaved={(u) => setUser(u)}
       />
-      <MyAppsDrawer open={myAppsOpen && !isGuest} onClose={() => setMyAppsOpen(false)} />
       <AuthDialog
         open={authOpen}
         brand={brand}
