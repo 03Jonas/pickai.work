@@ -10,6 +10,7 @@ import {
 } from '@mui/material';
 import CheckRoundedIcon from '@mui/icons-material/CheckRounded';
 import FolderOpenOutlinedIcon from '@mui/icons-material/FolderOpenOutlined';
+import ArrowBackIosNewRoundedIcon from '@mui/icons-material/ArrowBackIosNewRounded';
 import LogoutIcon from '@mui/icons-material/Logout';
 import VpnKeyOutlinedIcon from '@mui/icons-material/VpnKeyOutlined';
 import ManageAccountsOutlinedIcon from '@mui/icons-material/ManageAccountsOutlined';
@@ -28,6 +29,7 @@ import ProfileDialog from './components/ProfileDialog';
 import BackgroundDialog from './components/BackgroundDialog';
 import AuthDialog from './components/AuthDialog';
 import LoginPage from './pages/LoginPage';
+import HomePage from './pages/HomePage';
 import WizardPage from './pages/WizardPage';
 import ChatPage from './pages/ChatPage';
 import SummaryPage from './pages/SummaryPage';
@@ -164,7 +166,7 @@ function LangMenu() {
 
 export default function App({ mode = 'light', onToggleMode }) {
   const t = useT();
-  const [phase, setPhase] = useState('wizard');
+  const [phase, setPhase] = useState('home');       // home=项目列表首页 → wizard=创建向导 → …
   const [wizard, setWizard] = useState(null);       // 向导数据
   const [sessionId, setSessionId] = useState(null); // 对话会话
   const [answerJson, setAnswerJson] = useState(null); // 收敛后的答案字典
@@ -342,9 +344,9 @@ export default function App({ mode = 'light', onToggleMode }) {
     }
   };
 
-  // 重新开始（A5 终态）
+  // 重新开始（A5 终态）：回项目列表首页，从「创建项目」再进向导
   const restart = () => {
-    setPhase('wizard');
+    setPhase('home');
     setWizard(null);
     setSessionId(null);
     setAnswerJson(null);
@@ -435,7 +437,7 @@ export default function App({ mode = 'light', onToggleMode }) {
       </AppBar>
 
       <Container maxWidth="lg" sx={{ py: { xs: 2, md: 3 } }}>
-        <WizardStepper activeStep={activeStep} />
+        {phase !== 'home' && <WizardStepper activeStep={activeStep} />}
 
         {error && (
           <Alert severity="error" sx={{ maxWidth: 900, mx: 'auto', mb: 2 }} onClose={() => setError(null)}>
@@ -443,7 +445,18 @@ export default function App({ mode = 'light', onToggleMode }) {
           </Alert>
         )}
 
-        {phase === 'wizard' && <WizardPage onStart={startChat} gate={guestGate} />}
+        {phase === 'home' && <HomePage onCreate={() => setPhase('wizard')} gate={guestGate} />}
+        {phase === 'wizard' && (
+          <>
+            <Box sx={{ maxWidth: 900, mx: 'auto', mb: 1 }}>
+              <Button size="small" startIcon={<ArrowBackIosNewRoundedIcon sx={{ fontSize: 14 }} />}
+                onClick={() => setPhase('home')}>
+                {t('home_back')}
+              </Button>
+            </Box>
+            <WizardPage onStart={startChat} gate={guestGate} />
+          </>
+        )}
         {phase === 'chat' && (
           <ChatPage
             key={chatSeq}

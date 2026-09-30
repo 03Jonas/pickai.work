@@ -1,0 +1,102 @@
+/**
+ * JAI-work · 登录后首页 · 项目列表
+ * 第一张卡片固定为「创建项目」入口 → 跳向导（今天想做点什么？）；其余为用户项目卡片（名称 + 描述）。
+ * 卡片样式沿用 WizardPage 第 1 步的应用类型卡片（白卡 / 圆角 / hover 上浮）。
+ */
+import React, { useEffect, useState } from 'react';
+import { Box, Typography, useTheme } from '@mui/material';
+import AddCircleOutlineRoundedIcon from '@mui/icons-material/AddCircleOutlineRounded';
+import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
+import { api } from '../api';
+import { useT } from '../i18n';
+import { ErrorAlert, PageLoading } from '../components/ui';
+
+export default function HomePage({ onCreate, gate }) {
+  // gate：游客模式拦截器（返回 true=已拦截弹登录，本次交互中止）；登录用户不传
+  const blocked = () => !!(gate && gate());
+  const t = useT();
+  const theme = useTheme();
+  const dark = theme.palette.mode === 'dark';
+  const [rows, setRows] = useState(null);   // null=加载中
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    let alive = true;
+    api.myTasks()
+      .then((d) => { if (alive) setRows(d.tasks || []); })
+      .catch((e) => { if (alive) { setRows([]); setError(e); } }); // 游客 401 等场景按空列表处理，不拦创建入口
+    return () => { alive = false; };
+  }, []);
+
+  if (!rows) {
+    return (
+      <Box sx={{ maxWidth: 900, mx: 'auto' }}>
+        <ErrorAlert error={error} />
+        <PageLoading />
+      </Box>
+    );
+  }
+
+  const cardSx = {
+    cursor: 'pointer',
+    bgcolor: dark ? '#1E242E' : '#FFFFFF',
+    border: '1px solid', borderColor: dark ? '#343A45' : '#E8ECF2',
+    borderRadius: '14px',
+    boxShadow: dark ? 'none' : '0 1px 3px rgba(31,41,55,0.05)',
+    px: 2.5, py: 3.5,
+    display: 'flex', flexDirection: 'column', alignItems: 'center',
+    textAlign: 'center',
+    transition: 'all 0.2s ease',
+    '&:hover': {
+      borderColor: 'primary.main',
+      transform: 'translateY(-2px)',
+      boxShadow: dark ? 'none' : '0 10px 22px rgba(255,102,51,0.1)',
+      '& .card-icon': { transform: 'scale(1.06)' },
+    },
+  };
+
+  return (
+    <Box sx={{ maxWidth: 900, mx: 'auto' }}>
+      <ErrorAlert error={error} />
+
+      <Box>
+        <Typography variant="h5">{t('home_title')}</Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{t('home_desc')}</Typography>
+      </Box>
+
+      <Box sx={{ mt: 3, display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(3, 1fr)' }, gap: 3 }}>
+        {/* 第一张卡片固定：创建项目入口 */}
+        <Box onClick={() => { if (!blocked()) onCreate(); }} sx={cardSx}>
+          <AddCircleOutlineRoundedIcon
+            className="card-icon" color="primary"
+            sx={{ fontSize: 60, transition: 'transform 0.2s ease' }}
+          />
+          <Typography variant="h6" sx={{ mt: 2, fontWeight: 700, fontSize: 16 }}>
+            {t('home_create')}
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75, lineHeight: 1.7 }}>
+            {t('home_create_desc')}
+          </Typography>
+        </Box>
+
+        {/* 项目卡片：名称 + 描述 */}
+        {rows.map((p) => (
+          <Box key={p.taskId} sx={{ ...cardSx, cursor: 'default' }}>
+            <FolderOutlinedIcon
+              className="card-icon" sx={{
+                fontSize: 60, transition: 'transform 0.2s ease',
+                color: dark ? '#FF7A3D' : '#F5A623',
+              }}
+            />
+            <Typography variant="h6" sx={{ mt: 2, fontWeight: 700, fontSize: 16 }}>
+              {p.projectName}
+            </Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75, lineHeight: 1.7 }}>
+              {p.description || t('home_no_desc')}
+            </Typography>
+          </Box>
+        ))}
+      </Box>
+    </Box>
+  );
+}

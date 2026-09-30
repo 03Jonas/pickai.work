@@ -78,6 +78,13 @@ export default {
   st_failed: 'Failed',
   st_stopped: 'Stopped',
 
+  home_title: 'Your Projects',
+  home_desc: 'Everything you build while signed in lives here — pick up anytime',
+  home_create: 'Create a Project',
+  home_create_desc: 'Start with an idea and just chat it into reality',
+  home_no_desc: 'No description yet',
+  home_back: 'Back',
+
   w_s1_title: 'What are we making today?',
   w_s1_desc: 'Just pick the closest one — you can change it anytime, no commitment',
   w_doc_title: 'Just toss me your document',

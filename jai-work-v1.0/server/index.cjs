@@ -279,10 +279,12 @@ const server = http.createServer(async (req, res) => {
       const a = auth.requireAuth(req);
       if (!a.ok) return sendJson(res, { error: a.error }, 401);
       const mine = db.loadTasks()
-        .filter((t) => t.sessionId && db.loadSession(t.sessionId)?.meta?.username === a.user.username)
-        .map((t) => ({
+        .map((t) => ({ t, s: t.sessionId ? db.loadSession(t.sessionId) : null }))
+        .filter(({ s }) => s?.meta?.username === a.user.username)
+        .map(({ t, s }) => ({
           taskId: t.taskId,
           projectName: t.projectName || '未命名',
+          description: s.meta.description || '',
           status: t.status,
           createdAt: t.startedAt || t.createdAt || null,
           previewUrl: t.previewUrl || null,

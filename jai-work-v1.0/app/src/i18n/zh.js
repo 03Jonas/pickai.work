@@ -80,6 +80,14 @@ export default {
   st_failed: '失败',
   st_stopped: '已停止',
 
+  // ---- 首页（项目列表） ----
+  home_title: '你的项目',
+  home_desc: '登录后做的项目都会出现在这里，随时接着做',
+  home_create: '创建项目',
+  home_create_desc: '从一个想法开始，聊着聊着就做出来了',
+  home_no_desc: '还没有描述',
+  home_back: '返回',
+
   // ---- 向导 ----
   w_s1_title: '今天想做点什么？',
   w_s1_desc: '随手选一个最像的就行，后面随时能改，不会把你框死',

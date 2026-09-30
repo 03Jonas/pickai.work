@@ -34,6 +34,7 @@ export default function ChatPage({ wizard, brand, user, onDone, onBack }) {
         const res = await api.createSession({
           nickname: wizard.nickname,
           project_name: wizard.project_name,
+          description: wizard.description || '',
           type: wizard.type,
           template_id: wizard.template_id,
           type_name: wizard.typeName,
