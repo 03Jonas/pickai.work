@@ -481,24 +481,20 @@ export default {
   tpl_pages_n: '页面结构（{n} 页）：',
   tpl_empty: '暂无模板',
 
-  // ---- 用量统计 ----
+  // ---- 工作台 ----
   stats_card_users: '注册用户',
-  stats_active_n: '活跃 {n}',
   stats_card_tasks: '总任务数',
-  stats_running_n: '运行中 {n}',
-  stats_card_success: '成功交付',
-  stats_waiting_n: '待验收 {n}',
-  stats_card_failed: '失败任务',
-  stats_success_rate: '成功率 {n}%',
-  stats_trend: '近 14 天任务趋势',
+  stats_ring_label: '成功率',
+  stats_mix_title: '任务状态构成',
+  stats_mix_total: '共 {n} 个',
+  stats_mini_running: '运行中',
+  stats_mini_waiting: '待验收',
+  stats_trend: '近 7 天任务趋势',
   stats_fail_dist: '失败原因分布',
   stats_fail_empty: '暂无失败任务 🎉',
+  stats_fail_total: '合计 {n} 次失败',
   stats_times: '{n} 次',
-  stats_status_dist: '任务状态分布',
   stats_by_type: '按应用类型',
-  stats_health: '健康度概览',
-  stats_success_n: '成功 {n}（{p}%）',
-  stats_failed_n: '失败 {n}（{p}%）',
 
   // ---- 侧栏 ----
   side_quick: '实时数据',
