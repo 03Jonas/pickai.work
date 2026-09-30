@@ -35,6 +35,7 @@ import BuildOutlinedIcon from '@mui/icons-material/BuildOutlined';
 import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
 import { api } from '../api';
 import { useT } from '../i18n';
+import SkillPicker from '../components/SkillPicker';
 
 // 节点定义：kind=llm 可配提示词+skill；params 指定该节点承载的参数区块；outputs=只读产物字段
 const NODES = [
@@ -49,6 +50,8 @@ const NODES = [
 
 const LLM_NODE_KEYS = NODES.filter((n) => n.kind === 'llm').map((n) => n.key);
 const CHECK_KEYS = ['content', 'placeholder', 'assets'];
+// 单节点可挂载 Skill 数上限 —— 与后端 build-orchestrator 的 nodeSkills[k].slice(0, 10) 对齐
+const MAX_NODE_SKILLS = 10;
 const ZOOM_MIN = 0.6;
 const ZOOM_MAX = 1.4;
 const ZOOM_STEP = 0.1;
@@ -114,10 +117,8 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
   const patch = (p, merge) => commit({ ...config, ...p }, merge);
   const patchNodePrompt = (k, v) => commit({ ...config, nodePrompts: { ...config.nodePrompts, [k]: v } }, true);
   const patchCheck = (k, v) => commit({ ...config, checks: { ...config.checks, [k]: v } });
-  const toggleNodeSkill = (k, id) => {
-    const cur = config.nodeSkills?.[k] || [];
-    commit({ ...config, nodeSkills: { ...config.nodeSkills, [k]: cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id] } });
-  };
+  // Skill 挂载：接收组件回传的全量 id 数组（顺序 = 后端拼进模型上下文的顺序）
+  const setNodeSkills = (k, ids) => commit({ ...config, nodeSkills: { ...config.nodeSkills, [k]: ids } });
   const undo = () => { if (hi > 0) { setHi(hi - 1); lastAt.current = 0; } };
   const redo = () => { if (hi < hist.length - 1) { setHi(hi + 1); lastAt.current = 0; } };
 
@@ -143,7 +144,6 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
       .catch(() => setModelName(''));
   }, []);
 
-  const enabledSkills = useMemo(() => skills.filter((s) => s.enabled), [skills]);
   const enabledSkillIds = useMemo(() => skills.map((s) => s.id), [skills]);
   const dirty = useMemo(() => JSON.stringify(config) !== baseline.current, [config]);
   const nodeIcon = (n, size = 'small') => React.cloneElement(n.icon, { fontSize: size });
@@ -425,20 +425,12 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
 
                 {cur.kind === 'llm' && (
                   <Group title={t('wf_group_skill')} hint={t('wf_skills_hint')}>
-                    {enabledSkills.length === 0 && (
-                      <Typography variant="body2" color="text.secondary">{t('wf_skills_empty')}</Typography>
-                    )}
-                    {enabledSkills.map((s) => (
-                      <FormControlLabel key={s.id} sx={{ display: 'flex', alignItems: 'flex-start', ml: 0, mt: -0.5 }}
-                        control={<Checkbox size="small" checked={(config.nodeSkills?.[cur.key] || []).includes(s.id)}
-                          onChange={() => toggleNodeSkill(cur.key, s.id)} />}
-                        label={(
-                          <Box>
-                            <Typography sx={{ fontSize: 13.5 }}>{s.name}</Typography>
-                            {s.description && <Typography variant="caption" color="text.secondary" sx={{ lineHeight: 1.4, display: 'block' }}>{s.description}</Typography>}
-                          </Box>
-                        )} />
-                    ))}
+                    <SkillPicker
+                      all={skills}
+                      selected={config.nodeSkills?.[cur.key] || []}
+                      onChange={(ids) => setNodeSkills(cur.key, ids)}
+                      max={MAX_NODE_SKILLS}
+                    />
                   </Group>
                 )}
 
