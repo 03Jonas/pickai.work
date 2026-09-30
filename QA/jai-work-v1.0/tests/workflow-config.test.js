@@ -189,6 +189,15 @@ ok('新建自定义工作流：非法 key / 内置 key / 空名 / 重名 → 400
   assert.equal(r1.ok, true);
   assert.equal(admin.createMode({ key: CUSTOM, name: '再来一个' }).status, 400, '重名应被拒');
 });
+ok('新建不传 baseMode → 默认以 site 为基础（UI 已去掉「派生自」选择）', () => {
+  const S = `${CUSTOM}s`;
+  assert.equal(admin.createMode({ key: S, name: `默认基础${TS}` }).ok, true);
+  const me = admin.listModes().modes.find((x) => x.mode === S);
+  assert.equal(me.baseMode, 'site', '不选派生来源时统一按官网(site)派生');
+  assert.deepEqual(build.modePages(S), build.modePages('site'));
+  assert.deepEqual(build.getWorkflowConfig(S).nodeSkills.generate, ['builtin-tpl-site']);
+  db.deleteWorkflow(S);
+});
 ok('自定义模式：进 listModes 与 /api/meta（builtin=false、默认排在内置之后）', () => {
   const lm = admin.listModes().modes;
   assert.equal(lm.length, 6);

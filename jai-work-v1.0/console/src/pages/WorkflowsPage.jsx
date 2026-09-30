@@ -8,7 +8,7 @@ import React, { useEffect, useState } from 'react';
 import {
   Box, Typography, Table, TableHead, TableBody, TableRow, TableCell,
   Button, Stack, Chip, Alert, Tooltip, IconButton,
-  Dialog, DialogTitle, DialogContent, DialogActions, TextField, MenuItem,
+  Dialog, DialogTitle, DialogContent, DialogActions, TextField,
 } from '@mui/material';
 import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
@@ -25,9 +25,9 @@ import PageToolbar from '../components/PageToolbar';
 import WorkflowEditor from './WorkflowEditor';
 
 const ellipsis = { maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
-// 可作为派生来源的内置模式（与 server 的 BUILTIN_MODES 对齐）
-const BASE_MODES = ['site', 'portal', 'tool', 'doc', 'chat'];
-const EMPTY_DRAFT = { key: '', name: '', desc: '', baseMode: 'site' };
+// 新建模式不再让管理员选「派生自」：主流程固定，统一以官网（site）为基础，
+// 页面结构 / 提问方式 / 领域知识包走 site，差异全部由提示词 + Skill 承载。
+const EMPTY_DRAFT = { key: '', name: '', desc: '' };
 
 export default function WorkflowsPage() {
   const t = useT();
@@ -224,7 +224,7 @@ export default function WorkflowsPage() {
                   <TableCell sx={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
                     {row.meta.name}
                     <Typography variant="caption" sx={{ display: 'block', color: 'text.secondary', fontWeight: 400 }}>
-                      {row.mode}{!row.builtin && ` · ${t('wf_derived')} ${row.baseMode}`}
+                      {row.mode}
                     </Typography>
                   </TableCell>
                   <TableCell sx={{ fontSize: 12.5, color: 'text.secondary', ...ellipsis }}>
@@ -250,14 +250,6 @@ export default function WorkflowsPage() {
               onChange={(e) => setDraft((s) => ({ ...s, name: e.target.value }))} />
             <TextField label={t('wf_meta_desc')} size="small" multiline minRows={2} value={draft.desc}
               onChange={(e) => setDraft((s) => ({ ...s, desc: e.target.value }))} />
-            <TextField select label={t('wf_new_base')} size="small" value={draft.baseMode}
-              helperText={t('wf_new_base_hint')}
-              onChange={(e) => setDraft((s) => ({ ...s, baseMode: e.target.value }))}>
-              {BASE_MODES.map((m) => {
-                const cur = modes.find((x) => x.mode === m);
-                return <MenuItem key={m} value={m}>{cur?.meta?.name || m}（{m}）</MenuItem>;
-              })}
-            </TextField>
             <Alert severity="info" sx={{ py: 0.5 }}>{t('wf_new_note')}</Alert>
           </Stack>
         </DialogContent>
