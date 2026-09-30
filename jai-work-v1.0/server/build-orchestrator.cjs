@@ -24,34 +24,60 @@ const db = require('./db.cjs');
 // 修复循环默认上限（质量+成本双兜底，已定盘；可被工作流配置按类型覆盖，1-5）
 const DEFAULT_MAX_ATTEMPTS = 3;
 
-// ---- 工作流配置（中台「工作流」模块 v2：模式列表 + 节点提示词/skill）----
+// ---- 工作流配置（中台「工作流」模块：模式列表 + 节点提示词/skill）----
 // 配置键 = 用户端 5 个工作模式（向导第 1 步选的那个 key），一模式一份配置。
 // 固定管线不可编排；非法值一律回退内置默认（配置坏了不会挂站）。
-// generator: 'auto' = 有该用户自己的 LLM Key 走生成（失败按 fallback 策略）| 'template' = 强制模板路径
+//
+// 唯一产物路径 = LLM 生成（2026-09-30 定案）：
+//   旧的「模板平行路径」（拷脚手架 + 占位符注入）与「生成失败兜底模板」已全部移除，
+//   模板下沉为内置 Skill（builtin-tpl-*，见 builtin-skills.cjs）挂在各模式 generate 节点上，
+//   作为领域知识喂给 LLM，而不是绕过 LLM 的旁路。
+//   无可用 Key → 抛 NO_LLM_KEY，用户端引导去绑定自有 Key（不消耗平台兜底）。
 // nodePrompts: 4 个 LLM 节点的提示词覆盖（空串=用内置；D4 语义：整体替换 system 提示词）
 // nodeSkills:  4 个 LLM 节点挂载的 skill id 数组（执行时拼接注入）
+const CONFIG_VERSION = 2; // v2：模板 Skill 化；旧存档（无 v）在规范化时补内置模板 skill
 const WORKFLOW_MODES = ['site', 'portal', 'tool', 'doc', 'chat'];
 // 兼容别名：旧的按产品类型存的配置（content/form/booking）映射到对应模式
 const LEGACY_MODE_ALIAS = { content: 'portal', form: 'tool', booking: 'tool' };
 // 模式 → 送 C2 的可生成类型（与 index.cjs /api/prd 的 TYPE_ALIAS 对齐）
 const MODE_TO_C2_TYPE = { site: 'site', portal: 'portal', tool: 'tool', doc: 'portal', chat: 'site' };
 
-const DEFAULT_CHECKS = { content: true, placeholder: true, assets: true, siteName: true };
+// 各模式 LLM 生成的目标页面清单（c5 逐页生成的页数与命名权威源）
+const MODE_PAGES = {
+  site: ['home.html', 'about.html', 'service.html', 'contact.html', 'activity.html'],
+  portal: ['home.html', 'list.html', 'detail.html'],
+  tool: ['home.html', 'form.html', 'thanks.html'],
+  doc: ['home.html', 'list.html', 'detail.html'],
+  chat: ['home.html'],
+};
+
+// 各模式默认挂载的内置模板 Skill（id 见 builtin-skills.cjs，内容=该模式页面结构与文案风格）
+const MODE_TEMPLATE_SKILL = {
+  site: 'builtin-tpl-site',
+  portal: 'builtin-tpl-portal',
+  tool: 'builtin-tpl-tool',
+  doc: 'builtin-tpl-doc',
+  chat: 'builtin-tpl-chat',
+};
+
+const DEFAULT_CHECKS = { content: true, placeholder: true, assets: true };
 const NODE_KEYS = ['chat', 'prd', 'generate', 'fix'];
-const defCfg = (generator) => ({
-  generator,
+const defCfg = (mode) => ({
+  v: CONFIG_VERSION,
   maxFixAttempts: DEFAULT_MAX_ATTEMPTS,
-  fallback: true,
   checks: { ...DEFAULT_CHECKS },
   nodePrompts: { chat: '', prd: '', generate: '', fix: '' },
-  nodeSkills: { chat: [], prd: [], generate: [], fix: [] },
+  nodeSkills: {
+    chat: [], prd: [], fix: [],
+    generate: MODE_TEMPLATE_SKILL[mode] ? [MODE_TEMPLATE_SKILL[mode]] : [],
+  },
 });
 const WORKFLOW_DEFAULTS = {
-  site: defCfg('auto'),      // 官网：c5 LLM 生成已验证，默认智能生成
-  portal: defCfg('template'),// 信息站 ← content
-  tool: defCfg('template'),  // 工具/表单/预约 ← form/booking
-  doc: defCfg('template'),   // 上传文档建站
-  chat: defCfg('template'),  // 随便聊聊
+  site: defCfg('site'),
+  portal: defCfg('portal'),
+  tool: defCfg('tool'),
+  doc: defCfg('doc'),
+  chat: defCfg('chat'),
 };
 
 /** 规范化工作流配置：未知 key 忽略，非法值回退该模式内置默认 */
@@ -59,18 +85,21 @@ function normalizeWorkflowConfig(mode, input) {
   const key = WORKFLOW_MODES.includes(mode) ? mode : (LEGACY_MODE_ALIAS[mode] || 'site');
   const def = WORKFLOW_DEFAULTS[key] || WORKFLOW_DEFAULTS.site;
   const cfg = {
-    generator: def.generator,
+    v: CONFIG_VERSION,
     maxFixAttempts: def.maxFixAttempts,
-    fallback: def.fallback,
     checks: { ...def.checks },
     nodePrompts: { ...def.nodePrompts },
-    nodeSkills: { ...def.nodeSkills },
+    nodeSkills: { chat: [], prd: [], generate: [], fix: [] },
   };
-  if (!input || typeof input !== 'object') return cfg;
-  if (['auto', 'template'].includes(input.generator)) cfg.generator = input.generator;
+  // 旧存档（v1：generator/fallback 时代，或更早的 content/form/booking 时代）：
+  // generate 节点没有挂内置模板 skill → 迁移时补上（管理员显式保存过 v2 配置后不再补）
+  const legacy = !input || typeof input !== 'object' || input.v !== CONFIG_VERSION;
+  if (!input || typeof input !== 'object') {
+    for (const k of NODE_KEYS) cfg.nodeSkills[k] = def.nodeSkills[k].slice();
+    return cfg;
+  }
   const n = parseInt(input.maxFixAttempts, 10);
   if (Number.isFinite(n) && n >= 1 && n <= 5) cfg.maxFixAttempts = n;
-  if (typeof input.fallback === 'boolean') cfg.fallback = input.fallback;
   if (input.checks && typeof input.checks === 'object') {
     for (const k of Object.keys(cfg.checks)) {
       if (typeof input.checks[k] === 'boolean') cfg.checks[k] = input.checks[k];
@@ -87,6 +116,11 @@ function normalizeWorkflowConfig(mode, input) {
         cfg.nodeSkills[k] = input.nodeSkills[k].filter((x) => typeof x === 'string' && x.trim()).slice(0, 10);
       }
     }
+  }
+  // 旧存档迁移：generate 未挂任何 skill → 补该模式内置模板 skill
+  // （管理员显式把 generate 清空并保存 v2 后，不再回填）
+  if (legacy && cfg.nodeSkills.generate.length === 0) {
+    cfg.nodeSkills.generate = def.nodeSkills.generate.slice();
   }
   // 模式文案覆盖（同步用户端向导卡片；留空字段不写入 → 由下发层回退 APP_TYPES 内置文案）
   // 白名单只保留真正会下发的字段（examples / emoji 已废弃，历史存档里的这两个键会被自动剔除）
@@ -233,7 +267,7 @@ async function startBuild({ sessionId, prd, answerJson, getSession }) {
   tasks.set(taskId, task);
   log(task, `任务创建: ${task.projectName} (${task.projectId})`);
   const wf = task.workflow;
-  log(task, `工作流: 生成方式 ${wf.generator === 'auto' ? 'LLM 生成(失败可兜底)' : '仅模板'}，修复上限 ${wf.maxFixAttempts} 轮，模板兜底 ${wf.fallback ? '开' : '关'}`);
+  log(task, `工作流: 模式 ${mode}，LLM 生成，修复上限 ${wf.maxFixAttempts} 轮，领域知识包 ${(wf.nodeSkills.generate || []).length} 个`);
   db.saveTask(task); // 创建即落库
 
   // 异步推进（不 await）
@@ -241,6 +275,7 @@ async function startBuild({ sessionId, prd, answerJson, getSession }) {
     log(task, `❌ 管线异常: ${e.message}`);
     task.status = STATUS.FAILED;
     task.error = e.message;
+    task.errorCode = e.code || null; // NO_LLM_KEY / GEN_FAILED / TEST_FAILED → 前端按码给引导
     task.finishedAt = new Date().toISOString();
     db.saveTask(task);
   });
@@ -271,7 +306,7 @@ async function runPipeline(task) {
         task.buildSource = built.source;
         task.c3Result = built.c3Result;
         task.previewUrl = built.c3Result.previewUrl;
-        log(task, `   产物: ${built.c3Result.pages.length} 个页面（来源: ${built.source === 'llm' ? 'LLM 生成' : '成熟模板'}），工作目录 ${built.c3Result.workdir}`);
+        log(task, `   产物: ${built.c3Result.pages.length} 个页面（来源: AI 生成），工作目录 ${built.c3Result.workdir}`);
         log(task, `   预览: ${built.c3Result.previewUrl}（build 耗时 ${built.c3Result.buildMs}ms）`);
         db.saveTask(task); // previewUrl 就绪即落库
       } else if (stage.key === 'TESTING') {
@@ -286,7 +321,7 @@ async function runPipeline(task) {
           const fails = tests.filter((t) => !t.ok);
           const max = task.workflow?.maxFixAttempts || DEFAULT_MAX_ATTEMPTS;
 
-          if (task.buildSource === 'llm' && task.attempt < max) {
+          if (task.attempt < max) {
             // 修复循环：带错误上下文回 BUILDING 重新生成
             task.attempt += 1;
             task.lastErrors = collectErrors(tests);
@@ -297,31 +332,10 @@ async function runPipeline(task) {
             i = BUILDING_IDX;
             continue;
           }
-
-          if (task.buildSource === 'llm' && task.attempt >= max && task.workflow?.fallback !== false) {
-            // 修复超限 → 静默回退模板兜底（D3：前端提示「已用成熟模板完成」）
-            log(task, `   修复 ${max} 轮仍未全过 → 回退成熟模板兜底交付`);
-            safeStopSandbox(task);
-            const tpl = await c3.build({ prd: task.prd, answerJson: task.answerJson });
-            if (!tpl.ok) throw new Error(tpl.error || '模板兜底 build 失败');
-            task.buildSource = 'template';
-            task.c3Result = tpl;
-            task.previewUrl = tpl.previewUrl;
-            task.attemptNote = 'template_fallback'; // D3：静默兜底标记（前端 i18n 映射提示）；TESTING 试跑超限
-            db.saveTask(task);
-            // 重跑测试（模板是成熟产物，必须过）
-            const tests2 = await runTests(task);
-            task.testReport = tests2;
-            const passed2 = tests2.filter((t) => t.ok).length;
-            log(task, `   模板兜底测试 ${passed2}/${tests2.length} 通过`);
-            db.saveTask(task);
-            if (passed2 < tests2.length) {
-              throw new Error(`模板兜底交付测试失败: ${tests2.filter((t) => !t.ok).map((t) => t.name).join('、')}`);
-            }
-          } else {
-            // 模板路径测试失败 / LLM 超限且兜底已关 → 直接 FAILED
-            throw new Error(`测试失败: ${fails.map((f) => f.name).join('、')}`);
-          }
+          // 已无模板兜底：修复超限 = 任务失败（用户可一键重试）
+          const err = new Error(`测试失败（已修复 ${max} 轮）：${fails.map((f) => f.name).join('、')}`);
+          err.code = 'TEST_FAILED';
+          throw err;
         }
       } else if (stage.key === 'PACKAGING') {
         // 打包：拷贝 workdir 产物 + 部署文档 + PowerShell Compress-Archive 生成真 zip
@@ -357,64 +371,60 @@ async function runPipeline(task) {
 }
 
 /**
- * T6：BUILDING 阶段编排
- * LLM 生成优先（site 类型 + 有可用 Key），失败按方案分流：
+ * BUILDING 阶段编排（唯一产物路径 = LLM 生成，2026-09-30 定案）
+ * - 无可用 Key → 抛 NO_LLM_KEY（用户端引导绑定自有 Key，绝不消耗平台兜底）
  * - 生成期 validate 失败且未超限 → 修复循环（attempt++ 带错误上下文重试生成）
- * - 生成期 call/parse 失败（LLM 挂了/输出不可解析）→ 直接回退模板
- * - 非 site 类型 / 无 caller → 直接模板路径
- * @returns {Promise<{source: 'llm'|'template', c3Result: Object}>}
+ * - 调用/解析失败、或修复超限 → 抛 GEN_FAILED（任务失败，用户可一键重试）
+ * 目标页面清单由「模式」决定（MODE_PAGES），模式差异由各模式挂载的领域知识包（模板 Skill）承载。
+ * @returns {Promise<{source: 'llm', c3Result: Object}>}
  */
 async function buildStage(task) {
-  const type = task.prd?.project?.type || 'site';
-  // 工作流配置按「用户端选的模式」取（answerJson.meta.type 保留原始入口 key，未被 C2 别名覆盖）
-  const mode = task.mode || task.answerJson?.meta?.type || type;
+  const mode = task.mode || task.answerJson?.meta?.type || task.prd?.project?.type || 'site';
   const wf = task.workflow || getWorkflowConfig(mode);
   const max = wf.maxFixAttempts || DEFAULT_MAX_ATTEMPTS;
-  const caller = wf.generator === 'template' ? null : resolveLlmCaller(task);
+  const caller = resolveLlmCaller(task);
 
-  if (caller && type === 'site') {
-    // 节点级提示词覆盖 + skill 挂载（生成节点 / 修复节点分别取）
-    const genX = llmNodeExtras('generate', wf);
-    const fixX = llmNodeExtras('fix', wf);
-    log(task, `尝试 LLM 生成（第 ${task.attempt}/${max} 轮，Key 来源 ${caller.config?.source || '?'}${genX.override ? '，已用自定义提示词' : ''}${genX.skillText ? '，已挂载 skill' : ''}）`);
-    const gen = await c5.generate({
-      prd: task.prd,
-      answerJson: task.answerJson,
-      caller,
-      attempt: task.attempt,
-      errors: task.lastErrors || [],
-      prevFiles: task.prevFiles || [],
-      prompts: { generate: genX.override, fix: fixX.override },
-      skillTexts: { generate: genX.skillText, fix: fixX.skillText },
-    });
-    if (gen.ok) {
-      const c3Result = await materializeLlmFiles(task, gen.files);
-      task.prevFiles = gen.files; // 留给下一轮修复合并
-      task.lastErrors = null;
-      log(task, `   LLM 生成完成: ${gen.files.length} 个文件${gen.summary ? `（${gen.summary}）` : ''}`);
-      return { source: 'llm', c3Result };
-    }
-    task.lastErrors = gen.errors || null;
-    log(task, `   LLM 生成未通过（${gen.stage}）：${gen.error}`);
-    if (gen.stage === 'validate' && task.attempt < max) {
-      // 生成期校验失败 → 立即修复重试（不用等试跑）
-      task.attempt += 1;
-      return buildStage(task);
-    }
-    if (wf.fallback === false) {
-      // 兜底已关 → 生成失败直接抛（任务 FAILED）
-      throw new Error(`LLM 生成未通过（${gen.stage}）：${gen.error}`);
-    }
-    log(task, '   回退成熟模板路径');
-    task.attemptNote = 'template_fallback'; // D3：静默兜底标记（前端 i18n 映射提示）；BUILDING 生成期超限
-  } else if (type === 'site') {
-    log(task, wf.generator === 'template' ? '工作流配置为仅模板 → 直接走成熟模板路径' : '无可用 LLM Key → 直接走成熟模板路径');
+  if (!caller) {
+    const err = new Error('未检测到可用的 AI 模型 Key。JAI-work 的成品由 AI 现场生成，请先绑定你自己的 API Key 再开始构建');
+    err.code = 'NO_LLM_KEY';
+    throw err;
   }
 
-  // 模板路径（c3.build，S1.2 起的原路径）
-  const r = await c3.build({ prd: task.prd, answerJson: task.answerJson });
-  if (!r.ok) throw new Error(r.error || 'C3 build 失败');
-  return { source: 'template', c3Result: r };
+  // 节点级提示词覆盖 + skill 挂载（生成节点 / 修复节点分别取）
+  const genX = llmNodeExtras('generate', wf);
+  const fixX = llmNodeExtras('fix', wf);
+  const pages = MODE_PAGES[mode] || MODE_PAGES.site;
+  log(task, `LLM 生成（模式 ${mode}，第 ${task.attempt}/${max} 轮，目标 ${pages.length} 页，Key 来源 ${caller.config?.source || '?'}${genX.override ? '，已用自定义提示词' : ''}${genX.skillText ? '，已挂载领域知识包' : ''}）`);
+  const gen = await c5.generate({
+    prd: task.prd,
+    answerJson: task.answerJson,
+    caller,
+    mode,
+    pages,
+    attempt: task.attempt,
+    errors: task.lastErrors || [],
+    prevFiles: task.prevFiles || [],
+    prompts: { generate: genX.override, fix: fixX.override },
+    skillTexts: { generate: genX.skillText, fix: fixX.skillText },
+  });
+  if (gen.ok) {
+    const c3Result = await materializeLlmFiles(task, gen.files);
+    task.prevFiles = gen.files; // 留给下一轮修复合并
+    task.lastErrors = null;
+    log(task, `   LLM 生成完成: ${gen.files.length} 个文件${gen.summary ? `（${gen.summary}）` : ''}`);
+    return { source: 'llm', c3Result };
+  }
+  task.lastErrors = gen.errors || null;
+  log(task, `   LLM 生成未通过（${gen.stage}）：${gen.error}`);
+  if (gen.stage === 'validate' && task.attempt < max) {
+    // 生成期校验失败 → 立即修复重试（不用等试跑）
+    task.attempt += 1;
+    return buildStage(task);
+  }
+  // 已无模板兜底 → 生成失败即任务失败
+  const err = new Error(`AI 生成失败（${gen.stage}）：${gen.error}`);
+  err.code = 'GEN_FAILED';
+  throw err;
 }
 
 /**
@@ -520,11 +530,10 @@ function collectErrors(tests) {
   });
 }
 
-/** 测试：HTTP 200 + 占位符残留 + 关键内容（T7：泛化验收；检查项可按工作流配置开关） */
+/** 测试：HTTP 200 + 占位符残留 + 关键内容（验收项可按工作流配置开关） */
 async function runTests(task) {
   const tests = [];
   const previewUrl = task.previewUrl;
-  const isTemplate = task.buildSource !== 'llm';
   const checks = task.workflow?.checks || {};
   // 期望页面从 C3/C5 实际生成结果动态取（B-108）
   let expectedPages = (task.c3Result?.pages || []).map((p) => path.basename(p));
@@ -561,15 +570,7 @@ async function runTests(task) {
     const jsR = await fetchUrl(previewUrl + '/assets/main.js');
     tests.push({ name: 'main.js HTTP 200', ok: jsR.status === 200, detail: jsR.status ? `status ${jsR.status}` : jsR.error });
   }
-  // 站名注入（仅模板路径——模板结构固定可保证；LLM 产物不做结构假设；可按工作流配置关）
-  if (isTemplate && checks.siteName !== false) {
-    const homeR = await fetchUrl(previewUrl + '/home.html');
-    tests.push({
-      name: 'home 含站名',
-      ok: homeR.body && homeR.body.includes(task.projectName),
-      detail: homeR.body ? `已注入站名 ${task.projectName}` : 'home 未响应',
-    });
-  }
+  // 站名注入检查已随模板路径一起移除：唯一产物路径是 LLM 生成，不对其做结构假设
   return tests;
 }
 
@@ -833,4 +834,4 @@ for (const t of db.loadTasks()) {
   tasks.set(t.taskId, t);
 }
 
-module.exports = { STATUS, STAGES, startBuild, stopBuild, acceptBuild, getTask, getTaskBySession, runPackage, tasks, WORKFLOW_MODES, WORKFLOW_DEFAULTS, NODE_KEYS, MODE_TO_C2_TYPE, normalizeWorkflowConfig, getWorkflowConfig, llmNodeExtras, __setLlmCallerResolver: (fn) => { llmCallerResolver = fn; } };
+module.exports = { STATUS, STAGES, startBuild, stopBuild, acceptBuild, getTask, getTaskBySession, runPackage, tasks, WORKFLOW_MODES, WORKFLOW_DEFAULTS, NODE_KEYS, MODE_TO_C2_TYPE, MODE_PAGES, MODE_TEMPLATE_SKILL, CONFIG_VERSION, normalizeWorkflowConfig, getWorkflowConfig, llmNodeExtras, __setLlmCallerResolver: (fn) => { llmCallerResolver = fn; } };

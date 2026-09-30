@@ -11,8 +11,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Box, Paper, Typography, Button, IconButton, Stack, TextField, Tooltip,
-  Switch, FormControlLabel, Checkbox, Divider, Alert, Chip, Slider,
-  Select, MenuItem, CircularProgress, useTheme,
+  FormControlLabel, Checkbox, Divider, Alert, Chip, Slider,
+  CircularProgress, useTheme,
 } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import SaveOutlinedIcon from '@mui/icons-material/SaveOutlined';
@@ -41,14 +41,14 @@ const NODES = [
   { key: 'chat', labelKey: 'wf_node_chat', kind: 'llm', icon: <ChatBubbleOutlineIcon />, descKey: 'wf_node_chat_desc', outputs: [['conversation', 'String']] },
   { key: 'prd', labelKey: 'wf_node_prd', kind: 'llm', icon: <DescriptionOutlinedIcon />, descKey: 'wf_node_prd_desc', outputs: [['prd', 'JSON']] },
   { key: 'confirm', labelKey: 'wf_node_confirm', kind: 'human', icon: <HowToRegOutlinedIcon />, descKey: 'wf_node_confirm_desc', outputs: [] },
-  { key: 'generate', labelKey: 'wf_node_generate', kind: 'llm', icon: <AutoAwesomeOutlinedIcon />, descKey: 'wf_node_generate_desc', params: ['generator'], outputs: [['files', 'Array<File>'], ['summary', 'String']] },
+  { key: 'generate', labelKey: 'wf_node_generate', kind: 'llm', icon: <AutoAwesomeOutlinedIcon />, descKey: 'wf_node_generate_desc', outputs: [['files', 'Array<File>'], ['summary', 'String']] },
   { key: 'probe', labelKey: 'wf_node_probe', kind: 'fixed', icon: <FactCheckOutlinedIcon />, descKey: 'wf_node_probe_desc', params: ['checks'], outputs: [['report', 'JSON']] },
-  { key: 'fix', labelKey: 'wf_node_fix', kind: 'llm', icon: <BuildOutlinedIcon />, descKey: 'wf_node_fix_desc', params: ['maxFixAttempts', 'fallback'], outputs: [['files', 'Array<File>'], ['attemptsLog', 'Array']] },
+  { key: 'fix', labelKey: 'wf_node_fix', kind: 'llm', icon: <BuildOutlinedIcon />, descKey: 'wf_node_fix_desc', params: ['maxFixAttempts'], outputs: [['files', 'Array<File>'], ['attemptsLog', 'Array']] },
   { key: 'package', labelKey: 'wf_node_package', kind: 'fixed', icon: <Inventory2OutlinedIcon />, descKey: 'wf_node_package_desc', outputs: [['zip', 'File']] },
 ];
 
 const LLM_NODE_KEYS = NODES.filter((n) => n.kind === 'llm').map((n) => n.key);
-const CHECK_KEYS = ['content', 'placeholder', 'assets', 'siteName'];
+const CHECK_KEYS = ['content', 'placeholder', 'assets'];
 const ZOOM_MIN = 0.6;
 const ZOOM_MAX = 1.4;
 const ZOOM_STEP = 0.1;
@@ -186,14 +186,16 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
         if (!enabledSkillIds.includes(id)) warns.push(t('wf_chk_skill_missing', { node: t(n.labelKey) }));
       });
     });
-    let active = [];
+    let active = null;
     try {
       const d = await api.listModels();
       active = (d.models || []).filter((m) => m.status === 'active');
       setModelName((active.find((m) => m.is_default) || active[0])?.model || '');
     } catch { /* 检查失败不阻塞其余项 */ }
-    if (config.generator === 'auto' && !active.length) warns.push(t('wf_chk_no_model'));
-    if (config.generator === 'auto' && !config.fallback) warns.push(t('wf_chk_fallback_off'));
+    // 唯一产物路径是 LLM：平台模型仅影响「中台试跑」，用户端构建用用户自己的 Key
+    if (active && !active.length) warns.push(t('wf_chk_no_model'));
+    // 生成节点没挂任何领域知识包 → 产物结构不稳定
+    if (!(config.nodeSkills?.generate || []).length) warns.push(t('wf_chk_no_skill'));
     setCheckWarns(warns);
     setCheckBusy(false);
   };
@@ -388,23 +390,14 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
               </Stack>
 
               <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto', p: 2 }}>
-                {/* 模型设置：承载生成方式；只读展示当前平台模型 */}
+                {/* 模型设置：只读展示平台模型（仅中台试跑用；用户端构建消耗用户自己的 Key） */}
                 {cur.kind === 'llm' && (
                   <Group title={t('wf_group_model')} hint={t('wf_model_hint')}>
                     <Typography sx={{ fontSize: 12, color: 'text.secondary', mb: 0.5 }}>{t('wf_model_current')}</Typography>
                     <FieldRow name={modelName || t('wf_model_none')} type="Model" />
-                    {(cur.params || []).includes('generator') && (
-                      <Box sx={{ mt: 1.25 }}>
-                        <Typography sx={{ fontSize: 12, color: 'text.secondary', mb: 0.5 }}>{t('wf_generator')}</Typography>
-                        <Select size="small" fullWidth value={config.generator} onChange={(e) => patch({ generator: e.target.value })}>
-                          <MenuItem value="auto">{t('wf_gen_auto')}</MenuItem>
-                          <MenuItem value="template">{t('wf_gen_template')}</MenuItem>
-                        </Select>
-                        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5, lineHeight: 1.5 }}>
-                          {t('wf_generator_hint')}
-                        </Typography>
-                      </Box>
-                    )}
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.75, lineHeight: 1.5 }}>
+                      {t('wf_model_note')}
+                    </Typography>
                   </Group>
                 )}
 
@@ -469,11 +462,8 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
                         onChange={(e, v) => patch({ maxFixAttempts: v }, true)} sx={{ flex: 1 }} />
                       <Typography sx={{ fontWeight: 700, width: 20, textAlign: 'center' }}>{config.maxFixAttempts}</Typography>
                     </Stack>
-                    <FormControlLabel sx={{ display: 'flex', ml: 0, mt: 1 }}
-                      control={<Switch size="small" checked={config.fallback} onChange={(e) => patch({ fallback: e.target.checked })} />}
-                      label={<Typography sx={{ fontSize: 13.5, fontWeight: 600 }}>{t('wf_fallback')}</Typography>} />
-                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', ml: 0.2, lineHeight: 1.5 }}>
-                      {t('wf_fallback_hint')}
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.75, lineHeight: 1.5 }}>
+                      {t('wf_max_fix_note')}
                     </Typography>
                   </Group>
                 )}

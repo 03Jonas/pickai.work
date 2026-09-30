@@ -4,7 +4,7 @@
  *
  * 覆盖：
  *  1. 五模式默认（site=auto，其余 template）+ 遗留 key 别名兼容
- *  2. 规范化：非法 generator / 越界次数 / 未知检查项 / 非法 nodePrompts·nodeSkills → 全回退
+ *  2. 规范化：越界次数 / 未知检查项 / 非法 nodePrompts·nodeSkills → 全回退；旧存档自动迁移
  *  3. 文案覆盖 → /api/meta 下发叠加（用户端卡片同步链路）
  *  4. Skill 仓库 CRUD + 校验（空名/空内容/超限）
  *  5. llmNodeExtras 拼接（提示词覆盖 + skill 文本）
@@ -41,57 +41,73 @@ console.log('— 工作流 v2 —');
 db.db.prepare("DELETE FROM users WHERE username LIKE 'wfq_%'").run();
 db.db.prepare('DELETE FROM workflows WHERE type IN (?, ?, ?)').run('portal', 'site', 'tool');
 
-// 1) 默认配置
-ok('五模式内置默认：site=auto，其余 template，nodePrompts/nodeSkills 槽齐全', () => {
+// 1) 默认配置（v2：唯一路径 = LLM，模板下沉为内置 Skill）
+ok('五模式内置默认：统一 LLM 路径 + 各挂内置模板 Skill，nodePrompts/nodeSkills 槽齐全', () => {
   const modes = build.WORKFLOW_MODES;
   assert.deepEqual(modes, ['site', 'portal', 'tool', 'doc', 'chat']);
-  assert.equal(build.getWorkflowConfig('site').generator, 'auto');
-  for (const m of ['portal', 'tool', 'doc', 'chat']) {
-    assert.equal(build.getWorkflowConfig(m).generator, 'template', `${m} 应默认 template`);
+  // generator / fallback 已随模板平行路径一起移除
+  assert.equal('generator' in build.getWorkflowConfig('site'), false);
+  assert.equal('fallback' in build.getWorkflowConfig('site'), false);
+  for (const m of modes) {
+    const c = build.getWorkflowConfig(m);
+    assert.equal(c.v, build.CONFIG_VERSION, `${m} 应带配置版本`);
+    assert.equal(c.maxFixAttempts, 3);
+    assert.deepEqual(c.nodeSkills.generate, [build.MODE_TEMPLATE_SKILL[m]], `${m} 应默认挂内置模板 Skill`);
   }
   const c = build.getWorkflowConfig('site');
   assert.deepEqual(Object.keys(c.nodePrompts), ['chat', 'prd', 'generate', 'fix']);
-  assert.deepEqual(c.nodeSkills.generate, []);
 });
 ok('遗留 key 别名兼容（content/form/booking → portal/tool）', () => {
-  assert.equal(build.getWorkflowConfig('content').generator, build.getWorkflowConfig('portal').generator);
-  assert.equal(build.getWorkflowConfig('form').generator, build.getWorkflowConfig('tool').generator);
+  assert.deepEqual(build.getWorkflowConfig('content').nodeSkills.generate, build.getWorkflowConfig('portal').nodeSkills.generate);
+  assert.deepEqual(build.getWorkflowConfig('form').nodeSkills.generate, build.getWorkflowConfig('tool').nodeSkills.generate);
+  assert.deepEqual(build.getWorkflowConfig('booking').nodeSkills.generate, build.getWorkflowConfig('tool').nodeSkills.generate);
 });
 ok('未知模式回退 site 默认', () => {
-  assert.equal(build.getWorkflowConfig('nope').generator, 'auto');
+  assert.deepEqual(build.getWorkflowConfig('nope').nodeSkills.generate, build.getWorkflowConfig('site').nodeSkills.generate);
 });
 
 // 2) 规范化
-ok('非法值全部回退（generator/次数/检查项/nodePrompts/nodeSkills）', () => {
+ok('非法值全部回退（次数/检查项/nodePrompts/nodeSkills）', () => {
   const c = build.normalizeWorkflowConfig('site', {
-    generator: 'hack', maxFixAttempts: 99, fallback: 'yes',
+    v: 2, maxFixAttempts: 99,
     checks: { content: 'x', evil: true },
     nodePrompts: { chat: 123, evil: 'x' },
     nodeSkills: { generate: 'not-array', fix: ['ok-id', '', null] },
   });
-  assert.equal(c.generator, 'auto');
   assert.equal(c.maxFixAttempts, 3);
-  assert.equal(c.fallback, true);
-  assert.deepEqual(c.checks, { content: true, placeholder: true, assets: true, siteName: true });
+  assert.deepEqual(c.checks, { content: true, placeholder: true, assets: true });
   assert.equal(c.nodePrompts.chat, '');
   assert.equal('evil' in c.nodePrompts, false);
   assert.deepEqual(c.nodeSkills.generate, []);
   assert.deepEqual(c.nodeSkills.fix, ['ok-id']);
 });
-ok('合法值正常通过（template/5 轮/关兜底/自定义提示词/skill 挂载）', () => {
+ok('合法值正常通过（5 轮/自定义提示词/skill 挂载）', () => {
   const c = build.normalizeWorkflowConfig('site', {
-    generator: 'template', maxFixAttempts: 5, fallback: false,
-    checks: { siteName: false },
+    v: 2, maxFixAttempts: 5,
+    checks: { assets: false },
     nodePrompts: { chat: '你是门店老板，说话亲切' },
     nodeSkills: { generate: ['sk_a', 'sk_b'] },
   });
-  assert.equal(c.generator, 'template');
   assert.equal(c.maxFixAttempts, 5);
-  assert.equal(c.fallback, false);
-  assert.equal(c.checks.siteName, false);
+  assert.equal(c.checks.assets, false);
   assert.equal(c.checks.content, true);
   assert.equal(c.nodePrompts.chat, '你是门店老板，说话亲切');
   assert.deepEqual(c.nodeSkills.generate, ['sk_a', 'sk_b']);
+});
+ok('旧存档迁移：v1 配置（无 v 标记）自动补该模式内置模板 Skill，且不覆盖已挂的', () => {
+  const legacyIn = {
+    generator: 'auto', maxFixAttempts: 4, fallback: true,
+    checks: { content: true },
+    nodePrompts: {},
+    nodeSkills: { chat: [], prd: [], generate: [], fix: [] },
+  };
+  const c = build.normalizeWorkflowConfig('portal', legacyIn);
+  assert.equal(c.v, build.CONFIG_VERSION);
+  assert.deepEqual(c.nodeSkills.generate, ['builtin-tpl-portal']);
+  assert.equal(c.maxFixAttempts, 4, '迁移不应丢掉旧存档里合法的修复次数');
+  assert.equal('generator' in c, false, '遗留字段应被剔除');
+  const c2 = build.normalizeWorkflowConfig('portal', { ...legacyIn, nodeSkills: { ...legacyIn.nodeSkills, generate: ['sk_mine'] } });
+  assert.deepEqual(c2.nodeSkills.generate, ['sk_mine'], '管理员挂过的 skill 不应被内置项顶掉');
 });
 
 // 3) Skill 仓库

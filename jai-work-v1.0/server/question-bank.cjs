@@ -90,6 +90,13 @@ const F2 = {
       { key: 'favorite', label: '收藏', desc: '收藏内容随时回看' },
       { key: 'search', label: '搜索筛选', desc: '按条件查找' },
     ],
+    // 上传文档建站：文档即素材，功能围绕「怎么读这份文档」
+    doc: [
+      { key: 'browse', label: '按章节浏览', desc: '拆成条目逐章看' },
+      { key: 'search', label: '站内搜索', desc: '直接搜文档里的内容' },
+      { key: 'gallery', label: '图文一起展示', desc: '文档里的图表要能看' },
+      { key: 'download', label: '提供原文下载', desc: '保留原始文件入口' },
+    ],
   },
 };
 
@@ -115,6 +122,12 @@ const F3 = {
       { key: 'admin', label: '管理后台', desc: '你看全部数据的页面' },
       { key: 'detail', label: '详情页', desc: '单条内容详情' },
       { key: 'course', label: '课程 / 项目介绍页', desc: '课程卡片 + 价格' },
+    ],
+    // 上传文档建站：首页概览 → 目录 → 章节正文
+    doc: [
+      { key: 'main', label: '首页', desc: '文档概览 + 目录入口' },
+      { key: 'list', label: '目录页', desc: '章节条目一览' },
+      { key: 'post', label: '正文页', desc: '单章内容展开' },
     ],
   },
 };
@@ -218,6 +231,29 @@ const F12 = {
     { key: 'owner', label: '只有你能看', desc: '管理页查看' },
     { key: 'user', label: '使用者自己也能看', desc: '各自看自己的' },
     { key: 'both', label: '两边都能看', desc: '你有全部，使用者看自己的' },
+  ],
+};
+
+// ---- 上传文档建站专属（doc 模式：文档即素材，问清怎么呈现） ----
+const D1 = {
+  id: 'D1', section: 'func', label: '文档呈现方式', value: 'single',
+  text: '你上传的这份文档，希望它在网站上主要以什么方式呈现？',
+  askIf: (ctx) => ctx.type === 'doc',
+  options: [
+    { key: 'card', label: '拆成条目浏览', desc: '按章节/条款拆开，点进去看' },
+    { key: 'article', label: '顺着原文读', desc: '像看文档一样从上往下' },
+    { key: 'table', label: '重点在表格数据', desc: '价目表 / 参数表这类' },
+    { key: 'mixed', label: '图文混排', desc: '文档里的图要一起展示' },
+  ],
+};
+
+const D2 = {
+  id: 'D2', section: 'func', label: '文档更新频率', value: 'single',
+  text: '这份文档之后还会再更新吗？',
+  askIf: (ctx) => ctx.type === 'doc',
+  options: [
+    { key: 'once', label: '基本不更新', desc: '一次性的手册 / 讲义' },
+    { key: 'often', label: '会经常更新', desc: '内容是活的，需要常改' },
   ],
 };
 
@@ -382,15 +418,19 @@ const B5 = {
 // ---- 问题注册表 ----
 const QUESTION_MAP = {
   F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12,
+  D1, D2,
   U1, U2, U3, U4, U5, R2: Q_R2, COLOR: Q_COLOR, CONFLICT1: Q_CONFLICT1,
   T1, T2, T3, T4, T5,
   B1, B2, B3, B4, B5,
 };
 
-// ---- 按类型生成问题序列（对齐演练记录：F5/F12/T3 的 R3/R4 跳过在 askIf 里处理） ----
-function buildQuestionQueue(type) {
+// ---- 按模式生成问题序列（mode = 用户端向导第 1 步选的入口 key：site/portal/tool/doc/chat） ----
+// 各模式差别：chat 先头脑风暴、site 问展示与获客、portal 问内容组织、tool 问核心动作与权限、
+// doc 问文档呈现方式；后续 U/T 两节为通用题组（R3/R4 跳过规则在 askIf 里处理）
+function buildQuestionQueue(mode) {
   const queue = [];
   const push = (id) => queue.push(id);
+  const type = mode || 'site';
   // 随便聊聊：先头脑风暴（自由聊），再衔接正式问询（通用题组）
   if (type === 'chat') ['B1', 'B2', 'B3', 'B4', 'B5'].forEach(push);
   // 第一节 功能需求
@@ -398,7 +438,7 @@ function buildQuestionQueue(type) {
   if (type === 'site') ['F5', 'F6', 'F7'].forEach(push);
   if (type === 'portal') ['F5', 'F8', 'F9'].forEach(push);
   if (type === 'tool') ['F10', 'F11', 'F12'].forEach(push);
-  // 上传文档：文档即素材，直接走通用题组（meta.doc_text 随会话携带）
+  if (type === 'doc') ['D1', 'D2'].forEach(push);
   // 第二节 用户画像
   ['U1', 'U2', 'U3', 'U4', 'U5'].forEach(push);
   // 第三节 技术架构

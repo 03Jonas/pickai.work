@@ -8,7 +8,7 @@
  *    JS 语法错 / HTML 截断 / 引用不存在资源 / 合法通过
  * 3. generate（mock caller）：
  *    - caller=null → {error:'no_llm'} 静默降级
- *    - 非 site 类型 → 拒绝
+ *    - 无 caller → no_llm（编排器据此抛 NO_LLM_KEY）
  *    - 锚点+逐页全绿 → files 完整（5 页 + styles.css + main.js）
  *    - 输出截断 → validate 失败带 errors
  *    - 修复模式（attempt=2 + prevFiles 合并）→ 通过
@@ -112,12 +112,13 @@ async function run() {
   assert.ok(!v10.ok && v10.errors.some((e) => /超上限/.test(e.message)), '文件数超限应被拒');
   console.log('✅ validateFileTree 10 组用例通过（白名单/穿越/入口/大小/语法/截断/引用/数量）');
 
-  // ===== 3. generate：静默降级与类型守卫 =====
+  // ===== 3. generate：无 Key 降级 / 目标页面清单守卫 =====
   const g1 = await c5.generate({ prd: PRD, answerJson: AJ, caller: null });
   assert.strictEqual(g1.error, 'no_llm', 'caller=null 应返回 no_llm');
-  const g2 = await c5.generate({ prd: { ...PRD, project: { ...PRD.project, type: 'tool' } }, caller: mockCaller([]) });
-  assert.ok(/仅支持 site/.test(g2.error), '非 site 类型应拒绝');
-  console.log('✅ generate 守卫通过（no_llm 静默降级 / 非 site 拒绝）');
+  // 已无「仅支持 site」限制：c5 接受任意模式，页面清单由编排器按模式下发
+  const g2 = await c5.generate({ prd: { ...PRD, project: { ...PRD.project, type: 'tool' } }, answerJson: AJ, caller: mockCaller([]), mode: 'tool', pages: [] });
+  assert.ok(g2.error && g2.stage === 'validate', '空页面清单应在 validate 阶段失败');
+  console.log('✅ generate 守卫通过（no_llm 静默降级 / 空页面清单拒绝）');
 
   // ===== 4. generate：mock 全绿路径 =====
   const goodResponses = [

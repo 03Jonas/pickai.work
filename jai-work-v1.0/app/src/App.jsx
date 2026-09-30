@@ -378,7 +378,7 @@ export default function App({ mode = 'light', onToggleMode }) {
               {brand?.app_page_title || 'JAI · work'}
             </Typography>
             <Typography variant="body2" component="span" sx={{ color: 'text.secondary' }}>
-              {brand?.app_slogan || '不着一码，尽得风流'}
+              {brand?.app_slogan || '不写一行代码，把你的想法交付成私有部署的软件'}
             </Typography>
           </Box>
           <Box sx={{ flex: 1 }} />
@@ -481,6 +481,7 @@ export default function App({ mode = 'light', onToggleMode }) {
           <BuildPage
             taskId={buildTaskId}
             onRestart={restart}
+            onBindKey={() => { setByokMode('manage'); setByokOpen(true); }}
           />
         )}
       </Container>

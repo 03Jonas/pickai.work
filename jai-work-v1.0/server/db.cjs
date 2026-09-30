@@ -14,6 +14,7 @@
 const { DatabaseSync } = require('node:sqlite');
 const path = require('node:path');
 const fs = require('node:fs');
+const { BUILTIN_SKILLS } = require('./builtin-skills.cjs');
 
 const DATA_DIR = path.join(__dirname, 'data');
 fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -103,6 +104,7 @@ db.exec(`
     description TEXT NOT NULL DEFAULT '',
     content    TEXT NOT NULL,             -- markdown 提示词片段（注入 LLM 节点 prompt）
     enabled    INTEGER NOT NULL DEFAULT 1,
+    builtin    INTEGER NOT NULL DEFAULT 0, -- 1=内置模板 skill（中台可看可改，不可删）
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   );
@@ -120,6 +122,7 @@ for (const migration of [
   'ALTER TABLE users ADD COLUMN avatar TEXT',
   'ALTER TABLE users ADD COLUMN background TEXT',
   'ALTER TABLE users ADD COLUMN bg_opacity TEXT',
+  'ALTER TABLE skills ADD COLUMN builtin INTEGER NOT NULL DEFAULT 0',
 ]) {
   try { db.exec(migration); } catch { /* 列已存在，跳过 */ }
 }
@@ -346,17 +349,18 @@ function listWorkflows() {
 }
 
 // ---- Skill 仓库（skills：markdown 提示词片段，供工作流 LLM 节点挂载注入）----
+// builtin=1 的为内置模板 Skill（builtin-skills.cjs 播种）：中台可看可改，不可删除。
 const upsertSkill = db.prepare(`
-  INSERT INTO skills (id, name, description, content, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+  INSERT INTO skills (id, name, description, content, enabled, builtin, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT(id) DO UPDATE SET name = excluded.name, description = excluded.description,
     content = excluded.content, enabled = excluded.enabled, updated_at = excluded.updated_at
 `);
-const allSkillsStmt = db.prepare('SELECT * FROM skills ORDER BY updated_at DESC');
+const allSkillsStmt = db.prepare('SELECT * FROM skills ORDER BY builtin DESC, updated_at DESC');
 
 function publicSkill(row) {
   return {
     id: row.id, name: row.name, description: row.description || '',
-    content: row.content, enabled: !!row.enabled,
+    content: row.content, enabled: !!row.enabled, builtin: !!row.builtin,
     createdAt: row.created_at, updatedAt: row.updated_at,
   };
 }
@@ -372,7 +376,9 @@ function saveSkill(s) {
   const existing = s.id ? getSkillRaw(s.id) : null;
   if (s.id && !existing) return { ok: false, status: 404, error: 'skill 不存在' };
   const ts = now();
-  upsertSkill.run(id, name, String(s.description || '').trim(), content, s.enabled === false ? 0 : 1, existing ? existing.created_at : ts, ts);
+  // builtin 标记只由播种程序设置，API 保存不改变（防把内置项"洗白"成可删）
+  const builtin = existing && existing.builtin ? 1 : 0;
+  upsertSkill.run(id, name, String(s.description || '').trim(), content, s.enabled === false ? 0 : 1, builtin, existing ? existing.created_at : ts, ts);
   return { ok: true, skill: publicSkill(getSkillRaw(id)) };
 }
 
@@ -388,8 +394,22 @@ function loadSkill(id) {
 
 function listSkills() { return allSkillsStmt.all().map(publicSkill); }
 
+/** 删除 skill（内置模板 skill 不可删，只能改内容或停用） */
 function deleteSkill(id) {
+  const row = getSkillRaw(id);
+  if (!row) return { ok: false, status: 404, error: 'skill 不存在' };
+  if (row.builtin) return { ok: false, status: 400, error: '内置模板 Skill 不可删除（可编辑内容或停用）' };
   db.prepare('DELETE FROM skills WHERE id = ?').run(String(id));
+  return { ok: true };
+}
+
+/** 播种内置模板 Skill：不存在则插入，已存在不动（保留中台对内容的修改） */
+function seedBuiltinSkills() {
+  const ts = now();
+  for (const s of BUILTIN_SKILLS) {
+    if (getSkillRaw(s.id)) continue;
+    upsertSkill.run(s.id, s.name, s.description || '', s.content, 1, 1, ts, ts);
+  }
 }
 
 // ---- 邀请码（invite_codes）----
@@ -489,6 +509,9 @@ function wordsByLevel(level) {
   return db.prepare('SELECT * FROM sensitive_words WHERE level = ? AND enabled = 1').all(String(level));
 }
 
+// 播种内置模板 Skill（幂等；须在 upsertSkill 定义之后执行）
+seedBuiltinSkills();
+
 module.exports = {
   saveSession, loadSession, saveTask, loadTask, loadTasks, loadTasksBySession, firstTaskIdBySession,
   saveUser, findUserByUsername, findUserByEmail, findUserById, listUsers, publicUser,
@@ -497,6 +520,6 @@ module.exports = {
   saveWord, findWordById, findWordByText, listWords, updateWord, deleteWord, wordsByLevel,
   saveBrandSettings, getBrandSettings, saveMenuSettings, loadMenuSettings,
   saveWorkflow, loadWorkflow, listWorkflows,
-  saveSkill, loadSkill, listSkills, deleteSkill,
+  saveSkill, loadSkill, listSkills, deleteSkill, seedBuiltinSkills,
   db,
 };

@@ -95,7 +95,10 @@ function autoReference(session, id) {
 
 function wrapQuestion(session, q, notices) {
   const isExtra = q.id === 'R2' || q.id === 'COLOR' || q.id === 'AI1';
-  const options = q.optionsByType ? q.optionsByType[session.meta.type] : (q.options || []);
+  // 按模式取选项集；该模式没配选项集时回退 portal（避免 doc/chat 出题时选项为空）
+  const options = q.optionsByType
+    ? (q.optionsByType[session.meta.type] || q.optionsByType.portal || [])
+    : (q.options || []);
   return {
     kind: 'question',
     notices,
@@ -244,7 +247,9 @@ function setAnswer(session, q, value, raw) {
 
   // 选项 key → 展示文案（label）
   const optionLabel = (key) => {
-    const opts = q.optionsByType ? q.optionsByType[type] : q.options;
+    const opts = q.optionsByType
+      ? (q.optionsByType[type] || q.optionsByType.portal || [])
+      : q.options;
     const found = (opts || []).find((o) => o.key === key);
     return found ? found.label : key;
   };

@@ -1,7 +1,9 @@
 /**
- * JAI-work · S1.2 · API 联调验证（任务状态机 + C3 编排）
- * 流程：创建 session → 17 轮对话 → 生成 PRD → 确认 → 启动 build → 轮询状态 → 验收
- * 运行：node QA/build-api.test.js（需 dev server 跑在 5175）
+ * JAI-work · S1.2 · API 联调验证（任务状态机 + 生成编排）
+ * 流程：构造 PRD → 确认 → 启动 build → 轮询状态 → 验收 → 停止 → 幂等保护
+ * 运行：node QA/jai-work-v1.0/tests/build-api.test.js（自包含，无需 dev server）
+ *
+ * 2026-09-30：产物唯一路径改为 LLM 生成，本测试注入 mock LLM caller（不消耗真实 Key）。
  */
 
 const assert = require('node:assert');
@@ -9,6 +11,24 @@ const path = require('node:path');
 const http = require('node:http');
 
 const BASE = 'http://localhost:5175';
+
+/** mock HTML（自洽，不引用任何本地资源 → 必过 c5 校验） */
+const okHtml = (t = 'x') => `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>${t}</title></head><body><h1>${t}</h1></body></html>`;
+
+/** mock LLM：从 prompt 中抽取目标 path，返回合法文件树（锚点返回 css+html，逐页返回单页） */
+function mockCaller() {
+  const fn = async (prompt) => {
+    const want = [...prompt.matchAll(/"path":"([a-z0-9][a-z0-9-]*\.html|assets\/[a-z0-9][a-z0-9-]*\.(?:css|js))"/g)].map((m) => m[1]);
+    const files = [...new Set(want)].map((p) => ({
+      path: p,
+      content: p.endsWith('.css') ? ':root { --color-primary: #7C3AED; }' : okHtml(p.replace('.html', '')),
+    }));
+    if (!files.length) files.push({ path: 'home.html', content: okHtml('home') });
+    return JSON.stringify({ files, designNotes: 'mock 设计' });
+  };
+  fn.config = { source: 'mock', model: 'mock-1' };
+  return fn;
+}
 
 // 共享 PLAN（与 c1-mock-flow 一致）
 const PLAN = {
@@ -97,8 +117,9 @@ async function run() {
   assert.strictEqual(locked.ok, true, 'C2 confirm 应通过');
   console.log(`   C2 完成：L${locked.prdStatus} 版本 ${locked.version}`);
 
-  // 直接调 build orchestrator 启任务
+  // 直接调 build orchestrator 启任务（注入 mock LLM：产物唯一路径是 LLM 生成）
   const buildMod = require(path.join(__dirname, '../../../jai-work-v1.0/server/build-orchestrator.cjs'));
+  buildMod.__setLlmCallerResolver(() => mockCaller());
   const start = await buildMod.startBuild({ prd: locked.lockedPrd, answerJson: siteAnswer });
   assert.strictEqual(start.ok, true, `startBuild 应成功: ${start.error}`);
   const taskId = start.taskId;
@@ -150,6 +171,7 @@ async function run() {
 
   console.log('\n🎉 S1.2 API 联调全部通过');
   console.log(`   最终预览: ${final.previewUrl}`);
+  buildMod.stopBuild(taskId); // 清理沙箱，避免子进程挂住事件循环
 }
 
-run().catch((e) => { console.error('\n❌ 测试失败:', e.message); console.error(e.stack); process.exit(1); });
+run().then(() => process.exit(0)).catch((e) => { console.error('\n❌ 测试失败:', e.message); console.error(e.stack); process.exit(1); });

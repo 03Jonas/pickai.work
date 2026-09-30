@@ -329,8 +329,7 @@ function listSkills() { return { ok: true, skills: db.listSkills() }; }
 function saveSkill(body) { return db.saveSkill(body || {}); }
 function deleteSkill(id) {
   if (!id) return { ok: false, status: 400, error: '缺少 id' };
-  db.deleteSkill(id);
-  return { ok: true };
+  return db.deleteSkill(id); // 内置模板 Skill 由 db 层拒绝删除并给出原因
 }
 
 /** 试跑样例 PRD（固定 fixture：「山丘咖啡」小站，覆盖典型结构） */
@@ -366,9 +365,6 @@ async function testWorkflow(mode, body) {
   const m = String(mode || '');
   if (!build.WORKFLOW_MODES.includes(m)) return { ok: false, status: 400, error: `未知工作模式: ${m}` };
   const wf = build.getWorkflowConfig(m);
-  if (wf.generator === 'template') {
-    return { ok: false, status: 400, error: '该模式配置为「仅用成熟模板」，不调用 LLM。请先把生成方式改为「智能生成」再试跑' };
-  }
   const caller = llm.makeCaller(null); // 中台试跑：平台兜底模型
   if (!caller) return { ok: false, status: 400, error: '平台未配置兜底模型，请先到「模型配置」设置默认模型' };
   if (!llm.resolveConfig(null)?.apiKey) return { ok: false, status: 400, error: '平台兜底模型缺少 API Key' };
@@ -381,6 +377,8 @@ async function testWorkflow(mode, body) {
   try {
     r = await c5.generate({
       prd, answerJson, caller,
+      mode: m,
+      pages: build.MODE_PAGES[m],
       prompts: { generate: genX.override },
       skillTexts: { generate: genX.skillText },
     });

@@ -110,13 +110,12 @@ export default function WorkflowsPage() {
               <TableCell>{t('col_status')}</TableCell>
               <TableCell>{t('wf_meta_name')}</TableCell>
               <TableCell>{t('wf_meta_desc')}</TableCell>
-              <TableCell>{t('wf_generator')}</TableCell>
               <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('wf_max_fix')}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
             {modes.length === 0 && !loading && (
-              <TableRow><TableCell colSpan={7} align="center" sx={{ py: 4, color: 'text.secondary' }}>
+              <TableRow><TableCell colSpan={6} align="center" sx={{ py: 4, color: 'text.secondary' }}>
                 {t('wf_empty')}
               </TableCell></TableRow>
             )}
@@ -150,9 +149,6 @@ export default function WorkflowsPage() {
                 <TableCell sx={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{row.meta.name}</TableCell>
                 <TableCell sx={{ fontSize: 12.5, color: 'text.secondary', ...ellipsis }}>
                   <Tooltip title={row.meta.desc || ''}><span>{row.meta.desc}</span></Tooltip>
-                </TableCell>
-                <TableCell>
-                  <Chip size="small" label={row.config.generator === 'auto' ? t('wf_gen_auto') : t('wf_gen_template')} />
                 </TableCell>
                 <TableCell sx={{ whiteSpace: 'nowrap' }}>{row.config.maxFixAttempts}</TableCell>
               </TableRow>

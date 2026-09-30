@@ -4,8 +4,8 @@
  *
  * 覆盖（docs/07-LLM生成闭环-技术方案.md §6-T8 兜底路径重点验证）：
  * 1. 场景 A：mock LLM 全绿 → 产物 buildSource='llm'，测试全过，READY_FOR_REVIEW
- * 2. 场景 B：mock LLM 反复产坏 → 修复循环烧满 3 轮 → 静默回退模板兜底 → 交付，
- *    buildSource='template' + attemptNote 提示（D3 语义）
+ * 2. 场景 B：mock LLM 反复产坏 → 修复循环烧满 3 轮 → 任务 FAILED（errorCode=GEN_FAILED）
+ * 3. 场景 C：无可用 Key → 任务 FAILED（errorCode=NO_LLM_KEY，用户端据此引导绑 Key）
  * 3. 场景 C：无 LLM（resolver=null）→ 直接模板路径（现状回归）
  *
  * 注意：会真实落库（db.cjs 直连），测试后清理本测试创建的 tasks 行。
@@ -88,8 +88,8 @@ async function run() {
   // 停预览沙箱
   build.stopBuild(rA.taskId);
 
-  // ===== 场景 B：LLM 反复产坏 → 模板兜底 =====
-  console.log('\n— 场景 B：修复超限 → 模板兜底 —');
+  // ===== 场景 B：LLM 反复产坏 → 修复超限 → 任务失败（模板兜底已移除）=====
+  console.log('\n— 场景 B：修复超限 → 任务失败（无兜底）—');
   const badResponses = [
     JSON.stringify({ files: [{ path: 'sub/evil.html', content: OK_HTML('坏') }] }), // 白名单外 path → validate 恒败
   ];
@@ -103,28 +103,25 @@ async function run() {
   assert.ok(rB.ok, `startBuild 应成功: ${rB.error}`);
   createdTaskIds.push(rB.taskId);
   const tB = await waitTerminal(rB.taskId, 120000);
-  assert.strictEqual(tB.status, 'READY_FOR_REVIEW', `场景 B 应回退模板交付，实际 ${tB.status} / err=${tB.error}`);
-  assert.strictEqual(tB.buildSource, 'template', '场景 B 最终产物应为模板');
-  assert.strictEqual(tB.attempt, build.STAGES ? tB.attempt : tB.attempt, 'attempt 读取');
+  assert.strictEqual(tB.status, 'FAILED', `场景 B 应失败（已无模板兜底），实际 ${tB.status} / err=${tB.error}`);
+  assert.strictEqual(tB.errorCode, 'GEN_FAILED', `错误码应为 GEN_FAILED，实际: ${tB.errorCode}`);
   assert.ok(tB.attempt >= 3, `场景 B 应烧满修复轮次，实际 attempt=${tB.attempt}`);
-  assert.strictEqual(tB.attemptNote, 'template_fallback', `attemptNote 应为 template_fallback 标记（D3），实际: ${tB.attemptNote}`);
-  assert.ok(tB.testReport.every((t) => t.ok), '场景 B 模板兜底产物测试应全绿');
-  assert.ok((tB.logs || []).some((l) => /回退成熟模板/.test(l)), '日志应记录回退动作');
-  console.log(`✅ 场景 B 通过：修复 ${tB.attempt} 轮后静默回退模板兜底交付（attemptNote="${tB.attemptNote}"）`);
-  build.stopBuild(rB.taskId);
+  assert.ok((tB.logs || []).some((l) => /LLM 生成未通过/.test(l)), '日志应记录生成失败');
+  console.log(`✅ 场景 B 通过：修复 ${tB.attempt} 轮仍失败 → 任务 FAILED（errorCode=${tB.errorCode}）`);
 
-  // ===== 场景 C：无 LLM → 直接模板路径（现状回归）=====
-  console.log('\n— 场景 C：无 LLM 直接模板 —');
+  // ===== 场景 C：无 LLM Key → NO_LLM_KEY（用户端据此引导绑 Key）=====
+  console.log('\n— 场景 C：无 Key → NO_LLM_KEY —');
   build.__setLlmCallerResolver(() => null);
   const prdC = sitePrd('闭环测试C', 'p_test_pipe_c');
   const rC = await build.startBuild({ prd: prdC, answerJson: { user: { U5: { label: 'business' } }, func: {}, tech: {} } });
   assert.ok(rC.ok, `startBuild 应成功: ${rC.error}`);
   createdTaskIds.push(rC.taskId);
   const tC = await waitTerminal(rC.taskId);
-  assert.strictEqual(tC.status, 'READY_FOR_REVIEW', `场景 C 应交付，实际 ${tC.status} / err=${tC.error}`);
-  assert.strictEqual(tC.buildSource, 'template', '场景 C 应走模板路径');
-  console.log('✅ 场景 C 通过：无 LLM 直接模板交付（原路径不回归）');
-  build.stopBuild(rC.taskId);
+  assert.strictEqual(tC.status, 'FAILED', `场景 C 应失败，实际 ${tC.status}`);
+  assert.strictEqual(tC.errorCode, 'NO_LLM_KEY', `错误码应为 NO_LLM_KEY，实际: ${tC.errorCode}`);
+  assert.ok(/Key/.test(tC.error || ''), '错误信息应提示绑定 Key');
+  assert.equal(tC.previewUrl ?? null, null, '不应产出任何可预览产物');
+  console.log('✅ 场景 C 通过：无 Key 抛 NO_LLM_KEY，不再静默产出模板站');
 
   // ===== 清理测试数据 =====
   const conn = new DatabaseSync(dbPath);
@@ -136,4 +133,4 @@ async function run() {
   console.log('\n🎉 LLM 生成闭环管线集成测试全部通过');
 }
 
-run().catch((e) => { console.error('❌ 测试失败:', e.message); console.error(e.stack); process.exit(1); });
+run().then(() => process.exit(0)).catch((e) => { console.error('❌ 测试失败:', e.message); console.error(e.stack); process.exit(1); });

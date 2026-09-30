@@ -29,7 +29,7 @@ const STATUS_META = {
 };
 const TERMINAL = new Set(['DELIVERED', 'FAILED', 'STOPPED']);
 
-export default function BuildPage({ taskId, onRestart }) {
+export default function BuildPage({ taskId, onRestart, onBindKey }) {
   const t = useT();
   const [task, setTask] = useState(null);
   const [error, setError] = useState(null);
@@ -190,11 +190,6 @@ export default function BuildPage({ taskId, onRestart }) {
         </Typography>
       </Paper>
 
-      {/* D3：LLM 生成未达标静默回退模板的提示（attemptNote 为服务端固定标记） */}
-      {task.attemptNote === 'template_fallback' && (
-        <Alert severity="info" sx={{ mb: 2 }}>{t('build_template_fallback')}</Alert>
-      )}
-
       {/* 预览 + 日志 */}
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ mb: 2 }}>
         <Paper sx={{ p: 2, flex: 1, minWidth: 0 }}>
@@ -258,7 +253,18 @@ export default function BuildPage({ taskId, onRestart }) {
 
       {/* 失败/停止提示 */}
       {task.status === 'FAILED' && (
-        <Alert severity="error" sx={{ mb: 2 }}>{t('build_fail_alert', { err: task.error || '?' })}</Alert>
+        task.errorCode === 'NO_LLM_KEY' ? (
+          <Alert
+            severity="warning"
+            sx={{ mb: 2 }}
+            action={<Button color="inherit" size="small" onClick={onBindKey}>{t('build_no_key_btn')}</Button>}
+          >
+            <Typography sx={{ fontWeight: 700, mb: 0.5 }}>{t('build_no_key_title')}</Typography>
+            {t('build_no_key_desc')}
+          </Alert>
+        ) : (
+          <Alert severity="error" sx={{ mb: 2 }}>{t('build_fail_alert', { err: task.error || '?' })}</Alert>
+        )
       )}
       {task.status === 'STOPPED' && (
         <Alert severity="warning" sx={{ mb: 2 }}>{t('build_stop_alert')}</Alert>

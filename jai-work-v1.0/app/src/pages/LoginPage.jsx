@@ -144,7 +144,7 @@ export default function LoginPage({ brand, onLogin, onGuest, mode = 'light', onT
             {title}
           </Typography>
         </Box>
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{brand?.app_slogan || '不着一码，尽得风流'}</Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{brand?.app_slogan || '不写一行代码，把你的想法交付成私有部署的软件'}</Typography>
         <Tabs value={tab} onChange={(_, v) => { setTab(v); setError(''); setCodeHint(null); }} sx={{ mb: 2 }}>
           <Tab label={t('tab_login')} />
           <Tab label={t('tab_register')} />

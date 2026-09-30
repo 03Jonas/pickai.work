@@ -24,10 +24,13 @@ const PATH_RE_HTML = /^[a-z0-9][a-z0-9-]*\.html$/;
 const PATH_RE_ASSET = /^assets\/[a-z0-9][a-z0-9-]*\.(css|js)$/;
 const REQUIRED_ENTRY = 'home.html';
 
-// site 类型固定 5 页（与 C3 pickPages 对齐）
+// 默认页面清单（编排器按模式传 pages 时以传入为准；此为兜底 = site 5 页）
 const SITE_PAGES = ['home.html', 'about.html', 'service.html', 'contact.html', 'activity.html'];
 
-// few-shot 锚点：site 脚手架 home.html 裁剪上限（控制 prompt 大小）
+// 模式 → few-shot 锚点脚手架目录（只作「合格样例」参考，模板结构知识由内置 skill 承载）
+const MODE_SCAFFOLD = { site: 'site', portal: 'content', tool: 'form', doc: 'content', chat: 'site' };
+
+// few-shot 锚点：home.html 裁剪上限（控制 prompt 大小）
 const FEWSHOT_HTML_CHARS = 4000;
 const FEWSHOT_CSS_CHARS = 1200;
 
@@ -35,8 +38,9 @@ const FEWSHOT_CSS_CHARS = 1200;
 const GEN_OPTS = { maxTokens: 8192, temperature: 0.7, timeout: 120000, json: true };
 
 // ---- 工具 ----
-function readFewshot() {
-  const pagesDir = path.join(__dirname, '../../../scaffolds/site/src/pages');
+function readFewshot(mode) {
+  const dir = MODE_SCAFFOLD[mode] || 'site';
+  const pagesDir = path.join(__dirname, `../../../scaffolds/${dir}/src/pages`);
   const out = { html: '', css: '' };
   try {
     out.html = fs.readFileSync(path.join(pagesDir, 'home.html'), 'utf8');
@@ -68,6 +72,13 @@ function prdSummary(prd, answerJson) {
     lines.push(`页面规划：${p.pages.map((x) => `${x.name}(${x.route})`).join('、')}`);
   }
   lines.push(`视觉风格：主色 ${preset.primaryColor}，辅色 ${preset.primaryColorSoft}，圆角 ${preset.radius}，背景 ${preset.bgColor}，文字色 ${preset.textColor}`);
+  // 「上传文档建站」模式：文档原文即核心素材，必须进 prompt（截断防超长）
+  const docText = String(answerJson?.meta?.doc_text || '').trim();
+  if (docText) {
+    lines.push('');
+    lines.push('## 用户上传的文档原文（本站内容素材以此为准，不要编造与之冲突的信息）');
+    lines.push(docText.slice(0, 6000));
+  }
   return lines.join('\n');
 }
 
@@ -178,7 +189,8 @@ function validateFileTree(files) {
 
 const SYSTEM_PROMPT = '你是 JAI-work 平台的静态网站生成引擎。只输出符合要求的 JSON，不输出解释性文字。全程简体中文内容，代码规范整洁，适配手机端。';
 
-function anchorPrompt(prd, answerJson, fewshot) {
+function anchorPrompt(prd, answerJson, fewshot, targetPages) {
+  const pageList = targetPages.join(' / ');
   return [
     '为下面的项目生成一个完整静态网站的【设计基调文件】：assets/styles.css 与 home.html。',
     '',
@@ -189,8 +201,8 @@ function anchorPrompt(prd, answerJson, fewshot) {
     '1. 输出 JSON：{"files":[{"path":"assets/styles.css","content":"..."},{"path":"home.html","content":"..."}],"designNotes":"一句话设计说明"}',
     '2. path 只能是 xxx.html 或 assets/*.css|js；入口必须叫 home.html',
     '3. styles.css 用 CSS 变量（--color-primary 等），按上面的视觉风格取色',
-    '4. home.html 是营销落地页：导航 + hero + 至少两个内容区块 + CTA + 页脚；手机端可用；引用 assets/styles.css 与 assets/main.js',
-    '5. 链接只能指向本站页面（home/about/service/contact/activity.html）或本地资源，禁外链脚本',
+    '4. home.html 是本项目的入口页，页面结构按下方「领域知识包」里给出的区块顺序来做；手机端可用；引用 assets/styles.css 与 assets/main.js',
+    `5. 导航只能链接到本站页面（${pageList}）或本地资源，禁外链脚本`,
     '6. 内容要贴合业务描述，文案真实可信，不用占位废话',
     '',
     '## 合格示例（结构参考，禁止照抄内容）',
@@ -201,9 +213,10 @@ function anchorPrompt(prd, answerJson, fewshot) {
   ].join('\n');
 }
 
-function pagePrompt(prd, answerJson, anchor, pageName) {
+function pagePrompt(prd, answerJson, anchor, pageName, targetPages) {
   const p = prd || {};
   const pageMeta = (Array.isArray(p.pages) ? p.pages : []).find((x) => x.route === pageName);
+  const others = targetPages.filter((x) => x !== pageName);
   return [
     `为下面的项目生成静态页面【${pageName}】。`,
     '',
@@ -215,8 +228,8 @@ function pagePrompt(prd, answerJson, anchor, pageName) {
     '## 硬性要求',
     '1. 输出 JSON：{"files":[{"path":"' + pageName + '","content":"..."}]}',
     '2. 页面结构与已生成的 home.html 保持同一设计体系（导航/页脚/配色一致）',
-    '3. 导航链接与 home.html 完全一致（5 页：home/about/service/contact/activity.html），当前页加 active 样式',
-    '4. 引用 assets/styles.css 与 assets/main.js；内容贴合业务；手机端可用',
+    `3. 导航链接与 home.html 完全一致（共 ${targetPages.length} 页：${targetPages.join('/')}），当前页加 active 样式`,
+    `4. 本页只做 ${pageName} 该做的事，不要重复堆砌其他页面（${others.join('/')}）的内容；引用 assets/styles.css 与 assets/main.js；内容贴合业务；手机端可用`,
     '',
     '## 已生成的 home.html（设计锚点，保持风格一致）',
     truncate(anchor.homeHtml, FEWSHOT_HTML_CHARS),
@@ -267,22 +280,22 @@ function withExtras(base, override, skillText) {
  * @param {Object} args.prd - C2 输出 PRD
  * @param {Object} args.answerJson - 对话答案字典
  * @param {Function|null} args.caller - LLM 调用器（llm.cjs makeCaller 产物；null → no_llm）
+ * @param {string} [args.mode] - 工作模式（site/portal/tool/doc/chat）：决定 few-shot 锚点脚手架
  * @param {number} [args.attempt] - 修复轮次（1 起）
  * @param {Array} [args.errors] - 上一轮探测错误（{type,file,message}）
  * @param {Array} [args.prevFiles] - 上一轮生成的文件树（修复模式合并用）
- * @param {string[]} [args.pages] - 目标页面清单（默认 site 5 页）
+ * @param {string[]} [args.pages] - 目标页面清单（编排器按模式下发；默认 site 5 页）
  * @param {{generate?:string, fix?:string}} [args.prompts] - 管理员提示词覆盖（节点级）
  * @param {{generate?:string, fix?:string}} [args.skillTexts] - 挂载 skill 的拼接文本
  * @returns {Promise<{ok:true, files, summary, attemptsLog: string[]}|{ok:false, error, errors?, stage?}>}
  */
-async function generate({ prd, answerJson, caller, attempt = 1, errors = [], prevFiles = [], pages, prompts = {}, skillTexts = {} }) {
+async function generate({ prd, answerJson, caller, mode = 'site', attempt = 1, errors = [], prevFiles = [], pages, prompts = {}, skillTexts = {} }) {
   const attemptsLog = [];
   if (!caller) return { ok: false, error: 'no_llm' };
 
-  const type = prd?.project?.type || 'site';
-  if (type !== 'site') return { ok: false, error: `c5 仅支持 site 类型，收到 ${type}` };
-
-  const targetPages = (pages && pages.length ? pages : SITE_PAGES).filter((p) => PATH_RE_HTML.test(p));
+  // 页面清单：编排器按模式下发（显式传空数组 = 真的没有页面 → 报错）；未传则回退 site 5 页
+  const targetPages = (Array.isArray(pages) ? pages : SITE_PAGES).filter((p) => PATH_RE_HTML.test(p));
+  if (!targetPages.length) return { ok: false, error: '目标页面清单为空', stage: 'validate' };
 
   // ---- 修复模式：只补失败文件 ----
   if (attempt > 1 && errors && errors.length) {
@@ -301,10 +314,10 @@ async function generate({ prd, answerJson, caller, attempt = 1, errors = [], pre
   }
 
   // ---- 标准模式：锚点页 → 逐页 ----
-  const fewshot = readFewshot();
+  const fewshot = readFewshot(mode);
 
   // 1) 锚点：styles.css + home.html
-  let raw = await caller(withExtras(anchorPrompt(prd, answerJson, fewshot), prompts.generate, skillTexts.generate), GEN_OPTS);
+  let raw = await caller(withExtras(anchorPrompt(prd, answerJson, fewshot, targetPages), prompts.generate, skillTexts.generate), GEN_OPTS);
   attemptsLog.push('锚点生成（styles.css + home.html）');
   if (!raw) return { ok: false, error: 'LLM 锚点调用失败', stage: 'call' };
   let parsed = parseFileTree(raw);
@@ -344,7 +357,7 @@ async function generate({ prd, answerJson, caller, attempt = 1, errors = [], pre
 
   for (const pageName of targetPages) {
     if (pageName === REQUIRED_ENTRY) continue;
-    raw = await caller(withExtras(pagePrompt(prd, answerJson, anchor, pageName), prompts.generate, skillTexts.generate), GEN_OPTS);
+    raw = await caller(withExtras(pagePrompt(prd, answerJson, anchor, pageName, targetPages), prompts.generate, skillTexts.generate), GEN_OPTS);
     attemptsLog.push(`页面生成（${pageName}）`);
     if (!raw) return { ok: false, error: `LLM ${pageName} 调用失败`, stage: 'call' };
     parsed = parseFileTree(raw);

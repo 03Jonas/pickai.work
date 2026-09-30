@@ -14,6 +14,9 @@ npm-debug.log*
 # 浏览器自动化临时产物（playwright snapshot/console 日志）
 .playwright-cli/
 
+# 中台冒烟巡检产物（smoke-report.json / 失败截图）
+QA/jai-work-v1.0/tests/artifacts/
+
 # 沙箱临时目录
 jai-gen/
 jai-c4/
