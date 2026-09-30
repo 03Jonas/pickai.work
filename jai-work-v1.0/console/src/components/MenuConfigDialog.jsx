@@ -23,7 +23,7 @@ export default function MenuConfigDialog({ open, onClose, settings, onSaved }) {
   useEffect(() => {
     if (!open) return;
     setError('');
-    setItems(buildMenus(settings).map(({ key, label, group }) => ({ key, label, group })));
+    setItems(buildMenus(settings, t).map(({ key, label, group }) => ({ key, label, group })));
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const move = (index, dir) => {
@@ -44,7 +44,13 @@ export default function MenuConfigDialog({ open, onClose, settings, onSaved }) {
     setSaving(true);
     setError('');
     try {
-      const payload = items.map((m, i) => ({ key: m.key, label: m.label.trim(), sort: i + 1 }));
+      // 只把「改过的名字」写入配置；保持默认名的项提交空串（后端存 null）→
+      // 前端继续走 i18n 默认名，切换语言时菜单名才会跟着变。
+      const defs = Object.fromEntries(buildMenus({}, t).map((d) => [d.key, d.label]));
+      const payload = items.map((m, i) => {
+        const name = m.label.trim();
+        return { key: m.key, label: name === defs[m.key] ? '' : name, sort: i + 1 };
+      });
       const r = await api.saveMenuSettings(payload);
       if (onSaved) onSaved(r.settings || {});
       onClose();

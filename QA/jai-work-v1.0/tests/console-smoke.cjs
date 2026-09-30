@@ -27,8 +27,9 @@ const ONLY = process.env.CLICK_TEXT || '';
 const TEXT_CHARS = Number(process.env.TEXT_CHARS || 120); // 报告里保留的主区文本长度（排查时可调大）
 const ARTIFACTS = path.join(__dirname, 'artifacts');
 
-// 中台菜单（与 console/src/menus.js 对齐）；页面 key 用于报告定位
-const MENUS = ['用量统计', '任务总览', '用户管理', '邀请码', '模型管理', '敏感词库', '模板库', '工作流', 'Skill 仓库', '账号管理', '品牌管理'];
+// 中台菜单（必须与 console/src/menus.js 的 MENUS 顺序/名称保持一致）；页面 key 用于报告定位
+// ⚠️ 改菜单定义（menus.js / menu_settings）后，务必同步此处的名称与顺序，否则按名点击会找不到元素
+const MENUS = ['工作台', '任务总览', '用户管理', '邀请码', '模型管理', '敏感词库', '工作流', 'Skill 仓库', '中台账号管理', '邮件服务', '品牌管理', '模板库'];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

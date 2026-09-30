@@ -46,7 +46,7 @@ import ErrorPage from './components/ErrorPage';
 const DRAWER_W = 220;
 
 // 可路由页面 key（与下方渲染分支一一对应）；未命中即 404 —— 保证"打不开"有反馈而非空白
-const PAGES = ['stats', 'tasks', 'users', 'invites', 'models', 'words', 'templates', 'workflows', 'skills', 'accounts', 'brand', 'mail'];
+const PAGES = ['stats', 'tasks', 'users', 'invites', 'models', 'words', 'workflows', 'skills', 'accounts', 'mail', 'brand', 'templates'];
 
 // 会话校验最长等待：超过即认为后端不可达，给错误码而不是一直空白
 const AUTH_CHECK_TIMEOUT_MS = 8000;
@@ -146,7 +146,8 @@ export default function App({ mode = 'light', onToggleMode }) {
   }, [authed]);
 
   // 生效菜单 = 默认定义 + 菜单配置（名称/顺序），再按账号权限过滤
-  const allMenus = buildMenus(menuSettings);
+  // 传 t：未自定义名称的项显示当前语言的默认名（i18n menu_<key>）
+  const allMenus = buildMenus(menuSettings, t);
   const menus = visibleMenus(allMenus, user?.menuPermissions);
 
   // 菜单权限守卫：当前页面不在可访问范围内 → 回到第一个有权限的页面
@@ -241,7 +242,8 @@ export default function App({ mode = 'light', onToggleMode }) {
                   '& .MuiListItemIcon-root': { color: 'inherit', minWidth: 36 },
                 }}>
                 <ListItemIcon>{MENU_ICONS[m.key]}</ListItemIcon>
-                <ListItemText primary={m.customLabel ? m.label : (t(`menu_${m.key}`) !== `menu_${m.key}` ? t(`menu_${m.key}`) : m.label)}
+                {/* label 已由 buildMenus 统一解析（自定义名 > i18n 默认名 > 中文兜底） */}
+                <ListItemText primary={m.label}
                   primaryTypographyProps={{ fontSize: 14, fontWeight: active ? 700 : 500 }} />
               </ListItemButton>
             );
