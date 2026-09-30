@@ -289,7 +289,7 @@ function withExtras(base, override, skillText) {
  * @param {{generate?:string, fix?:string}} [args.skillTexts] - 挂载 skill 的拼接文本
  * @returns {Promise<{ok:true, files, summary, attemptsLog: string[]}|{ok:false, error, errors?, stage?}>}
  */
-async function generate({ prd, answerJson, caller, mode = 'site', attempt = 1, errors = [], prevFiles = [], pages, prompts = {}, skillTexts = {} }) {
+async function generate({ prd, answerJson, caller, mode = 'site', scaffoldMode, attempt = 1, errors = [], prevFiles = [], pages, prompts = {}, skillTexts = {} }) {
   const attemptsLog = [];
   if (!caller) return { ok: false, error: 'no_llm' };
 
@@ -314,7 +314,8 @@ async function generate({ prd, answerJson, caller, mode = 'site', attempt = 1, e
   }
 
   // ---- 标准模式：锚点页 → 逐页 ----
-  const fewshot = readFewshot(mode);
+  // scaffoldMode：自定义（中台新建的细分）模式没有自己的脚手架，取基础模式的做 few-shot 锚点
+  const fewshot = readFewshot(scaffoldMode || mode);
 
   // 1) 锚点：styles.css + home.html
   let raw = await caller(withExtras(anchorPrompt(prd, answerJson, fewshot, targetPages), prompts.generate, skillTexts.generate), GEN_OPTS);

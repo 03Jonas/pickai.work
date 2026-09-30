@@ -16,6 +16,8 @@ import { ErrorAlert, PageLoading, BackNextBar } from '../components/ui';
 export default function WizardPage({ onStart, gate }) {
   // gate：游客模式拦截器（返回 true=已拦截弹登录，本次交互中止）；登录用户不传
   const blocked = () => !!(gate && gate());
+  // 中台新建的自定义模式没有自己的 key，用其「基础模式」判定入口行为：doc 走「上传文档」步
+  const isDocLike = (tp) => !!(tp && (tp.baseMode || tp.key) === 'doc');
   const t = useT();
   const theme = useTheme();
   const dark = theme.palette.mode === 'dark';
@@ -51,7 +53,7 @@ export default function WizardPage({ onStart, gate }) {
       description: description.trim(),
       nickname: nickname.trim() || t('w_default_nick'),
       // 上传文档：抽取文本随会话携带（doc 类型）
-      ...(type.key === 'doc' && doc ? { docText: doc.text, docName: doc.name } : {}),
+      ...(isDocLike(type) && doc ? { docText: doc.text, docName: doc.name } : {}),
     });
   };
 
@@ -60,7 +62,7 @@ export default function WizardPage({ onStart, gate }) {
     if (blocked()) return;
     setType(tp);
     if ((meta.templates[tp.key] || []).length > 0) setStep(2);
-    else setStep(tp.key === 'doc' ? 2 : 3);
+    else setStep(isDocLike(tp) ? 2 : 3);
   };
 
   // 文件选择 → base64 → 服务端解析
@@ -148,7 +150,7 @@ export default function WizardPage({ onStart, gate }) {
       )}
 
       {/* 第 2 步 A：上传文档（doc 入口专用） */}
-      {step === 2 && type?.key === 'doc' && (
+      {step === 2 && isDocLike(type) && (
         <StepCard>
           <StepTitle title={t('w_doc_title')} desc={t('w_doc_desc')} />
           <input
@@ -208,7 +210,7 @@ export default function WizardPage({ onStart, gate }) {
       )}
 
       {/* 第 2 步 B：行业模板（可跳过） */}
-      {step === 2 && type?.key !== 'doc' && (
+      {step === 2 && !isDocLike(type) && (
         <StepCard>
           <StepTitle title={t('w_s2_title', { name: type.name })} desc={t('w_s2_desc')} />
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, mt: 2.5 }}>

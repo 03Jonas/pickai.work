@@ -280,23 +280,101 @@ function modeMeta(mode) {
 }
 
 /** 模式列表：5 个工作模式全量（文案 + 生效配置 + 更新时间） */
+/**
+ * 模式列表：内置 5 个 + 中台新建的自定义模式，**按 sortOrder 升序**。
+ * 列表顺序 = 用户端向导卡片顺序（唯一权威源）。
+ */
 function listModes() {
   const saved = new Map(db.listWorkflows().map((w) => [w.type, w]));
   return {
     ok: true,
-    modes: build.WORKFLOW_MODES.map((mode) => ({
-      mode,
-      meta: modeMeta(mode),
-      config: build.getWorkflowConfig(mode),
-      updatedAt: saved.get(mode)?.updatedAt || null,
+    modes: build.allModes().map((m) => ({
+      mode: m.mode,
+      builtin: m.builtin,
+      sortOrder: m.sortOrder,
+      baseMode: build.resolveBaseMode(m.mode),
+      pages: build.modePages(m.mode),
+      meta: modeMeta(m.mode),
+      config: build.getWorkflowConfig(m.mode),
+      updatedAt: saved.get(m.mode)?.updatedAt || null,
     })),
   };
+}
+
+/**
+ * 新建自定义工作流（细分领域模式）：主流程固定 7 节点不变，差异靠「提示词 + Skill」。
+ * 页面清单、出题队列、送 C2 的类型均继承 baseMode；默认挂 baseMode 的内置模板 Skill。
+ * @param {{key?:string, name?:string, desc?:string, baseMode?:string}} body
+ */
+function createMode(body) {
+  const b = body || {};
+  const key = String(b.key || '').trim().toLowerCase();
+  if (!build.isValidModeKey(key)) {
+    return { ok: false, status: 400, error: '模式标识需小写字母开头、只含数字或连字符，长度 2~24（如 clinic-site）' };
+  }
+  if (build.isBuiltinMode(key)) return { ok: false, status: 400, error: `「${key}」是内置模式，不能重复创建` };
+  if (['content', 'form', 'booking'].includes(key)) return { ok: false, status: 400, error: `「${key}」是历史保留标识，请换一个` };
+  if (db.loadWorkflow(key)) return { ok: false, status: 400, error: `模式 ${key} 已存在` };
+
+  const name = String(b.name || '').trim().slice(0, 40);
+  if (!name) return { ok: false, status: 400, error: '请填写模式名称' };
+  const baseMode = build.isBuiltinMode(b.baseMode) ? b.baseMode : 'site';
+
+  const cfg = build.normalizeWorkflowConfig(key, {
+    v: build.CONFIG_VERSION,
+    baseMode,
+    sortOrder: build.nextSortOrder(),
+    nodeSkills: { generate: [build.MODE_TEMPLATE_SKILL[baseMode]] }, // 默认继承基础模式的领域知识包
+    meta: { name, type_name: name, desc: String(b.desc || '').trim().slice(0, 200) },
+  });
+  db.saveWorkflow(key, cfg);
+  const s = db.listWorkflows().find((w) => w.type === key);
+  return {
+    ok: true, mode: key, builtin: false, baseMode,
+    meta: modeMeta(key), config: build.getWorkflowConfig(key), updatedAt: s?.updatedAt || null,
+  };
+}
+
+/** 删除自定义工作流（内置 5 个不可删，只能改文案与提示词） */
+function deleteMode(mode) {
+  const m = String(mode || '');
+  if (build.isBuiltinMode(m)) return { ok: false, status: 400, error: '内置模式不可删除，只能改文案与提示词' };
+  if (!db.loadWorkflow(m)) return { ok: false, status: 404, error: `模式 ${m} 不存在` };
+  db.deleteWorkflow(m);
+  return { ok: true, mode: m };
+}
+
+/**
+ * 排序：把 mode 上移/下移一位，重排全部模式的 sortOrder（内部/自定义都可换位）。
+ * 用户端向导卡片顺序随之变化。
+ */
+function moveMode(mode, dir) {
+  const m = String(mode || '');
+  const list = build.allModes();
+  const idx = list.findIndex((x) => x.mode === m);
+  if (idx < 0) return { ok: false, status: 404, error: `模式 ${m} 不存在` };
+  const target = dir === 'up' ? idx - 1 : idx + 1;
+  if (target < 0 || target >= list.length) return { ok: true, moved: false, modes: list };
+
+  const seq = list.map((x) => x.mode);
+  [seq[idx], seq[target]] = [seq[target], seq[idx]];
+  seq.forEach((mk, i) => {
+    const want = (i + 1) * 10;
+    const cur = build.getWorkflowConfig(mk);
+    if (cur.sortOrder !== want) {
+      cur.sortOrder = want;
+      db.saveWorkflow(mk, cur);
+    }
+  });
+  return { ok: true, moved: true, modes: build.allModes().map((x) => x.mode) };
 }
 
 /** 保存模式配置 {meta?, config?}：与现有存档合并 → 规范化（非法值回退默认）→ 落库 */
 function saveMode(mode, body) {
   const m = String(mode || '');
-  if (!build.WORKFLOW_MODES.includes(m)) return { ok: false, status: 400, error: `未知工作模式: ${m}` };
+  if (!build.isBuiltinMode(m) && !build.isValidModeKey(m)) return { ok: false, status: 400, error: `未知工作模式: ${m}` };
+  // 自定义模式必须先创建（POST /admin/modes）再保存配置，防止手搓 key 产生半成品
+  if (!build.isBuiltinMode(m) && !db.loadWorkflow(m)) return { ok: false, status: 404, error: `模式 ${m} 不存在` };
   const cur = db.loadWorkflow(m) || {};
   const input = { ...cur };
   if (body && body.meta && typeof body.meta === 'object') input.meta = { ...(cur.meta || {}), ...body.meta };
@@ -311,15 +389,20 @@ function saveMode(mode, body) {
   return { ok: true, mode: m, meta: modeMeta(m), config: build.getWorkflowConfig(m), updatedAt: s?.updatedAt || null };
 }
 
-/** 用户端卡片文案（GET /api/meta 下发用）：内置文案 + 中台覆盖 */
+/**
+ * 用户端向导卡片（GET /api/meta 下发）：内置 5 个 + 中台新建的自定义模式，
+ * **按 sortOrder 升序** —— 中台里的排序直接决定用户端看到的顺序。
+ */
 function appTypesWithOverrides() {
-  return qb.APP_TYPES.map((base) => {
-    const ov = build.getWorkflowConfig(base.key).meta || {};
+  return build.allModes().map(({ mode }) => {
+    const base = qb.APP_TYPES.find((t) => t.key === mode) || {};
+    const ov = build.getWorkflowConfig(mode).meta || {};
     return {
-      key: base.key,
-      name: ov.name || base.name,
-      type_name: ov.type_name || base.type_name,
-      desc: ov.desc || base.desc,
+      key: mode,
+      name: ov.name || base.name || mode,
+      type_name: ov.type_name || base.type_name || base.name || mode,
+      desc: ov.desc || base.desc || '',
+      baseMode: build.resolveBaseMode(mode),
     };
   });
 }
@@ -363,7 +446,7 @@ function samplePrd(mode) {
  */
 async function testWorkflow(mode, body) {
   const m = String(mode || '');
-  if (!build.WORKFLOW_MODES.includes(m)) return { ok: false, status: 400, error: `未知工作模式: ${m}` };
+  if (!build.allModes().some((x) => x.mode === m)) return { ok: false, status: 400, error: `未知工作模式: ${m}` };
   const wf = build.getWorkflowConfig(m);
   const caller = llm.makeCaller(null); // 中台试跑：平台兜底模型
   if (!caller) return { ok: false, status: 400, error: '平台未配置兜底模型，请先到「模型配置」设置默认模型' };
@@ -378,7 +461,7 @@ async function testWorkflow(mode, body) {
     r = await c5.generate({
       prd, answerJson, caller,
       mode: m,
-      pages: build.MODE_PAGES[m],
+      pages: build.modePages(m),
       prompts: { generate: genX.override },
       skillTexts: { generate: genX.skillText },
     });
@@ -407,7 +490,7 @@ module.exports = {
   listConsoleAccounts, createConsoleAccount, updateConsoleAccount,
   getBrand, saveBrand, uploadBrandImage, readUpload,
   getMenuConfig, saveMenuConfig,
-  listModes, saveMode, appTypesWithOverrides,
+  listModes, saveMode, createMode, deleteMode, moveMode, appTypesWithOverrides,
   listSkills, saveSkill, deleteSkill,
   testWorkflow,
 };

@@ -171,12 +171,65 @@ ok('废弃字段：meta 不再含 examples / emoji（中台列表与用户端下
   assert.ok(!('emoji' in at), '/api/meta 下发不应含 emoji');
   admin.saveMode('tool', { meta: { name: '', desc: '', type_name: '' } });
 });
-ok('saveMode 未知模式 → 400；listModes 返回 5 模式且带 meta/config', () => {
-  assert.equal(admin.saveMode('hack', {}).status, 400);
+ok('saveMode 未创建的自定义 key → 404；listModes 返回 5 个内置模式且带 meta/config', () => {
+  assert.equal(admin.saveMode('hack', {}).status, 404, '自定义 key 必须先创建');
   const r = admin.listModes();
   assert.equal(r.ok, true);
   assert.equal(r.modes.length, 5);
-  assert.ok(r.modes.every((m) => m.meta && m.meta.name && m.config && 'nodePrompts' in m.config));
+  assert.ok(r.modes.every((m) => m.builtin === true && m.meta && m.meta.name && m.config && 'nodePrompts' in m.config));
+});
+
+// 5.5) 自定义工作流（细分领域模式）：新建派生 / 继承 / 排序 / 删除
+const CUSTOM = `wfq${TS}`; // key 规则：小写字母开头、只含字母数字与连字符
+ok('新建自定义工作流：非法 key / 内置 key / 空名 / 重名 → 400', () => {
+  assert.equal(admin.createMode({ key: 'Bad_Key', name: 'x' }).status, 400, '大写与下划线不合法');
+  assert.equal(admin.createMode({ key: 'site', name: 'x' }).status, 400, '内置 key 不可占用');
+  assert.equal(admin.createMode({ key: CUSTOM, name: '   ' }).status, 400, '名称必填');
+  const r1 = admin.createMode({ key: CUSTOM, name: `细分站${TS}`, desc: '派生自定义', baseMode: 'portal' });
+  assert.equal(r1.ok, true);
+  assert.equal(admin.createMode({ key: CUSTOM, name: '再来一个' }).status, 400, '重名应被拒');
+});
+ok('自定义模式：进 listModes 与 /api/meta（builtin=false、默认排在内置之后）', () => {
+  const lm = admin.listModes().modes;
+  assert.equal(lm.length, 6);
+  const me = lm.find((x) => x.mode === CUSTOM);
+  assert.equal(me.builtin, false);
+  assert.equal(me.baseMode, 'portal');
+  assert.equal(me.meta.name, `细分站${TS}`);
+  assert.ok(me.sortOrder > lm.find((x) => x.mode === 'chat').sortOrder, '新建应排在所有内置模式之后');
+  assert.equal(admin.appTypesWithOverrides()[5].key, CUSTOM, '用户端下发顺序末位应是新建模式');
+});
+ok('自定义模式继承基础模式：页面清单 / 送 C2 类型 / 默认挂领域知识包', () => {
+  assert.deepEqual(build.modePages(CUSTOM), ['home.html', 'list.html', 'detail.html']);
+  assert.equal(build.c2TypeOf(CUSTOM), 'portal');
+  assert.deepEqual(build.getWorkflowConfig(CUSTOM).nodeSkills.generate, ['builtin-tpl-portal']);
+});
+ok('自定义模式继承出题队列（派生自 doc → 含 doc 专属题 D1/D2）', () => {
+  const D = `${CUSTOM}doc`;
+  assert.equal(admin.createMode({ key: D, name: `文档细分${TS}`, baseMode: 'doc' }).ok, true);
+  const qb = require(path.join(SERVER, 'question-bank.cjs'));
+  const q = qb.buildQuestionQueue(D, build.resolveBaseMode(D));
+  assert.ok(q.includes('D1') && q.includes('D2'), '应继承 doc 的专属题组');
+  assert.equal(build.c2TypeOf(D), 'portal');
+  assert.deepEqual(build.getWorkflowConfig(D).nodeSkills.generate, ['builtin-tpl-doc']);
+  db.deleteWorkflow(D);
+});
+ok('排序：上移改变用户端下发顺序；越过边界不动', () => {
+  const before = admin.appTypesWithOverrides().map((x) => x.key);
+  const idx = before.indexOf(CUSTOM);
+  assert.equal(idx, before.length - 1);
+  admin.moveMode(CUSTOM, 'up');
+  const after = admin.appTypesWithOverrides().map((x) => x.key);
+  assert.equal(after.indexOf(CUSTOM), idx - 1, '应上移一位');
+  assert.equal(admin.moveMode(after[0], 'up').moved, false, '首位再上移应不动');
+  assert.deepEqual(admin.appTypesWithOverrides().map((x) => x.key), after, '越界不应改变顺序');
+});
+ok('删除：内置模式被拒（400）；自定义可删且从下发中消失', () => {
+  assert.equal(admin.deleteMode('site').status, 400);
+  assert.equal(admin.deleteMode('no-such-mode').status, 404);
+  assert.equal(admin.deleteMode(CUSTOM).ok, true);
+  assert.equal(admin.listModes().modes.length, 5);
+  assert.equal(admin.appTypesWithOverrides().some((x) => x.key === CUSTOM), false);
 });
 
 // 6) D5 模型归属
@@ -270,12 +323,37 @@ waitListen().then(async () => {
     assert.equal(db.listSkills().some((s) => s.id === skillId), false);
   });
 
+  // 自定义工作流 HTTP 全链路（新建 / 排序 / 删除 三条新路由都不能被 405 守卫截走）
+  const HC = `wfqh${TS}`;
+  const cRes = await httpReqRaw('POST', '/admin/modes', adminToken, { key: HC, name: `HTTP细分${TS}`, baseMode: 'site' });
+  ok('HTTP POST /admin/modes → 200 新建自定义模式', () => {
+    assert.equal(cRes.status, 200, `实际 ${cRes.status}: ${cRes.body.slice(0, 120)}`);
+    assert.equal(JSON.parse(cRes.body).builtin, false);
+  });
+  const mvRes = await httpReqRaw('POST', `/admin/modes/${HC}/move`, adminToken, { dir: 'up' });
+  ok('HTTP POST /admin/modes/:mode/move → 200（排序路由未被 405 截走）', () => {
+    assert.equal(mvRes.status, 200, `实际 ${mvRes.status}: ${mvRes.body.slice(0, 120)}`);
+    assert.equal(JSON.parse(mvRes.body).moved, true);
+  });
+  const delModeRes = await httpReqRaw('DELETE', `/admin/modes/${HC}`, adminToken);
+  ok('HTTP DELETE /admin/modes/:mode → 200（DELETE 未被 405 守卫截走）', () => {
+    assert.equal(delModeRes.status, 200, `实际 ${delModeRes.status}: ${delModeRes.body.slice(0, 120)}`);
+    assert.equal(admin.listModes().modes.some((m) => m.mode === HC), false);
+  });
+  const delBuiltin = await httpReqRaw('DELETE', '/admin/modes/site', adminToken);
+  ok('HTTP DELETE /admin/modes/site → 400（内置模式不可删）', () => {
+    assert.equal(delBuiltin.status, 400);
+  });
+
   // ---- 清理（恢复内置默认语义）----
   server.close();
-  db.db.prepare('DELETE FROM workflows WHERE type IN (?, ?)').run('site', 'portal');
+  // 本用例改过内置文案/排序、并建过自定义模式 → 清空工作流存档即回到「全部内置默认」。
+  // ⚠️ 会一并清掉中台对内置模式的文案/提示词自定义（项目测试脚本约定，勿在生产库跑）。
+  db.db.prepare('DELETE FROM workflows').run();
   db.db.prepare("DELETE FROM users WHERE username LIKE 'wfq_%'").run();
   if (skillId) db.deleteSkill(skillId);
   assert.equal(build.getWorkflowConfig('site').maxFixAttempts, 3);
+  assert.equal(admin.listModes().modes.length, 5);
 
   console.log(`\n🎉 工作流 v2 测试 ${passed} 项全绿`);
 });

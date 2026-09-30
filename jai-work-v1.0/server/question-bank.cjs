@@ -427,10 +427,14 @@ const QUESTION_MAP = {
 // ---- 按模式生成问题序列（mode = 用户端向导第 1 步选的入口 key：site/portal/tool/doc/chat） ----
 // 各模式差别：chat 先头脑风暴、site 问展示与获客、portal 问内容组织、tool 问核心动作与权限、
 // doc 问文档呈现方式；后续 U/T 两节为通用题组（R3/R4 跳过规则在 askIf 里处理）
-function buildQuestionQueue(mode) {
+// 中台新建的「细分模式」没有自己的题组 → 继承其 baseMode 的题组（主流程不变，差异靠提示词 + Skill）
+const QUEUE_MODES = ['site', 'portal', 'tool', 'doc', 'chat'];
+function buildQuestionQueue(mode, baseMode) {
   const queue = [];
   const push = (id) => queue.push(id);
-  const type = mode || 'site';
+  const m = String(mode || '');
+  const bm = String(baseMode || '');
+  const type = QUEUE_MODES.includes(m) ? m : (QUEUE_MODES.includes(bm) ? bm : 'site');
   // 随便聊聊：先头脑风暴（自由聊），再衔接正式问询（通用题组）
   if (type === 'chat') ['B1', 'B2', 'B3', 'B4', 'B5'].forEach(push);
   // 第一节 功能需求

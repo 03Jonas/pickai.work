@@ -20,6 +20,7 @@ function createSession(meta) {
       type: meta.type,
       template_id: meta.template_id || null,
       type_name: meta.type_name || '',
+      baseMode: meta.baseMode || null, // 自定义模式（中台新建）派生的基础模式；决定出题队列
       username: meta.username || null, // S1.4：登录用户归属（/api/my/tasks 按此过滤）
       doc_text: meta.doc_text || null, // 「上传文档」入口抽取的文本（随会话携带）
       doc_name: meta.doc_name || null,
@@ -28,7 +29,7 @@ function createSession(meta) {
     defaults: [],
     conflicts_resolved: [],
     undoStack: [],       // 回答前快照栈（A2 回退上一步）
-    queue: buildQuestionQueue(meta.type),
+    queue: buildQuestionQueue(meta.type, meta.baseMode),
     extraQueue: [],      // 追加问题（R2 员工权限 / COLOR 主色调）
     idx: 0,
     done: false,
@@ -95,9 +96,9 @@ function autoReference(session, id) {
 
 function wrapQuestion(session, q, notices) {
   const isExtra = q.id === 'R2' || q.id === 'COLOR' || q.id === 'AI1';
-  // 按模式取选项集；该模式没配选项集时回退 portal（避免 doc/chat 出题时选项为空）
+  // 按模式取选项集；自定义模式取 baseMode 的，仍未配则回退 portal（避免选项为空）
   const options = q.optionsByType
-    ? (q.optionsByType[session.meta.type] || q.optionsByType.portal || [])
+    ? (q.optionsByType[session.meta.type] || q.optionsByType[session.meta.baseMode] || q.optionsByType.portal || [])
     : (q.options || []);
   return {
     kind: 'question',
@@ -248,7 +249,7 @@ function setAnswer(session, q, value, raw) {
   // 选项 key → 展示文案（label）
   const optionLabel = (key) => {
     const opts = q.optionsByType
-      ? (q.optionsByType[type] || q.optionsByType.portal || [])
+      ? (q.optionsByType[type] || q.optionsByType[session.meta.baseMode] || q.optionsByType.portal || [])
       : q.options;
     const found = (opts || []).find((o) => o.key === key);
     return found ? found.label : key;

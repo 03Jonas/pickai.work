@@ -36,13 +36,20 @@ const DEFAULT_MAX_ATTEMPTS = 3;
 // nodePrompts: 4 个 LLM 节点的提示词覆盖（空串=用内置；D4 语义：整体替换 system 提示词）
 // nodeSkills:  4 个 LLM 节点挂载的 skill id 数组（执行时拼接注入）
 const CONFIG_VERSION = 2; // v2：模板 Skill 化；旧存档（无 v）在规范化时补内置模板 skill
-const WORKFLOW_MODES = ['site', 'portal', 'tool', 'doc', 'chat'];
+// 内置 5 模式（用户端向导初始入口）。管理员可在中台「新建工作流」派生细分领域模式（自定义 key）。
+const BUILTIN_MODES = ['site', 'portal', 'tool', 'doc', 'chat'];
 // 兼容别名：旧的按产品类型存的配置（content/form/booking）映射到对应模式
 const LEGACY_MODE_ALIAS = { content: 'portal', form: 'tool', booking: 'tool' };
-// 模式 → 送 C2 的可生成类型（与 index.cjs /api/prd 的 TYPE_ALIAS 对齐）
+// 自定义模式 key 规则：小写字母开头，可含数字与连字符，2~24 位
+const MODE_KEY_RE = /^[a-z][a-z0-9-]{1,23}$/;
+// 排序：内置模式固定占 10/20/30/40/50；新建自定义模式取当前最大值 + SORT_STEP（排到末尾）
+const BUILTIN_SORT = { site: 10, portal: 20, tool: 30, doc: 40, chat: 50 };
+const SORT_STEP = 10;
+// 模式 → 送 C2 的可生成类型（与 index.cjs /api/prd 的边界映射对齐）
 const MODE_TO_C2_TYPE = { site: 'site', portal: 'portal', tool: 'tool', doc: 'portal', chat: 'site' };
 
-// 各模式 LLM 生成的目标页面清单（c5 逐页生成的页数与命名权威源）
+// 各内置模式 LLM 生成的目标页面清单（c5 逐页生成的页数与命名权威源）
+// 自定义模式可在此之外用配置里的 pages 覆盖；缺省继承其 baseMode 的这份清单
 const MODE_PAGES = {
   site: ['home.html', 'about.html', 'service.html', 'contact.html', 'activity.html'],
   portal: ['home.html', 'list.html', 'detail.html'],
@@ -50,6 +57,7 @@ const MODE_PAGES = {
   doc: ['home.html', 'list.html', 'detail.html'],
   chat: ['home.html'],
 };
+const PAGE_NAME_RE = /^[a-z0-9][a-z0-9-]*\.html$/;
 
 // 各模式默认挂载的内置模板 Skill（id 见 builtin-skills.cjs，内容=该模式页面结构与文案风格）
 const MODE_TEMPLATE_SKILL = {
@@ -62,30 +70,98 @@ const MODE_TEMPLATE_SKILL = {
 
 const DEFAULT_CHECKS = { content: true, placeholder: true, assets: true };
 const NODE_KEYS = ['chat', 'prd', 'generate', 'fix'];
-const defCfg = (mode) => ({
+const defCfg = (base) => ({
   v: CONFIG_VERSION,
+  baseMode: base,
+  sortOrder: BUILTIN_SORT[base] ?? 1000,
   maxFixAttempts: DEFAULT_MAX_ATTEMPTS,
   checks: { ...DEFAULT_CHECKS },
   nodePrompts: { chat: '', prd: '', generate: '', fix: '' },
   nodeSkills: {
     chat: [], prd: [], fix: [],
-    generate: MODE_TEMPLATE_SKILL[mode] ? [MODE_TEMPLATE_SKILL[mode]] : [],
+    generate: MODE_TEMPLATE_SKILL[base] ? [MODE_TEMPLATE_SKILL[base]] : [],
   },
 });
-const WORKFLOW_DEFAULTS = {
-  site: defCfg('site'),
-  portal: defCfg('portal'),
-  tool: defCfg('tool'),
-  doc: defCfg('doc'),
-  chat: defCfg('chat'),
-};
+const WORKFLOW_DEFAULTS = Object.fromEntries(BUILTIN_MODES.map((m) => [m, defCfg(m)]));
 
-/** 规范化工作流配置：未知 key 忽略，非法值回退该模式内置默认 */
+// ---- 模式集（内置 5 个 + 中台新建的自定义模式） ----
+
+/** 是否内置模式 */
+function isBuiltinMode(mode) { return BUILTIN_MODES.includes(String(mode || '')); }
+
+/** 自定义模式 key 是否合法 */
+function isValidModeKey(key) { return MODE_KEY_RE.test(String(key || '')); }
+
+/** 模式 key 归一：内置保持；旧别名映射到内置；合法自定义 key 保持；其余回退 site */
+function normalizeModeKey(mode) {
+  const m = String(mode || '');
+  if (isBuiltinMode(m)) return m;
+  if (LEGACY_MODE_ALIAS[m]) return LEGACY_MODE_ALIAS[m];
+  return isValidModeKey(m) ? m : 'site';
+}
+
+/** 库里的自定义模式（排除内置与旧别名存档） */
+function customModes() {
+  return db.listWorkflows()
+    .filter((w) => !isBuiltinMode(w.type) && !LEGACY_MODE_ALIAS[w.type])
+    .map((w) => ({ mode: w.type, cfg: w.config || {}, updatedAt: w.updatedAt || null }));
+}
+
+/** 排序序号：存档里有值优先（排序会落库）；否则内置用固定档、自定义排最后 */
+function sortOrderOf(mode, cfg) {
+  const n = parseInt(cfg?.sortOrder, 10);
+  if (Number.isFinite(n)) return n;
+  return isBuiltinMode(mode) ? BUILTIN_SORT[mode] : 1000;
+}
+
+/**
+ * 全部模式（内置 + 自定义），按 sortOrder 升序。
+ * 用户端向导卡片顺序与中台工作流列表顺序的**唯一权威源**。
+ * @returns {Array<{mode:string, builtin:boolean, sortOrder:number}>}
+ */
+function allModes() {
+  const saved = new Map(db.listWorkflows().map((w) => [w.type, w.config || {}]));
+  const list = BUILTIN_MODES.map((m) => ({ mode: m, builtin: true, sortOrder: sortOrderOf(m, saved.get(m)) }));
+  for (const c of customModes()) list.push({ mode: c.mode, builtin: false, sortOrder: sortOrderOf(c.mode, c.cfg) });
+  return list.sort((a, b) => a.sortOrder - b.sortOrder || String(a.mode).localeCompare(String(b.mode)));
+}
+
+/** 新建自定义模式应分配的排序号（当前最大值 + 步长 → 排到末尾） */
+function nextSortOrder() {
+  const max = allModes().reduce((mx, m) => Math.max(mx, m.sortOrder), 0);
+  return max + SORT_STEP;
+}
+
+/** 解析模式的「派生基础模式」：内置=自身；自定义=存档里的 baseMode（缺失回退 site） */
+function resolveBaseMode(mode) {
+  const m = String(mode || '');
+  if (isBuiltinMode(m)) return m;
+  if (LEGACY_MODE_ALIAS[m]) return LEGACY_MODE_ALIAS[m];
+  const b = db.loadWorkflow(m)?.baseMode;
+  return isBuiltinMode(b) ? b : 'site';
+}
+
+/** 该模式生成的目标页面清单：存档里的 pages 优先，否则继承基础模式的内置清单 */
+function modePages(mode) {
+  const raw = db.loadWorkflow(String(mode || ''));
+  const pages = Array.isArray(raw?.pages) ? raw.pages.filter((p) => typeof p === 'string' && PAGE_NAME_RE.test(p)) : [];
+  if (pages.length) return pages.slice(0, 12);
+  return MODE_PAGES[resolveBaseMode(mode)] || MODE_PAGES.site;
+}
+
+/** 该模式送 C2 的可生成类型（自定义模式跟随其基础模式） */
+function c2TypeOf(mode) { return MODE_TO_C2_TYPE[resolveBaseMode(mode)] || 'site'; }
+
+/** 规范化工作流配置：未知 key 回退默认；非法值一律回退该基础模式的内置默认（配置坏了不会挂站） */
 function normalizeWorkflowConfig(mode, input) {
-  const key = WORKFLOW_MODES.includes(mode) ? mode : (LEGACY_MODE_ALIAS[mode] || 'site');
-  const def = WORKFLOW_DEFAULTS[key] || WORKFLOW_DEFAULTS.site;
+  const key = normalizeModeKey(mode); // 内置 / 旧别名 / 合法自定义 key
+  const rawBase = (input && typeof input === 'object' && isBuiltinMode(input.baseMode)) ? input.baseMode : null;
+  const base = isBuiltinMode(key) ? key : (rawBase || 'site'); // 自定义模式派生自哪个内置模式
+  const def = WORKFLOW_DEFAULTS[base] || WORKFLOW_DEFAULTS.site;
   const cfg = {
     v: CONFIG_VERSION,
+    baseMode: base,
+    sortOrder: sortOrderOf(key, input),
     maxFixAttempts: def.maxFixAttempts,
     checks: { ...def.checks },
     nodePrompts: { ...def.nodePrompts },
@@ -117,10 +193,15 @@ function normalizeWorkflowConfig(mode, input) {
       }
     }
   }
-  // 旧存档迁移：generate 未挂任何 skill → 补该模式内置模板 skill
+  // 旧存档迁移：generate 未挂任何 skill → 补该基础模式的内置模板 skill
   // （管理员显式把 generate 清空并保存 v2 后，不再回填）
   if (legacy && cfg.nodeSkills.generate.length === 0) {
     cfg.nodeSkills.generate = def.nodeSkills.generate.slice();
+  }
+  // 页面清单覆盖（自定义模式可自定义生成页；缺省继承 baseMode 的内置清单）
+  if (Array.isArray(input.pages)) {
+    const ps = input.pages.filter((p) => typeof p === 'string' && PAGE_NAME_RE.test(p)).slice(0, 12);
+    if (ps.length) cfg.pages = ps;
   }
   // 模式文案覆盖（同步用户端向导卡片；留空字段不写入 → 由下发层回退 APP_TYPES 内置文案）
   // 白名单只保留真正会下发的字段（examples / emoji 已废弃，历史存档里的这两个键会被自动剔除）
@@ -136,8 +217,7 @@ function normalizeWorkflowConfig(mode, input) {
 
 /** 读取某模式生效配置：库里有存档用存档（规范化合并），否则内置默认 */
 function getWorkflowConfig(mode) {
-  const key = WORKFLOW_MODES.includes(mode) ? mode
-    : (LEGACY_MODE_ALIAS[mode] ? LEGACY_MODE_ALIAS[mode] : 'site');
+  const key = normalizeModeKey(mode);
   return normalizeWorkflowConfig(key, db.loadWorkflow(key));
 }
 
@@ -393,13 +473,14 @@ async function buildStage(task) {
   // 节点级提示词覆盖 + skill 挂载（生成节点 / 修复节点分别取）
   const genX = llmNodeExtras('generate', wf);
   const fixX = llmNodeExtras('fix', wf);
-  const pages = MODE_PAGES[mode] || MODE_PAGES.site;
+  const pages = modePages(mode);
   log(task, `LLM 生成（模式 ${mode}，第 ${task.attempt}/${max} 轮，目标 ${pages.length} 页，Key 来源 ${caller.config?.source || '?'}${genX.override ? '，已用自定义提示词' : ''}${genX.skillText ? '，已挂载领域知识包' : ''}）`);
   const gen = await c5.generate({
     prd: task.prd,
     answerJson: task.answerJson,
     caller,
     mode,
+    scaffoldMode: resolveBaseMode(mode), // 自定义模式取基础模式的脚手架做 few-shot 锚点
     pages,
     attempt: task.attempt,
     errors: task.lastErrors || [],
@@ -834,4 +915,4 @@ for (const t of db.loadTasks()) {
   tasks.set(t.taskId, t);
 }
 
-module.exports = { STATUS, STAGES, startBuild, stopBuild, acceptBuild, getTask, getTaskBySession, runPackage, tasks, WORKFLOW_MODES, WORKFLOW_DEFAULTS, NODE_KEYS, MODE_TO_C2_TYPE, MODE_PAGES, MODE_TEMPLATE_SKILL, CONFIG_VERSION, normalizeWorkflowConfig, getWorkflowConfig, llmNodeExtras, __setLlmCallerResolver: (fn) => { llmCallerResolver = fn; } };
+module.exports = { STATUS, STAGES, startBuild, stopBuild, acceptBuild, getTask, getTaskBySession, runPackage, tasks, WORKFLOW_MODES: BUILTIN_MODES, BUILTIN_MODES, WORKFLOW_DEFAULTS, NODE_KEYS, MODE_TO_C2_TYPE, MODE_PAGES, MODE_TEMPLATE_SKILL, CONFIG_VERSION, normalizeWorkflowConfig, getWorkflowConfig, llmNodeExtras, isBuiltinMode, isValidModeKey, normalizeModeKey, customModes, allModes, nextSortOrder, sortOrderOf, resolveBaseMode, modePages, c2TypeOf, __setLlmCallerResolver: (fn) => { llmCallerResolver = fn; } };

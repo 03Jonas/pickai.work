@@ -355,6 +355,14 @@ const server = http.createServer(async (req, res) => {
       const r = admin.deleteSkill(decodeURIComponent(delSkill[1]));
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
+    // DELETE /api/admin/modes/:mode 删除自定义工作流（内置 5 个由 API 层拒绝）
+    const delMode = /^\/admin\/modes\/([^/]+)$/.exec(p);
+    if (delMode && req.method === 'DELETE') {
+      const a = admin.requireMenu(req, 'workflows');
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const r = admin.deleteMode(decodeURIComponent(delMode[1]));
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
     // 兼容旧路由（v1 类型级配置 → 已迁移到 /admin/modes，保留读取别名避免前端旧缓存 404）
     if (p === '/admin/workflows' && req.method === 'GET') {
       const a = admin.requireMenu(req, 'workflows');
@@ -423,6 +431,21 @@ const server = http.createServer(async (req, res) => {
 
     // ---- 工作流 v2（menu=workflows）：模式列表 + 节点配置（提示词/skill），保存即对下一次构建生效 ----
     // GET /api/admin/modes 见上方全局 405 守卫之前
+    // POST /api/admin/modes 新建自定义工作流 {key, name, desc?, baseMode?}（细分领域模式）
+    if (p === '/admin/modes' && req.method === 'POST') {
+      const a = admin.requireMenu(req, 'workflows');
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const r = admin.createMode(body);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // POST /api/admin/modes/:mode/move 排序 {dir:'up'|'down'}（直接决定用户端向导卡片顺序）
+    const moveModeM = /^\/admin\/modes\/([^/]+)\/move$/.exec(p);
+    if (moveModeM && req.method === 'POST') {
+      const a = admin.requireMenu(req, 'workflows');
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const r = admin.moveMode(decodeURIComponent(moveModeM[1]), body.dir);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
     // POST /api/admin/modes/:mode 保存模式 {meta?, config?}（文案 + 节点配置）
     const saveModeM = /^\/admin\/modes\/([^/]+)$/.exec(p);
     if (saveModeM && req.method === 'POST') {
@@ -688,7 +711,9 @@ const server = http.createServer(async (req, res) => {
 
     // POST /api/session
     if (p === '/session') {
-      const session = createSession(body.meta || {});
+      const meta = { ...(body.meta || {}) };
+      meta.baseMode = build.resolveBaseMode(meta.type); // 自定义模式（中台新建）派生自哪个基础模式 → 决定出题
+      const session = createSession(meta);
       sessions.set(session.id, session);
       db.saveSession(session);
       const first = await nextStep(session, [], callerFor(session.meta, 'chat'));
@@ -718,12 +743,11 @@ const server = http.createServer(async (req, res) => {
       const session = getSessionSafe(body.sessionId);
       if (!session) return sendJson(res, { error: '会话不存在' }, 404);
       if (!session.answerJson) return sendJson(res, { error: '对话尚未收敛，不能生成需求书' }, 400);
-      // C2 白名单只认 site/portal/tool：doc/chat 在边界映射为最近的可生成类型
+      // C2 白名单只认 site/portal/tool：doc/chat/中台新建的自定义模式在边界映射为最近的可生成类型
       // （answerJson.meta.type 保留原值存库，仅送入 C2 的副本做别名）
-      const TYPE_ALIAS = { doc: 'portal', chat: 'site' };
       const aj = { ...session.answerJson };
-      const alias = TYPE_ALIAS[aj.meta?.type];
-      if (alias) aj.meta = { ...aj.meta, type: alias, prd_type_alias: aj.meta.type };
+      const c2Type = build.c2TypeOf(session.meta?.type);
+      if (aj.meta && c2Type !== aj.meta.type) aj.meta = { ...aj.meta, type: c2Type, prd_type_alias: aj.meta.type };
       // 存量修复：「不需要模板」时 template_id 为 null 会被 C2 必填校验拒绝 → 落 'none'
       if (!aj.meta?.template_id) aj.meta = { ...aj.meta, template_id: 'none' };
       let result = c2.buildPrd(aj);

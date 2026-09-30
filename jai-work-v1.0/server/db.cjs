@@ -325,8 +325,9 @@ const upsertWorkflow = db.prepare(`
 `);
 const getWorkflowStmt = db.prepare('SELECT type, data, updated_at FROM workflows WHERE type = ?');
 const allWorkflowsStmt = db.prepare('SELECT type, data, updated_at FROM workflows');
+const delWorkflowStmt = db.prepare('DELETE FROM workflows WHERE type = ?');
 
-/** 保存某类型工作流配置 {generator, maxFixAttempts, fallback, checks} */
+/** 保存某模式的工作流配置（v2：{baseMode, sortOrder, maxFixAttempts, checks, nodePrompts, nodeSkills, pages?, meta?}） */
 function saveWorkflow(type, config) {
   if (!type) return;
   upsertWorkflow.run(String(type), JSON.stringify(config || {}), now());
@@ -346,6 +347,12 @@ function listWorkflows() {
     try { config = JSON.parse(row.data); } catch { /* 损坏按默认兜底 */ }
     return { type: row.type, config, updatedAt: row.updated_at };
   });
+}
+
+/** 删除工作流存档（仅自定义模式会走这里；内置 5 个由 API 层拒绝删除） */
+function deleteWorkflow(type) {
+  if (!type) return;
+  delWorkflowStmt.run(String(type));
 }
 
 // ---- Skill 仓库（skills：markdown 提示词片段，供工作流 LLM 节点挂载注入）----
@@ -519,7 +526,7 @@ module.exports = {
   saveModel, findModel, listModels, setDefaultModel, deleteModel, defaultModel, publicModel,
   saveWord, findWordById, findWordByText, listWords, updateWord, deleteWord, wordsByLevel,
   saveBrandSettings, getBrandSettings, saveMenuSettings, loadMenuSettings,
-  saveWorkflow, loadWorkflow, listWorkflows,
+  saveWorkflow, loadWorkflow, listWorkflows, deleteWorkflow,
   saveSkill, loadSkill, listSkills, deleteSkill, seedBuiltinSkills,
   db,
 };

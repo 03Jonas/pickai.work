@@ -85,6 +85,9 @@ export const api = {
   // ---- 工作流 v2（模式列表 + 节点提示词/skill 配置，保存即生效）----
   listModes() { return req('GET', '/admin/modes'); },
   saveMode(mode, payload) { return req('POST', `/admin/modes/${encodeURIComponent(mode)}`, payload); },
+  createMode(payload) { return req('POST', '/admin/modes', payload); },
+  deleteMode(mode) { return req('DELETE', `/admin/modes/${encodeURIComponent(mode)}`); },
+  moveMode(mode, dir) { return req('POST', `/admin/modes/${encodeURIComponent(mode)}/move`, { dir }); },
   testWorkflow(mode) { return req('POST', '/admin/workflow/test', { mode }); },
   // ---- Skill 仓库（markdown 提示词片段，供工作流节点挂载）----
   listSkills() { return req('GET', '/admin/skills'); },
