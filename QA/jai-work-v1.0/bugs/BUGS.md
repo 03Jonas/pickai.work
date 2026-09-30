@@ -48,6 +48,7 @@
 | B-118 | **Skill 挂载静默截断** | 后端 `nodeSkills[k] = ...slice(0, 10)` 硬上限，前端**零提示** → 选到第 11 个被静默丢弃，用户以为挂上了 | 前端 `MAX_NODE_SKILLS = 10` + 达上限禁选未挂载项并提示（`SkillPicker`）；**改数字必须同步改两处** | 用户反馈「挂载 Skill 可能会有很多，比如 50 个，当前的多选列表展示就有问题」 |
 | B-119 | `mode-ui-verify.cjs` 首跑「保存落库」断言失败（**误报，非产品缺陷**） | 测试脚本读错层级：`db.loadWorkflow(type)` **直接返回 config 本体**，而 `listWorkflows()` 才返回 `{type, config}` | 修正脚本读取方式 | 真机验证（`skill-picker-verify`） |
 | B-120 | **用户在中台设的「用户端默认背景图」凭空消失** | QA 测试直连**生产库** `server/data/jai-work.db`，清理逻辑用**裸 DELETE**：`users-background` 删 `app_default_bg`(+opacity)、`console-modules` 删**全部** `brand_settings` 与 `menu_settings`、`workflow-config` 删**全部** `workflows`。跑一次测试即抹掉真实配置；`users-background` 更把「品牌键为 null」写成断言 → 把「删数据」当成了正确行为 | 新增 `QA/.../tests/helpers/db-snapshot.cjs`：统一「**快照 → 测试 → 还原**」，绝不 DELETE 真实配置；三处测试全部改造（跑完配置原样）。真机确认背景恢复渲染（`2061d69`） | 用户反馈「昨晚设的默认背景图不见了」 |
+| B-121 | **部署包 HTTPS 流程照文档走必卡**（文档缺陷 + 配置缺失） | ① `nginx-jai-work.conf`（HTTP 版）**没有** `/.well-known/acme-challenge/` 挑战目录 → certbot webroot 校验 404；② `deploy-ubuntu/README.md` §5 让用户**先**切 `nginx-jai-work-ssl.conf` **再**签证书 → 证书文件尚不存在，`nginx -t` 直接报 `cannot load certificate` | ① HTTP 配置补 ACME 挑战 location（root `/var/www/certbot`）；② README §5 顺序校正为「HTTP 站点跑通 → `mkdir -p /var/www/certbot` → 签证书 → 再切 SSL 配置」；③ 新增 `docs/jai-work-v1.0/10-部署操作手册/` 逐步手册（含此坑说明与自检命令） | 编写部署手册时逐条复核命令可执行性 |
 
 > **测试卫生铁律（B-120 教训）**：QA 脚本与产品**共用同一 SQLite 文件**，任何「清理现场」都必须走 `db-snapshot` 的快照/还原，
 > **禁止对 `brand_settings` / `menu_settings` / `workflows` / `mail_settings` 直接 DELETE**；测试自身数据（`*_` 前缀用户/邀请码/上传文件）可删。

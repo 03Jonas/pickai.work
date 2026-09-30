@@ -1,5 +1,8 @@
 # JAI-work · Ubuntu 生产部署
 
+> 📖 **逐步操作手册见 `docs/jai-work-v1.0/10-部署操作手册/10-部署操作手册.md`**（含前置清单、首次初始化、验收自检、备份/升级/回滚、故障排查、已知限制）。
+> 本文件是**配置实体 + 速查**：每个文件干什么、关键参数怎么填。
+
 代码已做跨平台兼容（打包走 `zip`、停沙箱走 `/proc`），本机 Windows 专属逻辑已全部隔离。
 以下按「演示」与「生产」两种用途给部署步骤，按你实际场景选。
 
@@ -20,6 +23,8 @@ sudo apt install -y docker.io
 ```
 
 ## 1. 拉代码 + 装依赖 + 构建前端
+
+> 路径约定：**整个仓库**放在 `/opt/jai-work`（即 `/opt/jai-work` 就是仓库根），本目录内所有配置文件的路径都按此写死，无需再改。
 
 ```bash
 cd /opt/jai-work/jai-work-v1.0
@@ -57,15 +62,20 @@ cd console && npm install && npm run build && cd ..
 
 ## 5. HTTPS 证书（Let's Encrypt / certbot）
 
-1. 确认域名 A 记录已指向本机，且 HTTP 版 Nginx 已能访问（80 端口对公网开放）。
-2. 用 `nginx-jai-work-ssl.conf` 替换 HTTP 配置（它已含「80 挑战目录 + 全量 301 跳转 + 443 站点」）：
-   把 `app.example.com` / `admin.example.com` 改成真实域名，然后 `sudo nginx -t && sudo systemctl reload nginx`。
-3. 一键签发证书：
+> ⚠️ **顺序不能颠倒**：先切 `nginx-jai-work-ssl.conf` 再签证书 → `nginx -t` 会因证书文件不存在而失败。
+> 正确顺序：HTTP 站点（已含 ACME 挑战目录）跑通 → 签证书 → 再切 SSL 配置。
+
+1. 确认域名 A 记录已指向本机，且 **HTTP 版 Nginx 已能访问**（80 端口对公网开放）。
+   `nginx-jai-work.conf` **已内置** `/.well-known/acme-challenge/` 挑战目录（root = `/var/www/certbot`），无需再加。
+2. 建 webroot 并签发证书：
 
    ```bash
+   sudo mkdir -p /var/www/certbot
    sudo CERTBOT_EMAIL=you@example.com bash setup-https.sh app.example.com admin.example.com
    ```
 
+3. **证书就位后**，再用 `nginx-jai-work-ssl.conf` 替换 HTTP 配置（它含「80 挑战 + 全量 301 跳转 + 443 站点」）：
+   把 `app.example.com` / `admin.example.com` 改成真实域名，然后 `sudo nginx -t && sudo systemctl reload nginx`。
 4. 证书落在 `/etc/letsencrypt/live/<第一个域名>/`，两个 server 共用；脚本内置
    `--deploy-hook "systemctl reload nginx"`，续期后自动 reload。
 5. **自动续期无需手工**：apt 版 certbot 自带 systemd timer（`systemctl status certbot.timer`），

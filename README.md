@@ -28,6 +28,7 @@
 │       ├── 07-LLM生成闭环-技术方案/  # P1 闭环设计（⚠️ D3 已废弃，见 99-归档）
 │       ├── 08-法务文档/           #   用户协议、个人信息保护政策
 │       ├── 09-工作流v2/           #   工作流模块设计（模式列表/节点编辑器/Skill 仓库）
+│       ├── 10-部署操作手册/       #   ★ 生产部署逐步手册（Ubuntu + Nginx + systemd + HTTPS + 备份/升级/排障）
 │       └── 99-归档/               #   ⛔ 已废弃的技术路线 + 已砍功能（不是待办）
 ├── QA/
 │   └── jai-work-v1.0/             # 归档层 · v1.0 测试与缺陷（发布后冻结）
@@ -91,7 +92,8 @@ node QA/jai-work-v1.0/tests/c6-package.test.js
 # 清理沙箱残留进程（3001-3999）
 # 见 .tools/（待固化为脚本）
 
-# 生产部署（Ubuntu）：照 .tools/deploy-ubuntu/README.md 走（Nginx + systemd + certbot HTTPS）
+# 生产部署（Ubuntu）：照 docs/jai-work-v1.0/10-部署操作手册/10-部署操作手册.md 走
+#   （配置文件实体在 .tools/deploy-ubuntu/：Nginx + systemd + certbot HTTPS）
 ```
 
 ### 环境变量（部署时按需设置，均有本地开发默认值）
@@ -114,6 +116,7 @@ node QA/jai-work-v1.0/tests/c6-package.test.js
 - 对话脚本与骨架 → `docs/jai-work-v1.0/02-原型说明/`
 - 技术方案 → `docs/jai-work-v1.0/04-技术方案/`、`docs/jai-work-v1.0/07-LLM生成闭环-技术方案/`、`docs/jai-work-v1.0/09-工作流v2/`
 - 换机交接 / 硬规范 → `docs/jai-work-v1.0/05-交接文档/`（09-29 快照）
+- **🚀 生产部署（逐步操作手册）** → `docs/jai-work-v1.0/10-部署操作手册/`（配置实体见 `.tools/deploy-ubuntu/`）
 - 法务文本 → `docs/jai-work-v1.0/08-法务文档/`
 - 缺陷清单 → `QA/jai-work-v1.0/bugs/BUGS.md`
 - ⛔ **已废弃方案 / 已砍功能** → `docs/jai-work-v1.0/99-归档/`（**不是待办**，别照着做）
