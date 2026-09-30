@@ -11,9 +11,7 @@ import { api } from '../api';
 import { useT } from '../i18n';
 import { ErrorAlert, PageLoading } from '../components/ui';
 
-export default function HomePage({ onCreate, gate }) {
-  // gate：游客模式拦截器（返回 true=已拦截弹登录，本次交互中止）；登录用户不传
-  const blocked = () => !!(gate && gate());
+export default function HomePage({ onCreate, guest = false }) {
   const t = useT();
   const theme = useTheme();
   const dark = theme.palette.mode === 'dark';
@@ -24,9 +22,9 @@ export default function HomePage({ onCreate, gate }) {
     let alive = true;
     api.myTasks()
       .then((d) => { if (alive) setRows(d.tasks || []); })
-      // 游客（无 token）请求必然 401：静默按空列表处理，不拦创建入口、不弹红条；
-      // 已登录用户（无 gate）才提示，且必须存 message 字符串（存 Error 对象会崩渲染）
-      .catch((e) => { if (alive) { setRows([]); setError(gate ? null : (e?.message || String(e))); } });
+      // 游客（无 token）请求必然 401：静默按空列表处理，不弹红条；已登录用户才提示，
+      // 且必须存 message 字符串（存 Error 对象会崩渲染）
+      .catch((e) => { if (alive) { setRows([]); setError(guest ? null : (e?.message || String(e))); } });
     return () => { alive = false; };
   }, []);
 
@@ -67,8 +65,8 @@ export default function HomePage({ onCreate, gate }) {
       </Box>
 
       <Box sx={{ mt: 3, display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(3, 1fr)' }, gap: 3 }}>
-        {/* 第一张卡片固定：创建项目入口 */}
-        <Box onClick={() => { if (!blocked()) onCreate(); }} sx={cardSx}>
+        {/* 第一张卡片固定：创建项目入口（游客也放行，进向导看到功能后再由向导页拦登录） */}
+        <Box onClick={onCreate} sx={cardSx}>
           <AddCircleOutlineRoundedIcon
             className="card-icon" color="primary"
             sx={{ fontSize: 60, transition: 'transform 0.2s ease' }}

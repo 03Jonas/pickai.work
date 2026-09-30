@@ -107,6 +107,44 @@ const check = (name, cond, extra = '') => {
   const bodyLen = await js(`document.body.innerText.length`);
   check('页面文本量正常（非空白页）', bodyLen > 40, `innerText 长度 ${bodyLen}`);
 
+  console.log('\n— 2b. 游客点「创建项目」→ 进向导（先看到有什么功能，不拦）—');
+  const createClick = await js(`(() => {
+    const el = [...document.querySelectorAll('h6')].find((x) => x.textContent.trim() === '创建项目');
+    if (!el) return 'NO_CARD'; el.click(); return 'ok';
+  })()`);
+  check('找到「创建项目」卡片并可点击', createClick === 'ok', String(createClick));
+  await sleep(2500);
+  const wizardOn = await js(`document.body.innerText.includes('今天想做点什么')`);
+  check('游客进入向导页第 1 步（看到「今天想做点什么？」）', wizardOn === true);
+  const typeCards = await js(`(() => {
+    const h5 = [...document.querySelectorAll('h5')].find((x) => x.textContent.includes('今天想做点什么'));
+    if (!h5) return -1;
+    const grid = h5.parentElement.nextElementSibling;
+    return grid ? grid.children.length : -2;
+  })()`);
+  check('向导页展示应用类型卡片（≥3 张，游客可见）', Number(typeCards) >= 3, `卡片数 ${typeCards}`);
+  const dialogBefore = await js(`document.querySelectorAll('.MuiDialog-root').length`);
+  check('此时未弹登录框（只是浏览，不打断）', Number(dialogBefore) === 0, `弹窗数 ${dialogBefore}`);
+
+  console.log('\n— 2c. 游客在向导里点功能卡 → 才提醒登录 —');
+  sink.length = 0;
+  const pickClick = await js(`(() => {
+    const h5 = [...document.querySelectorAll('h5')].find((x) => x.textContent.includes('今天想做点什么'));
+    if (!h5) return 'NO_TITLE';
+    const grid = h5.parentElement.nextElementSibling;
+    const card = grid && grid.firstElementChild;
+    if (!card) return 'NO_CARD'; card.click(); return 'ok';
+  })()`);
+  check('点击第一张应用类型卡片', pickClick === 'ok', String(pickClick));
+  await sleep(1200);
+  const dlgText = await js(`(() => {
+    const d = document.querySelector('.MuiDialog-root');
+    return d ? d.innerText : 'NO_DIALOG';
+  })()`);
+  check('弹出登录框提醒', dlgText !== 'NO_DIALOG');
+  check('登录框含引导文案「登录或注册后即可开始创建你的应用」', String(dlgText).includes('登录或注册后即可开始创建你的应用'), String(dlgText).slice(0, 80));
+  check('向导页无未捕获运行时异常', sink.length === 0, sink.join(' | '));
+
   console.log('\n— 3. 登录页「注册并登录」按钮配色 —');
   await js(`(() => { localStorage.clear(); return 'ok'; })()`);
   await send('Page.reload');

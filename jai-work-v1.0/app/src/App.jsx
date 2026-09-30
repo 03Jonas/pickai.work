@@ -439,7 +439,7 @@ export default function App({ mode = 'light', onToggleMode }) {
           </Alert>
         )}
 
-        {phase === 'home' && <HomePage onCreate={() => setPhase('wizard')} gate={guestGate} />}
+        {phase === 'home' && <HomePage onCreate={() => setPhase('wizard')} guest={isGuest} />}
         {phase === 'wizard' && (
           <>
             <Box sx={{ maxWidth: 900, mx: 'auto', mb: 1 }}>
