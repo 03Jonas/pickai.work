@@ -24,7 +24,9 @@ export default function HomePage({ onCreate, gate }) {
     let alive = true;
     api.myTasks()
       .then((d) => { if (alive) setRows(d.tasks || []); })
-      .catch((e) => { if (alive) { setRows([]); setError(e); } }); // 游客 401 等场景按空列表处理，不拦创建入口
+      // 游客（无 token）请求必然 401：静默按空列表处理，不拦创建入口、不弹红条；
+      // 已登录用户（无 gate）才提示，且必须存 message 字符串（存 Error 对象会崩渲染）
+      .catch((e) => { if (alive) { setRows([]); setError(gate ? null : (e?.message || String(e))); } });
     return () => { alive = false; };
   }, []);
 

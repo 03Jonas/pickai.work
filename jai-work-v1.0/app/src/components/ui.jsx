@@ -10,7 +10,10 @@ import { Alert, Box, Button, CircularProgress, useTheme } from '@mui/material';
 /** 页面级错误条。error 为空时渲染 null；onClose 可选（带关闭按钮） */
 export function ErrorAlert({ error, onClose }) {
   if (!error) return null;
-  return <Alert severity="error" sx={{ mb: 2 }} onClose={onClose}>{error}</Alert>;
+  // 兜底：调用方若误传 Error 对象（规范是传 e.message），React 渲染对象会抛
+  // "Objects are not valid as a React child" 并触发整树 ErrorBoundary 兜底页。此处统一取 message。
+  const text = typeof error === 'string' ? error : (error?.message || String(error));
+  return <Alert severity="error" sx={{ mb: 2 }} onClose={onClose}>{text}</Alert>;
 }
 
 /** 页面级加载态：水平垂直居中的转圈 */
