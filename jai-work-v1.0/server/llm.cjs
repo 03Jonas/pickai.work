@@ -11,7 +11,9 @@
 const db = require('./db.cjs');
 
 // ---- Key/模型配置解析 ----
-function resolveConfig(userId) {
+// byokOnly=true（D5 定盘）：只用该用户自己的 BYOK，无 Key → null（绝不偷用平台兜底 Key）
+// 平台兜底仅供中台自身调用（工作流试跑等，userId=null + byokOnly=false）
+function resolveConfig(userId, byokOnly = false) {
   if (userId) {
     try {
       const u = db.findUserById(userId);
@@ -21,8 +23,9 @@ function resolveConfig(userId) {
           return { apiKey: u.api_key, model: m.model, apiBase: String(m.apiBase).replace(/\/+$/, ''), source: 'byok' };
         }
       }
-    } catch { /* meta 损坏 → 走平台兜底 */ }
+    } catch { /* meta 损坏 → 按无 Key 处理 */ }
   }
+  if (byokOnly) return null;
   try {
     const d = db.defaultModel();
     if (d && d.api_key && d.model) {
@@ -38,6 +41,7 @@ function resolveConfig(userId) {
 }
 
 // ---- 单次调用：prompt → string | null ----
+const DEFAULT_SYSTEM = '你是 JAI-work 平台的 AI 助手，面向不懂技术的普通用户，全程用简体中文，说话亲切自然、不堆术语。';
 async function chat(config, prompt, opts = {}, fetchImpl = fetch) {
   if (!config || !prompt) return null;
   const {
@@ -45,7 +49,11 @@ async function chat(config, prompt, opts = {}, fetchImpl = fetch) {
     temperature = 0.6,
     timeout = 30000,
     json = false, // 请求 JSON 输出（response_format；不支持该参数的服务商由 prompt 约束兜底）
+    systemPrompt, // 中台工作流节点级覆盖（D4：整体替换 system 人设）
+    systemAppend, // 中台工作流节点级追加（挂载 skill 的领域知识）
   } = opts;
+  let system = (typeof systemPrompt === 'string' && systemPrompt.trim()) ? systemPrompt.trim() : DEFAULT_SYSTEM;
+  if (typeof systemAppend === 'string' && systemAppend.trim()) system += `\n\n## 领域知识包（skill）\n${systemAppend.trim()}`;
   let res;
   try {
     res = await fetchImpl(`${config.apiBase}/chat/completions`, {
@@ -57,10 +65,7 @@ async function chat(config, prompt, opts = {}, fetchImpl = fetch) {
       body: JSON.stringify({
         model: config.model,
         messages: [
-          {
-            role: 'system',
-            content: '你是 JAI-work 平台的 AI 助手，面向不懂技术的普通用户，全程用简体中文，说话亲切自然、不堆术语。',
-          },
+          { role: 'system', content: system },
           { role: 'user', content: prompt },
         ],
         max_tokens: maxTokens,
@@ -99,12 +104,13 @@ function parseJson(raw) {
 /**
  * 造 caller（P1 出口）：async (prompt, opts) => string | null
  * 供 C1 出题/判答与 C2 m8 润色注入；无可用 Key 时返回 null（调用方走规则版）。
+ * opts.byokOnly=true（用户端构建链路）：仅用户 BYOK，无 Key → null（D5：平台兜底 Key 不给用户端用）。
  * caller.config 附带来源信息（日志/测试用），不回显明文 Key。
  */
-function makeCaller(userId) {
-  const config = resolveConfig(userId);
+function makeCaller(userId, opts = {}) {
+  const config = resolveConfig(userId, !!opts.byokOnly);
   if (!config) return null;
-  const caller = (prompt, opts) => chat(config, prompt, opts);
+  const caller = (prompt, o) => chat(config, prompt, o);
   caller.config = { source: config.source, model: config.model, apiBase: config.apiBase };
   return caller;
 }

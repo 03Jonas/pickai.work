@@ -97,6 +97,15 @@ db.exec(`
     data       TEXT NOT NULL,             -- 工作流配置 JSON（生成器/修复次数/探测检查项/兜底开关）
     updated_at TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS skills (
+    id         TEXT PRIMARY KEY,
+    name       TEXT NOT NULL,             -- 展示名（唯一性由业务层校验）
+    description TEXT NOT NULL DEFAULT '',
+    content    TEXT NOT NULL,             -- markdown 提示词片段（注入 LLM 节点 prompt）
+    enabled    INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
 `);
 
 // 存量库增量迁移：users 表补 BYOK 三列（幂等；ALTER 对已有行按 DEFAULT 0 填充
@@ -336,6 +345,53 @@ function listWorkflows() {
   });
 }
 
+// ---- Skill 仓库（skills：markdown 提示词片段，供工作流 LLM 节点挂载注入）----
+const upsertSkill = db.prepare(`
+  INSERT INTO skills (id, name, description, content, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+  ON CONFLICT(id) DO UPDATE SET name = excluded.name, description = excluded.description,
+    content = excluded.content, enabled = excluded.enabled, updated_at = excluded.updated_at
+`);
+const allSkillsStmt = db.prepare('SELECT * FROM skills ORDER BY updated_at DESC');
+
+function publicSkill(row) {
+  return {
+    id: row.id, name: row.name, description: row.description || '',
+    content: row.content, enabled: !!row.enabled,
+    createdAt: row.created_at, updatedAt: row.updated_at,
+  };
+}
+
+/** 新增/更新 skill：{id?, name, description?, content, enabled?} → {ok, skill} | {ok:false, status, error} */
+function saveSkill(s) {
+  const name = String(s.name || '').trim();
+  const content = String(s.content || '');
+  if (!name) return { ok: false, status: 400, error: 'skill 名称必填' };
+  if (!content.trim()) return { ok: false, status: 400, error: 'skill 内容必填' };
+  if (content.length > 64 * 1024) return { ok: false, status: 400, error: 'skill 内容超限（上限 64KB）' };
+  const id = s.id || `sk_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  const existing = s.id ? getSkillRaw(s.id) : null;
+  if (s.id && !existing) return { ok: false, status: 404, error: 'skill 不存在' };
+  const ts = now();
+  upsertSkill.run(id, name, String(s.description || '').trim(), content, s.enabled === false ? 0 : 1, existing ? existing.created_at : ts, ts);
+  return { ok: true, skill: publicSkill(getSkillRaw(id)) };
+}
+
+function getSkillRaw(id) {
+  return db.prepare('SELECT * FROM skills WHERE id = ?').get(String(id)) || null;
+}
+
+/** 读 skill（供编排层拼接 prompt；未启用/不存在 → null） */
+function loadSkill(id) {
+  const row = getSkillRaw(id);
+  return row && row.enabled ? row.content : null;
+}
+
+function listSkills() { return allSkillsStmt.all().map(publicSkill); }
+
+function deleteSkill(id) {
+  db.prepare('DELETE FROM skills WHERE id = ?').run(String(id));
+}
+
 // ---- 邀请码（invite_codes）----
 const insInvite = db.prepare('INSERT OR REPLACE INTO invite_codes (code, note, created_at) VALUES (?, ?, ?)');
 const getInvite = db.prepare('SELECT * FROM invite_codes WHERE code = ?');
@@ -441,5 +497,6 @@ module.exports = {
   saveWord, findWordById, findWordByText, listWords, updateWord, deleteWord, wordsByLevel,
   saveBrandSettings, getBrandSettings, saveMenuSettings, loadMenuSettings,
   saveWorkflow, loadWorkflow, listWorkflows,
+  saveSkill, loadSkill, listSkills, deleteSkill,
   db,
 };

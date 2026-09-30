@@ -82,9 +82,14 @@ export const api = {
   importWords(rows, mode) { return req('POST', '/admin/words/import', { rows, mode }); },
   // ---- 模板库 ----
   listTemplates() { return req('GET', '/admin/templates'); },
-  // ---- 工作流（类型级生成/探测/修复参数，保存即生效）----
-  listWorkflows() { return req('GET', '/admin/workflows'); },
-  saveWorkflow(type, config) { return req('POST', '/admin/workflows', { type, config }); },
+  // ---- 工作流 v2（模式列表 + 节点提示词/skill 配置，保存即生效）----
+  listModes() { return req('GET', '/admin/modes'); },
+  saveMode(mode, payload) { return req('POST', `/admin/modes/${encodeURIComponent(mode)}`, payload); },
+  testWorkflow(mode) { return req('POST', '/admin/workflow/test', { mode }); },
+  // ---- Skill 仓库（markdown 提示词片段，供工作流节点挂载）----
+  listSkills() { return req('GET', '/admin/skills'); },
+  saveSkill(payload) { return req('POST', '/admin/skills', payload); },
+  deleteSkill(id) { return req('DELETE', `/admin/skills/${encodeURIComponent(id)}`); },
   // ---- 账号管理（中台登录账号）----
   listAccounts() { return req('GET', '/admin/console-accounts'); },
   createAccount(payload) { return req('POST', '/admin/console-accounts', payload); },

@@ -24,24 +24,48 @@ const db = require('./db.cjs');
 // 修复循环默认上限（质量+成本双兜底，已定盘；可被工作流配置按类型覆盖，1-5）
 const DEFAULT_MAX_ATTEMPTS = 3;
 
-// ---- 工作流配置（中台「工作流」模块）----
-// 固定管线不可编排，配置只调参数；非法值一律回退内置默认（配置坏了不会挂站）。
-// generator: 'auto' = 有可用 LLM Key 走生成（失败按 fallback 策略处理）| 'template' = 强制模板路径
-const WORKFLOW_TYPES = ['site', 'content', 'form', 'booking', 'tool'];
+// ---- 工作流配置（中台「工作流」模块 v2：模式列表 + 节点提示词/skill）----
+// 配置键 = 用户端 5 个工作模式（向导第 1 步选的那个 key），一模式一份配置。
+// 固定管线不可编排；非法值一律回退内置默认（配置坏了不会挂站）。
+// generator: 'auto' = 有该用户自己的 LLM Key 走生成（失败按 fallback 策略）| 'template' = 强制模板路径
+// nodePrompts: 4 个 LLM 节点的提示词覆盖（空串=用内置；D4 语义：整体替换 system 提示词）
+// nodeSkills:  4 个 LLM 节点挂载的 skill id 数组（执行时拼接注入）
+const WORKFLOW_MODES = ['site', 'portal', 'tool', 'doc', 'chat'];
+// 兼容别名：旧的按产品类型存的配置（content/form/booking）映射到对应模式
+const LEGACY_MODE_ALIAS = { content: 'portal', form: 'tool', booking: 'tool' };
+// 模式 → 送 C2 的可生成类型（与 index.cjs /api/prd 的 TYPE_ALIAS 对齐）
+const MODE_TO_C2_TYPE = { site: 'site', portal: 'portal', tool: 'tool', doc: 'portal', chat: 'site' };
+
 const DEFAULT_CHECKS = { content: true, placeholder: true, assets: true, siteName: true };
-const defCfg = (generator) => ({ generator, maxFixAttempts: DEFAULT_MAX_ATTEMPTS, fallback: true, checks: { ...DEFAULT_CHECKS } });
+const NODE_KEYS = ['chat', 'prd', 'generate', 'fix'];
+const defCfg = (generator) => ({
+  generator,
+  maxFixAttempts: DEFAULT_MAX_ATTEMPTS,
+  fallback: true,
+  checks: { ...DEFAULT_CHECKS },
+  nodePrompts: { chat: '', prd: '', generate: '', fix: '' },
+  nodeSkills: { chat: [], prd: [], generate: [], fix: [] },
+});
 const WORKFLOW_DEFAULTS = {
-  site: defCfg('auto'),        // 官网：c5 LLM 生成已验证，默认智能生成
-  content: defCfg('template'), // 信息站/表单站/预约站/工具站：c3 模板（c5 暂只支持 site）
-  form: defCfg('template'),
-  booking: defCfg('template'),
-  tool: defCfg('template'),
+  site: defCfg('auto'),      // 官网：c5 LLM 生成已验证，默认智能生成
+  portal: defCfg('template'),// 信息站 ← content
+  tool: defCfg('template'),  // 工具/表单/预约 ← form/booking
+  doc: defCfg('template'),   // 上传文档建站
+  chat: defCfg('template'),  // 随便聊聊
 };
 
-/** 规范化工作流配置：未知 key 忽略，非法值回退该类型内置默认 */
-function normalizeWorkflowConfig(type, input) {
-  const def = WORKFLOW_DEFAULTS[type] || WORKFLOW_DEFAULTS.site;
-  const cfg = { generator: def.generator, maxFixAttempts: def.maxFixAttempts, fallback: def.fallback, checks: { ...def.checks } };
+/** 规范化工作流配置：未知 key 忽略，非法值回退该模式内置默认 */
+function normalizeWorkflowConfig(mode, input) {
+  const key = WORKFLOW_MODES.includes(mode) ? mode : (LEGACY_MODE_ALIAS[mode] || 'site');
+  const def = WORKFLOW_DEFAULTS[key] || WORKFLOW_DEFAULTS.site;
+  const cfg = {
+    generator: def.generator,
+    maxFixAttempts: def.maxFixAttempts,
+    fallback: def.fallback,
+    checks: { ...def.checks },
+    nodePrompts: { ...def.nodePrompts },
+    nodeSkills: { ...def.nodeSkills },
+  };
   if (!input || typeof input !== 'object') return cfg;
   if (['auto', 'template'].includes(input.generator)) cfg.generator = input.generator;
   const n = parseInt(input.maxFixAttempts, 10);
@@ -52,13 +76,47 @@ function normalizeWorkflowConfig(type, input) {
       if (typeof input.checks[k] === 'boolean') cfg.checks[k] = input.checks[k];
     }
   }
+  if (input.nodePrompts && typeof input.nodePrompts === 'object') {
+    for (const k of NODE_KEYS) {
+      if (typeof input.nodePrompts[k] === 'string') cfg.nodePrompts[k] = input.nodePrompts[k].slice(0, 20000);
+    }
+  }
+  if (input.nodeSkills && typeof input.nodeSkills === 'object') {
+    for (const k of NODE_KEYS) {
+      if (Array.isArray(input.nodeSkills[k])) {
+        cfg.nodeSkills[k] = input.nodeSkills[k].filter((x) => typeof x === 'string' && x.trim()).slice(0, 10);
+      }
+    }
+  }
+  // 模式文案覆盖（同步用户端向导卡片；留空字段不写入 → 由下发层回退 APP_TYPES 内置文案）
+  if (input.meta && typeof input.meta === 'object') {
+    const meta = {};
+    for (const k of ['name', 'desc', 'examples', 'emoji', 'type_name']) {
+      if (typeof input.meta[k] === 'string' && input.meta[k].trim()) meta[k] = input.meta[k].trim().slice(0, 200);
+    }
+    if (Object.keys(meta).length) cfg.meta = meta;
+  }
   return cfg;
 }
 
-/** 读取某类型生效配置：库里有存档用存档（规范化合并），否则内置默认 */
-function getWorkflowConfig(type) {
-  const key = WORKFLOW_TYPES.includes(type) ? type : 'site';
+/** 读取某模式生效配置：库里有存档用存档（规范化合并），否则内置默认 */
+function getWorkflowConfig(mode) {
+  const key = WORKFLOW_MODES.includes(mode) ? mode
+    : (LEGACY_MODE_ALIAS[mode] ? LEGACY_MODE_ALIAS[mode] : 'site');
   return normalizeWorkflowConfig(key, db.loadWorkflow(key));
+}
+
+/** 拼 LLM 节点附加块：覆盖提示词 + 挂载 skill 内容（无则空串，调用方模板保持原样） */
+function llmNodeExtras(nodeKey, workflow) {
+  const wf = workflow || {};
+  const override = String(wf.nodePrompts?.[nodeKey] || '').trim();
+  const ids = Array.isArray(wf.nodeSkills?.[nodeKey]) ? wf.nodeSkills[nodeKey] : [];
+  const blocks = [];
+  for (const id of ids) {
+    const content = db.loadSkill(id);
+    if (content && content.trim()) blocks.push(content.trim());
+  }
+  return { override, skillText: blocks.join('\n\n---\n\n') };
 }
 
 // 状态常量
@@ -125,6 +183,9 @@ async function startBuild({ sessionId, prd, answerJson, getSession }) {
   }
   if (!prd) return { ok: false, error: '缺少 prd' };
 
+  // 工作模式 = 用户端向导选的入口 key（回答字典保留原值）；无则回退产品类型
+  const mode = answerJson?.meta?.type || prd.project?.type || 'site';
+
   // 同项目防互踩（B-112）：workdir 按 projectId 命名且 build 前会 rmSync 重建，
   // 同 projectId 重复构建会踩掉活跃任务的预览目录 → 有进行中/待验收任务时拒绝
   const projId = prd.meta?.from?.projectId;
@@ -150,13 +211,15 @@ async function startBuild({ sessionId, prd, answerJson, getSession }) {
     prd,
     answerJson,
     sessionUsername,
+    mode, // 工作模式（site/portal/tool/doc/chat）——工作流配置与 prompt/skill 生效键
     // T6：LLM 生成闭环状态（attempt=生成轮次；buildSource='llm'|'template'；prevFiles=上轮文件树）
     attempt: 1,
     buildSource: null,
     prevFiles: null,
     lastErrors: null,
     // 工作流快照：构建开始时定格，中途改配置不影响进行中的任务
-    workflow: getWorkflowConfig(prd.project?.type || 'site'),
+    // 模式 = 用户端向导选的入口 key（answerJson.meta.type 保留原值）；未带则回退产品类型
+    workflow: getWorkflowConfig(mode),
     c3Result: null,
     previewUrl: null,
     testReport: null,
@@ -302,12 +365,17 @@ async function runPipeline(task) {
  */
 async function buildStage(task) {
   const type = task.prd?.project?.type || 'site';
-  const wf = task.workflow || getWorkflowConfig(type);
+  // 工作流配置按「用户端选的模式」取（answerJson.meta.type 保留原始入口 key，未被 C2 别名覆盖）
+  const mode = task.mode || task.answerJson?.meta?.type || type;
+  const wf = task.workflow || getWorkflowConfig(mode);
   const max = wf.maxFixAttempts || DEFAULT_MAX_ATTEMPTS;
   const caller = wf.generator === 'template' ? null : resolveLlmCaller(task);
 
   if (caller && type === 'site') {
-    log(task, `尝试 LLM 生成（第 ${task.attempt}/${max} 轮，Key 来源 ${caller.config?.source || '?'}）`);
+    // 节点级提示词覆盖 + skill 挂载（生成节点 / 修复节点分别取）
+    const genX = llmNodeExtras('generate', wf);
+    const fixX = llmNodeExtras('fix', wf);
+    log(task, `尝试 LLM 生成（第 ${task.attempt}/${max} 轮，Key 来源 ${caller.config?.source || '?'}${genX.override ? '，已用自定义提示词' : ''}${genX.skillText ? '，已挂载 skill' : ''}）`);
     const gen = await c5.generate({
       prd: task.prd,
       answerJson: task.answerJson,
@@ -315,6 +383,8 @@ async function buildStage(task) {
       attempt: task.attempt,
       errors: task.lastErrors || [],
       prevFiles: task.prevFiles || [],
+      prompts: { generate: genX.override, fix: fixX.override },
+      skillTexts: { generate: genX.skillText, fix: fixX.skillText },
     });
     if (gen.ok) {
       const c3Result = await materializeLlmFiles(task, gen.files);
@@ -346,13 +416,18 @@ async function buildStage(task) {
   return { source: 'template', c3Result: r };
 }
 
-/** LLM caller 解析：登录用户 BYOK 优先，平台 model_configs 兜底；无 Key 返回 null */
+/**
+ * LLM caller 解析（D5 定盘）：
+ * - 用户端构建：仅用该用户自己的 BYOK（byokOnly），无 Key → null → 走模板路径，绝不消耗平台兜底 Key
+ * - 中台试跑（task.viaConsole）：caller=null + allowPlatform → 用平台 model_configs 兜底模型
+ */
 let llmCallerResolver = null; // 测试注入点（QA 闭环测试用 mock；生产恒为 null）
 function resolveLlmCaller(task) {
   if (llmCallerResolver) return llmCallerResolver(task);
   try {
+    if (task && task.viaConsole) return llm.makeCaller(null); // 中台试跑：平台兜底
     const u = task.sessionUsername ? db.findUserByUsername(task.sessionUsername) : null;
-    return llm.makeCaller(u ? u.id : null);
+    return llm.makeCaller(u ? u.id : null, { byokOnly: true });
   } catch {
     return null;
   }
@@ -757,4 +832,4 @@ for (const t of db.loadTasks()) {
   tasks.set(t.taskId, t);
 }
 
-module.exports = { STATUS, STAGES, startBuild, stopBuild, acceptBuild, getTask, getTaskBySession, runPackage, tasks, WORKFLOW_TYPES, WORKFLOW_DEFAULTS, normalizeWorkflowConfig, getWorkflowConfig, __setLlmCallerResolver: (fn) => { llmCallerResolver = fn; } };
+module.exports = { STATUS, STAGES, startBuild, stopBuild, acceptBuild, getTask, getTaskBySession, runPackage, tasks, WORKFLOW_MODES, WORKFLOW_DEFAULTS, NODE_KEYS, MODE_TO_C2_TYPE, normalizeWorkflowConfig, getWorkflowConfig, llmNodeExtras, __setLlmCallerResolver: (fn) => { llmCallerResolver = fn; } };

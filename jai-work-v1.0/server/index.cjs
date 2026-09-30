@@ -42,11 +42,24 @@ adminB.seedDefaultWordsIfEmpty();
 // B-101：sessions 落库。Map 为运行时缓存，miss 时从 db 惰性加载回填
 const sessions = new Map();
 
-// F 主线：按会话归属用户解析 LLM caller（用户 BYOK → 平台兜底 → null 走规则版）
-function callerFor(meta) {
+// F 主线：按会话归属用户解析 LLM caller
+// D5 定盘：用户端仅用该用户自己的 BYOK，无 Key → null 走规则版（不消耗平台兜底 Key）
+// nodeKey：工作流节点级注入（'chat' 对话人设 / 'prd' 需求书润色）——提示词覆盖 + skill 挂载
+function callerFor(meta, nodeKey) {
   try {
     const u = meta && meta.username ? db.findUserByUsername(meta.username) : null;
-    return llm.makeCaller(u ? u.id : null);
+    const caller = llm.makeCaller(u ? u.id : null, { byokOnly: true });
+    if (!caller || !nodeKey) return caller;
+    const wf = build.getWorkflowConfig(meta?.type || 'site');
+    const x = build.llmNodeExtras(nodeKey, wf);
+    if (!x.override && !x.skillText) return caller;
+    const wrapped = (prompt, opts = {}) => caller(prompt, {
+      ...opts,
+      ...(x.override ? { systemPrompt: x.override } : {}),
+      ...(x.skillText ? { systemAppend: x.skillText } : {}),
+    });
+    wrapped.config = caller.config;
+    return wrapped;
   } catch {
     return null;
   }
@@ -114,7 +127,8 @@ const server = http.createServer(async (req, res) => {
 
     // GET /api/meta
     if (p === '/meta' && req.method === 'GET') {
-      return sendJson(res, { appTypes: qb.APP_TYPES, templates: qb.TEMPLATES });
+      // 应用类型卡片文案：内置 + 中台工作流模块的覆盖值（中台改文案 → 用户端卡片实时更新）
+      return sendJson(res, { appTypes: admin.appTypesWithOverrides(), templates: qb.TEMPLATES });
     }
 
     // GET /api/auth/me（token 校验，返回当前用户）
@@ -320,12 +334,32 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, payload);
     }
 
-    // GET /api/admin/workflows 5 类型全量（含生效配置 + 上次更新时间）
+    // GET /api/admin/modes 工作模式列表（5 模式：文案 + 生效配置 + 更新时间）
+    // GET /api/admin/skills Skill 仓库列表
+    // DELETE /api/admin/skills/:id 删除 skill
     // 注意：必须挂在下方 `req.method !== 'POST'` 全局 405 守卫之前（项目硬规范，B 类坑）
+    if (p === '/admin/modes' && req.method === 'GET') {
+      const a = admin.requireMenu(req, 'workflows');
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      return sendJson(res, admin.listModes());
+    }
+    if (p === '/admin/skills' && req.method === 'GET') {
+      const a = admin.requireMenu(req, 'skills');
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      return sendJson(res, admin.listSkills());
+    }
+    const delSkill = /^\/admin\/skills\/([^/]+)$/.exec(p);
+    if (delSkill && req.method === 'DELETE') {
+      const a = admin.requireMenu(req, 'skills');
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const r = admin.deleteSkill(decodeURIComponent(delSkill[1]));
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // 兼容旧路由（v1 类型级配置 → 已迁移到 /admin/modes，保留读取别名避免前端旧缓存 404）
     if (p === '/admin/workflows' && req.method === 'GET') {
       const a = admin.requireMenu(req, 'workflows');
       if (!a.ok) return sendJson(res, { error: a.error }, a.status);
-      return sendJson(res, admin.listWorkflows());
+      return sendJson(res, admin.listModes());
     }
 
     if (req.method !== 'POST') return sendJson(res, { error: `不支持的请求方法 ${req.method}` }, 405);
@@ -387,13 +421,37 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
 
-    // ---- 工作流（menu=workflows）：固定管线 × 类型级参数，保存即对下一次构建生效 ----
-    // GET 分支见上方全局 405 守卫之前
-    // POST /api/admin/workflows 保存 {type, config}
+    // ---- 工作流 v2（menu=workflows）：模式列表 + 节点配置（提示词/skill），保存即对下一次构建生效 ----
+    // GET /api/admin/modes 见上方全局 405 守卫之前
+    // POST /api/admin/modes/:mode 保存模式 {meta?, config?}（文案 + 节点配置）
+    const saveModeM = /^\/admin\/modes\/([^/]+)$/.exec(p);
+    if (saveModeM && req.method === 'POST') {
+      const a = admin.requireMenu(req, 'workflows');
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const r = admin.saveMode(decodeURIComponent(saveModeM[1]), body);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // 兼容旧路由：POST /api/admin/workflows {type, config}
     if (p === '/admin/workflows' && req.method === 'POST') {
       const a = admin.requireMenu(req, 'workflows');
       if (!a.ok) return sendJson(res, { error: a.error }, a.status);
-      const r = admin.saveWorkflow(body.type, body);
+      const r = admin.saveMode(body.type, body);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // POST /api/admin/workflow/test 工作流试跑（中台专用：平台兜底模型跑生成节点）
+    if (p === '/admin/workflow/test' && req.method === 'POST') {
+      const a = admin.requireMenu(req, 'workflows');
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const r = await admin.testWorkflow(body.mode, body);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+
+    // ---- Skill 仓库（menu=skills）----
+    // POST /api/admin/skills 新增/更新 skill {id?, name, description?, content, enabled?}
+    if (p === '/admin/skills' && req.method === 'POST') {
+      const a = admin.requireMenu(req, 'skills');
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      const r = admin.saveSkill(body);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
 
@@ -633,7 +691,7 @@ const server = http.createServer(async (req, res) => {
       const session = createSession(body.meta || {});
       sessions.set(session.id, session);
       db.saveSession(session);
-      const first = await nextStep(session, [], callerFor(session.meta));
+      const first = await nextStep(session, [], callerFor(session.meta, 'chat'));
       return sendJson(res, { sessionId: session.id, ...first });
     }
 
@@ -641,7 +699,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/chat') {
       const session = getSessionSafe(body.sessionId);
       if (!session) return sendJson(res, { error: '会话不存在或已过期，请重新开始' }, 404);
-      const result = await handleAnswer(session, body.answer || {}, callerFor(session.meta));
+      const result = await handleAnswer(session, body.answer || {}, callerFor(session.meta, 'chat'));
       db.saveSession(session);
       return sendJson(res, result);
     }
@@ -677,7 +735,7 @@ const server = http.createServer(async (req, res) => {
             normalized: pre.normalized,
             crop: pre.crop,
             calc: pre.calc,
-            llmCaller: callerFor(aj.meta) || undefined,
+            llmCaller: callerFor(aj.meta, 'prd') || undefined,
           });
           if (polished && polished.polished) {
             result.prd = polished.prd;

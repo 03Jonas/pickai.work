@@ -246,6 +246,19 @@ function fixPrompt(prd, answerJson, files, errors) {
   ].filter(Boolean).join('\n');
 }
 
+/**
+ * 拼节点附加内容（中台工作流「提示词覆盖 + skill 挂载」）：
+ * 生成/修复节点的 prompt 含必须遵守的输出协议（JSON/path 约束），整体替换会让产物必坏，
+ * 故采用「追加」语义：管理员补充要求 + 领域知识包，拼在协议要求之后。
+ * （对话/PRD 节点是纯人设提示词，走 system 整体替换，见 llm.cjs opts.systemPrompt）
+ */
+function withExtras(base, override, skillText) {
+  const parts = [base];
+  if (override) parts.push('', '## 管理员补充要求（在不违反上述输出格式的前提下优先遵守）', override);
+  if (skillText) parts.push('', '## 领域知识包（skill，生成内容应体现这些领域知识）', skillText);
+  return parts.join('\n');
+}
+
 // ---- 主入口 ----
 
 /**
@@ -258,9 +271,11 @@ function fixPrompt(prd, answerJson, files, errors) {
  * @param {Array} [args.errors] - 上一轮探测错误（{type,file,message}）
  * @param {Array} [args.prevFiles] - 上一轮生成的文件树（修复模式合并用）
  * @param {string[]} [args.pages] - 目标页面清单（默认 site 5 页）
+ * @param {{generate?:string, fix?:string}} [args.prompts] - 管理员提示词覆盖（节点级）
+ * @param {{generate?:string, fix?:string}} [args.skillTexts] - 挂载 skill 的拼接文本
  * @returns {Promise<{ok:true, files, summary, attemptsLog: string[]}|{ok:false, error, errors?, stage?}>}
  */
-async function generate({ prd, answerJson, caller, attempt = 1, errors = [], prevFiles = [], pages }) {
+async function generate({ prd, answerJson, caller, attempt = 1, errors = [], prevFiles = [], pages, prompts = {}, skillTexts = {} }) {
   const attemptsLog = [];
   if (!caller) return { ok: false, error: 'no_llm' };
 
@@ -271,7 +286,7 @@ async function generate({ prd, answerJson, caller, attempt = 1, errors = [], pre
 
   // ---- 修复模式：只补失败文件 ----
   if (attempt > 1 && errors && errors.length) {
-    const r = await caller(fixPrompt(prd, answerJson, prevFiles, errors), GEN_OPTS);
+    const r = await caller(withExtras(fixPrompt(prd, answerJson, prevFiles, errors), prompts.fix, skillTexts.fix), GEN_OPTS);
     attemptsLog.push(`修复调用（attempt ${attempt}）`);
     if (!r) return { ok: false, error: 'LLM 修复调用失败', stage: 'call' };
     const parsed = parseFileTree(r);
@@ -289,7 +304,7 @@ async function generate({ prd, answerJson, caller, attempt = 1, errors = [], pre
   const fewshot = readFewshot();
 
   // 1) 锚点：styles.css + home.html
-  let raw = await caller(anchorPrompt(prd, answerJson, fewshot), GEN_OPTS);
+  let raw = await caller(withExtras(anchorPrompt(prd, answerJson, fewshot), prompts.generate, skillTexts.generate), GEN_OPTS);
   attemptsLog.push('锚点生成（styles.css + home.html）');
   if (!raw) return { ok: false, error: 'LLM 锚点调用失败', stage: 'call' };
   let parsed = parseFileTree(raw);
@@ -329,7 +344,7 @@ async function generate({ prd, answerJson, caller, attempt = 1, errors = [], pre
 
   for (const pageName of targetPages) {
     if (pageName === REQUIRED_ENTRY) continue;
-    raw = await caller(pagePrompt(prd, answerJson, anchor, pageName), GEN_OPTS);
+    raw = await caller(withExtras(pagePrompt(prd, answerJson, anchor, pageName), prompts.generate, skillTexts.generate), GEN_OPTS);
     attemptsLog.push(`页面生成（${pageName}）`);
     if (!raw) return { ok: false, error: `LLM ${pageName} 调用失败`, stage: 'call' };
     parsed = parseFileTree(raw);

@@ -15,12 +15,15 @@ const path = require('node:path');
 const db = require('./db.cjs');
 const auth = require('./auth.cjs');
 const build = require('./build-orchestrator.cjs');
+const qb = require('./question-bank.cjs');
+const c5 = require('../engines/c5-generate/src/index');
+const llm = require('./llm.cjs');
 
 const SCAFFOLDS_ROOT = path.join(__dirname, '../scaffolds');
 const UPLOADS_DIR = path.join(__dirname, 'data/uploads');
 
 /** 中台菜单白名单（与 console 前端 menus.js 对齐） */
-const CONSOLE_MENUS = ['stats', 'tasks', 'users', 'invites', 'accounts', 'models', 'words', 'templates', 'workflows', 'brand'];
+const CONSOLE_MENUS = ['stats', 'tasks', 'users', 'invites', 'accounts', 'models', 'words', 'templates', 'workflows', 'skills', 'brand'];
 
 /** 品牌配置 key 白名单 */
 const BRAND_KEYS = [
@@ -261,28 +264,147 @@ function saveMenuConfig(body) {
   return { ok: true, settings: db.loadMenuSettings() };
 }
 
-// ---- 工作流（固定管线 × 类型级参数配置，保存即生效）----
+// ---- 工作流 v2：模式列表（文案可编辑→同步用户端卡片）+ 节点配置 + Skill 仓库 + 试跑 ----
 
-/** 工作流列表：5 类型全量返回（无存档的给内置默认）+ 上次更新时间 */
-function listWorkflows() {
-  const saved = new Map(db.listWorkflows().map((w) => [w.type, w]));
+/** 模式文案：内置基底（question-bank APP_TYPES）+ 中台覆盖值 */
+function modeMeta(mode) {
+  const base = qb.APP_TYPES.find((t) => t.key === mode) || {};
+  const ov = build.getWorkflowConfig(mode).meta || {};
   return {
-    ok: true,
-    workflows: build.WORKFLOW_TYPES.map((type) => {
-      const s = saved.get(type);
-      return { type, config: build.getWorkflowConfig(type), updatedAt: s?.updatedAt || null };
-    }),
+    key: mode,
+    name: ov.name || base.name || mode,
+    type_name: ov.type_name || base.type_name || base.name || mode,
+    desc: ov.desc || base.desc || '',
+    examples: ov.examples || base.examples || '',
+    emoji: ov.emoji || base.emoji || '🧩',
+    overridden: Object.keys(ov).length > 0, // 是否被中台改过（与内置文案有差异）
   };
 }
 
-/** 保存某类型工作流配置 {config}：规范化后落库，返回合并默认后的生效配置 */
-function saveWorkflow(type, body) {
-  const t = String(type || '');
-  if (!build.WORKFLOW_TYPES.includes(t)) return { ok: false, status: 400, error: `未知工作流类型: ${t}` };
-  const cfg = build.normalizeWorkflowConfig(t, body && body.config);
-  db.saveWorkflow(t, cfg);
-  const s = db.listWorkflows().find((w) => w.type === t);
-  return { ok: true, type: t, config: build.getWorkflowConfig(t), updatedAt: s?.updatedAt || null };
+/** 模式列表：5 个工作模式全量（文案 + 生效配置 + 更新时间） */
+function listModes() {
+  const saved = new Map(db.listWorkflows().map((w) => [w.type, w]));
+  return {
+    ok: true,
+    modes: build.WORKFLOW_MODES.map((mode) => ({
+      mode,
+      meta: modeMeta(mode),
+      config: build.getWorkflowConfig(mode),
+      updatedAt: saved.get(mode)?.updatedAt || null,
+    })),
+  };
+}
+
+/** 保存模式配置 {meta?, config?}：与现有存档合并 → 规范化（非法值回退默认）→ 落库 */
+function saveMode(mode, body) {
+  const m = String(mode || '');
+  if (!build.WORKFLOW_MODES.includes(m)) return { ok: false, status: 400, error: `未知工作模式: ${m}` };
+  const cur = db.loadWorkflow(m) || {};
+  const input = { ...cur };
+  if (body && body.meta && typeof body.meta === 'object') input.meta = { ...(cur.meta || {}), ...body.meta };
+  if (body && body.config && typeof body.config === 'object') input.config = body.config;
+  // config 是「全量」语义（中台表单提交整份），未提交时保持现有存档
+  const cfgInput = (body && body.config && typeof body.config === 'object') ? body.config : cur;
+  const merged = { ...cfgInput };
+  if (input.meta) merged.meta = input.meta;
+  const cfg = build.normalizeWorkflowConfig(m, merged);
+  db.saveWorkflow(m, cfg);
+  const s = db.listWorkflows().find((w) => w.type === m);
+  return { ok: true, mode: m, meta: modeMeta(m), config: build.getWorkflowConfig(m), updatedAt: s?.updatedAt || null };
+}
+
+/** 用户端卡片文案（GET /api/meta 下发用）：内置文案 + 中台覆盖 */
+function appTypesWithOverrides() {
+  return qb.APP_TYPES.map((base) => {
+    const ov = build.getWorkflowConfig(base.key).meta || {};
+    return {
+      key: base.key,
+      name: ov.name || base.name,
+      type_name: ov.type_name || base.type_name,
+      desc: ov.desc || base.desc,
+      examples: ov.examples || base.examples,
+      emoji: ov.emoji || base.emoji,
+    };
+  });
+}
+
+/** Skill 仓库 */
+function listSkills() { return { ok: true, skills: db.listSkills() }; }
+function saveSkill(body) { return db.saveSkill(body || {}); }
+function deleteSkill(id) {
+  if (!id) return { ok: false, status: 400, error: '缺少 id' };
+  db.deleteSkill(id);
+  return { ok: true };
+}
+
+/** 试跑样例 PRD（固定 fixture：「山丘咖啡」小站，覆盖典型结构） */
+function samplePrd(mode) {
+  return {
+    prd: {
+      project: {
+        name: '试跑样例 · 山丘咖啡',
+        type: build.MODE_TO_C2_TYPE[mode] || 'site',
+        desc: '一家开在社区里的精品咖啡店，主打手冲与季节限定，需要官网介绍门店、菜单与到店信息',
+      },
+      features: [
+        { id: 'F1', label: '品牌介绍', desc: '讲清门店理念与咖啡师故事' },
+        { id: 'F3', label: '菜单展示', desc: '展示手冲/拿铁/甜点价格' },
+        { id: 'F9', label: '联系信息', desc: '地址、营业时间、电话' },
+      ],
+      pages: [
+        { name: '首页', route: 'home.html' },
+        { name: '关于', route: 'about.html' },
+        { name: '菜单', route: 'service.html' },
+        { name: '联系', route: 'contact.html' },
+      ],
+    },
+    answerJson: { user: { U5: { label: 'business' } }, meta: { type: mode, project_name: '试跑样例 · 山丘咖啡' } },
+  };
+}
+
+/**
+ * 工作流试跑（中台专用）：用平台兜底模型跑一次「站点生成」节点，即时验证提示词/skill 效果。
+ * 不落库、不起沙箱、不写盘 —— 只回生成结果摘要，避免污染任务与产物目录。
+ */
+async function testWorkflow(mode, body) {
+  const m = String(mode || '');
+  if (!build.WORKFLOW_MODES.includes(m)) return { ok: false, status: 400, error: `未知工作模式: ${m}` };
+  const wf = build.getWorkflowConfig(m);
+  if (wf.generator === 'template') {
+    return { ok: false, status: 400, error: '该模式配置为「仅用成熟模板」，不调用 LLM。请先把生成方式改为「智能生成」再试跑' };
+  }
+  const caller = llm.makeCaller(null); // 中台试跑：平台兜底模型
+  if (!caller) return { ok: false, status: 400, error: '平台未配置兜底模型，请先到「模型配置」设置默认模型' };
+  if (!llm.resolveConfig(null)?.apiKey) return { ok: false, status: 400, error: '平台兜底模型缺少 API Key' };
+
+  const { prd, answerJson } = samplePrd(m);
+  const genX = build.llmNodeExtras('generate', wf);
+  const skillUsed = (wf.nodeSkills?.generate || []).map((id) => db.listSkills().find((s) => s.id === id)?.name).filter(Boolean);
+  const t0 = Date.now();
+  let r;
+  try {
+    r = await c5.generate({
+      prd, answerJson, caller,
+      prompts: { generate: genX.override },
+      skillTexts: { generate: genX.skillText },
+    });
+  } catch (e) {
+    return { ok: false, status: 500, error: `试跑异常：${e.message}` };
+  }
+  return {
+    ok: !!r.ok,
+    ms: Date.now() - t0,
+    model: caller.config?.model,
+    keySource: caller.config?.source,
+    promptOverridden: !!genX.override,
+    skills: skillUsed,
+    files: r.ok ? r.files.length : 0,
+    fileList: r.ok ? r.files.map((f) => f.path) : [],
+    summary: r.ok ? (r.summary || '') : '',
+    attemptsLog: r.attemptsLog || [],
+    error: r.ok ? null : `${r.stage ? '[' + r.stage + '] ' : ''}${r.error}`,
+    errors: r.errors || [],
+  };
 }
 
 module.exports = {
@@ -291,5 +413,7 @@ module.exports = {
   listConsoleAccounts, createConsoleAccount, updateConsoleAccount,
   getBrand, saveBrand, uploadBrandImage, readUpload,
   getMenuConfig, saveMenuConfig,
-  listWorkflows, saveWorkflow,
+  listModes, saveMode, appTypesWithOverrides,
+  listSkills, saveSkill, deleteSkill,
+  testWorkflow,
 };

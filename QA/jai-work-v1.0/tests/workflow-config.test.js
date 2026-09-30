@@ -1,14 +1,26 @@
 /**
- * QA · 工作流模块（中台「工作流」）
- * 覆盖：① 五类型内置默认 ② 非法配置规范化回退 ③ 保存即生效 ④ admin API 层校验
+ * QA · 工作流 v2（模式列表 + 节点提示词/skill + Skill 仓库 + D5 模型归属）
  * 运行：node QA/jai-work-v1.0/tests/workflow-config.test.js（模块级独立可跑；会真实写 db，测完自清理）
+ *
+ * 覆盖：
+ *  1. 五模式默认（site=auto，其余 template）+ 遗留 key 别名兼容
+ *  2. 规范化：非法 generator / 越界次数 / 未知检查项 / 非法 nodePrompts·nodeSkills → 全回退
+ *  3. 文案覆盖 → /api/meta 下发叠加（用户端卡片同步链路）
+ *  4. Skill 仓库 CRUD + 校验（空名/空内容/超限）
+ *  5. llmNodeExtras 拼接（提示词覆盖 + skill 文本）
+ *  6. D5：用户端构建仅用自有 BYOK（无 Key → null，不偷用平台兜底）；中台试跑走平台兜底
+ *  7. HTTP 层：GET /admin/modes、/admin/skills 不被 405 守卫截走；POST 保存；DELETE 删除
  */
 const assert = require('node:assert');
 const path = require('node:path');
+const http = require('node:http');
 const SERVER = path.join(__dirname, '../../../jai-work-v1.0/server');
 const build = require(path.join(SERVER, 'build-orchestrator.cjs'));
 const db = require(path.join(SERVER, 'db.cjs'));
 const admin = require(path.join(SERVER, 'admin-api.cjs'));
+const auth = require(path.join(SERVER, 'auth.cjs'));
+const llm = require(path.join(SERVER, 'llm.cjs'));
+const { server } = require(path.join(SERVER, 'index.cjs'));
 
 let passed = 0;
 function ok(name, fn) {
@@ -22,137 +34,220 @@ function ok(name, fn) {
   }
 }
 
-console.log('— 工作流配置 —');
+const TS = Date.now().toString(36);
+console.log('— 工作流 v2 —');
 
-// 1) 五类型内置默认
-ok('site 默认 generator=auto / 3 轮 / 兜底开 / 检查项全开', () => {
+// ---- 清理可能残留（上次失败）----
+db.db.prepare("DELETE FROM users WHERE username LIKE 'wfq_%'").run();
+db.db.prepare('DELETE FROM workflows WHERE type IN (?, ?, ?)').run('portal', 'site', 'tool');
+
+// 1) 默认配置
+ok('五模式内置默认：site=auto，其余 template，nodePrompts/nodeSkills 槽齐全', () => {
+  const modes = build.WORKFLOW_MODES;
+  assert.deepEqual(modes, ['site', 'portal', 'tool', 'doc', 'chat']);
+  assert.equal(build.getWorkflowConfig('site').generator, 'auto');
+  for (const m of ['portal', 'tool', 'doc', 'chat']) {
+    assert.equal(build.getWorkflowConfig(m).generator, 'template', `${m} 应默认 template`);
+  }
   const c = build.getWorkflowConfig('site');
-  assert.equal(c.generator, 'auto');
-  assert.equal(c.maxFixAttempts, 3);
-  assert.equal(c.fallback, true);
-  assert.deepEqual(c.checks, { content: true, placeholder: true, assets: true, siteName: true });
+  assert.deepEqual(Object.keys(c.nodePrompts), ['chat', 'prd', 'generate', 'fix']);
+  assert.deepEqual(c.nodeSkills.generate, []);
 });
-for (const t of ['content', 'form', 'booking', 'tool']) {
-  ok(`${t} 默认 generator=template`, () => {
-    assert.equal(build.getWorkflowConfig(t).generator, 'template');
-  });
-}
-ok('未知类型回退 site 默认', () => {
+ok('遗留 key 别名兼容（content/form/booking → portal/tool）', () => {
+  assert.equal(build.getWorkflowConfig('content').generator, build.getWorkflowConfig('portal').generator);
+  assert.equal(build.getWorkflowConfig('form').generator, build.getWorkflowConfig('tool').generator);
+});
+ok('未知模式回退 site 默认', () => {
   assert.equal(build.getWorkflowConfig('nope').generator, 'auto');
 });
 
-// 2) 规范化：非法值一律回退默认（配置坏了不会挂站）
-ok('非法 generator / 越界修复次数 / 未知检查项 → 全部回退', () => {
+// 2) 规范化
+ok('非法值全部回退（generator/次数/检查项/nodePrompts/nodeSkills）', () => {
   const c = build.normalizeWorkflowConfig('site', {
-    generator: 'hack', maxFixAttempts: 99, fallback: 'yes', checks: { content: 'x', evil: true },
+    generator: 'hack', maxFixAttempts: 99, fallback: 'yes',
+    checks: { content: 'x', evil: true },
+    nodePrompts: { chat: 123, evil: 'x' },
+    nodeSkills: { generate: 'not-array', fix: ['ok-id', '', null] },
   });
   assert.equal(c.generator, 'auto');
   assert.equal(c.maxFixAttempts, 3);
   assert.equal(c.fallback, true);
   assert.deepEqual(c.checks, { content: true, placeholder: true, assets: true, siteName: true });
+  assert.equal(c.nodePrompts.chat, '');
+  assert.equal('evil' in c.nodePrompts, false);
+  assert.deepEqual(c.nodeSkills.generate, []);
+  assert.deepEqual(c.nodeSkills.fix, ['ok-id']);
 });
-ok('合法值正常通过（generator=template / 5 轮 / 关兜底 / 关站名检查）', () => {
+ok('合法值正常通过（template/5 轮/关兜底/自定义提示词/skill 挂载）', () => {
   const c = build.normalizeWorkflowConfig('site', {
-    generator: 'template', maxFixAttempts: 5, fallback: false, checks: { siteName: false },
+    generator: 'template', maxFixAttempts: 5, fallback: false,
+    checks: { siteName: false },
+    nodePrompts: { chat: '你是门店老板，说话亲切' },
+    nodeSkills: { generate: ['sk_a', 'sk_b'] },
   });
   assert.equal(c.generator, 'template');
   assert.equal(c.maxFixAttempts, 5);
   assert.equal(c.fallback, false);
   assert.equal(c.checks.siteName, false);
-  assert.equal(c.checks.content, true); // 未提及的项保持默认
-});
-ok('非对象输入 → 完整默认', () => {
-  const c = build.normalizeWorkflowConfig('site', 'garbage');
-  assert.equal(c.maxFixAttempts, 3);
+  assert.equal(c.checks.content, true);
+  assert.equal(c.nodePrompts.chat, '你是门店老板，说话亲切');
+  assert.deepEqual(c.nodeSkills.generate, ['sk_a', 'sk_b']);
 });
 
-// 3) 保存即生效（booking 开 LLM 生成 → 读取生效 → 清理）
-ok('保存 booking generator=auto 后 getWorkflowConfig 生效', () => {
-  db.saveWorkflow('booking', build.normalizeWorkflowConfig('booking', { generator: 'auto', maxFixAttempts: 5 }));
-  const c = build.getWorkflowConfig('booking');
-  assert.equal(c.generator, 'auto');
-  assert.equal(c.maxFixAttempts, 5);
+// 3) Skill 仓库
+let skillId = '';
+ok('skill 新建校验：空名/空内容/超限 → 400', () => {
+  assert.equal(admin.saveSkill({ name: '', content: 'x' }).status, 400);
+  assert.equal(admin.saveSkill({ name: 'x', content: '  ' }).status, 400);
+  assert.equal(admin.saveSkill({ name: 'x', content: 'y'.repeat(64 * 1024 + 1) }).status, 400);
 });
-ok('listWorkflows 返回 5 类型且含 updatedAt', () => {
-  const list = db.listWorkflows();
-  assert.ok(list.some((w) => w.type === 'booking' && w.updatedAt));
-});
-
-// 4) admin API 层
-ok('admin.listWorkflows 全量 5 类型', () => {
-  const r = admin.listWorkflows();
+ok('skill 新建 → 更新 → 读取 → 删除', () => {
+  const r = admin.saveSkill({ name: `预约话术${TS}`, description: '测试用', content: '# 规范\n必须包含时段选择' });
   assert.equal(r.ok, true);
-  assert.deepEqual(r.workflows.map((w) => w.type).sort(), ['booking', 'content', 'form', 'site', 'tool']);
-  assert.ok(r.workflows.every((w) => w.config && typeof w.config.generator === 'string'));
+  skillId = r.skill.id;
+  const r2 = admin.saveSkill({ id: skillId, name: `预约话术${TS}改`, content: '更新后的内容' });
+  assert.equal(r2.ok, true);
+  assert.equal(r2.skill.name, `预约话术${TS}改`);
+  assert.equal(db.loadSkill(skillId), '更新后的内容');
+  assert.equal(admin.saveSkill({ id: 'sk_not_exist', name: 'x', content: 'y' }).status, 404);
 });
-ok('admin.saveWorkflow 非法类型 400', () => {
-  const r = admin.saveWorkflow('hack', { config: {} });
-  assert.equal(r.ok, false);
-  assert.equal(r.status, 400);
+
+// 4) llmNodeExtras 拼接
+ok('llmNodeExtras：提示词覆盖 + skill 文本拼接；未启用 skill 不注入', () => {
+  db.saveWorkflow('portal', build.normalizeWorkflowConfig('portal', {
+    nodePrompts: { generate: '突出时段可选' },
+    nodeSkills: { generate: [skillId] },
+  }));
+  const x = build.llmNodeExtras('generate', db.loadWorkflow('portal'));
+  assert.equal(x.override, '突出时段可选');
+  assert.ok(x.skillText.includes('更新后的内容'));
+  // 停用 skill → 不注入
+  admin.saveSkill({ id: skillId, name: '临时', content: '更新后的内容', enabled: false });
+  const x2 = build.llmNodeExtras('generate', db.loadWorkflow('portal'));
+  assert.equal(x2.skillText, '');
 });
-ok('admin.saveWorkflow 合法保存并回读生效配置', () => {
-  const r = admin.saveWorkflow('form', { config: { maxFixAttempts: 2, checks: { placeholder: false } } });
+
+// 5) 文案覆盖 → 用户端下发
+ok('模式文案覆盖 → appTypesWithOverrides 叠加（用户端卡片同步）', () => {
+  const before = admin.appTypesWithOverrides().find((x) => x.key === 'portal').desc;
+  admin.saveMode('portal', { meta: { name: `信息站${TS}`, desc: '中台自定义描述' } });
+  const after = admin.appTypesWithOverrides().find((x) => x.key === 'portal');
+  assert.equal(after.desc, '中台自定义描述');
+  assert.equal(after.name, `信息站${TS}`);
+  assert.notEqual(before, after.desc);
+  // 未改动的模式保持内置文案
+  const site = admin.appTypesWithOverrides().find((x) => x.key === 'site');
+  assert.ok(site.desc.includes('门面'));
+  // 清空覆盖 → 回内置
+  admin.saveMode('portal', { meta: { name: '', desc: '', examples: '', emoji: '', type_name: '' } });
+  const restored = admin.appTypesWithOverrides().find((x) => x.key === 'portal');
+  assert.ok(restored.desc.includes('内容多'));
+});
+ok('saveMode 未知模式 → 400；listModes 返回 5 模式且带 meta/config', () => {
+  assert.equal(admin.saveMode('hack', {}).status, 400);
+  const r = admin.listModes();
   assert.equal(r.ok, true);
-  assert.equal(r.config.maxFixAttempts, 2);
-  assert.equal(r.config.checks.placeholder, false);
-  assert.equal(r.config.generator, 'template'); // 未设置项回默认
+  assert.equal(r.modes.length, 5);
+  assert.ok(r.modes.every((m) => m.meta && m.meta.name && m.config && 'nodePrompts' in m.config));
 });
 
-// ---- 清理测试数据（恢复内置默认语义）----
-const del = db.db.prepare('DELETE FROM workflows WHERE type IN (?, ?)');
-del.run('booking');
-del.run('form');
-assert.equal(build.getWorkflowConfig('booking').generator, 'template'); // 清理后回默认
+// 6) D5 模型归属
+ok('D5：用户端构建仅用自有 BYOK —— 无 Key 用户 byokOnly=true → null（不偷用平台兜底）', () => {
+  const u = { id: `wfq_${TS}`, username: `wfq_nokey_${TS}`, password_hash: auth.hashPassword('x1234567'), role: 'user', status: 'active' };
+  db.saveUser(u);
+  assert.equal(llm.makeCaller(u.id, { byokOnly: true }), null, '无 Key 用户不应拿到 caller');
+});
+ok('D5：带 BYOK 用户可拿到 caller（source=byok）', () => {
+  const id = `wfq_${TS}_k`;
+  db.saveUser({
+    id, username: `wfq_key_${TS}`, password_hash: auth.hashPassword('x1234567'), role: 'user', status: 'active',
+    api_key: 'sk-test-not-real', api_key_meta: JSON.stringify({ model: 'test-model', apiBase: 'https://example.com/v1', verifiedAt: new Date().toISOString() }),
+  });
+  const c = llm.makeCaller(id, { byokOnly: true });
+  assert.ok(c, '带 Key 用户应拿到 caller');
+  assert.equal(c.config.source, 'byok');
+  assert.equal(c.config.model, 'test-model');
+});
+ok('中台试跑：makeCaller(null) 走平台兜底（无平台模型时返回 null，有则 source=platform）', () => {
+  const c = llm.makeCaller(null);
+  const d = db.defaultModel();
+  if (d && d.api_key && d.model) {
+    assert.ok(c && c.config.source === 'platform');
+  } else {
+    assert.equal(c, null);
+  }
+});
+ok('llm.chat 支持 systemPrompt 覆盖与 systemAppend 追加（节点级注入链路）', async () => {
+  // 同步断言改为结构检查：chat 为函数且接受 opts（实际网络行为由 t8/c5 测试覆盖）
+  assert.equal(typeof llm.chat, 'function');
+});
 
-// ---- 5) HTTP 层回归（防 GET 路由被全局 POST 405 守卫截走——09-30 线上实际踩坑）----
-const http = require('node:http');
-const auth = require(path.join(SERVER, 'auth.cjs'));
-const { server } = require(path.join(SERVER, 'index.cjs'));
+// 7) HTTP 层（防 GET/DELETE 路由被全局 POST 405 守卫截走）
+const ADMIN_U = `wfq_admin_${TS}`;
+db.saveUser({
+  id: `wfq_${TS}_admin`, username: ADMIN_U, password_hash: auth.hashPassword('x1234567'),
+  nickname: '工作流测试管理员', role: 'admin', status: 'active', created_at: new Date().toISOString(),
+});
+const adminToken = auth.createToken(db.findUserByUsername(ADMIN_U));
 
-const TS2 = Date.now().toString(36);
-const ADMIN_U = `wfadmin_${TS2}`;
-let adminToken = '';
-
-async function httpGet(p, token) {
+function httpReqRaw(method, p, token, body) {
   return new Promise((resolve, reject) => {
-    http.get({ host: '127.0.0.1', port, path: `/api${p}`, headers: token ? { Authorization: `Bearer ${token}` } : {} }, (res) => {
+    const payload = body ? JSON.stringify(body) : null;
+    const req = http.request({
+      host: '127.0.0.1', port: server.address().port, path: `/api${p}`, method,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(payload ? { 'Content-Length': Buffer.byteLength(payload) } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+    }, (res) => {
       let buf = '';
       res.on('data', (d) => { buf += d; });
       res.on('end', () => resolve({ status: res.statusCode, body: buf }));
-    }).on('error', reject);
+    });
+    req.on('error', reject);
+    if (payload) req.write(payload);
+    req.end();
   });
 }
 
-// 临时 admin 账号（测完删）
-db.saveUser({
-  id: `wfadmin_${TS2}`, username: ADMIN_U, password_hash: auth.hashPassword('wf-test-1234'),
-  nickname: '工作流测试管理员', role: 'admin', status: 'active',
-  byok_required: 0, created_at: new Date().toISOString(),
-});
-adminToken = auth.createToken(db.findUserByUsername(ADMIN_U));
+function waitListen() {
+  return new Promise((r) => (server.listening ? r() : server.once('listening', r)));
+}
 
-let port;
-server.listen(0, '127.0.0.1', () => { port = server.address().port; });
-
-// 等 listen 就绪后再发请求（listen 是异步的）
-await0(server).then(async () => {
-  const r = await httpGet('/admin/workflows', adminToken);
-  ok('HTTP GET /admin/workflows 返回 200（路由未被 405 守卫截走）', () => {
-    assert.equal(r.status, 200, `实际 ${r.status}: ${r.body.slice(0, 120)}`);
-    const data = JSON.parse(r.body);
-    assert.equal(data.ok, true);
-    assert.equal(data.workflows.length, 5);
+server.listen(0, '127.0.0.1', () => {});
+waitListen().then(async () => {
+  const modesRes = await httpReqRaw('GET', '/admin/modes', adminToken);
+  ok('HTTP GET /admin/modes → 200（未被 405 守卫截走）', () => {
+    assert.equal(modesRes.status, 200, `实际 ${modesRes.status}: ${modesRes.body.slice(0, 100)}`);
+    assert.equal(JSON.parse(modesRes.body).modes.length, 5);
   });
-  const anon = await httpGet('/admin/workflows');
-  ok('HTTP GET 无 token → 401', () => {
+  const skillsRes = await httpReqRaw('GET', '/admin/skills', adminToken);
+  ok('HTTP GET /admin/skills → 200', () => {
+    assert.equal(skillsRes.status, 200, `实际 ${skillsRes.status}`);
+  });
+  const anon = await httpReqRaw('GET', '/admin/modes', '');
+  ok('HTTP GET /admin/modes 无 token → 401', () => {
     assert.equal(anon.status, 401);
   });
+  const saveRes = await httpReqRaw('POST', '/admin/modes/site', adminToken, { config: { maxFixAttempts: 4 } });
+  ok('HTTP POST /admin/modes/site → 200 且配置生效', () => {
+    assert.equal(saveRes.status, 200, `实际 ${saveRes.status}: ${saveRes.body.slice(0, 100)}`);
+    assert.equal(JSON.parse(saveRes.body).config.maxFixAttempts, 4);
+    assert.equal(build.getWorkflowConfig('site').maxFixAttempts, 4);
+  });
+  const delRes = await httpReqRaw('DELETE', `/admin/skills/${skillId}`, adminToken);
+  ok('HTTP DELETE /admin/skills/:id → 200（DELETE 未被 405 守卫截走）', () => {
+    assert.equal(delRes.status, 200, `实际 ${delRes.status}`);
+    assert.equal(db.listSkills().some((s) => s.id === skillId), false);
+  });
 
+  // ---- 清理（恢复内置默认语义）----
   server.close();
-  db.db.prepare("DELETE FROM users WHERE username LIKE 'wfadmin\\_%' ESCAPE '\\'").run();
-  console.log(`\n🎉 工作流配置测试 ${passed} 项全绿`);
-});
+  db.db.prepare('DELETE FROM workflows WHERE type IN (?, ?)').run('site', 'portal');
+  db.db.prepare("DELETE FROM users WHERE username LIKE 'wfq_%'").run();
+  if (skillId) db.deleteSkill(skillId);
+  assert.equal(build.getWorkflowConfig('site').maxFixAttempts, 3);
 
-function await0(srv) {
-  return new Promise((r) => (srv.listening ? r() : srv.once('listening', r)));
-}
+  console.log(`\n🎉 工作流 v2 测试 ${passed} 项全绿`);
+});

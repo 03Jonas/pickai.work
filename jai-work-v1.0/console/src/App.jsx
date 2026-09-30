@@ -16,6 +16,7 @@ import ManageAccountsOutlinedIcon from '@mui/icons-material/ManageAccountsOutlin
 import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined';
 import ConfirmationNumberOutlinedIcon from '@mui/icons-material/ConfirmationNumberOutlined';
 import AccountTreeOutlinedIcon from '@mui/icons-material/AccountTreeOutlined';
+import MenuBookOutlinedIcon from '@mui/icons-material/MenuBookOutlined';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import LanguageOutlinedIcon from '@mui/icons-material/LanguageOutlined';
@@ -33,6 +34,7 @@ import ModelsPage from './pages/ModelsPage';
 import WordsPage from './pages/WordsPage';
 import TemplatesPage from './pages/TemplatesPage';
 import WorkflowsPage from './pages/WorkflowsPage';
+import SkillsPage from './pages/SkillsPage';
 import AccountsPage from './pages/AccountsPage';
 import BrandPage from './pages/BrandPage';
 import InvitesPage from './pages/InvitesPage';
@@ -46,6 +48,7 @@ const PAGE_SUBTITLES = {
   words: 'sub_words',
   templates: 'sub_templates',
   workflows: 'sub_workflows',
+  skills: 'sub_skills',
 };
 
 // 菜单图标映射（定义与分组见 menus.js，与 server CONSOLE_MENUS 白名单对齐）
@@ -58,6 +61,7 @@ const MENU_ICONS = {
   words: <GppGoodOutlinedIcon />,
   templates: <FolderOpenOutlinedIcon />,
   workflows: <AccountTreeOutlinedIcon />,
+  skills: <MenuBookOutlinedIcon />,
   accounts: <ManageAccountsOutlinedIcon />,
   brand: <PaletteOutlinedIcon />,
 };
@@ -284,6 +288,7 @@ export default function App({ mode = 'light', onToggleMode }) {
           {page === 'words' && <WordsPage />}
           {page === 'templates' && <TemplatesPage menuSettings={menuSettings} onMenuSaved={(s) => setMenuSettings(s || {})} />}
           {page === 'workflows' && <WorkflowsPage />}
+          {page === 'skills' && <SkillsPage />}
           {page === 'accounts' && <AccountsPage user={user} menus={allMenus} />}
           {page === 'brand' && <BrandPage onSaved={(s) => setBrand(s)} />}
         </Box>
