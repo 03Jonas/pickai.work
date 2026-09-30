@@ -318,6 +318,14 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, payload);
     }
 
+    // GET /api/admin/workflows 5 类型全量（含生效配置 + 上次更新时间）
+    // 注意：必须挂在下方 `req.method !== 'POST'` 全局 405 守卫之前（项目硬规范，B 类坑）
+    if (p === '/admin/workflows' && req.method === 'GET') {
+      const a = admin.requireMenu(req, 'workflows');
+      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
+      return sendJson(res, admin.listWorkflows());
+    }
+
     if (req.method !== 'POST') return sendJson(res, { error: `不支持的请求方法 ${req.method}` }, 405);
     const body = await readBody(req);
 
@@ -378,12 +386,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     // ---- 工作流（menu=workflows）：固定管线 × 类型级参数，保存即对下一次构建生效 ----
-    // GET /api/admin/workflows 5 类型全量（含生效配置 + 上次更新时间）
-    if (p === '/admin/workflows' && req.method === 'GET') {
-      const a = admin.requireMenu(req, 'workflows');
-      if (!a.ok) return sendJson(res, { error: a.error }, a.status);
-      return sendJson(res, admin.listWorkflows());
-    }
+    // GET 分支见上方全局 405 守卫之前
     // POST /api/admin/workflows 保存 {type, config}
     if (p === '/admin/workflows' && req.method === 'POST') {
       const a = admin.requireMenu(req, 'workflows');

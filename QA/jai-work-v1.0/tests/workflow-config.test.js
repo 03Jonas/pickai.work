@@ -104,4 +104,55 @@ del.run('booking');
 del.run('form');
 assert.equal(build.getWorkflowConfig('booking').generator, 'template'); // 清理后回默认
 
-console.log(`\n🎉 工作流配置测试 ${passed} 项全绿`);
+// ---- 5) HTTP 层回归（防 GET 路由被全局 POST 405 守卫截走——09-30 线上实际踩坑）----
+const http = require('node:http');
+const auth = require(path.join(SERVER, 'auth.cjs'));
+const { server } = require(path.join(SERVER, 'index.cjs'));
+
+const TS2 = Date.now().toString(36);
+const ADMIN_U = `wfadmin_${TS2}`;
+let adminToken = '';
+
+async function httpGet(p, token) {
+  return new Promise((resolve, reject) => {
+    http.get({ host: '127.0.0.1', port, path: `/api${p}`, headers: token ? { Authorization: `Bearer ${token}` } : {} }, (res) => {
+      let buf = '';
+      res.on('data', (d) => { buf += d; });
+      res.on('end', () => resolve({ status: res.statusCode, body: buf }));
+    }).on('error', reject);
+  });
+}
+
+// 临时 admin 账号（测完删）
+db.saveUser({
+  id: `wfadmin_${TS2}`, username: ADMIN_U, password_hash: auth.hashPassword('wf-test-1234'),
+  nickname: '工作流测试管理员', role: 'admin', status: 'active',
+  byok_required: 0, created_at: new Date().toISOString(),
+});
+adminToken = auth.createToken(db.findUserByUsername(ADMIN_U));
+
+let port;
+server.listen(0, '127.0.0.1', () => { port = server.address().port; });
+
+// 等 listen 就绪后再发请求（listen 是异步的）
+await0(server).then(async () => {
+  const r = await httpGet('/admin/workflows', adminToken);
+  ok('HTTP GET /admin/workflows 返回 200（路由未被 405 守卫截走）', () => {
+    assert.equal(r.status, 200, `实际 ${r.status}: ${r.body.slice(0, 120)}`);
+    const data = JSON.parse(r.body);
+    assert.equal(data.ok, true);
+    assert.equal(data.workflows.length, 5);
+  });
+  const anon = await httpGet('/admin/workflows');
+  ok('HTTP GET 无 token → 401', () => {
+    assert.equal(anon.status, 401);
+  });
+
+  server.close();
+  db.db.prepare("DELETE FROM users WHERE username LIKE 'wfadmin\\_%' ESCAPE '\\'").run();
+  console.log(`\n🎉 工作流配置测试 ${passed} 项全绿`);
+});
+
+function await0(srv) {
+  return new Promise((r) => (srv.listening ? r() : srv.once('listening', r)));
+}
