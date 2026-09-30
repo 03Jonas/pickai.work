@@ -13,7 +13,9 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
-const { execFileSync } = require('node:child_process');
+// B-122：此处原为 `const { execFileSync } = require('node:child_process');`（沙箱 pid 归属校验用）。
+// 它在本机 node runtime 下稳定 EBUSY（见硬规范/B-114），异常被 catch 吞掉 → 沙箱从未真正停掉。
+// 已统一改用本文件内的 execFileAsync（异步 spawn）；**不要再把 execFileSync 加回来**。
 const c3 = require('../engines/c3-build/src/index');
 const { startServer } = require('../engines/c3-build/src/sandbox');
 const c5 = require('../engines/c5-generate/src/index');
@@ -445,7 +447,7 @@ async function runPipeline(task) {
             task.lastErrors = collectErrors(fails);
             log(task, `   测试未全过 → 修复循环（第 ${task.attempt}/${max} 轮生成）：${fails.map((f) => f.name).join('、')}`);
             db.saveTask(task);
-            safeStopSandbox(task); // 停旧沙箱，BUILDING 会起新的
+            await safeStopSandbox(task); // 停旧沙箱（等真的停掉，避免与新的抢端口），BUILDING 会起新的
             task.previewUrl = null;
             i = BUILDING_IDX;
             continue;
@@ -463,6 +465,7 @@ async function runPipeline(task) {
           projectName: task.projectName,
           testReport: task.testReport,
           taskId: task.taskId,
+          credentials: task.credentials, // 产物含账号体系时（admin + 随机密码）写入交付说明
         });
         task.packagePath = pkg.path;
         log(task, `   产物包: ${pkg.path}（${pkg.sizeKB} KB）${pkg.fileCount ? `，含 ${pkg.fileCount} 个文件` : ''}`);
@@ -523,6 +526,10 @@ async function buildStage(task) {
   const genX = llmNodeExtras('generate', wf);
   const fixX = llmNodeExtras('fix', wf);
   const pages = modePages(mode);
+  // 演示账号凭据（硬规则：「admin + 随机 8 位密码」，规范见 02-原型说明/流程内核 §3.3）
+  // 同一任务全程复用一份（修复轮不换密码，避免产物里新旧密码并存）；密码由平台生成后下发，不让 LLM 自己编。
+  if (!task.draftCredentials) task.draftCredentials = c5.makeCredentials();
+  const cred = task.draftCredentials;
   log(task, `LLM 生成（模式 ${mode}，第 ${task.attempt}/${max} 轮，目标 ${pages.length} 页，Key 来源 ${caller.config?.source || '?'}${genX.override ? '，已用自定义提示词' : ''}${genX.skillText ? '，已挂载领域知识包' : ''}）`);
   const gen = await c5.generate({
     prd: task.prd,
@@ -536,11 +543,17 @@ async function buildStage(task) {
     prevFiles: task.prevFiles || [],
     prompts: { generate: genX.override, fix: fixX.override },
     skillTexts: { generate: genX.skillText, fix: fixX.skillText },
+    credentials: cred, // 产物涉及账号时强制使用（账号 admin / 密码 cred.password）
   });
   if (gen.ok) {
     const c3Result = await materializeLlmFiles(task, gen.files);
     task.prevFiles = gen.files; // 留给下一轮修复合并
     task.lastErrors = null;
+    // 产物真的用到了下发密码 → 记入任务（供交付包与界面展示）；没用到则不展示，避免噪声
+    if (c5.detectCredentialUse(gen.files, cred)) {
+      task.credentials = { username: cred.username, password: cred.password };
+      log(task, `   产物含账号体系 → 演示账号：${cred.username} / ${cred.password}（已记入交付说明）`);
+    }
     log(task, `   LLM 生成完成: ${gen.files.length} 个文件${gen.summary ? `（${gen.summary}）` : ''}`);
     return { source: 'llm', c3Result };
   }
@@ -675,9 +688,10 @@ async function runTests(task) {
  * @param {string} args.projectName - 项目名（用于 DEPLOY.md 标题）
  * @param {Array}  args.testReport - 测试报告（嵌入 DEPLOY.md）
  * @param {string} args.taskId - 任务 ID（用于 zip 文件命名）
+ * @param {{username:string, password:string}} [args.credentials] - 产物演示账号（含账号体系时才有）
  * @returns {Promise<{path: string, sizeKB: number, fileCount: number, pkgDir: string}>}
  */
-async function runPackage({ c3Result, projectName, testReport, taskId }) {
+async function runPackage({ c3Result, projectName, testReport, taskId, credentials = null }) {
   const workdir = c3Result.workdir;
   const previewUrl = c3Result.previewUrl;
   const buildMs = c3Result.buildMs;
@@ -709,7 +723,12 @@ async function runPackage({ c3Result, projectName, testReport, taskId }) {
 - 工作目录: ${workdir}
 - 入口: src/pages/home.html
 - 资源: src/pages/assets/
-
+${credentials ? `
+## 演示账号（本项目含登录/账号体系）
+- 用户名：\`${credentials.username}\`
+- 密码：\`${credentials.password}\`
+- 说明：由平台随机生成；上线后请立即在后台修改，不要把此说明文件一起发布到公网
+` : ''}
 ## 部署
 1. 解压 \`${taskId}_package.zip\` 到任意目录
 2. 把 \`src/pages\` 目录部署到任意静态服务器（Nginx / Apache / CDN / 对象存储 / 宝塔均可）
@@ -801,7 +820,7 @@ function walkAllFiles(dir) {
 function stopBuild(taskId) {
   const task = getTaskRaw(taskId);
   if (!task) return { ok: false, error: '任务不存在' };
-  safeStopSandbox(task);
+  void safeStopSandbox(task).catch(() => {}); // 异步停沙箱（不阻塞状态返回；B-122）
   task.status = STATUS.STOPPED;
   task.finishedAt = new Date().toISOString();
   log(task, '⏹ 用户停止');
@@ -810,39 +829,42 @@ function stopBuild(taskId) {
 }
 
 /**
- * 安全停沙箱（B-111）：pid 是持久化在 db 里的历史值，进程退出后 pid 可能被系统
+ * 安全停沙箱（B-111 + B-122）：pid 是持久化在 db 里的历史值，进程退出后 pid 可能被系统
  * 重用给无关进程，直接 kill 会误杀。kill 前校验该进程命令行含 jai-c4 标识。
  * 沙箱脚本路径固定在 tmp/jai-c4/server-*.cjs，命令行必然带 "jai-c4"。
+ *
+ * ⚠️ 必须走异步（execFileAsync）：本机 node runtime 下 execFileSync 对任意 exe 稳定 EBUSY
+ * （硬规范 / B-114）→ 旧实现里异常被 catch 吞掉后恒返回 false，**沙箱从未被真正停掉**，
+ * 进程与端口（3001-3999）持续累积直至报「没有可用端口」（B-122）。
  */
-function isJaiSandboxProc(pid) {
+async function isJaiSandboxProc(pid) {
   try {
     if (process.platform === 'win32') {
-      const out = execFileSync('powershell', [
+      const { stdout } = await execFileAsync('powershell', [
         '-NoProfile', '-NonInteractive', '-Command',
         `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`,
-      ], { stdio: 'pipe', timeout: 8000 }).toString();
-      return /jai-c4/i.test(out);
+      ], 8000);
+      return /jai-c4/i.test(stdout);
     }
     // Linux：直接读 /proc/<pid>/cmdline（最稳，无需 spawn 子进程）；macOS 无 /proc 回退 ps
     if (process.platform === 'linux' && fs.existsSync(`/proc/${pid}`)) {
       const cmdline = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').replace(/\0/g, ' ');
       return /jai-c4/i.test(cmdline);
     }
-    const out = execFileSync('ps', ['-p', String(pid), '-o', 'args='], { stdio: 'pipe', timeout: 8000 }).toString();
-    return /jai-c4/i.test(out);
-  } catch { return false; } // 进程已死 / 查询失败 → 视为无需处理
+    const { stdout } = await execFileAsync('ps', ['-p', String(pid), '-o', 'args='], 8000);
+    return /jai-c4/i.test(stdout);
+  } catch { return false; } // 进程已死 / 查询失败 → 视为无需处理（fail-safe）
 }
 
-function safeStopSandbox(task) {
+async function safeStopSandbox(task) {
   const h = task.c3Result && task.c3Result.pidHandle;
   if (!h) return false;
   // T10：容器沙箱句柄（对象）→ docker rm -f
   if (typeof h === 'object' && h.type === 'docker') {
     return c4docker.stopContainer(h);
   }
-  // 简式沙箱：pid 是持久化在 db 里的历史值，进程退出后 pid 可能被系统
-  // 重用给无关进程，直接 kill 会误杀。kill 前校验该进程命令行含 jai-c4 标识。
-  if (!isJaiSandboxProc(h)) return false;
+  // 简式沙箱：先校验 pid 归属再 kill（B-111），校验本身是异步子进程调用（B-122）
+  if (!(await isJaiSandboxProc(h))) return false;
   return c3.stopServer(h);
 }
 
@@ -862,7 +884,8 @@ function acceptBuild(taskId) {
 function getTask(taskId) {
   const task = getTaskRaw(taskId);
   if (!task) return null;
-  const { prd, answerJson, prevFiles, ...rest } = task;
+  // 大对象与内部中间态不外发（credentials 要保留：前端要展示演示账号）
+  const { prd, answerJson, prevFiles, draftCredentials, ...rest } = task;
   return rest;
 }
 
@@ -918,9 +941,8 @@ for (const t of db.loadTasks()) {
     continue;
   }
   const wasReady = t.status === 'READY_FOR_REVIEW';
-  try {
-    safeStopSandbox(t); // B-111：kill 前校验 pid 归属，防重用误杀
-  } catch { /* 进程可能已死 */ }
+  // B-111 校验 + B-122 异步：kill 前校验 pid 归属，防重用误杀；不阻塞启动（顶层同步循环不能 await）
+  void safeStopSandbox(t).catch(() => { /* 进程可能已死 */ });
   t.status = STATUS.FAILED;
   t.error = t.error || (wasReady ? '服务重启，预览已失效，请重新构建' : '服务重启中断，任务未完成');
   t.finishedAt = new Date().toISOString();

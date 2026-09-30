@@ -283,6 +283,7 @@ export default {
   tasks_k_created: '创建时间',
   tasks_k_finished: '结束时间',
   tasks_k_preview: '预览',
+  tasks_k_cred: '演示账号',
   tasks_k_package: '交付包',
   tasks_k_error: '失败原因',
   tasks_open_preview: '打开预览',

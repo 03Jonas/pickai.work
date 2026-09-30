@@ -127,6 +127,15 @@ export default function BuildPage({ taskId, onRestart, onBindKey }) {
             <Typography variant="body2">{t('build_info_preview')}<a href={task.previewUrl} target="_blank" rel="noreferrer">{task.previewUrl}</a></Typography>
             <Typography variant="body2">{t('build_info_test', { ok: ranTests.filter((x) => x.ok).length, all: ranTests.length })}</Typography>
             {task.packagePath && <Typography variant="body2">{t('build_info_pkg')}{task.packagePath}</Typography>}
+            {task.credentials && (
+              <Typography variant="body2">
+                {t('build_info_cred')}
+                <Box component="code" sx={{ px: 0.75, py: 0.25, borderRadius: 1, bgcolor: 'action.hover', fontFamily: 'inherit', fontWeight: 600 }}>
+                  {task.credentials.username} / {task.credentials.password}
+                </Box>
+                <Typography component="span" variant="caption" color="text.secondary" sx={{ ml: 0.75 }}>{t('build_cred_hint')}</Typography>
+              </Typography>
+            )}
             {task.acceptedAt && <Typography variant="body2" color="text.secondary">{t('build_info_accepted')}{new Date(task.acceptedAt).toLocaleString('zh-CN')}</Typography>}
           </Stack>
         </Paper>
@@ -193,6 +202,17 @@ export default function BuildPage({ taskId, onRestart, onBindKey }) {
                 : t('build_prog', { done: doneCount, total, progress })}
         </Typography>
       </Paper>
+
+      {/* 产物含账号体系时的演示账号（验收阶段即展示，方便用户登录预览） */}
+      {task.credentials && (
+        <Alert severity="info" sx={{ mb: 2 }}>
+          {t('build_info_cred')}
+          <Box component="code" sx={{ px: 0.75, py: 0.25, borderRadius: 1, bgcolor: 'action.hover', fontFamily: 'inherit', fontWeight: 600 }}>
+            {task.credentials.username} / {task.credentials.password}
+          </Box>
+          <Typography component="span" variant="caption" color="text.secondary" sx={{ ml: 0.75 }}>{t('build_cred_hint')}</Typography>
+        </Alert>
+      )}
 
       {/* 预览 + 日志 */}
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ mb: 2 }}>

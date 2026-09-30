@@ -217,6 +217,8 @@ export default {
   build_info_test: '测试通过：{ok}/{all} 项',
   build_info_pkg: '交付文档：',
   build_info_accepted: '验收时间：',
+  build_info_cred: '演示账号：',
+  build_cred_hint: '（项目含登录功能，密码由系统随机生成，请妥善保存，上线后请立即修改）',
   build_open: '打开预览',
   build_again: '再做一单',
   build_accept: '验收交付',

@@ -209,6 +209,8 @@ export default {
   build_info_test: 'ทดสอบผ่าน: {ok}/{all}',
   build_info_pkg: 'เอกสารส่งมอบ: ',
   build_info_accepted: 'ตรวจรับเมื่อ: ',
+  build_info_cred: 'บัญชีทดลอง: ',
+  build_cred_hint: '(โปรเจกต์นี้มีระบบเข้าสู่ระบบ รหัสผ่านถูกสร้างแบบสุ่ม กรุณาเก็บไว้ให้ดีและเปลี่ยนหลังเปิดใช้งาน)',
   build_open: 'เปิดพรีวิว',
   build_again: 'สร้างอีกรายการ',
   build_accept: 'ตรวจรับ',

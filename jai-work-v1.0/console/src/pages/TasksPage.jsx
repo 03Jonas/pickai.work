@@ -235,6 +235,9 @@ export default function TasksPage({ initialFilterReq }) {
                 <DetailRow k={t('tasks_k_preview')} v={<Button size="small" href={detailData.previewUrl} target="_blank" variant="outlined">{t('tasks_open_preview')}</Button>} />
               )}
               <DetailRow k={t('tasks_k_package')} v={detailData.packagePath ? <span style={{ wordBreak: 'break-all', fontSize: 12 }}>{detailData.packagePath}</span> : t('tasks_pkg_none')} mono />
+              {detailData.credentials && (
+                <DetailRow k={t('tasks_k_cred')} v={<span style={{ fontFamily: 'monospace', fontWeight: 600 }}>{detailData.credentials.username} / {detailData.credentials.password}</span>} />
+              )}
               {detailData.error && <DetailRow k={t('tasks_k_error')} v={detailData.error} />}
               <Typography variant="subtitle2" sx={{ pt: 1 }}>{t('tasks_recent_logs')}</Typography>
               <Box sx={(t) => ({

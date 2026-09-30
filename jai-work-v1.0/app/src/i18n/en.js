@@ -209,6 +209,8 @@ export default {
   build_info_test: 'Tests passed: {ok}/{all}',
   build_info_pkg: 'Delivery docs: ',
   build_info_accepted: 'Accepted at: ',
+  build_info_cred: 'Demo account: ',
+  build_cred_hint: '(this project includes a login; the password is auto-generated — keep it safe and change it once live)',
   build_open: 'Open preview',
   build_again: 'Build another',
   build_accept: 'Accept delivery',

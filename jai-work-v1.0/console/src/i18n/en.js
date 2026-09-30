@@ -278,6 +278,7 @@ export default {
   tasks_k_created: 'Created at',
   tasks_k_finished: 'Finished at',
   tasks_k_preview: 'Preview',
+  tasks_k_cred: 'Demo account',
   tasks_k_package: 'Package',
   tasks_k_error: 'Failure reason',
   tasks_open_preview: 'Open preview',

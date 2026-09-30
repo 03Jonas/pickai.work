@@ -278,6 +278,7 @@ export default {
   tasks_k_created: 'สร้างเมื่อ',
   tasks_k_finished: 'เสร็จเมื่อ',
   tasks_k_preview: 'พรีวิว',
+  tasks_k_cred: 'บัญชีทดลอง',
   tasks_k_package: 'แพ็กเกจ',
   tasks_k_error: 'สาเหตุความล้มเหลว',
   tasks_open_preview: 'เปิดพรีวิว',

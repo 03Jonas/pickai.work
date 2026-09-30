@@ -9,6 +9,9 @@
  *    / JS 语法 new Function / HTML 必含 DOCTYPE 与 </html> / 本地资源引用核对
  * 4. 静默降级：caller=null（无可用 Key）→ {ok:false, error:'no_llm'}，编排器走模板
  * 5. 修复循环：attempt>1 且 errors 非空时，prompt 切换为「修复」模式（只重生成失败文件）
+ * 6. 演示账号凭据：产物涉及账号时强制「用户名 admin + 平台下发的随机 8 位密码」，
+ *    禁弱口令（规范源 = docs/jai-work-v1.0/02-原型说明/JAI-work-流程内核v1.md §3.3）
+ *    —— 密码由编排器 makeCredentials() 生成后传入，平台不让 LLM 自己编（避免重复/不合规）
  *
  * 本引擎只管「把 PRD 变成一棵合法的文件树」；试跑/修复编排/打包归 T5/T6/编排器。
  */
@@ -36,6 +39,43 @@ const FEWSHOT_CSS_CHARS = 1200;
 
 // 生成参数（方案 §2.2）
 const GEN_OPTS = { maxTokens: 8192, temperature: 0.7, timeout: 120000, json: true };
+
+// ---- 演示账号凭据（产品硬规则 · 2026-09-30 定案）----
+// 产物若涉及账号体系（登录/注册/后台），演示账号一律「用户名 admin + 随机 8 位密码」，
+// 禁止 admin/123456 这类弱口令。密码由平台生成后下发（不让 LLM 自己编，避免重复/不合规）。
+// 规则源：docs/jai-work-v1.0/02-原型说明/JAI-work-流程内核v1.md §3.3
+const CRED_USERNAME = 'admin';
+const CRED_CHARS = {
+  upper: 'ABCDEFGHJKMNPQRSTUVWXYZ', // 剔除 I/O
+  lower: 'abcdefghijkmnpqrstuvwxyz', // 剔除 l/o
+  digit: '23456789', // 剔除 0/1
+};
+
+/** 生成 8 位随机密码：大小写字母 + 数字各至少一个，剔除易混字符（0/O/o/1/l/I） */
+function makeCredentials() {
+  const all = CRED_CHARS.upper + CRED_CHARS.lower + CRED_CHARS.digit;
+  const pick = (s) => s[Math.floor(Math.random() * s.length)];
+  const chars = [pick(CRED_CHARS.upper), pick(CRED_CHARS.lower), pick(CRED_CHARS.digit)];
+  while (chars.length < 8) chars.push(pick(all));
+  for (let i = chars.length - 1; i > 0; i--) { // 洗牌，避免前三位固定为「大写+小写+数字」的规律
+    const j = Math.floor(Math.random() * (i + 1));
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+  return { username: CRED_USERNAME, password: chars.join('') };
+}
+
+/** 产物是否真的用到了下发密码（8 位随机串偶然撞车概率可忽略）→ 决定要不要展示给用户 */
+function detectCredentialUse(files, cred) {
+  if (!cred || !cred.password || !Array.isArray(files)) return false;
+  return files.some((f) => f && typeof f.content === 'string' && f.content.includes(cred.password));
+}
+
+/** 凭据硬规则文本（拼进生成 prompt 的硬性要求；无凭据时返回 null） */
+function credentialRule(cred) {
+  if (!cred || !cred.password) return null;
+  return `若本站/本页涉及登录、注册或后台管理：演示账号用户名固定为 ${cred.username}，密码必须使用 ${cred.password}；`
+    + '禁止使用 123456 / admin888 / 000000 等弱口令，禁止自行编造其他密码，也不要把密码写成"默认密码""见文档"之类的占位说明';
+}
 
 // ---- 工具 ----
 function readFewshot(mode) {
@@ -189,8 +229,9 @@ function validateFileTree(files) {
 
 const SYSTEM_PROMPT = '你是 JAI-work 平台的静态网站生成引擎。只输出符合要求的 JSON，不输出解释性文字。全程简体中文内容，代码规范整洁，适配手机端。';
 
-function anchorPrompt(prd, answerJson, fewshot, targetPages) {
+function anchorPrompt(prd, answerJson, fewshot, targetPages, cred) {
   const pageList = targetPages.join(' / ');
+  const credLine = credentialRule(cred);
   return [
     '为下面的项目生成一个完整静态网站的【设计基调文件】：assets/styles.css 与 home.html。',
     '',
@@ -204,6 +245,7 @@ function anchorPrompt(prd, answerJson, fewshot, targetPages) {
     '4. home.html 是本项目的入口页，页面结构按下方「领域知识包」里给出的区块顺序来做；手机端可用；引用 assets/styles.css 与 assets/main.js',
     `5. 导航只能链接到本站页面（${pageList}）或本地资源，禁外链脚本`,
     '6. 内容要贴合业务描述，文案真实可信，不用占位废话',
+    ...(credLine ? [`7. ${credLine}`] : []),
     '',
     '## 合格示例（结构参考，禁止照抄内容）',
     '--- 示例 home.html（截断）---',
@@ -213,7 +255,7 @@ function anchorPrompt(prd, answerJson, fewshot, targetPages) {
   ].join('\n');
 }
 
-function pagePrompt(prd, answerJson, anchor, pageName, targetPages) {
+function pagePrompt(prd, answerJson, anchor, pageName, targetPages, cred) {
   const p = prd || {};
   const pageMeta = (Array.isArray(p.pages) ? p.pages : []).find((x) => x.route === pageName);
   const others = targetPages.filter((x) => x !== pageName);
@@ -230,6 +272,7 @@ function pagePrompt(prd, answerJson, anchor, pageName, targetPages) {
     '2. 页面结构与已生成的 home.html 保持同一设计体系（导航/页脚/配色一致）',
     `3. 导航链接与 home.html 完全一致（共 ${targetPages.length} 页：${targetPages.join('/')}），当前页加 active 样式`,
     `4. 本页只做 ${pageName} 该做的事，不要重复堆砌其他页面（${others.join('/')}）的内容；引用 assets/styles.css 与 assets/main.js；内容贴合业务；手机端可用`,
+    credentialRule(cred) ? `5. ${credentialRule(cred)}` : '',
     '',
     '## 已生成的 home.html（设计锚点，保持风格一致）',
     truncate(anchor.homeHtml, FEWSHOT_HTML_CHARS),
@@ -237,7 +280,7 @@ function pagePrompt(prd, answerJson, anchor, pageName, targetPages) {
   ].filter(Boolean).join('\n');
 }
 
-function fixPrompt(prd, answerJson, files, errors) {
+function fixPrompt(prd, answerJson, files, errors, cred) {
   const errLines = errors.slice(0, 10).map((e) => `- [${e.type}] ${e.file}：${e.message}`).join('\n');
   const brokenFile = errors.find((e) => e.file && e.file !== '-' && files.some((f) => f.path === e.file));
   const brokenSrc = brokenFile ? files.find((f) => f.path === brokenFile.file) : null;
@@ -254,6 +297,7 @@ function fixPrompt(prd, answerJson, files, errors) {
     '1. 输出 JSON：{"files":[...]}，只包含【需要修复或缺失】的文件（path+content 全量给出）',
     '2. path 只能是 xxx.html 或 assets/*.css|js；home.html 必须存在且完整',
     '3. HTML 必须以 <!DOCTYPE html> 开头、以 </html> 结尾；JS 必须语法正确；引用的本地资源必须在 files 中给出',
+    credentialRule(cred) ? `4. ${credentialRule(cred)}` : '',
     '',
     brokenSrc ? `## 问题文件当前内容（${brokenSrc.path}，截断）\n` + truncate(brokenSrc.content, 6000) : '',
   ].filter(Boolean).join('\n');
@@ -287,9 +331,11 @@ function withExtras(base, override, skillText) {
  * @param {string[]} [args.pages] - 目标页面清单（编排器按模式下发；默认 site 5 页）
  * @param {{generate?:string, fix?:string}} [args.prompts] - 管理员提示词覆盖（节点级）
  * @param {{generate?:string, fix?:string}} [args.skillTexts] - 挂载 skill 的拼接文本
+ * @param {{username:string, password:string}} [args.credentials] - 平台下发的演示账号凭据
+ *        （产物涉及账号时强制使用；由编排器 makeCredentials() 生成，见本文件顶部说明）
  * @returns {Promise<{ok:true, files, summary, attemptsLog: string[]}|{ok:false, error, errors?, stage?}>}
  */
-async function generate({ prd, answerJson, caller, mode = 'site', scaffoldMode, attempt = 1, errors = [], prevFiles = [], pages, prompts = {}, skillTexts = {} }) {
+async function generate({ prd, answerJson, caller, mode = 'site', scaffoldMode, attempt = 1, errors = [], prevFiles = [], pages, prompts = {}, skillTexts = {}, credentials = null }) {
   const attemptsLog = [];
   if (!caller) return { ok: false, error: 'no_llm' };
 
@@ -299,7 +345,7 @@ async function generate({ prd, answerJson, caller, mode = 'site', scaffoldMode, 
 
   // ---- 修复模式：只补失败文件 ----
   if (attempt > 1 && errors && errors.length) {
-    const r = await caller(withExtras(fixPrompt(prd, answerJson, prevFiles, errors), prompts.fix, skillTexts.fix), GEN_OPTS);
+    const r = await caller(withExtras(fixPrompt(prd, answerJson, prevFiles, errors, credentials), prompts.fix, skillTexts.fix), GEN_OPTS);
     attemptsLog.push(`修复调用（attempt ${attempt}）`);
     if (!r) return { ok: false, error: 'LLM 修复调用失败', stage: 'call' };
     const parsed = parseFileTree(r);
@@ -318,7 +364,7 @@ async function generate({ prd, answerJson, caller, mode = 'site', scaffoldMode, 
   const fewshot = readFewshot(scaffoldMode || mode);
 
   // 1) 锚点：styles.css + home.html
-  let raw = await caller(withExtras(anchorPrompt(prd, answerJson, fewshot, targetPages), prompts.generate, skillTexts.generate), GEN_OPTS);
+  let raw = await caller(withExtras(anchorPrompt(prd, answerJson, fewshot, targetPages, credentials), prompts.generate, skillTexts.generate), GEN_OPTS);
   attemptsLog.push('锚点生成（styles.css + home.html）');
   if (!raw) return { ok: false, error: 'LLM 锚点调用失败', stage: 'call' };
   let parsed = parseFileTree(raw);
@@ -358,7 +404,7 @@ async function generate({ prd, answerJson, caller, mode = 'site', scaffoldMode, 
 
   for (const pageName of targetPages) {
     if (pageName === REQUIRED_ENTRY) continue;
-    raw = await caller(withExtras(pagePrompt(prd, answerJson, anchor, pageName, targetPages), prompts.generate, skillTexts.generate), GEN_OPTS);
+    raw = await caller(withExtras(pagePrompt(prd, answerJson, anchor, pageName, targetPages, credentials), prompts.generate, skillTexts.generate), GEN_OPTS);
     attemptsLog.push(`页面生成（${pageName}）`);
     if (!raw) return { ok: false, error: `LLM ${pageName} 调用失败`, stage: 'call' };
     parsed = parseFileTree(raw);
@@ -374,4 +420,4 @@ async function generate({ prd, answerJson, caller, mode = 'site', scaffoldMode, 
   return { ok: true, files: v.files, summary: designNotes || 'LLM 生成静态站', attemptsLog };
 }
 
-module.exports = { generate, parseFileTree, validateFileTree, jsSyntaxOk, localRefs, SITE_PAGES, MAX_FILES, MAX_FILE_BYTES };
+module.exports = { generate, parseFileTree, validateFileTree, jsSyntaxOk, localRefs, SITE_PAGES, MAX_FILES, MAX_FILE_BYTES, makeCredentials, detectCredentialUse, credentialRule, CRED_USERNAME };

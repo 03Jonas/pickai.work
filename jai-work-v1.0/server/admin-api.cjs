@@ -115,6 +115,7 @@ function taskDetail(taskId) {
     finishedAt: t.finishedAt,
     previewUrl: t.previewUrl,
     packagePath: t.packagePath,
+    credentials: t.credentials || null, // 产物含账号体系时的演示账号（admin + 随机 8 位密码）
     error: t.error,
     stages: t.stages || [],
     logs: (t.logs || []).slice(-30),
