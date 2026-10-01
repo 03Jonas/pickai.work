@@ -216,13 +216,12 @@ export default function AccountsPage({ user, menus: menuDefs }) {
           </FormDialog>
         </>
       )}
-
+    >
       {/* 改绑邮箱弹窗（验证码发到新邮箱验证归属）——须在 dialog 条件块之外，独立开关 */}
       <ChangeEmailDialog
         open={!!emailTarget} onClose={() => setEmailTarget(null)} account={emailTarget}
         onChanged={() => { setEmailTarget(null); crud.load(); }}
       />
-    >
       <Table size="small" stickyHeader>
         <TableHead>
           <TableRow>
