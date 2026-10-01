@@ -211,19 +211,17 @@ export default function SkillsPage() {
             <TableCell>{t('col_status')}</TableCell>
             <TableCell sx={{ minWidth: 140 }}>{t('sk_name')}</TableCell>
             <TableCell>{t('sk_col_desc')}</TableCell>
-            <TableCell>{t('sk_col_content')}</TableCell>
             <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('sk_col_size')}</TableCell>
           </TableRow>
         </TableHead>
         <TableBody>
           {crud.rows.length === 0 && !crud.loading && (
-            <TableRow><TableCell colSpan={7} align="center" sx={{ py: 4, color: 'text.secondary' }}>
+            <TableRow><TableCell colSpan={6} align="center" sx={{ py: 4, color: 'text.secondary' }}>
               {t('sk_empty')}
             </TableCell></TableRow>
           )}
           {/* 注意：行变量必须叫 row —— 叫 t 会遮蔽 i18n 的 t 函数（09-30 白屏根因） */}
           {crud.pagedRows.map((row, idx) => {
-            const excerpt = (row.content || '').replace(/\s+/g, ' ').trim();
             return (
               <TableRow key={row.id} hover>
                 <TableCell sx={{ whiteSpace: 'nowrap' }}>
@@ -255,9 +253,6 @@ export default function SkillsPage() {
                 </TableCell>
                 <TableCell sx={{ fontSize: 12.5, color: 'text.secondary', maxWidth: 260, ...ellipsis }}>
                   <Tooltip title={row.description || ''}><span>{row.description || '-'}</span></Tooltip>
-                </TableCell>
-                <TableCell sx={{ fontSize: 12, color: 'text.secondary', maxWidth: 380, ...ellipsis }}>
-                  <Tooltip title={excerpt.slice(0, 300)}><span>{excerpt.slice(0, 120)}</span></Tooltip>
                 </TableCell>
                 <TableCell sx={{ whiteSpace: 'nowrap', fontSize: 12, color: 'text.secondary' }}>
                   {t('sk_size', { n: (row.content || '').length })}
