@@ -17,6 +17,7 @@ import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined';
 import ConfirmationNumberOutlinedIcon from '@mui/icons-material/ConfirmationNumberOutlined';
 import AccountTreeOutlinedIcon from '@mui/icons-material/AccountTreeOutlined';
 import MenuBookOutlinedIcon from '@mui/icons-material/MenuBookOutlined';
+import LibraryBooksOutlinedIcon from '@mui/icons-material/LibraryBooksOutlined';
 import MarkEmailReadOutlinedIcon from '@mui/icons-material/MarkEmailReadOutlined';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
@@ -76,6 +77,8 @@ const MENU_ICONS = {
   templates: <FolderOpenOutlinedIcon />,
   workflows: <AccountTreeOutlinedIcon />,
   skills: <MenuBookOutlinedIcon />,
+  // B13：书架（资料集合）—— 与 Skill 的「手册」区分：Skill 是方法，知识库是素材
+  knowledge: <LibraryBooksOutlinedIcon />,
   accounts: <ManageAccountsOutlinedIcon />,
   brand: <PaletteOutlinedIcon />,
   mail: <MarkEmailReadOutlinedIcon />,
