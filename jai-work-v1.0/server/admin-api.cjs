@@ -19,6 +19,7 @@ const qb = require('./question-bank.cjs');
 const c5 = require('../engines/c5-generate/src/index');
 const llm = require('./llm.cjs');
 const emailCode = require('./email-code.cjs');
+const mailTpl = require('./mail-template.cjs');
 const { buildVersionMap } = require('./version.cjs'); // 版本号列表补算（与打包命名同口径，见 server/version.cjs）
 const artifacts = require('../engines/artifacts/index'); // v3 产出物注册表（中台勾选框数据源）
 
@@ -244,6 +245,17 @@ function getBrand() {
  * 读取邮件服务配置。授权码不回显明文（只给 mail_passSet 布尔），
  * source='db' 表示中台配置生效、'env' 表示环境变量兜底、null 表示未配置（发信走开发模式）。
  */
+// ---- 邮件模板（可配置发信主题/正文，渲染套统一 HTML 壳）----
+function listMailTemplates() { return { ok: true, templates: mailTpl.listMailTemplates() }; }
+function saveMailTemplate(key, body) {
+  const r = mailTpl.saveMailTemplate(String(key || ''), body);
+  return r.ok ? { ok: true, templates: mailTpl.listMailTemplates() } : r;
+}
+function resetMailTemplate(key) {
+  const r = mailTpl.resetMailTemplate(String(key || ''));
+  return r.ok ? { ok: true, templates: mailTpl.listMailTemplates() } : r;
+}
+
 function getMailConfig() {
   const s = db.getMailSettings();
   const passSet = !!String(s.mail_pass || '').trim();
@@ -821,7 +833,7 @@ module.exports = {
   listTasks, taskDetail, retryTask, listTemplates,
   listConsoleAccounts, createConsoleAccount, updateConsoleAccount,
   getBrand, saveBrand, uploadBrandImage, readUpload,
-  getMailConfig, saveMailConfig, testMail,
+  getMailConfig, saveMailConfig, testMail, listMailTemplates, saveMailTemplate, resetMailTemplate,
   getMenuConfig, saveMenuConfig,
   listModes, saveMode, createMode, deleteMode, moveMode, appTypesWithOverrides,
   setModeLocked, sendUnlockCode, verifyUnlockCredentials, requestEmailChange, confirmEmailChange,

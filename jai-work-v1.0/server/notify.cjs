@@ -96,7 +96,18 @@ registerChannel('email', async (task, event, mail) => {
   if (!isSmtpConfigured()) return { ok: false, skipped: 'no-smtp' };
   const to = resolveEmail(task);
   if (!to) return { ok: false, skipped: 'no-email' };
-  const r = await sendMail(to, mail.subject, mail.text);
+  // 套用可配置邮件模板（task_done / task_failed）渲染 HTML；失败回退纯文本
+  let html = null;
+  try {
+    const mailTpl = require('./mail-template.cjs');
+    const rendered = mailTpl.renderMail(event === 'failed' ? 'task_failed' : 'task_done', {
+      user: to.split('@')[0],
+      project_name: task.projectName || '未命名项目',
+      detail: mail.text,
+    });
+    if (rendered) html = rendered.html;
+  } catch { /* 模板渲染失败不影响通知主流程 */ }
+  const r = await sendMail(to, mail.subject, mail.text, null, html);
   if (!r.ok) return { ok: false, error: r.error };
   return { ok: true, to };
 });

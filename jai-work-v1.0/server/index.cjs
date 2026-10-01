@@ -445,9 +445,32 @@ const server = http.createServer(async (req, res) => {
       if (!a.ok) return;
       return sendJson(res, admin.getMailConfig());
     }
+    // GET /api/admin/mail-templates 邮件模板清单（模板库页回显）
+    if (p === '/admin/mail-templates' && req.method === 'GET') {
+      const a = guard(req, res, 'menu:templates');
+      if (!a.ok) return;
+      return sendJson(res, admin.listMailTemplates());
+    }
 
     if (req.method !== 'POST') return sendJson(res, { error: `不支持的请求方法 ${req.method}` }, 405);
     const body = await readBody(req);
+
+    // POST /api/admin/mail-templates/:key 保存邮件模板 {subject, body}
+    const mailTplKey = /^\/admin\/mail-templates\/([^/]+)$/.exec(p);
+    if (mailTplKey && req.method === 'POST') {
+      const a = guard(req, res, 'menu:templates');
+      if (!a.ok) return;
+      const r = admin.saveMailTemplate(decodeURIComponent(mailTplKey[1]), body);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // POST /api/admin/mail-templates/:key/reset 恢复默认
+    const mailTplReset = /^\/admin\/mail-templates\/([^/]+)\/reset$/.exec(p);
+    if (mailTplReset && req.method === 'POST') {
+      const a = guard(req, res, 'menu:templates');
+      if (!a.ok) return;
+      const r = admin.resetMailTemplate(decodeURIComponent(mailTplReset[1]));
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
 
     // POST /api/admin/skills/:id/lock 锁定 / :id/unlock 解锁（解锁双重验证：管理员密码 + 发到其邮箱的验证码）
     const skillLock = /^\/admin\/skills\/([^/]+)\/(lock|unlock)$/.exec(p);

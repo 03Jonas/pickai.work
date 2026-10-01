@@ -45,6 +45,10 @@ export const api = {
   listModels() { return get('/admin/models'); },
   saveModel(payload) { return post('/admin/models', payload); },
   verifyModel(payload) { return post('/admin/models/verify', payload); },
+  // 邮件模板（模板库页：验证码 / 任务通知邮件的主题与正文）
+  listMailTemplates() { return get('/admin/mail-templates'); },
+  saveMailTemplate(key, payload) { return post(`/admin/mail-templates/${encodeURIComponent(key)}`, payload); },
+  resetMailTemplate(key) { return post(`/admin/mail-templates/${encodeURIComponent(key)}/reset`, {}); },
   toggleModel(id, status) { return post(`/admin/models/${id}/status`, { status }); },
   setDefaultModel(id, isDefault) { return post(`/admin/models/${id}/default`, { isDefault }); },
   deleteModel(id) { return post(`/admin/models/${id}/delete`, {}); },

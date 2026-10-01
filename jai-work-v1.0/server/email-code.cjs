@@ -88,7 +88,7 @@ function smtpSource() {
 }
 
 // ---- 极简 SMTP 客户端（命令-响应状态机，多行响应以「码+空格」结尾判定）----
-function smtpSend({ conf, to, subject, text }) {
+function smtpSend({ conf, to, subject, text, html }) {
   return new Promise((resolve, reject) => {
     const factory = conf.tls
       ? (cb) => tls.connect({ host: conf.host, port: conf.port, servername: conf.host }, cb)
@@ -135,15 +135,17 @@ function smtpSend({ conf, to, subject, text }) {
     let i = 0;
 
     function payload() {
+      const useHtml = !!html;
       const head = [
         `From: =?UTF-8?B?${b64(conf.fromName || 'JAI-work')}?= <${conf.from}>`,
         `To: <${to}>`,
         `Subject: =?UTF-8?B?${b64(subject)}?=`,
         'MIME-Version: 1.0',
-        'Content-Type: text/plain; charset=utf-8',
+        useHtml ? 'Content-Type: text/html; charset=utf-8' : 'Content-Type: text/plain; charset=utf-8',
         'Content-Transfer-Encoding: base64',
       ].join('\r\n');
-      const body = b64(text).replace(/(.{76})/g, '$1\r\n');
+      const content = useHtml ? html : text;
+      const body = b64(content).replace(/(.{76})/g, '$1\r\n');
       // 结束点号单独一行；base64 body 无行首点问题
       return `${head}\r\n\r\n${body}\r\n.`;
     }
@@ -188,8 +190,20 @@ async function sendCode(rawEmail) {
     return { ok: true, dev: true, devCode: code, message: '未配置邮件服务，验证码已显示在页面（开发模式）' };
   }
   const text = `你的 JAI-work 邮箱验证码是：${code}\n\n10 分钟内有效。如果不是你本人操作，请忽略本邮件。`;
+  // 套用可配置邮件模板（verify_code）渲染 HTML；模板缺失/渲染异常回退纯文本
+  let html = null;
+  let subject = 'JAI-work 注册验证码';
   try {
-    await smtpSend({ conf, to: email, subject: 'JAI-work 注册验证码', text });
+    const mailTpl = require('./mail-template.cjs');
+    const rendered = mailTpl.renderMail('verify_code', {
+      user: email.split('@')[0],
+      code,
+      code_note: '该代码有效时间为 10 分钟。',
+    });
+    if (rendered) { html = rendered.html; subject = rendered.subject; }
+  } catch { /* 模板渲染失败不影响发码主流程 */ }
+  try {
+    await smtpSend({ conf, to: email, subject, text, html });
   } catch (e) {
     store.delete(email); // 发送失败不占用冷却，可立即重试
     return { ok: false, status: 502, error: `验证码邮件发送失败：${e.message}` };
@@ -201,13 +215,13 @@ async function sendCode(rawEmail) {
  * 通用发信（notify.cjs 任务通知复用）。返回 { ok, error?, skipped? }
  * 未配置 SMTP → { ok:false, skipped:'no-smtp' }（调用方静默跳过，不影响主流程）。
  */
-async function sendMail(to, subject, text, override) {
+async function sendMail(to, subject, text, override, html) {
   const email = String(to || '').trim().toLowerCase();
   if (!EMAIL_RE.test(email)) return { ok: false, status: 400, error: '收件邮箱格式不正确' };
   const conf = (override && normalizeConf(override)) || smtpConf();
   if (!conf) return { ok: false, skipped: 'no-smtp' };
   try {
-    await smtpSend({ conf, to: email, subject, text });
+    await smtpSend({ conf, to: email, subject, text, html });
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e.message };

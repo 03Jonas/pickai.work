@@ -125,6 +125,12 @@ db.exec(`
     k TEXT PRIMARY KEY,
     v TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS mail_templates (
+    key        TEXT PRIMARY KEY,  -- verify_code / task_done / task_failed
+    subject    TEXT NOT NULL,
+    body       TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
 `);
 
 // 存量库增量迁移：users 表补 BYOK 三列（幂等；ALTER 对已有行按 DEFAULT 0 填充
@@ -509,6 +515,23 @@ const kvSetStmt = db.prepare('INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k)
 function kvGet(k) { const r = kvGetStmt.get(String(k)); return r ? r.v : null; }
 function kvSet(k, v) { kvSetStmt.run(String(k), String(v)); }
 
+// ---- 邮件模板（mail_templates：管理员自定义的邮件主题/正文；无行 = 用内置默认）----
+const upsertMailTpl = db.prepare(`
+  INSERT INTO mail_templates (key, subject, body, updated_at) VALUES (?, ?, ?, ?)
+  ON CONFLICT(key) DO UPDATE SET subject = excluded.subject, body = excluded.body, updated_at = excluded.updated_at
+`);
+const getMailTplStmt = db.prepare('SELECT * FROM mail_templates WHERE key = ?');
+const delMailTpl = db.prepare('DELETE FROM mail_templates WHERE key = ?');
+
+function saveMailTemplate(key, subject, body) {
+  upsertMailTpl.run(String(key), String(subject), String(body), now());
+}
+function getMailTemplate(key) {
+  const r = getMailTplStmt.get(String(key));
+  return r ? { subject: r.subject, body: r.body, updatedAt: r.updated_at } : null;
+}
+function deleteMailTemplate(key) { delMailTpl.run(String(key)); }
+
 // ---- 邀请码（invite_codes）----
 const insInvite = db.prepare('INSERT OR REPLACE INTO invite_codes (code, note, created_at) VALUES (?, ?, ?)');
 const getInvite = db.prepare('SELECT * FROM invite_codes WHERE code = ?');
@@ -619,6 +642,7 @@ module.exports = {
   saveBrandSettings, getBrandSettings, saveMenuSettings, loadMenuSettings,
   saveMailSettings, getMailSettings,
   saveWorkflow, loadWorkflow, listWorkflows, deleteWorkflow, kvGet, kvSet,
+  saveMailTemplate, getMailTemplate, deleteMailTemplate,
   saveSkill, loadSkill, listSkills, deleteSkill, setSkillLocked, seedBuiltinSkills,
   db,
 };
