@@ -474,7 +474,7 @@ export default {
   wf_locked_delete: '已锁定，请先解锁后再删除',
   sk_lock: '锁定（锁定后不可删除）',
   sk_unlock: '已锁定，点击解锁',
-  sk_locked_delete: '已锁定，请先解锁后再删除', '菜单权限',
+  sk_locked_delete: '已锁定，请先解锁后再删除',
   accounts_err_required: '用户名和密码必填',
   accounts_col_perms: '菜单权限',
   accounts_chip_current: '当前账号',

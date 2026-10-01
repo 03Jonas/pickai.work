@@ -464,7 +464,7 @@ export default {
   wf_locked_delete: 'Locked — unlock first',
   sk_lock: 'Lock (cannot be deleted while locked)',
   sk_unlock: 'Locked, click to unlock',
-  sk_locked_delete: 'Locked — unlock first', 'Menu permissions',
+  sk_locked_delete: 'Locked — unlock first',
   accounts_err_required: 'Username and password are required',
   accounts_col_perms: 'Menu permissions',
   accounts_chip_current: 'Current account',

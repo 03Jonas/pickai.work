@@ -464,7 +464,7 @@ export default {
   wf_locked_delete: 'ล็อกอยู่ — ปลดล็อกก่อนจึงจะลบได้',
   sk_lock: 'ล็อก (ล็อกแล้วลบไม่ได้)',
   sk_unlock: 'ล็อกอยู่ คลิกเพื่อปลดล็อก',
-  sk_locked_delete: 'ล็อกอยู่ — ปลดล็อกก่อนจึงจะลบได้', 'สิทธิ์เมนู',
+  sk_locked_delete: 'ล็อกอยู่ — ปลดล็อกก่อนจึงจะลบได้',
   accounts_err_required: 'ต้องกรอกชื่อผู้ใช้และรหัสผ่าน',
   accounts_col_perms: 'สิทธิ์เมนู',
   accounts_chip_current: 'บัญชีปัจจุบัน',
