@@ -53,6 +53,8 @@ auth.ensureAdminEmail();
 adminB.seedDefaultWordsIfEmpty();
 // B4：行业模板首次播种（把内置清单落库；仅一次 —— 之后中台可自由增删改，删除不复活）
 db.seedIndustryTemplatesIfEmpty(qb.TEMPLATES);
+// 注：2026-10-02 决定不做「模板 → 工作流」自动迁移，子工作流由管理员在「工作流」页自行创建
+// （中台工作流编辑器可设置「归属大类」，建好即出现在用户端向导第 2 步）。
 
 // B-101：sessions 落库。Map 为运行时缓存，miss 时从 db 惰性加载回填
 const sessions = new Map();
@@ -218,8 +220,10 @@ const server = http.createServer(async (req, res) => {
       // v3：按 status + audience 过滤 —— 草稿/禁用不下发；未登录只下发 public，登录后按角色/用户匹配。
       return sendJson(res, {
         appTypes: admin.appTypesWithOverrides(auth.optionalUser(req)).filter((x) => x.key !== build.ITERATE_MODE),
-        // B4：行业模板改由 DB 下发（中台可增删改）；分组结构与旧硬编码一致 → 用户端零改动
-        templates: db.groupIndustryTemplates(),
+        // 2026-10-02 决定：行业模板体系废弃 —— 具体场景改由「自建工作流」承载（工作流直接出现在首屏卡片）。
+        // 恒返回空对象：用户端向导第 2 步按 `length > 0` 判定，无选项即自动跳过；
+        // 保留该字段只为兼容前端读取（`meta.templates[key]`），后续做「工作流分组」时一并清理。
+        templates: {},
         // v3：产出物形态清单（id → 名称），供用户端展示「将交付」并让用户选一种（见 §2.4）
         artifacts: artifacts.selectable().map((a) => ({ id: a.id, label: a.label, kind: a.kind })),
       });

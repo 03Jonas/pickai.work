@@ -145,18 +145,15 @@ function httpReq(method, port, p, body, token) {
       assert.strictEqual(r.status, 200, JSON.stringify(r.data));
       assert.ok(Array.isArray(r.data.templates));
     });
-    await check('POST 新增 → 用户端 /api/meta 立即可见 → DELETE 后消失', async () => {
-      const name = `QA可见模板${TS}`;
-      const cr = await httpReq('POST', port, '/admin/industry-templates', { mode: 'site', name }, token);
-      assert.strictEqual(cr.status, 200, JSON.stringify(cr.data));
-      const id = cr.data.template.id;
-      created.push(id);
+    await check('行业模板不再下发到用户端（体系已废弃，templates 恒空）', async () => {
       const meta = await httpReq('GET', port, '/meta');
-      assert.ok((meta.data.templates.site || []).some((x) => x.id === id), '新模板应下发到 /api/meta');
-      const dr = await httpReq('DELETE', port, `/admin/industry-templates/${encodeURIComponent(id)}`, null, token);
-      assert.strictEqual(dr.status, 200, JSON.stringify(dr.data));
-      const meta2 = await httpReq('GET', port, '/meta');
-      assert.ok(!(meta2.data.templates.site || []).some((x) => x.id === id), '删除后不应再下发');
+      assert.strictEqual(meta.status, 200);
+      assert.deepStrictEqual(meta.data.templates, {}, '用户端不应再有行业模板选项');
+    });
+    await check('工作流接口仍正常（场景改由工作流承载）', async () => {
+      const r = await httpReq('GET', port, '/admin/modes', null, token);
+      assert.strictEqual(r.status, 200);
+      assert.ok(Array.isArray(r.data.modes) && r.data.modes.length >= 5, '内置工作流应齐全');
     });
   } finally {
     server.close();

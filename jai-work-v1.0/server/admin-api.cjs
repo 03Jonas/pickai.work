@@ -622,18 +622,20 @@ function saveMode(mode, body) {
  *   · 'role' / 'user' → 需登录且匹配当前用户；未登录一律不下发
  * @param {object|null} user 当前登录用户（null = 未登录）
  */
+/** 工作流对某用户是否可见（status + audience 口径，顶层与子级共用） */
+function workflowVisible(cfg, user) {
+  if (cfg.status !== 'active') return false; // 草稿 / 已禁用
+  const a = cfg.audience || { scope: 'public' };
+  if (a.scope === 'public') return true;
+  if (!user) return false; // 需身份但未登录
+  if (a.scope === 'role') return (a.roles || []).includes(user.role);
+  if (a.scope === 'user') return (a.userIds || []).includes(user.id);
+  return false;
+}
+
 function appTypesWithOverrides(user = null) {
   return build.allModes()
-    .filter(({ mode }) => {
-      const cfg = build.getWorkflowConfig(mode);
-      if (cfg.status !== 'active') return false; // 草稿 / 已禁用
-      const a = cfg.audience || { scope: 'public' };
-      if (a.scope === 'public') return true;
-      if (!user) return false; // 需身份但未登录
-      if (a.scope === 'role') return (a.roles || []).includes(user.role);
-      if (a.scope === 'user') return (a.userIds || []).includes(user.id);
-      return false;
-    })
+    .filter(({ mode }) => workflowVisible(build.getWorkflowConfig(mode), user))
     .map(({ mode }) => {
       const base = qb.APP_TYPES.find((t) => t.key === mode) || {};
       const cfg = build.getWorkflowConfig(mode);
@@ -899,6 +901,7 @@ module.exports = {
   listTasks, taskDetail, retryTask, listTemplates,
   listIndustryTemplates, saveIndustryTemplate, deleteIndustryTemplate,
   listConsoleAccounts, createConsoleAccount, updateConsoleAccount,
+  workflowVisible,
   getBrand, saveBrand, uploadBrandImage, readUpload,
   getMailConfig, saveMailConfig, testMail, listMailTemplates, saveMailTemplate, resetMailTemplate,
   getMenuConfig, saveMenuConfig,
