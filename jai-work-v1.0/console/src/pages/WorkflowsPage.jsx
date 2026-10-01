@@ -25,11 +25,13 @@ import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import LockOpenOutlinedIcon from '@mui/icons-material/LockOpenOutlined';
+import SortOutlinedIcon from '@mui/icons-material/SortOutlined';
 import { api } from '../api';
 import { useT } from '../i18n';
 import CrudPage from '../components/CrudPage';
 import FilterChips from '../components/FilterChips';
 import UnlockDialog from '../components/UnlockDialog';
+import WorkflowSortDialog from '../components/WorkflowSortDialog';
 import { useCrudList } from '@shared/hooks/useCrudList';
 import WorkflowEditor from './WorkflowEditor';
 
@@ -64,6 +66,7 @@ export default function WorkflowsPage() {
   const [draftMsg, setDraftMsg] = useState(null);
   const [pendingDraft, setPendingDraft] = useState(null);
   const [delTarget, setDelTarget] = useState(null);    // 删除确认的目标模式
+  const [sortOpen, setSortOpen] = useState(false);     // 排序弹窗（正常+锁定的工作流）
   const [unlockTarget, setUnlockTarget] = useState(null); // 解锁双重验证的目标模式
 
   const saveMeta = async (meta) => {
@@ -199,9 +202,14 @@ export default function WorkflowsPage() {
     <CrudPage
       list={crud}
       primary={(
-        <Button variant="contained" size="small" startIcon={<AddIcon />} onClick={() => { setDraft(EMPTY_DRAFT); setCreateOpen(true); }}>
-          {t('wf_new')}
-        </Button>
+        <Stack direction="row" spacing={1} alignItems="center">
+          <Button variant="contained" size="small" startIcon={<AddIcon />} onClick={() => { setDraft(EMPTY_DRAFT); setCreateOpen(true); }}>
+            {t('wf_new')}
+          </Button>
+          <Button variant="outlined" size="small" startIcon={<SortOutlinedIcon />} onClick={() => setSortOpen(true)}>
+            {t('wf_sort')}
+          </Button>
+        </Stack>
       )}
       right={(
         <Tooltip title={t('btn_refresh')}>
@@ -275,6 +283,9 @@ export default function WorkflowsPage() {
             unlock={doUnlock}
           />
 
+          {/* 排序弹窗（正常 + 锁定的工作流；排序即用户端向导卡片顺序） */}
+          <WorkflowSortDialog open={sortOpen} onClose={() => { setSortOpen(false); crud.load(); }} />
+
           {/* 文案编辑弹窗（保存后同步用户端向导卡片） */}
           <Dialog open={!!metaEdit} onClose={() => setMetaEdit(null)} maxWidth="sm" fullWidth>
             <DialogTitle sx={{ fontWeight: 700 }}>{t('wf_edit_meta')}</DialogTitle>
@@ -344,20 +355,6 @@ export default function WorkflowsPage() {
                         ? <BlockOutlinedIcon fontSize="small" />
                         : <PlayCircleOutlineIcon fontSize="small" />}
                     </IconButton>
-                  </Tooltip>
-                  <Tooltip title={t('wf_move_up')}>
-                    <span>
-                      <IconButton size="small" disabled={globalIdx === 0} onClick={() => move(row.mode, 'up')}>
-                        <ArrowUpwardIcon fontSize="small" />
-                      </IconButton>
-                    </span>
-                  </Tooltip>
-                  <Tooltip title={t('wf_move_down')}>
-                    <span>
-                      <IconButton size="small" disabled={globalIdx === crud.rows.length - 1} onClick={() => move(row.mode, 'down')}>
-                        <ArrowDownwardIcon fontSize="small" />
-                      </IconButton>
-                    </span>
                   </Tooltip>
                   <Tooltip title={row.locked ? t('wf_unlock') : t('wf_lock')}>
                     <span>

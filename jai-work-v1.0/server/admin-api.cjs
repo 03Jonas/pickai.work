@@ -527,16 +527,39 @@ function confirmEmailChange(targetUserId, rawEmail, rawCode) {
  * 排序：把 mode 上移/下移一位，重排全部模式的 sortOrder（内部/自定义都可换位）。
  * 用户端向导卡片顺序随之变化。
  */
+/**
+ * 工作流排序（dir: 'up' | 'down' | 'top'）。
+ * **只在向导可见子序列（status=active 或已锁定）内移动**——草稿/已禁用不下发用户端，不占视觉位。
+ * 实现：从全局顺序里取走目标行，插到目标参照行（前/后一可见行，或第一可见行）之前/之后，再全量重排 sortOrder 落库。
+ */
 function moveMode(mode, dir) {
   const m = String(mode || '');
   const list = build.allModes();
-  const idx = list.findIndex((x) => x.mode === m);
-  if (idx < 0) return { ok: false, status: 404, error: `模式 ${m} 不存在` };
-  const target = dir === 'up' ? idx - 1 : idx + 1;
-  if (target < 0 || target >= list.length) return { ok: true, moved: false, modes: list };
+  const pos = list.findIndex((x) => x.mode === m);
+  if (pos < 0) return { ok: false, status: 404, error: `模式 ${m} 不存在` };
+  const isVisible = (x) => {
+    const cfg = build.getWorkflowConfig(x.mode);
+    return cfg.status === 'active' || cfg.locked;
+  };
+  const visibleIdx = list.map((x, i) => (isVisible(x) ? i : -1)).filter((i) => i >= 0);
+  const vpos = visibleIdx.indexOf(pos);
+  if (vpos < 0) return { ok: true, moved: false, modes: list.map((x) => x.mode) }; // 草稿/禁用行不参与排序
 
-  const seq = list.map((x) => x.mode);
-  [seq[idx], seq[target]] = [seq[target], seq[idx]];
+  let targetMode;
+  if (dir === 'top') {
+    targetMode = list[visibleIdx[0]].mode;
+  } else if (dir === 'up') {
+    if (vpos === 0) return { ok: true, moved: false, modes: list.map((x) => x.mode) };
+    targetMode = list[visibleIdx[vpos - 1]].mode;
+  } else {
+    if (vpos === visibleIdx.length - 1) return { ok: true, moved: false, modes: list.map((x) => x.mode) };
+    targetMode = list[visibleIdx[vpos + 1]].mode;
+  }
+  if (targetMode === m) return { ok: true, moved: false, modes: list.map((x) => x.mode) };
+
+  const seq = list.map((x) => x.mode).filter((x) => x !== m);
+  const ti = seq.indexOf(targetMode);
+  seq.splice(dir === 'down' ? ti + 1 : ti, 0, m);
   seq.forEach((mk, i) => {
     const want = (i + 1) * 10;
     const cur = build.getWorkflowConfig(mk);
