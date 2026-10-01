@@ -15,6 +15,10 @@ const assert = require('node:assert');
 const http = require('node:http');
 const path = require('node:path');
 
+// 安全 P0 · H-4：本测试用本地假 provider（127.0.0.1）验证 BYOK 全流程，
+// 需放行私网地址；出站守卫本身由 security-hardening.test.js 单独覆盖。
+process.env.JAI_ALLOW_PRIVATE_LLM = '1';
+
 const db = require(path.join(__dirname, '../../../jai-work-v1.0/server/db.cjs'));
 const auth = require(path.join(__dirname, '../../../jai-work-v1.0/server/auth.cjs'));
 const byok = require(path.join(__dirname, '../../../jai-work-v1.0/server/byok.cjs'));
@@ -46,11 +50,13 @@ function fakeProvider(status, body) {
   });
 }
 
-// 开发模式取验证码（测试进程未配置 SMTP env → sendCode 返回 devCode）
+// 取验证码：未配 SMTP → sendCode 直接返回 devCode；中台已配 SMTP（走真实发信）→
+// 同进程从内存取（peekCode），避免测试因环境配置而整体失效。
 async function devCode(email) {
   const r = await emailCode.sendCode(email);
-  assert.ok(r.ok && r.devCode, `开发模式发码应成功：${r.error || ''}`);
-  return r.devCode;
+  const code = r.devCode || emailCode.peekCode(email);
+  assert.ok(r.ok && code, `发码应成功：${r.error || ''}`);
+  return code;
 }
 
 // HTTP 请求助手
@@ -153,8 +159,10 @@ async function main() {
     const mail3 = MAIL(3);
     const sendRes = await httpReq('POST', port, '/auth/email-code', { email: mail3 });
     assert.strictEqual(sendRes.status, 200, '发码接口应 200');
+    // 中台已配 SMTP 时 HTTP 响应不含 devCode → 同进程从内存取（与 devCode() helper 同口径）
+    const code3 = sendRes.data.devCode || emailCode.peekCode(mail3);
     const regRes = await httpReq('POST', port, '/auth/register', {
-      username: U(3), email: mail3, code: sendRes.data.devCode, password: '123456', inviteCode: CODE(3),
+      username: U(3), email: mail3, code: code3, password: '123456', inviteCode: CODE(3),
       agreed: true, // 09-29 注册协议强校验（中台配置协议内容后必须勾选）
     });
     assert.strictEqual(regRes.status, 200, `HTTP 注册应成功：${JSON.stringify(regRes.data)}`);

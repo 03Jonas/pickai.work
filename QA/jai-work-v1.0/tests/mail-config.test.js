@@ -128,15 +128,25 @@ async function waitMail(ctx, n = 1) {
   throw new Error(`假 SMTP 未在 3s 内收到第 ${n} 封邮件`);
 }
 
-function cleanup() {
+/** 清本测试产生的数据行（用户 / 邀请码） */
+function clearTestData() {
   db.db.prepare("DELETE FROM users WHERE username LIKE 'mailcfg\\_%' ESCAPE '\\'").run();
   db.db.prepare("DELETE FROM invite_codes WHERE code LIKE 'MAILCFG%'").run();
+}
+
+/** 收尾：清测试数据 + 还原测试前的真实邮件配置（不破坏用户已配好的 SMTP） */
+function cleanup() {
+  clearTestData();
   db.db.prepare('DELETE FROM mail_settings').run();
-  if (Object.keys(backup).length) db.saveMailSettings(backup); // 还原测试前的真实配置
+  if (Object.keys(backup).length) db.saveMailSettings(backup);
 }
 
 async function main() {
-  cleanup(); // 起手先清残留（backup 已在最前捕获）
+  // 起点：清残留 + 清空邮件配置，确保「未配置」初始态
+  // （真实配置已在 backup 捕获，收尾由 cleanup() 还原 —— 原实现此处误调 cleanup() 会把配置又还原回来，
+  //   导致环境已配 SMTP 时「初始应未配置」断言必失败）
+  clearTestData();
+  db.db.prepare('DELETE FROM mail_settings').run();
 
   // ---- 0. 准备 admin token ----
   db.saveUser({

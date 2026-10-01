@@ -21,6 +21,23 @@ Environment=JAI_DEMO_DELAY=0
 # 同时进行的构建任务上限（超出的排队），按服务器 CPU/内存与 LLM 配额调整
 Environment=JAI_MAX_CONCURRENT_BUILDS=2
 
+# ---- 安全 P0 · H-7：systemd 沙箱加固（降低被攻破后的影响面）----
+# 禁止通过 setuid/setgid 提权、禁止创建 setuid/setgid 文件
+NoNewPrivileges=true
+RestrictSUIDSGID=true
+# 独立 /tmp 命名空间（构建的临时产物走这里，与系统 /tmp 隔离）
+PrivateTmp=true
+# /usr /boot /etc 只读（/opt 下的代码目录仍可写，构建产物写在 server/data）
+ProtectSystem=full
+# 隐藏 /home 与 /root
+ProtectHome=true
+# 显式声明可写路径（前缀 "-" = 路径不存在时忽略，不阻断启动）
+ReadWritePaths=-/opt/jai-work/jai-work-v1.0/server/data
+# 禁止改变内核 personality、禁止实时调度（node 不需要）
+LockPersonality=true
+RestrictRealtime=true
+# 注意：若启用容器沙箱（JAI_SANDBOX=docker）且异常，可先注释上面 PrivateTmp/ProtectSystem 两行排查
+
 Restart=on-failure
 RestartSec=5
 

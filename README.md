@@ -110,6 +110,9 @@ node QA/jai-work-v1.0/tests/c6-package.test.js
 | `JAI_CORS_ORIGINS` | 本地 5175/5180 | 额外允许的跨域来源，逗号分隔 |
 | `JAI_DEMO_DELAY` | 开 | 设为 `0` 关闭构建阶段间演示等待（测试/CI/真实交付提速） |
 | `JAI_MAX_CONCURRENT_BUILDS` | `2` | 并发构建上限，超出的任务排队（防打爆 CPU/内存/LLM 配额） |
+| `JAI_TRUST_PROXY` | 关 | 走 Nginx 反代时设 `1`，按真实客户端 IP 限流；直连务必保持关闭（防伪造 XFF 绕过限流） |
+| `JAI_PROD` | 关 | 设 `1` 等价生产模式：种子管理员口令不再回落 `<weak-default-pwd>`（改为随机生成并打印） |
+| `JAI_ALLOW_PRIVATE_LLM` | 关 | 设 `1` 允许 BYOK 的 API 地址指向内网（默认关闭以防 SSRF）；仅自建内网网关时开启 |
 
 ## 产品与设计文档入口
 

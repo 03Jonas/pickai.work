@@ -102,7 +102,13 @@ function saveModel(body) {
     provider, model,
     display_name: String(body.display_name || body.model).trim(),
     api_base: body.api_base ? String(body.api_base).trim() : null,
-    api_key: body.api_key ? String(body.api_key).trim() : (existing?.api_key || null), // 编辑时留空=不变
+    // 编辑时留空 = 沿用已存 Key；前端回显的是掩码（sk-abc***xyz）→ 同样视为「未修改」，
+    // 否则会把掩码字符串当成新 Key 加密存库（安全 P0 · C-3 的配套加固）
+    api_key: (() => {
+      const raw = String(body.api_key || '').trim();
+      if (!raw || raw.includes('***')) return existing?.api_key || null;
+      return raw;
+    })(),
     is_default: body.is_default ? 1 : (existing?.is_default || 0),
     status: body.status === 'disabled' ? 'disabled' : 'active',
     note: body.note ? String(body.note).trim() : null,

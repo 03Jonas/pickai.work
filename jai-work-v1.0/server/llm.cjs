@@ -9,6 +9,7 @@
  */
 
 const db = require('./db.cjs');
+const outbound = require('./outbound.cjs'); // 安全 P0 · H-4：出站地址守卫（BYOK apiBase SSRF）
 
 // ---- Key/模型配置解析 ----
 // byokOnly=true（D5 定盘）：只用该用户自己的 BYOK，无 Key → null（绝不偷用平台兜底 Key）
@@ -20,7 +21,11 @@ function resolveConfig(userId, byokOnly = false) {
       if (u && u.api_key && u.api_key_meta) {
         const m = typeof u.api_key_meta === 'string' ? JSON.parse(u.api_key_meta) : u.api_key_meta;
         if (m && m.model && m.verifiedAt && m.apiBase) {
-          return { apiKey: u.api_key, model: m.model, apiBase: String(m.apiBase).replace(/\/+$/, ''), source: 'byok' };
+          const base = String(m.apiBase).replace(/\/+$/, '');
+          // 安全 P0 · H-4：绑定入口已做全量（含 DNS）校验；此处对**存量绑定**做同步兜底，
+          // 防止修复前绑定的内网 apiBase 继续被当作跳板（用户重新绑定时会被明确拦下）。
+          if (!outbound.privateAllowed() && outbound.isBlockedUrlSync(base)) return null;
+          return { apiKey: u.api_key, model: m.model, apiBase: base, source: 'byok' };
         }
       }
     } catch { /* meta 损坏 → 按无 Key 处理 */ }

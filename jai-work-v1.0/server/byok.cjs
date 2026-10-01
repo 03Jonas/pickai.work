@@ -48,6 +48,13 @@ async function verifyKey({ provider, model, apiKey, apiBase }, fetchImpl = fetch
     return { ok: false, status: 400, error: '自定义服务商必须填写有效的 API 地址（以 http(s):// 开头）' };
   }
 
+  // 安全 P0 · H-4：出站 SSRF 守卫 —— apiBase 由用户自填，必须挡掉内网/回环/元数据地址。
+  // 注：注入了 fetchImpl 说明是受控测试环境（本地假 provider），跳过校验。
+  if (fetchImpl === fetch) {
+    const gate = await require('./outbound.cjs').assertPublicUrl(base);
+    if (!gate.ok) return { ok: false, status: 400, error: gate.error };
+  }
+
   let res;
   try {
     res = await fetchImpl(`${base}/chat/completions`, {

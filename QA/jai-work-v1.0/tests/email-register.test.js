@@ -19,6 +19,7 @@ process.env.JAI_SMTP_TLS = '0'; // 测试走明文 socket（配合 socketFactory
 const db = require(path.join(__dirname, '../../../jai-work-v1.0/server/db.cjs'));
 const auth = require(path.join(__dirname, '../../../jai-work-v1.0/server/auth.cjs'));
 const emailCode = require(path.join(__dirname, '../../../jai-work-v1.0/server/email-code.cjs'));
+const snap = require('./helpers/db-snapshot.cjs');
 
 const TS = Date.now().toString(36);
 const U = (n) => `eml_${TS}_${n}`;
@@ -39,7 +40,20 @@ for (let i = 1; i <= 4; i++) db.createInvite(CODE(i), 'email-register.test');
 let passed = 0;
 function ok(name) { passed += 1; console.log(`  ✅ ${name}`); }
 
+// 本测试验证两条路径：「未配 SMTP 的开发模式发码」与「SMTP 协议（env 注入 mock）」。
+// 若真实环境已在中台配好邮件服务（mail_settings 有值），会覆盖这两条假设 →
+// 故先快照 mail_settings 并清空（走开发模式），结束原样还原，不破坏用户配置。
+let mailSnap = null;
+function restoreMail() {
+  if (!mailSnap) return;
+  try { snap.restore(db.db, 'mail_settings', mailSnap); } catch { /* ignore */ }
+  mailSnap = null;
+}
+
 async function main() {
+  mailSnap = snap.snapshot(db.db, 'mail_settings');
+  db.db.prepare('DELETE FROM mail_settings').run();
+
   // ---- 1. 发码 ----
   const bad = await emailCode.sendCode('not-an-email');
   assert.strictEqual(bad.ok, false, '坏邮箱格式应拒绝');
@@ -177,5 +191,5 @@ async function main() {
 }
 
 main()
-  .then(() => { cleanup(); console.log('（测试数据已清理）'); process.exit(0); })
-  .catch((err) => { console.error('❌ 测试失败：', err); cleanup(); process.exit(1); });
+  .then(() => { restoreMail(); cleanup(); console.log('（测试数据已清理，邮件配置已还原）'); process.exit(0); })
+  .catch((err) => { restoreMail(); console.error('❌ 测试失败：', err); cleanup(); process.exit(1); });

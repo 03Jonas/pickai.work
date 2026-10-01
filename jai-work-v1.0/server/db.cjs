@@ -570,27 +570,35 @@ const setModelDefault = db.prepare('UPDATE model_configs SET is_default = ?, upd
 const delModel = db.prepare('DELETE FROM model_configs WHERE id = ?');
 const getDefaultModel = db.prepare("SELECT * FROM model_configs WHERE is_default = 1 AND status = 'active' LIMIT 1");
 
+// 安全 P0 · C-3：平台兜底 Key 与用户 BYOK 一视同仁 —— 落库前 keyvault 加密（AES-256-GCM），
+// 读出后解密，对上层（llm.cjs / admin-b.cjs）透明。
+// keyvault.decrypt 对存量明文原样返回 → 老数据无需迁移即可继续工作。
+function decryptModel(row) {
+  if (!row) return null;
+  return { ...row, api_key: row.api_key ? keyvault.decrypt(row.api_key) : row.api_key };
+}
+
 function saveModel(m) {
   insModel.run(String(m.id), m.provider, m.model, m.display_name || null, m.api_base || null,
-    m.api_key || null, m.is_default ? 1 : 0, m.status || 'active', m.note || null,
+    m.api_key ? keyvault.encrypt(m.api_key) : null, m.is_default ? 1 : 0, m.status || 'active', m.note || null,
     m.created_at || now(), m.updated_at || now());
   // 设默认时清掉其它默认
   if (m.is_default) {
     db.exec(`UPDATE model_configs SET is_default = 0 WHERE id <> '${String(m.id).replace(/'/g, "''")}'`);
   }
-  return getModel.get(String(m.id));
+  return decryptModel(getModel.get(String(m.id)));
 }
-function findModel(id) { return getModel.get(String(id)) || null; }
-function listModels() { return allModels.all(); }
+function findModel(id) { return decryptModel(getModel.get(String(id))); }
+function listModels() { return allModels.all().map(decryptModel); }
 function setDefaultModel(id, isDefault) {
   const row = getModel.get(String(id));
   if (!row) return null;
   if (isDefault) db.exec('UPDATE model_configs SET is_default = 0, updated_at = ?', [now()]);
   setModelDefault.run(isDefault ? 1 : 0, now(), String(id));
-  return getModel.get(String(id));
+  return decryptModel(getModel.get(String(id)));
 }
 function deleteModel(id) { delModel.run(String(id)); return true; }
-function defaultModel() { return getDefaultModel.get() || null; }
+function defaultModel() { return decryptModel(getDefaultModel.get()); }
 // 对外裁剪（api_key 半掩码）
 function publicModel(row) {
   if (!row) return null;

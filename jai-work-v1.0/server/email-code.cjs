@@ -253,6 +253,17 @@ async function sendTestMail(rawTo, override = {}) {
 }
 
 /** 校验并消费验证码。返回 { ok, error?, status? } */
+/**
+ * 仅供测试：同进程取回某邮箱当前有效验证码。
+ * 场景：中台已配置 SMTP 后，sendCode 走真实发信、不再返回 devCode，
+ * 同进程测试无法拿到明文码 → 用它兜底。
+ * ⚠️ 不对外暴露为 HTTP 接口；跨进程/HTTP 场景取不到（验证码仅存本进程内存）。
+ */
+function peekCode(rawEmail) {
+  const rec = store.get(String(rawEmail || '').trim().toLowerCase());
+  return rec && rec.exp > Date.now() ? rec.code : null;
+}
+
 function verifyCode(rawEmail, rawCode) {
   const email = String(rawEmail || '').trim().toLowerCase();
   const code = String(rawCode || '').trim();
@@ -267,6 +278,6 @@ function verifyCode(rawEmail, rawCode) {
 }
 
 module.exports = {
-  sendCode, verifyCode, sendMail, sendTestMail,
+  sendCode, verifyCode, sendMail, sendTestMail, peekCode,
   isSmtpConfigured, smtpSource, normalizeConf, EMAIL_RE,
 };

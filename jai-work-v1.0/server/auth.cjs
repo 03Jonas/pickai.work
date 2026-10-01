@@ -86,10 +86,26 @@ function requireAuth(req) {
  * 口令可用环境变量覆盖（生产部署务必设置）：JAI_ADMIN_USER / JAI_ADMIN_PASS，
  * 默认 admin/<weak-default-pwd> 仅用于本地开发。
  */
+/**
+ * 解析种子管理员口令（安全 P0 · H-6）。
+ * 生产环境（NODE_ENV=production / JAI_PROD=1）**绝不回落**到 <weak-default-pwd>：
+ * 未设 JAI_ADMIN_PASS 时随机生成 20 位强口令；开发环境保留 <weak-default-pwd> 便于本地联调。
+ * 抽成纯函数便于测试。
+ * @param {{isProd?:boolean, envPass?:string}} args
+ * @returns {{password:string, generated:boolean}}
+ */
+function resolveSeedPassword({ isProd = false, envPass = '' } = {}) {
+  const given = String(envPass || '');
+  if (given) return { password: given, generated: false };
+  if (isProd) return { password: crypto.randomBytes(15).toString('base64url'), generated: true };
+  return { password: '<weak-default-pwd>', generated: false };
+}
+
 function ensureAdminSeed() {
   if (db.listUsers().length > 0) return;
   const username = process.env.JAI_ADMIN_USER || 'admin';
-  const password = process.env.JAI_ADMIN_PASS || '<weak-default-pwd>';
+  const isProd = process.env.NODE_ENV === 'production' || process.env.JAI_PROD === '1';
+  const { password, generated } = resolveSeedPassword({ isProd, envPass: process.env.JAI_ADMIN_PASS });
   db.saveUser({
     id: `u_${Date.now().toString(36)}`,
     username,
@@ -100,8 +116,18 @@ function ensureAdminSeed() {
     status: 'active',
     created_at: new Date().toISOString(),
   });
-  const hint = process.env.JAI_ADMIN_PASS ? '' : '（默认密码，请尽快在中台修改或设 JAI_ADMIN_PASS）';
-  console.log(`[auth] 已创建种子管理员 ${username}${hint}`);
+  if (generated) {
+    console.log('[auth] ============================================================');
+    console.log('[auth] ⚠️ 生产模式未设置 JAI_ADMIN_PASS，已生成随机管理员口令：');
+    console.log(`[auth]      账号：${username}`);
+    console.log(`[auth]      密码：${password}`);
+    console.log('[auth]    请立即登录中台修改，或在下次启动前设置 JAI_ADMIN_PASS。');
+    console.log('[auth] ============================================================');
+  } else if (!process.env.JAI_ADMIN_PASS) {
+    console.log(`[auth] 已创建种子管理员 ${username}（开发默认密码 <weak-default-pwd>，生产务必设 JAI_ADMIN_PASS）`);
+  } else {
+    console.log(`[auth] 已创建种子管理员 ${username}`);
+  }
 }
 
 /**
@@ -208,5 +234,6 @@ function optionalUser(req) {
 
 module.exports = {
   hashPassword, verifyPassword, createToken, verifyToken,
-  requireAuth, optionalUser, ensureAdminSeed, ensureAdminEmail, registerUser, checkPasswordStrength, changePassword, db,
+  requireAuth, optionalUser, ensureAdminSeed, ensureAdminEmail, resolveSeedPassword,
+  registerUser, checkPasswordStrength, changePassword, db,
 };

@@ -36,12 +36,16 @@ const captcha = require('./captcha.cjs');
 const contentGuard = require('./content-guard.cjs'); // 统一敏感词库：中台改词后清缓存即时生效
 const { guard, rateLimit } = require('./guard.cjs'); // 鉴权/限流守卫：收编 53 处鉴权样板（限流桶内部驱动 rate-limit.cjs）
 const { sendJson, readBody, errorResponse } = require('./http-kit.cjs'); // HTTP 基础件：请求体限长 + 统一错误响应
+const harden = require('./harden.cjs'); // 安全 P0 · H-7：数据目录权限收紧（Linux）
 const { buildVersionMap } = require('./version.cjs'); // 版本号补算（与打包命名 / 中台任务总览同口径）
 
 const PORT = process.env.JAI_SERVER_PORT || 3101;
 
 // 项目「一句话描述」最长字数（首页卡片 / 项目详情页超出显示省略号；服务端同步截断兜底）
 const PROJECT_DESC_MAX = 100;
+
+// 安全 P0 · H-7：先把数据目录权限收紧（.secret / DB → 0600）；非 Linux 或非属主静默跳过
+harden.hardenDataDir(path.join(__dirname, 'data'));
 
 // 首次启动建种子管理员 + 内置敏感词基础词库
 auth.ensureAdminSeed();
@@ -363,6 +367,12 @@ const server = http.createServer(async (req, res) => {
       const ext = path.extname(fp).toLowerCase();
       const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml' };
       res.setHeader('Content-Type', MIME[ext] || 'application/octet-stream');
+      // 安全 P0 · H-2：禁止浏览器按内容嗅探类型（防止上传文件被当 HTML/脚本执行）
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      // 历史遗留的 SVG 仍可访问，但用 CSP 掐掉脚本与外链加载（顶层直接打开时脚本不会执行）
+      if (ext === '.svg') {
+        res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:");
+      }
       res.setHeader('Cache-Control', 'public, max-age=3600');
       res.end(fs.readFileSync(fp));
       return;

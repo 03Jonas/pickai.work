@@ -320,9 +320,11 @@ function saveBrand(body) {
 /** 上传图片：data URL（base64）→ server/data/uploads/，返回可公开访问的 URL
  *  prefix：文件名前缀（brand-* / avatar-*，用于区分用途） */
 function uploadBrandImage(dataUrl, prefix = 'brand') {
-  const m = /^data:image\/(png|jpeg|gif|webp|svg\+xml);base64,([A-Za-z0-9+/=\s]+)$/.exec(String(dataUrl || ''));
-  if (!m) return { ok: false, status: 400, error: '仅支持 png / jpg / gif / webp / svg 图片的 base64 上传' };
-  const ext = m[1] === 'svg+xml' ? 'svg' : (m[1] === 'jpeg' ? 'jpg' : m[1]);
+  // 安全 P0 · H-2：不再接受 SVG —— SVG 可内嵌 <script>/on*，同源直出即存储型 XSS，
+  // 且 SVG 净化难以做全（实体编码/命名空间等绕过手法多），故直接禁用，PNG/JPG 已满足品牌图需求。
+  const m = /^data:image\/(png|jpeg|gif|webp);base64,([A-Za-z0-9+/=\s]+)$/.exec(String(dataUrl || ''));
+  if (!m) return { ok: false, status: 400, error: '仅支持 png / jpg / gif / webp 图片的 base64 上传（出于安全考虑不支持 SVG）' };
+  const ext = m[1] === 'jpeg' ? 'jpg' : m[1];
   const buf = Buffer.from(m[2].replace(/\s+/g, ''), 'base64');
   if (buf.length === 0) return { ok: false, status: 400, error: '图片内容为空' };
   if (buf.length > 2 * 1024 * 1024) return { ok: false, status: 400, error: '图片不能超过 2MB，请压缩后再上传' };
