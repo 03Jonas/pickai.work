@@ -39,6 +39,7 @@ import TemplatesPage from './pages/TemplatesPage';
 import WorkflowsPage from './pages/WorkflowsPage';
 import SkillsPage from './pages/SkillsPage';
 import AccountsPage from './pages/AccountsPage';
+import KnowledgePage from './pages/KnowledgePage';
 import BrandPage from './pages/BrandPage';
 import MailPage from './pages/MailPage';
 import InvitesPage from './pages/InvitesPage';
@@ -48,7 +49,7 @@ import ErrorPage from '@shared/components/ErrorPage';
 const DRAWER_W = 220;
 
 // 可路由页面 key（与下方渲染分支一一对应）；未命中即 404 —— 保证"打不开"有反馈而非空白
-const PAGES = ['stats', 'tasks', 'users', 'invites', 'models', 'words', 'workflows', 'skills', 'accounts', 'mail', 'brand', 'templates'];
+const PAGES = ['stats', 'tasks', 'users', 'invites', 'models', 'words', 'workflows', 'skills', 'knowledge', 'accounts', 'mail', 'brand', 'templates'];
 
 // 会话校验最长等待：超过即认为后端不可达，给错误码而不是一直空白
 const AUTH_CHECK_TIMEOUT_MS = 8000;
@@ -307,6 +308,7 @@ export default function App({ mode = 'light', onToggleMode }) {
             {page === 'models' && <ModelsPage />}
             {page === 'words' && <WordsPage />}
             {page === 'templates' && <TemplatesPage />}
+            {page === 'knowledge' && <KnowledgePage />}
             {page === 'workflows' && <WorkflowsPage />}
             {page === 'skills' && <SkillsPage />}
             {/* 菜单配置入口放在账号管理页（2026-10-02 由「模板库」页迁来：菜单属于账号/权限配置） */}

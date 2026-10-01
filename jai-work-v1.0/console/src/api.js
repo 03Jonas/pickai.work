@@ -63,6 +63,14 @@ export const api = {
   // ---- 模板库 ----
   listTemplates() { return get('/admin/templates'); },
   // 注：行业模板体系已废弃（2026-10-02）—— 具体场景改由「工作流」承载，前端不再调用相关接口
+  // B13 知识库（工作流可挂载的业务资料集；上传仅 .md）
+  listKnowledge() { return get('/admin/knowledge'); },
+  saveKnowledgeBase(payload) { return post('/admin/knowledge', payload); },
+  deleteKnowledgeBase(id) { return del(`/admin/knowledge/${encodeURIComponent(id)}`); },
+  listKnowledgeDocs(kbId) { return get(`/admin/knowledge/${encodeURIComponent(kbId)}/docs`); },
+  saveKnowledgeDoc(payload) { return post('/admin/knowledge/docs', payload); },
+  deleteKnowledgeDoc(docId) { return del(`/admin/knowledge/docs/${encodeURIComponent(docId)}`); },
+  importKnowledgeMd(payload) { return post('/admin/knowledge/import', payload); },
   // ---- 工作流 v2（模式列表 + 节点提示词/skill 配置，保存即生效）----
   listModes() { return get('/admin/modes'); },
   saveMode(mode, payload) { return post(`/admin/modes/${encodeURIComponent(mode)}`, payload); },

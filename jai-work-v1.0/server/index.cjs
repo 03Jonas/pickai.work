@@ -134,11 +134,18 @@ function callerFor(meta, nodeKey) {
     if (!caller || !nodeKey) return caller;
     const wf = build.getWorkflowConfig(meta?.type || 'site');
     const x = build.llmNodeExtras(nodeKey, wf);
-    if (!x.override && !x.skillText) return caller;
+    // B13：知识库跟在 Skill 之后追加（Skill 定「怎么做」，知识库给「依据什么」）
+    const append = [
+      x.skillText,
+      x.knowledgeText
+        ? `## 参考资料（知识库）\n请据此作答、不要编造；若与上面的领域知识包冲突，以领域知识包为准。\n${x.knowledgeText}`
+        : '',
+    ].filter(Boolean).join('\n\n');
+    if (!x.override && !append) return caller;
     const wrapped = (prompt, opts = {}) => caller(prompt, {
       ...opts,
       ...(x.override ? { systemPrompt: x.override } : {}),
-      ...(x.skillText ? { systemAppend: x.skillText } : {}),
+      ...(append ? { systemAppend: append } : {}),
     });
     wrapped.config = caller.config;
     return wrapped;
@@ -325,6 +332,20 @@ const server = http.createServer(async (req, res) => {
       const a = guard(req, res, 'menu:templates');
       if (!a.ok) return;
       return sendJson(res, admin.listIndustryTemplates());
+    }
+    // GET /api/admin/knowledge 知识库列表（B13；含条目数与挂载情况）
+    if (p === '/admin/knowledge' && req.method === 'GET') {
+      const a = guard(req, res, 'menu:knowledge');
+      if (!a.ok) return;
+      return sendJson(res, admin.listKnowledge());
+    }
+    // GET /api/admin/knowledge/:id/docs 条目列表
+    const kbDocsGet = /^\/admin\/knowledge\/([^/]+)\/docs$/.exec(p);
+    if (kbDocsGet && req.method === 'GET') {
+      const a = guard(req, res, 'menu:knowledge');
+      if (!a.ok) return;
+      const r = admin.listKnowledgeDocs(decodeURIComponent(kbDocsGet[1]));
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
 
     // ---- 中台 B 系列（B1 邀请码 / B2 统计 / B3 模型 / B5 监控 / B12 敏感词）----
@@ -527,6 +548,22 @@ const server = http.createServer(async (req, res) => {
       const a = guard(req, res, 'menu:templates');
       if (!a.ok) return;
       const r = admin.deleteIndustryTemplate(decodeURIComponent(delIndTpl[1]));
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // DELETE /api/admin/knowledge/docs/:docId 删除知识库条目（B13）—— 须在 /knowledge/:id 之前匹配
+    const delKbDoc = /^\/admin\/knowledge\/docs\/([^/]+)$/.exec(p);
+    if (delKbDoc && req.method === 'DELETE') {
+      const a = guard(req, res, 'menu:knowledge');
+      if (!a.ok) return;
+      const r = admin.deleteKnowledgeDoc(decodeURIComponent(delKbDoc[1]));
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // DELETE /api/admin/knowledge/:id 删除知识库（B13，级联删条目）
+    const delKb = /^\/admin\/knowledge\/([^/]+)$/.exec(p);
+    if (delKb && req.method === 'DELETE') {
+      const a = guard(req, res, 'menu:knowledge');
+      if (!a.ok) return;
+      const r = admin.deleteKnowledgeBase(decodeURIComponent(delKb[1]));
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
     // ⚠️ 锁定/解锁/改绑邮箱等 POST 路由已移至下方全局 readBody 之后（body TDZ 教训 58f2647）
@@ -752,6 +789,28 @@ const server = http.createServer(async (req, res) => {
     }
 
     // ---- 账号管理（menu=accounts）----
+    // POST /api/admin/knowledge 新建/编辑知识库（B13）{id?, name, description?, enabled?}
+    if (p === '/admin/knowledge') {
+      const a = guard(req, res, 'menu:knowledge');
+      if (!a.ok) return;
+      const r = admin.saveKnowledgeBase(body);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // POST /api/admin/knowledge/docs 新建/编辑条目（B13）{id?, kb_id, title, content, sort_order?}
+    if (p === '/admin/knowledge/docs') {
+      const a = guard(req, res, 'menu:knowledge');
+      if (!a.ok) return;
+      const r = admin.saveKnowledgeDoc(body);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // POST /api/admin/knowledge/import md 导入（B13）{kb_id, text, preview?} —— preview=true 只解析不入库
+    if (p === '/admin/knowledge/import') {
+      const a = guard(req, res, 'menu:knowledge');
+      if (!a.ok) return;
+      const r = admin.importKnowledgeMd(body);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+
     // POST /api/admin/industry-templates 新增/编辑行业模板（B4）{id?, mode, name, desc?, sort_order?, enabled?}
     if (p === '/admin/industry-templates') {
       const a = guard(req, res, 'menu:templates');

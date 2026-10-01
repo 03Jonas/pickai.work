@@ -133,6 +133,26 @@ db.exec(`
   );
   -- B4：行业模板（向导第 2 步「你要做什么」的选项）。原先硬编码在 question-bank.cjs，
   -- 现落库由中台维护；首次启动按内置清单播种一次（见 seedIndustryTemplatesIfEmpty）。
+  -- B13 知识库：库 + 文档条目（**条目化**存储 —— 便于按需检索、单条维护、后续升级召回）
+  CREATE TABLE IF NOT EXISTS knowledge_bases (
+    id          TEXT PRIMARY KEY,
+    name        TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    enabled     INTEGER NOT NULL DEFAULT 1,
+    builtin     INTEGER NOT NULL DEFAULT 0,   -- 预留：内置示例库（仅来源标记，可改可删）
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS knowledge_docs (
+    id         TEXT PRIMARY KEY,
+    kb_id      TEXT NOT NULL,                 -- 归属知识库
+    title      TEXT NOT NULL,                 -- 条目标题（md 的 ## 标题）
+    content    TEXT NOT NULL,                 -- 纯文本正文
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_knowledge_docs_kb ON knowledge_docs(kb_id, sort_order);
   CREATE TABLE IF NOT EXISTS industry_templates (
     id         TEXT PRIMARY KEY,
     mode       TEXT NOT NULL,                      -- 所属模式：site / portal / tool / doc / chat（含中台自定义模式）
@@ -707,6 +727,95 @@ function seedIndustryTemplatesIfEmpty(grouped) {
   return n;
 }
 
+// ---- B13 知识库 ----
+const insKb = db.prepare(`
+  INSERT INTO knowledge_bases (id, name, description, enabled, builtin, created_at, updated_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?)
+  ON CONFLICT(id) DO UPDATE SET
+    name = excluded.name, description = excluded.description,
+    enabled = excluded.enabled, updated_at = excluded.updated_at`);
+const allKbStmt = db.prepare('SELECT * FROM knowledge_bases ORDER BY updated_at DESC');
+const getKbStmt = db.prepare('SELECT * FROM knowledge_bases WHERE id = ?');
+const delKbStmt = db.prepare('DELETE FROM knowledge_bases WHERE id = ?');
+const cntKbStmt = db.prepare('SELECT COUNT(*) AS n FROM knowledge_bases');
+
+const insKbDoc = db.prepare(`
+  INSERT INTO knowledge_docs (id, kb_id, title, content, sort_order, created_at, updated_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?)
+  ON CONFLICT(id) DO UPDATE SET
+    title = excluded.title, content = excluded.content,
+    sort_order = excluded.sort_order, updated_at = excluded.updated_at`);
+const docsByKbStmt = db.prepare('SELECT * FROM knowledge_docs WHERE kb_id = ? ORDER BY sort_order, created_at');
+const getKbDocStmt = db.prepare('SELECT * FROM knowledge_docs WHERE id = ?');
+const delKbDocStmt = db.prepare('DELETE FROM knowledge_docs WHERE id = ?');
+const delDocsByKbStmt = db.prepare('DELETE FROM knowledge_docs WHERE kb_id = ?');
+const cntDocsByKbStmt = db.prepare('SELECT COUNT(*) AS n FROM knowledge_docs WHERE kb_id = ?');
+
+function listKnowledgeBases() { return allKbStmt.all(); }
+function findKnowledgeBase(id) { return getKbStmt.get(String(id)) || null; }
+function saveKnowledgeBase(kb) {
+  insKb.run(
+    String(kb.id), String(kb.name),
+    kb.description == null ? '' : String(kb.description),
+    kb.enabled === 0 ? 0 : 1, kb.builtin ? 1 : 0,
+    kb.created_at || now(), now(),
+  );
+  return findKnowledgeBase(kb.id);
+}
+/** 删除知识库（级联删除其下条目） */
+function deleteKnowledgeBase(id) {
+  delDocsByKbStmt.run(String(id));
+  delKbStmt.run(String(id));
+  return true;
+}
+function countKnowledgeBases() { return Number(cntKbStmt.get().n) || 0; }
+
+function listKnowledgeDocs(kbId) { return docsByKbStmt.all(String(kbId)); }
+function findKnowledgeDoc(id) { return getKbDocStmt.get(String(id)) || null; }
+function saveKnowledgeDoc(doc) {
+  insKbDoc.run(
+    String(doc.id), String(doc.kb_id), String(doc.title), String(doc.content),
+    Number(doc.sort_order) || 0, doc.created_at || now(), now(),
+  );
+  return findKnowledgeDoc(doc.id);
+}
+function deleteKnowledgeDoc(id) { delKbDocStmt.run(String(id)); return true; }
+function countKnowledgeDocs(kbId) { return Number(cntDocsByKbStmt.get(String(kbId)).n) || 0; }
+
+/** 知识库注入上限（与设计 §3.2 一致） */
+const KB_ITEM_MAX_CHARS = 2000;   // 单条正文上限（超出截断并标注）
+const KB_BUDGET_CHARS = 8000;     // 单节点知识库注入总量上限
+
+/**
+ * 生成时取知识库文本（B13 注入用）。
+ * - **停用库静默跳过**（设计 §3.2 决策：不报错、不中断任务）；
+ * - 单条超 2000 字截断并标注「（已截断）」；累计超预算即停止。
+ * @param {string[]} kbIds 挂载的知识库 id
+ * @param {number} [budget] 字符预算
+ * @returns {string[]} 每个条目的文本块（调用方 join）
+ */
+function loadKnowledgeText(kbIds, budget = KB_BUDGET_CHARS) {
+  const blocks = [];
+  let used = 0;
+  for (const id of kbIds || []) {
+    const kb = findKnowledgeBase(id);
+    if (!kb || !kb.enabled) continue;   // 停用 → 静默跳过
+    for (const d of listKnowledgeDocs(id)) {
+      if (used >= budget) return blocks;
+      let body = String(d.content || '').trim();
+      if (!body) continue;
+      let cut = false;
+      if (body.length > KB_ITEM_MAX_CHARS) { body = body.slice(0, KB_ITEM_MAX_CHARS); cut = true; }
+      const remain = budget - used;
+      if (body.length > remain) { body = body.slice(0, remain); cut = true; }
+      if (!body) return blocks;
+      blocks.push(`### ${d.title}${cut ? '（已截断）' : ''}\n${body}`);
+      used += body.length;
+    }
+  }
+  return blocks;
+}
+
 // 播种内置模板 Skill（幂等；须在 upsertSkill 定义之后执行）
 seedBuiltinSkills();
 
@@ -723,6 +832,9 @@ module.exports = {
   saveMailTemplate, getMailTemplate, deleteMailTemplate,
   listIndustryTemplates, findIndustryTemplate, saveIndustryTemplate, deleteIndustryTemplate,
   countIndustryTemplates, groupIndustryTemplates, seedIndustryTemplatesIfEmpty,
+  listKnowledgeBases, findKnowledgeBase, saveKnowledgeBase, deleteKnowledgeBase, countKnowledgeBases,
+  listKnowledgeDocs, findKnowledgeDoc, saveKnowledgeDoc, deleteKnowledgeDoc, countKnowledgeDocs,
+  loadKnowledgeText, KB_ITEM_MAX_CHARS, KB_BUDGET_CHARS,
   saveSkill, loadSkill, listSkills, deleteSkill, setSkillLocked, seedBuiltinSkills,
   db,
 };

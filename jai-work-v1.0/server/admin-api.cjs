@@ -17,6 +17,7 @@ const db = require('./db.cjs');
 const auth = require('./auth.cjs');
 const build = require('./build-orchestrator.cjs');
 const qb = require('./question-bank.cjs');
+const kbMd = require('./kb-md.cjs'); // B13：知识库 md 解析（严格按制作规范，零依赖）
 const c5 = require('../engines/c5-generate/src/index');
 const llm = require('./llm.cjs');
 const emailCode = require('./email-code.cjs');
@@ -28,7 +29,7 @@ const SCAFFOLDS_ROOT = path.join(__dirname, '../scaffolds');
 const UPLOADS_DIR = path.join(__dirname, 'data/uploads');
 
 /** 中台菜单白名单（与 console 前端 menus.js 对齐） */
-const CONSOLE_MENUS = ['stats', 'tasks', 'users', 'invites', 'accounts', 'models', 'words', 'templates', 'workflows', 'skills', 'brand', 'mail'];
+const CONSOLE_MENUS = ['stats', 'tasks', 'users', 'invites', 'accounts', 'models', 'words', 'templates', 'workflows', 'skills', 'knowledge', 'brand', 'mail'];
 
 /** 品牌配置 key 白名单 */
 const BRAND_KEYS = [
@@ -896,12 +897,135 @@ function deleteIndustryTemplate(id) {
   return { ok: true, templates: db.listIndustryTemplates() };
 }
 
+// ---------- B13 知识库（工作流可挂载的业务资料集；与 Skill 并列但职责不同）----------
+
+const genKbId = () => `kb_${Date.now().toString(36)}${crypto.randomBytes(2).toString('hex')}`;
+const genKbDocId = () => `kbd_${Date.now().toString(36)}${crypto.randomBytes(2).toString('hex')}`;
+
+/** 挂载统计：`{ kbId: [{mode, node}] }` —— 供列表页展示"被谁用了" */
+function knowledgeUsage() {
+  const map = {};
+  for (const { mode } of build.allModes()) {
+    const nk = build.getWorkflowConfig(mode).nodeKnowledge || {};
+    for (const [node, ids] of Object.entries(nk)) {
+      for (const id of (Array.isArray(ids) ? ids : [])) {
+        (map[id] = map[id] || []).push({ mode, node });
+      }
+    }
+  }
+  return map;
+}
+
+/** 库列表（含条目数与挂载情况） */
+function listKnowledge() {
+  const usage = knowledgeUsage();
+  return {
+    ok: true,
+    bases: db.listKnowledgeBases().map((kb) => ({
+      ...kb,
+      docCount: db.countKnowledgeDocs(kb.id),
+      usage: usage[kb.id] || [],
+    })),
+  };
+}
+
+/** 新建 / 编辑知识库 */
+function saveKnowledgeBase(body) {
+  const name = String(body.name || '').trim();
+  if (!name) return { ok: false, status: 400, error: '知识库名称必填' };
+  if (name.length > 30) return { ok: false, status: 400, error: '知识库名称不超过 30 个字' };
+  const description = String(body.description || '').trim();
+  if (description.length > 100) return { ok: false, status: 400, error: '说明不超过 100 个字' };
+  const existing = body.id ? db.findKnowledgeBase(body.id) : null;
+  if (body.id && !existing) return { ok: false, status: 404, error: '知识库不存在' };
+  const kb = db.saveKnowledgeBase({
+    id: existing ? existing.id : genKbId(),
+    name,
+    description,
+    enabled: body.enabled === undefined ? (existing ? existing.enabled : 1) : (body.enabled ? 1 : 0),
+    created_at: existing ? existing.created_at : undefined,
+  });
+  return { ok: true, base: kb };
+}
+
+/** 删除知识库（级联删条目） */
+function deleteKnowledgeBase(id) {
+  const kb = db.findKnowledgeBase(id);
+  if (!kb) return { ok: false, status: 404, error: '知识库不存在' };
+  db.deleteKnowledgeBase(id);
+  return { ok: true };
+}
+
+function listKnowledgeDocs(kbId) {
+  const kb = db.findKnowledgeBase(kbId);
+  if (!kb) return { ok: false, status: 404, error: '知识库不存在' };
+  return { ok: true, docs: db.listKnowledgeDocs(kbId) };
+}
+
+/** 新增 / 编辑条目 */
+function saveKnowledgeDoc(body) {
+  const kbId = String(body.kb_id || '').trim();
+  if (!db.findKnowledgeBase(kbId)) return { ok: false, status: 404, error: '知识库不存在' };
+  const title = String(body.title || '').trim();
+  const content = String(body.content || '');
+  if (!title) return { ok: false, status: 400, error: '条目标题必填' };
+  if (title.length > 60) return { ok: false, status: 400, error: '条目标题不超过 60 个字' };
+  if (!content.trim()) return { ok: false, status: 400, error: '条目内容不能为空' };
+  const existing = body.id ? db.findKnowledgeDoc(body.id) : null;
+  if (body.id && !existing) return { ok: false, status: 404, error: '条目不存在' };
+  const doc = db.saveKnowledgeDoc({
+    id: existing ? existing.id : genKbDocId(),
+    kb_id: kbId,
+    title,
+    content,
+    sort_order: body.sort_order === undefined
+      ? (existing ? existing.sort_order : 99)
+      : (Number(body.sort_order) || 0),
+    created_at: existing ? existing.created_at : undefined,
+  });
+  return { ok: true, doc };
+}
+
+function deleteKnowledgeDoc(id) {
+  if (!db.findKnowledgeDoc(id)) return { ok: false, status: 404, error: '条目不存在' };
+  db.deleteKnowledgeDoc(id);
+  return { ok: true };
+}
+
+/**
+ * md 导入（B13）：**只收 .md**，严格按制作规范解析（`##` 为条目边界，见设计 §2.6）。
+ * `preview: true` 时只返回解析结果供前端确认，不入库。
+ */
+function importKnowledgeMd(body) {
+  const kbId = String(body.kb_id || '').trim();
+  if (!db.findKnowledgeBase(kbId)) return { ok: false, status: 404, error: '知识库不存在' };
+  const text = String(body.text || '');
+  if (!text.trim()) return { ok: false, status: 400, error: 'md 内容为空' };
+  if (text.length > 2 * 1024 * 1024) return { ok: false, status: 400, error: '内容超过 2MB 上限' };
+  const parsed = kbMd.parseMarkdown(text);
+  if (!parsed.items.length) return { ok: false, status: 400, error: '未解析出任何条目，请检查 md 格式' };
+  if (body.preview) {
+    return { ok: true, preview: true, fileTitle: parsed.fileTitle, items: parsed.items };
+  }
+  let order = db.countKnowledgeDocs(kbId);
+  const saved = [];
+  for (const it of parsed.items) {
+    order += 1;
+    saved.push(db.saveKnowledgeDoc({
+      id: genKbDocId(), kb_id: kbId, title: it.title, content: it.content, sort_order: order,
+    }));
+  }
+  return { ok: true, imported: saved.length, docs: saved };
+}
+
 module.exports = {
   requireAdmin, requireMenu, CONSOLE_MENUS, BRAND_KEYS, MAIL_KEYS, MAIL_PRESETS,
   listTasks, taskDetail, retryTask, listTemplates,
   listIndustryTemplates, saveIndustryTemplate, deleteIndustryTemplate,
   listConsoleAccounts, createConsoleAccount, updateConsoleAccount,
   workflowVisible,
+  listKnowledge, saveKnowledgeBase, deleteKnowledgeBase, knowledgeUsage,
+  listKnowledgeDocs, saveKnowledgeDoc, deleteKnowledgeDoc, importKnowledgeMd,
   getBrand, saveBrand, uploadBrandImage, readUpload,
   getMailConfig, saveMailConfig, testMail, listMailTemplates, saveMailTemplate, resetMailTemplate,
   getMenuConfig, saveMenuConfig,

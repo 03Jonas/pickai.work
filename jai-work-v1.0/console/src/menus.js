@@ -18,6 +18,7 @@ export const MENUS = [
   { key: 'words', label: '敏感词库', group: '运营管理' },
   { key: 'workflows', label: '工作流', group: '运营管理' },
   { key: 'skills', label: 'Skill 仓库', group: '运营管理' },
+  { key: 'knowledge', label: '知识库', group: '运营管理' },   // B13：紧跟 Skill 仓库（业务资料集，工作流可挂载）
   { key: 'accounts', label: '中台账号管理', group: '系统管理' },
   { key: 'mail', label: '邮件服务', group: '系统管理' },
   { key: 'brand', label: '品牌管理', group: '系统管理' },

@@ -54,6 +54,8 @@ const LLM_NODE_KEYS = NODES.filter((n) => n.kind === 'llm').map((n) => n.key);
 const CHECK_KEYS = ['content', 'placeholder', 'assets'];
 // 单节点可挂载 Skill 数上限 —— 与后端 build-orchestrator 的 nodeSkills[k].slice(0, 10) 对齐
 const MAX_NODE_SKILLS = 10;
+// B13：单节点可挂载知识库数上限 —— 与后端 build-orchestrator 的 nodeKnowledge[k].slice(0, 5) 对齐
+const MAX_NODE_KB = 5;
 const ZOOM_MIN = 0.6;
 const ZOOM_MAX = 1.4;
 const ZOOM_STEP = 0.1;
@@ -126,6 +128,11 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
   const patchCheck = (k, v) => commit({ ...config, checks: { ...config.checks, [k]: v } });
   // Skill 挂载：接收组件回传的全量 id 数组（顺序 = 后端拼进模型上下文的顺序）
   const setNodeSkills = (k, ids) => commit({ ...config, nodeSkills: { ...config.nodeSkills, [k]: ids } });
+  // B13：知识库挂载（与 Skill 并列，注入顺序在其后）
+  const setNodeKnowledge = (k, ids) => commit({
+    ...config,
+    nodeKnowledge: { ...(config.nodeKnowledge || {}), [k]: ids },
+  });
   // ---- v3 配置面：输入方式 / 产出物形态 / 元数据 ----
   const patchInput = (p) => commit({ ...config, input: { ...config.input, ...p } }, true);
   const patchAudience = (p) => commit({ ...config, audience: { ...config.audience, ...p } }, true);
@@ -143,6 +150,7 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
   const redo = () => { if (hi < hist.length - 1) { setHi(hi + 1); lastAt.current = 0; } };
 
   const [skills, setSkills] = useState([]);
+  const [kbases, setKbases] = useState([]); // B13 知识库（挂载用）
   const [openNode, setOpenNode] = useState('chat');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(null);
@@ -158,6 +166,7 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
 
   useEffect(() => {
     api.listSkills().then((d) => setSkills(d.skills || [])).catch(() => {});
+    api.listKnowledge().then((d) => setKbases(d.bases || [])).catch(() => {}); // B13
     api.listArtifacts().then((d) => setArtifactOptions(d.artifacts || [])).catch(() => {});
     api.listModels()
       .then((d) => {
@@ -458,6 +467,19 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
                       selected={config.nodeSkills?.[cur.key] || []}
                       onChange={(ids) => setNodeSkills(cur.key, ids)}
                       max={MAX_NODE_SKILLS}
+                    />
+                  </Group>
+                )}
+
+                {/* B13 知识库：**排在 Skill 之后** —— Skill 定「怎么做」，知识库给「依据什么」 */}
+                {cur.kind === 'llm' && (
+                  <Group title={t('wf_group_knowledge')} hint={t('wf_kb_hint')}>
+                    <SkillPicker
+                      all={kbases}
+                      selected={config.nodeKnowledge?.[cur.key] || []}
+                      onChange={(ids) => setNodeKnowledge(cur.key, ids)}
+                      max={MAX_NODE_KB}
+                      textPrefix="wf_kb"
                     />
                   </Group>
                 )}

@@ -29,7 +29,7 @@ import { useT } from '../i18n';
 
 const COLLAPSED_COUNT = 6;
 
-export default function SkillPicker({ all = [], selected = [], onChange, max = 10 }) {
+export default function SkillPicker({ all = [], selected = [], onChange, max = 10, textPrefix = 'wf_sk' }) {
   const t = useT();
   const [q, setQ] = useState('');
   const [expanded, setExpanded] = useState(false);
@@ -66,7 +66,7 @@ export default function SkillPicker({ all = [], selected = [], onChange, max = 1
   const remove = (id) => onChange(selected.filter((x) => x !== id));
 
   if (!all.length) {
-    return <Typography variant="body2" color="text.secondary">{t('wf_skills_empty')}</Typography>;
+    return <Typography variant="body2" color="text.secondary">{t(`${textPrefix}_empty`)}</Typography>;
   }
 
   return (
@@ -75,7 +75,7 @@ export default function SkillPicker({ all = [], selected = [], onChange, max = 1
       <TextField
         size="small" fullWidth value={q}
         onChange={(e) => setQ(e.target.value)}
-        placeholder={t('wf_sk_search_ph')}
+        placeholder={t(`${textPrefix}_search_ph`)}
         inputProps={{ 'data-jai-skill-search': '' }}
         InputProps={{
           startAdornment: (
@@ -86,34 +86,34 @@ export default function SkillPicker({ all = [], selected = [], onChange, max = 1
         }}
       />
       <Typography variant="caption" sx={{ display: 'block', mt: 0.75, color: full ? 'warning.main' : 'text.secondary', fontWeight: full ? 700 : 400 }}>
-        {t('wf_sk_count', { n: selected.length, max })}
+        {t(`${textPrefix}_count`, { n: selected.length, max })}
       </Typography>
       {full && (
         <Alert severity="warning" sx={{ py: 0.25, mt: 0.75, '& .MuiAlert-message': { fontSize: 12.5, lineHeight: 1.5 } }}>
-          {t('wf_sk_full', { max })}
+          {t(`${textPrefix}_full`, { max })}
         </Alert>
       )}
 
       {/* 已挂载：Chip 形式，永远置顶可见 */}
       <Typography sx={{ fontSize: 12, fontWeight: 700, color: 'text.secondary', display: 'block', mt: 1.5, mb: 0.75 }}>
-        {t('wf_sk_mounted', { n: mounted.length })}
+        {t(`${textPrefix}_mounted`, { n: mounted.length })}
       </Typography>
       {mounted.length === 0 ? (
         <Typography variant="caption" color="text.disabled" sx={{ display: 'block' }}>
-          {t('wf_sk_mounted_empty')}
+          {t(`${textPrefix}_mounted_empty`)}
         </Typography>
       ) : mountedShown.length === 0 ? (
         <Typography variant="caption" color="text.disabled" sx={{ display: 'block' }}>
-          {t('wf_sk_no_match')}
+          {t(`${textPrefix}_no_match`)}
         </Typography>
       ) : (
         <Stack direction="row" useFlexGap flexWrap="wrap" spacing={0.75} data-jai-skill-mounted>
           {mountedShown.map((m) => {
             const label = m.missing
-              ? `${m.id}（${t('wf_sk_gone')}）`
-              : `${m.skill.name || m.id}${m.disabled ? `（${t('wf_sk_off')}）` : ''}`;
-            const tip = m.missing ? t('wf_sk_gone_tip')
-              : (m.disabled ? t('wf_sk_off_tip') : (m.skill.description || m.skill.name || ' '));
+              ? `${m.id}（${t(`${textPrefix}_gone`)}）`
+              : `${m.skill.name || m.id}${m.disabled ? `（${t(`${textPrefix}_off`)}）` : ''}`;
+            const tip = m.missing ? t(`${textPrefix}_gone_tip`)
+              : (m.disabled ? t(`${textPrefix}_off_tip`) : (m.skill.description || m.skill.name || ' '));
             return (
               <Tooltip key={m.id} title={tip} placement="top">
                 <Chip
@@ -136,11 +136,11 @@ export default function SkillPicker({ all = [], selected = [], onChange, max = 1
 
       {/* 可选：紧凑单行，描述收进 tooltip */}
       <Typography sx={{ fontSize: 12, fontWeight: 700, color: 'text.secondary', display: 'block', mt: 1.5, mb: 0.5 }}>
-        {t('wf_sk_available', { n: available.length })}
+        {t(`${textPrefix}_available`, { n: available.length })}
       </Typography>
       {available.length === 0 ? (
         <Typography variant="caption" color="text.disabled" sx={{ display: 'block' }}>
-          {kw ? t('wf_sk_no_match') : t('wf_sk_all_mounted')}
+          {kw ? t(`${textPrefix}_no_match`) : t(`${textPrefix}_all_mounted`)}
         </Typography>
       ) : (
         <>
@@ -174,13 +174,13 @@ export default function SkillPicker({ all = [], selected = [], onChange, max = 1
           {restCount > 0 && (
             <Button size="small" sx={{ mt: 0.5 }} startIcon={<ExpandMoreIcon fontSize="small" />}
               onClick={() => setExpanded(true)}>
-              {t('wf_sk_more', { n: restCount })}
+              {t(`${textPrefix}_more`, { n: restCount })}
             </Button>
           )}
           {expanded && !kw && available.length > COLLAPSED_COUNT && (
             <Button size="small" sx={{ mt: 0.5 }} startIcon={<ExpandLessIcon fontSize="small" />}
               onClick={() => setExpanded(false)}>
-              {t('wf_sk_less')}
+              {t(`${textPrefix}_less`)}
             </Button>
           )}
         </>

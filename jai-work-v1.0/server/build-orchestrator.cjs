@@ -212,6 +212,8 @@ function normalizeWorkflowConfig(mode, input) {
     checks: { ...def.checks },
     nodePrompts: { ...def.nodePrompts },
     nodeSkills: { chat: [], prd: [], generate: [], fix: [] },
+    // B13 知识库：节点挂载的业务资料集（与 Skill 并列；注入顺序在 Skill **之后**）
+    nodeKnowledge: { chat: [], prd: [], generate: [], fix: [] },
     // ---- v3 新增：可配置工作流框架的配置面（见 docs/jai-work-v1.0/13-可配置工作流框架）----
     status: 'active',                                      // 生命周期：draft | active | disabled
     audience: { scope: 'public', roles: [], userIds: [] }, // 可见范围：public | role | user
@@ -251,6 +253,14 @@ function normalizeWorkflowConfig(mode, input) {
     for (const k of NODE_KEYS) {
       if (Array.isArray(input.nodeSkills[k])) {
         cfg.nodeSkills[k] = input.nodeSkills[k].filter((x) => typeof x === 'string' && x.trim()).slice(0, 10);
+      }
+    }
+  }
+  // B13：节点挂载的知识库（每节点上限 5 个，防 prompt 爆炸）
+  if (input.nodeKnowledge && typeof input.nodeKnowledge === 'object') {
+    for (const k of NODE_KEYS) {
+      if (Array.isArray(input.nodeKnowledge[k])) {
+        cfg.nodeKnowledge[k] = input.nodeKnowledge[k].filter((x) => typeof x === 'string' && x.trim()).slice(0, 5);
       }
     }
   }
@@ -356,7 +366,11 @@ function llmNodeExtras(nodeKey, workflow) {
     const content = db.loadSkill(id);
     if (content && content.trim()) blocks.push(content.trim());
   }
-  return { override, skillText: blocks.join('\n\n---\n\n') };
+  // B13 知识库：与 Skill 并列但**注入在其后**（Skill 定「怎么做」，知识库给「依据什么」）；
+  // 停用的库由 db.loadKnowledgeText 静默跳过（设计 §3.2 决策）
+  const kbIds = Array.isArray(wf.nodeKnowledge?.[nodeKey]) ? wf.nodeKnowledge[nodeKey] : [];
+  const knowledgeText = db.loadKnowledgeText(kbIds).join('\n\n');
+  return { override, skillText: blocks.join('\n\n---\n\n'), knowledgeText };
 }
 
 // 状态常量
@@ -828,6 +842,7 @@ async function buildStage(task) {
     prevFiles: task.prevFiles || [],
     prompts: { generate: genX.override, fix: fixX.override },
     skillTexts: { generate: genX.skillText, fix: fixX.skillText },
+    knowledgeTexts: { generate: genX.knowledgeText, fix: fixX.knowledgeText }, // B13：知识库注入（在 Skill 之后）
     credentials: cred, // 产物涉及账号时强制使用（账号 admin / 密码 cred.password）
     runtime: task.runtime || 'static', // T11：带后端产物时生成 package.json + server.js
   });
