@@ -1,11 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import {
-  Box, Paper, Typography, Stack, Card, CardContent, Chip, Alert, CircularProgress, Button, TextField, Divider,
+  Box, Paper, Typography, Stack, Card, CardContent, Chip, Alert, CircularProgress,
 } from '@mui/material';
-import EmailOutlinedIcon from '@mui/icons-material/EmailOutlined';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import { api } from '../api';
-import FormDialog from '../components/FormDialog';
 import { useT } from '../i18n';
 
 const TYPE_META = {
@@ -14,58 +12,17 @@ const TYPE_META = {
   form: { nameKey: 'tpl_form', descKey: 'tpl_form_desc', color: 'warning' },
 };
 
-const MT_NAME = { verify_code: 'mt_vc_name', task_done: 'mt_td_name', task_failed: 'mt_tf_name' };
-const MT_DESC = { verify_code: 'mt_vc_desc', task_done: 'mt_td_desc', task_failed: 'mt_tf_desc' };
-
 export default function TemplatesPage() {
   const t = useT();
   const [templates, setTemplates] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  // 邮件模板
-  const [mailTemplates, setMailTemplates] = useState([]);
-  const [mailEdit, setMailEdit] = useState(null);   // {key, subject, body}
-  const [mailError, setMailError] = useState('');
-  const [mailSaving, setMailSaving] = useState(false);
-
-  const loadMail = () => {
-    api.listMailTemplates()
-      .then((d) => setMailTemplates(d.templates || []))
-      .catch(() => {});
-  };
-
-  const saveMail = async () => {
-    if (!mailEdit) return;
-    setMailSaving(true);
-    setMailError('');
-    try {
-      const r = await api.saveMailTemplate(mailEdit.key, { subject: mailEdit.subject, body: mailEdit.body });
-      if (!r.ok) { setMailError(r.error || t('mt_save_fail')); return; }
-      setMailTemplates(r.templates || []);
-      setMailEdit(null);
-    } catch (err) {
-      setMailError(err.message);
-    } finally {
-      setMailSaving(false);
-    }
-  };
-
-  const resetOne = async (key) => {
-    if (!window.confirm(t('mt_reset_confirm'))) return;
-    try {
-      const r = await api.resetMailTemplate(key);
-      setMailTemplates(r.templates || []);
-    } catch (err) {
-      setError(err.message);
-    }
-  };
 
   useEffect(() => {
     api.listTemplates()
       .then((d) => setTemplates(d.templates || []))
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
-    loadMail();
   }, []);
 
   return (
@@ -109,59 +66,6 @@ export default function TemplatesPage() {
         )}
       </Stack>
 
-      {/* 邮件模板（验证码 / 任务通知的发信主题与正文） */}
-      <Divider sx={{ my: 3 }} />
-      <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.5 }}>
-        <EmailOutlinedIcon color="primary" />
-        <Typography variant="h6" sx={{ fontWeight: 700 }}>{t('mt_section')}</Typography>
-      </Stack>
-      <Stack spacing={1.5}>
-        {mailTemplates.map((tpl) => (
-          <Paper key={tpl.key} variant="outlined" sx={{ p: 2 }}>
-            <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
-              <Box sx={{ minWidth: 0 }}>
-                <Stack direction="row" spacing={1} alignItems="center">
-                  <Typography sx={{ fontWeight: 600 }}>{t(MT_NAME[tpl.key])}</Typography>
-                  {tpl.customized && (
-                    <Chip size="small" label={t('mt_customized')} color="warning" variant="outlined" />
-                  )}
-                </Stack>
-                <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                  {t(MT_DESC[tpl.key])}
-                </Typography>
-                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 520 }}>
-                  {t('mt_subject_label')}：{tpl.subject}
-                </Typography>
-              </Box>
-              <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
-                {tpl.customized && (
-                  <Button size="small" onClick={() => resetOne(tpl.key)}>{t('mt_reset')}</Button>
-                )}
-                <Button size="small" variant="contained" onClick={() => setMailEdit({ key: tpl.key, subject: tpl.subject, body: tpl.body })}>
-                  {t('mt_edit')}
-                </Button>
-              </Stack>
-            </Stack>
-          </Paper>
-        ))}
-      </Stack>
-
-      {/* 邮件模板编辑弹窗 */}
-      <FormDialog
-        open={!!mailEdit} onClose={() => setMailEdit(null)} maxWidth="sm"
-        title={mailEdit ? `${t('mt_edit')}：${t(MT_NAME[mailEdit.key])}` : ''}
-        busy={mailSaving} error={mailError}
-        submitLabel={t('save')}
-        onSubmit={saveMail}
-      >
-        <Stack spacing={2} sx={{ mt: 1 }}>
-          <TextField label={t('mt_subject')} size="small" fullWidth
-            value={mailEdit?.subject || ''} onChange={(e) => setMailEdit((s) => ({ ...s, subject: e.target.value }))} />
-          <TextField label={t('mt_body')} multiline minRows={9} maxRows={18} fullWidth
-            value={mailEdit?.body || ''} onChange={(e) => setMailEdit((s) => ({ ...s, body: e.target.value }))}
-            helperText={mailEdit ? t(`mt_ph_${mailEdit.key}`) : ''} />
-        </Stack>
-      </FormDialog>
     </Box>
   );
 }
