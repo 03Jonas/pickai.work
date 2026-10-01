@@ -12,7 +12,6 @@ import {
 } from '@mui/material';
 import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
-import RestartAltOutlinedIcon from '@mui/icons-material/RestartAltOutlined';
 import AddIcon from '@mui/icons-material/Add';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import AutoAwesomeOutlinedIcon from '@mui/icons-material/AutoAwesomeOutlined';
@@ -79,15 +78,6 @@ export default function WorkflowsPage() {
       crud.setError(e.message);
     } finally {
       setSaving(false);
-    }
-  };
-
-  const resetMeta = async (mode) => {
-    try {
-      const r = await api.saveMode(mode, { meta: { name: '', desc: '', type_name: '' } });
-      crud.setRows((list) => list.map((m) => (m.mode === r.mode ? { ...m, ...r } : m)));
-    } catch (e) {
-      crud.setError(e.message);
     }
   };
 
@@ -342,13 +332,6 @@ export default function WorkflowsPage() {
                       <EditOutlinedIcon fontSize="small" />
                     </IconButton>
                   </Tooltip>
-                  {row.meta.overridden && (
-                    <Tooltip title={t('wf_reset_meta')}>
-                      <IconButton size="small" onClick={() => resetMeta(row.mode)}>
-                        <RestartAltOutlinedIcon fontSize="small" />
-                      </IconButton>
-                    </Tooltip>
-                  )}
                   <Tooltip title={row.config?.status === 'active' ? t('wf_disable') : t('wf_enable')}>
                     <IconButton size="small" color={row.config?.status === 'active' ? 'warning' : 'success'} onClick={() => toggleStatus(row)}>
                       {row.config?.status === 'active'
