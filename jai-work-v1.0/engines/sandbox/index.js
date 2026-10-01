@@ -64,12 +64,12 @@ async function startSimple({ workdir, port }) {
  * @param {number} [port]      指定端口（不传则自动探测）
  * @param {string} [prefer]    覆盖选择策略：'simple' | 'docker' | 'auto'
  */
-async function startSandbox({ workdir, projectId, port, prefer } = {}) {
+async function startSandbox({ workdir, projectId, port, prefer, runtime = 'static' } = {}) {
   const mode = prefer || defaultMode();
   const provider = await resolveProvider(mode);
 
   if (provider === 'docker') {
-    const r = await docker.startContainer({ workdir, projectId, port });
+    const r = await docker.startContainer({ workdir, projectId, port, runtime });
     if (r.ok) {
       return {
         ok: true,
@@ -83,6 +83,8 @@ async function startSandbox({ workdir, projectId, port, prefer } = {}) {
     }
     // 强制 docker：不降级，直接把问题抛给调用方
     if (mode === 'docker') return { ok: false, provider: 'docker', error: r.error };
+    // 带后端产物（runtime=node）必须真跑容器 —— 简式沙箱是静态 http server，执行不了 server.js
+    if (runtime === 'node') return { ok: false, provider: 'docker', error: `带后端产物需要容器沙箱：${r.error}` };
 
     // auto：容器起不来 → 回退简式，保证构建主流程不被沙箱问题中断
     const fb = await startSimple({ workdir, port });

@@ -131,6 +131,18 @@ db.exec(`
     body       TEXT NOT NULL,
     updated_at TEXT NOT NULL
   );
+  -- B4：行业模板（向导第 2 步「你要做什么」的选项）。原先硬编码在 question-bank.cjs，
+  -- 现落库由中台维护；首次启动按内置清单播种一次（见 seedIndustryTemplatesIfEmpty）。
+  CREATE TABLE IF NOT EXISTS industry_templates (
+    id         TEXT PRIMARY KEY,
+    mode       TEXT NOT NULL,                      -- 所属模式：site / portal / tool / doc / chat（含中台自定义模式）
+    name       TEXT NOT NULL,
+    desc       TEXT,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    enabled    INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
 `);
 
 // 存量库增量迁移：users 表补 BYOK 三列（幂等；ALTER 对已有行按 DEFAULT 0 填充
@@ -637,6 +649,64 @@ function wordsByLevel(level) {
   return db.prepare('SELECT * FROM sensitive_words WHERE level = ? AND enabled = 1').all(String(level));
 }
 
+// ---- 行业模板（B4）----
+const insIndustryTpl = db.prepare(`
+  INSERT INTO industry_templates (id, mode, name, desc, sort_order, enabled, created_at, updated_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  ON CONFLICT(id) DO UPDATE SET
+    mode = excluded.mode, name = excluded.name, desc = excluded.desc,
+    sort_order = excluded.sort_order, enabled = excluded.enabled, updated_at = excluded.updated_at`);
+const allIndustryTpl = db.prepare('SELECT * FROM industry_templates ORDER BY mode, sort_order, id');
+const getIndustryTpl = db.prepare('SELECT * FROM industry_templates WHERE id = ?');
+const delIndustryTpl = db.prepare('DELETE FROM industry_templates WHERE id = ?');
+const cntIndustryTpl = db.prepare('SELECT COUNT(*) AS n FROM industry_templates');
+
+function listIndustryTemplates() { return allIndustryTpl.all(); }
+function findIndustryTemplate(id) { return getIndustryTpl.get(String(id)) || null; }
+function saveIndustryTemplate(t) {
+  insIndustryTpl.run(
+    String(t.id), String(t.mode), String(t.name), t.desc == null ? null : String(t.desc),
+    Number(t.sort_order) || 0, t.enabled === 0 ? 0 : 1,
+    t.created_at || now(), now(),
+  );
+  return findIndustryTemplate(t.id);
+}
+function deleteIndustryTemplate(id) { delIndustryTpl.run(String(id)); return true; }
+function countIndustryTemplates() { return Number(cntIndustryTpl.get().n) || 0; }
+
+/**
+ * 按 mode 分组下发（结构保持与旧硬编码一致：`{ mode: [{id,name,desc}] }`，用户端零改动）。
+ * @param {{onlyEnabled?:boolean}} opts
+ */
+function groupIndustryTemplates({ onlyEnabled = true } = {}) {
+  const out = {};
+  for (const row of listIndustryTemplates()) {
+    if (onlyEnabled && !row.enabled) continue;
+    (out[row.mode] = out[row.mode] || []).push({ id: row.id, name: row.name, desc: row.desc || '' });
+  }
+  return out;
+}
+
+/**
+ * 首次播种行业模板（把内置清单落库；仅一次，之后中台可自由增删改，删除不复活）。
+ * 数据由调用方传入（避免 db ↔ question-bank 循环 require）。
+ * @param {Object} grouped 形如 `{ site: [{id,name,desc}], ... }`
+ * @returns {number} 播种条数
+ */
+function seedIndustryTemplatesIfEmpty(grouped) {
+  if (kvGet('seed_industry_templates_v1')) return 0;
+  let n = 0;
+  for (const [mode, list] of Object.entries(grouped || {})) {
+    (list || []).forEach((tpl, i) => {
+      if (!tpl || !tpl.id) return;
+      saveIndustryTemplate({ id: tpl.id, mode, name: tpl.name || tpl.id, desc: tpl.desc || '', sort_order: i, enabled: 1 });
+      n++;
+    });
+  }
+  kvSet('seed_industry_templates_v1', now());
+  return n;
+}
+
 // 播种内置模板 Skill（幂等；须在 upsertSkill 定义之后执行）
 seedBuiltinSkills();
 
@@ -651,6 +721,8 @@ module.exports = {
   saveMailSettings, getMailSettings,
   saveWorkflow, loadWorkflow, listWorkflows, deleteWorkflow, kvGet, kvSet,
   saveMailTemplate, getMailTemplate, deleteMailTemplate,
+  listIndustryTemplates, findIndustryTemplate, saveIndustryTemplate, deleteIndustryTemplate,
+  countIndustryTemplates, groupIndustryTemplates, seedIndustryTemplatesIfEmpty,
   saveSkill, loadSkill, listSkills, deleteSkill, setSkillLocked, seedBuiltinSkills,
   db,
 };

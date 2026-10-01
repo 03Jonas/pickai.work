@@ -221,6 +221,7 @@ function normalizeWorkflowConfig(mode, input) {
     },
     outputs: [artifacts.DEFAULT_ID],                       // 配置面 4：产出物形态（多选，用户端选一种交付）
     targetPlatform: null,                                  // 仅含编译型产出物时有效（本期暂缓）
+    runtime: (input && input.runtime === 'node') ? 'node' : 'static', // T11：运行时（static 静态站 / node 带后端）
   };
   // 旧存档（v1：generator/fallback 时代，或更早的 content/form/booking 时代）：
   // generate 节点没有挂内置模板 skill → 迁移时补上（管理员显式保存过 v2 配置后不再补）
@@ -334,6 +335,15 @@ function pickArtifact(want, wf) {
   if (artifacts.isSelectable(want)) return want;
   const outs = Array.isArray(wf?.outputs) ? wf.outputs : [];
   return outs.find((id) => artifacts.isSelectable(id)) || artifacts.DEFAULT_ID;
+}
+
+/**
+ * T11：运行时形态（'static' 静态站 / 'node' 带后端应用）。
+ * 来源：工作流配置的 `runtime`（归一化后可能落在顶层或 config 内），默认静态。
+ */
+function pickRuntime(wf) {
+  const r = (wf && (wf.runtime || (wf.config && wf.config.runtime))) || 'static';
+  return r === 'node' ? 'node' : 'static';
 }
 
 /** 拼 LLM 节点附加块：覆盖提示词 + 挂载 skill 内容（无则空串，调用方模板保持原样） */
@@ -479,6 +489,8 @@ async function startBuild({ sessionId, prd, answerJson, getSession, sessionUsern
     mode, // 工作模式（site/portal/tool/doc/chat/iterate）——工作流配置与 prompt/skill 生效键
     // 产出物形态（v3）：用户选定 > 工作流 outputs[0] > html。决定生成器 / 校验器 / 交付形态
     artifact: pickArtifact(sessionOutput, getWorkflowConfig(mode)),
+    // T11：运行时形态（static 静态站 / node 带后端）——由工作流配置决定，默认静态
+    runtime: pickRuntime(getWorkflowConfig(mode)),
     material: sessionMaterial, // v3：上传素材（文件类产出物的生成依据）
     // 生成用的基础模式：迭代模式跟随原项目类型（决定页面清单与送 C2 的类型），其余同 mode
     baseMode: answerJson?.meta?.baseMode || null,
@@ -817,6 +829,7 @@ async function buildStage(task) {
     prompts: { generate: genX.override, fix: fixX.override },
     skillTexts: { generate: genX.skillText, fix: fixX.skillText },
     credentials: cred, // 产物涉及账号时强制使用（账号 admin / 密码 cred.password）
+    runtime: task.runtime || 'static', // T11：带后端产物时生成 package.json + server.js
   });
   if (gen.ok) {
     const c3Result = await materializeLlmFiles(task, gen.files);
@@ -864,7 +877,10 @@ function resolveLlmCaller(task) {
 async function materializeLlmFiles(task, files) {
   const t0 = Date.now();
   // path 双保险（c5 validateFileTree 已校验，这里防编排器直接调用时的绕过）
-  const PATH_RE = /^([a-z0-9][a-z0-9-]*\.html|assets\/[a-z0-9][a-z0-9-]*\.(css|js))$/;
+  // T11：node 运行时额外放行 package.json / server.js（与 c5 围栏保持一致）
+  const PATH_RE = task.runtime === 'node'
+    ? /^([a-z0-9][a-z0-9-]*\.html|assets\/[a-z0-9][a-z0-9-]*\.(css|js)|package\.json|server\.js)$/
+    : /^([a-z0-9][a-z0-9-]*\.html|assets\/[a-z0-9][a-z0-9-]*\.(css|js))$/;
   for (const f of files) {
     if (!PATH_RE.test(f.path) || f.path.includes('..')) throw new Error(`生成文件 path 非法: ${f.path}`);
   }
@@ -885,12 +901,14 @@ async function materializeLlmFiles(task, files) {
   fs.writeFileSync(path.join(workdir, 'README.md'), [
     `# ${task.projectName}`,
     '',
-    '由 JAI-work AI 生成引擎（c5）自动生成。把 `src/pages` 目录部署到任意静态服务器即可，入口 `home.html`。',
+    task.runtime === 'node'
+      ? '由 JAI-work AI 生成引擎（c5）自动生成。带后端应用：进入 `src/pages` 执行 `npm install && npm start` 即可启动（默认端口 3000，可用环境变量 PORT 覆盖）。'
+      : '由 JAI-work AI 生成引擎（c5）自动生成。把 `src/pages` 目录部署到任意静态服务器即可，入口 `home.html`。',
     `生成时间：${new Date().toISOString()}`,
     '',
   ].join('\n'), 'utf8');
 
-  const server = await startSandboxFor(pagesDir, task.projectId);
+  const server = await startSandboxFor(pagesDir, task.projectId, task.runtime || 'static');
   const pageFiles = files.filter((f) => f.path.endsWith('.html')).map((f) => path.join(pagesDir, f.path));
   return {
     ok: true,
@@ -912,21 +930,28 @@ async function materializeLlmFiles(task, files) {
  * 不可用/启动失败 → 回退简式沙箱（c4 spawn 静态 server）。
  * 模板路径不受影响（受信任产物，永远走简式沙箱，快）。
  */
-async function startSandboxFor(pagesDir, projectId) {
+async function startSandboxFor(pagesDir, projectId, runtime = 'static') {
+  const isNode = runtime === 'node';
   try {
     if (await c4docker.isDockerAvailable()) {
       await c4docker.cleanupOrphans(); // 启动前清孤儿容器（对齐简式沙箱清孤儿思路）
-      if (await c4docker.ensureImage()) {
-        const c = await c4docker.startContainer({ workdir: pagesDir, projectId });
+      if (await c4docker.ensureImage(isNode ? c4docker.NODE_IMAGE : undefined)) {
+        const c = await c4docker.startContainer({ workdir: pagesDir, projectId, runtime });
         if (c.ok) {
           return { port: c.port, pidHandle: c.pidHandle, sandboxType: 'docker' };
         }
+        if (isNode) throw new Error(`带后端产物需要容器沙箱：${c.error}`);
         console.warn(`[build] 容器沙箱启动失败，回退简式沙箱: ${c.error}`);
       } else {
+        if (isNode) throw new Error('带后端产物需要容器沙箱：node 镜像不可用');
         console.warn('[build] 镜像不可用，回退简式沙箱');
       }
+    } else if (isNode) {
+      throw new Error('带后端产物需要 Docker 容器沙箱（当前 Docker 不可用）');
     }
   } catch (e) {
+    // T11：node 模式不降级 —— 简式沙箱是静态 http server，跑不了 server.js
+    if (isNode) throw e;
     console.warn(`[build] Docker 探测异常，回退简式沙箱: ${e.message}`);
   }
   const server = await startServer({ workdir: pagesDir });
@@ -956,9 +981,15 @@ async function runTests(task) {
   const fn = artifacts.getValidator(art.validator);
   if (!fn) return testPlan.runPlan(task); // 兜底（不应发生：注册表与实现成对）
   const checks = await fn({ files: task.genFiles || [], artifact: art, prd: task.prd, task });
-  // 与 test-plan 返回形状对齐：{ name, ok, detail, skipped? }
+  // 与 test-plan 返回形状对齐：{ name, ok, detail, skipped?, level?, source? }
+  // ⚠️ level/source 必须一起带上，否则前端拿不到分级（此前被这里丢掉，报告一律显示 undefined）
   return (checks || []).map((c) => ({
-    name: c.name, ok: !!c.ok, detail: c.detail || '', skipped: !!c.skipped,
+    name: c.name,
+    ok: !!c.ok,
+    detail: c.detail || '',
+    skipped: !!c.skipped,
+    ...(c.level ? { level: c.level } : {}),
+    ...(c.source ? { source: c.source } : {}),
   }));
 }
 
@@ -1265,4 +1296,4 @@ for (const t of db.loadTasks()) {
 // 播种系统预置工作流（仅首次；须在 db 与 defCfg/WORKFLOW_DEFAULTS 就绪后执行）
 seedBuiltinWorkflows();
 
-module.exports = { STATUS, STAGES, startBuild, stopBuild, acceptBuild, getTask, getTaskBySession, runPackage, computeVersion, sanitizeFileName, ITERATE_MODE, baseModeOf, tasks, WORKFLOW_MODES: BUILTIN_MODES, BUILTIN_MODES, WORKFLOW_DEFAULTS, NODE_KEYS, MODE_TO_C2_TYPE, MODE_PAGES, MODE_TEMPLATE_SKILL, CONFIG_VERSION, normalizeWorkflowConfig, getWorkflowConfig, llmNodeExtras, isBuiltinMode, isValidModeKey, normalizeModeKey, customModes, allModes, nextSortOrder, sortOrderOf, resolveBaseMode, modePages, c2TypeOf, __setLlmCallerResolver: (fn) => { llmCallerResolver = fn; } };
+module.exports = { STATUS, STAGES, startBuild, stopBuild, acceptBuild, getTask, getTaskBySession, runPackage, computeVersion, sanitizeFileName, ITERATE_MODE, baseModeOf, tasks, WORKFLOW_MODES: BUILTIN_MODES, BUILTIN_MODES, WORKFLOW_DEFAULTS, NODE_KEYS, MODE_TO_C2_TYPE, MODE_PAGES, MODE_TEMPLATE_SKILL, CONFIG_VERSION, normalizeWorkflowConfig, getWorkflowConfig, llmNodeExtras, isBuiltinMode, isValidModeKey, normalizeModeKey, customModes, allModes, nextSortOrder, sortOrderOf, resolveBaseMode, modePages, c2TypeOf, pickRuntime, __setLlmCallerResolver: (fn) => { llmCallerResolver = fn; } };

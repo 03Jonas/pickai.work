@@ -27,6 +27,17 @@ const PATH_RE_HTML = /^[a-z0-9][a-z0-9-]*\.html$/;
 const PATH_RE_ASSET = /^assets\/[a-z0-9][a-z0-9-]*\.(css|js)$/;
 const REQUIRED_ENTRY = 'home.html';
 
+// ---- T11：带后端产物（runtime = 'node'）----
+// node 模式额外允许两个固定路径；其余规则不变（仍是白名单，不做任意文件放开）
+const PATH_RE_PKG = /^package\.json$/;
+const PATH_RE_SERVER = /^server\.js$/;
+/**
+ * 允许的运行时依赖（**版本锁死**，仅 express 类微框架）。
+ * 白名单是安全边界：不在表内的一律拒绝 —— 天然挡住 native 模块（需编译）、
+ * 也挡住任何「偷偷拉包」的供应链风险。
+ */
+const ALLOWED_DEPS = { express: '4.19.2' };
+
 // 默认页面清单（编排器按模式传 pages 时以传入为准；此为兜底 = site 5 页）
 const SITE_PAGES = ['home.html', 'about.html', 'service.html', 'contact.html', 'activity.html'];
 
@@ -168,7 +179,65 @@ function localRefs(html) {
  * 文件树校验（安全围栏 + 完整性）
  * @returns {{ ok: true, files: Array }} 或 { ok:false, errors:[{type,file,message}] }
  */
-function validateFileTree(files) {
+/** package.json 校验（T11）：依赖白名单 + 版本锁死 + 禁 devDependencies + start 脚本约定 */
+function checkPackageJson(content) {
+  let pkg;
+  try { pkg = JSON.parse(content); } catch {
+    return [{ type: 'GENERATE_PARSE', file: 'package.json', message: 'package.json 不是合法 JSON' }];
+  }
+  const errors = [];
+  const deps = pkg.dependencies || {};
+  for (const [name, ver] of Object.entries(deps)) {
+    if (!Object.prototype.hasOwnProperty.call(ALLOWED_DEPS, name)) {
+      errors.push({
+        type: 'GENERATE_PARSE', file: 'package.json',
+        message: `依赖 ${name} 不在白名单内（仅允许：${Object.keys(ALLOWED_DEPS).join('、')}）`,
+      });
+      continue;
+    }
+    if (String(ver) !== ALLOWED_DEPS[name]) {
+      errors.push({
+        type: 'GENERATE_PARSE', file: 'package.json',
+        message: `依赖 ${name} 版本必须锁死为 ${ALLOWED_DEPS[name]}（当前 ${ver}，不接受 ^ ~ * latest）`,
+      });
+    }
+  }
+  if (pkg.devDependencies && Object.keys(pkg.devDependencies).length) {
+    errors.push({ type: 'GENERATE_PARSE', file: 'package.json', message: '不允许 devDependencies（生产镜像不装开发依赖）' });
+  }
+  const start = pkg.scripts && pkg.scripts.start;
+  if (!start || !/node\s+server\.js/.test(String(start))) {
+    errors.push({ type: 'GENERATE_PARSE', file: 'package.json', message: 'scripts.start 必须为 "node server.js"' });
+  }
+  return errors;
+}
+
+/** server.js 校验（T11）：必须监听 PORT、实现 /api/health、禁 child_process、语法可解析 */
+function checkServerJs(content) {
+  const errors = [];
+  if (!/process\.env\.PORT/.test(content)) {
+    errors.push({ type: 'GENERATE_PARSE', file: 'server.js', message: 'server.js 必须监听 process.env.PORT' });
+  }
+  if (!/\/api\/health/.test(content)) {
+    errors.push({ type: 'GENERATE_PARSE', file: 'server.js', message: 'server.js 必须实现 GET /api/health（探测依赖）' });
+  }
+  if (/child_process/.test(content)) {
+    errors.push({ type: 'GENERATE_PARSE', file: 'server.js', message: 'server.js 不得引用 child_process' });
+  }
+  if (!jsSyntaxOk(content)) {
+    errors.push({ type: 'SYNTAX', file: 'server.js', message: 'server.js 语法错误（new Function 解析失败）' });
+  }
+  return errors;
+}
+
+/**
+ * 文件树校验（安全围栏 + 完整性）
+ * @param {Array} files
+ * @param {{runtime?:'static'|'node'}} [opts] runtime=node 时额外放行 package.json / server.js
+ * @returns {{ ok: true, files: Array }} 或 { ok:false, errors:[{type,file,message}] }
+ */
+function validateFileTree(files, { runtime = 'static' } = {}) {
+  const isNode = runtime === 'node';
   const errors = [];
   if (!Array.isArray(files) || !files.length) {
     return { ok: false, errors: [{ type: 'GENERATE_PARSE', file: '-', message: '文件树为空' }] };
@@ -181,8 +250,15 @@ function validateFileTree(files) {
   for (const f of files) {
     const p = f.path;
     // path 白名单：禁绝对路径 / 穿越扩展名（沙箱 ROOT 绑 src/pages）
-    if (!PATH_RE_HTML.test(p) && !PATH_RE_ASSET.test(p)) {
-      errors.push({ type: 'GENERATE_PARSE', file: p, message: 'path 不在白名单内（仅允许 xxx.html 与 assets/*.css|js）' });
+    const allowed = PATH_RE_HTML.test(p) || PATH_RE_ASSET.test(p)
+      || (isNode && (PATH_RE_PKG.test(p) || PATH_RE_SERVER.test(p)));
+    if (!allowed) {
+      errors.push({
+        type: 'GENERATE_PARSE', file: p,
+        message: isNode
+          ? 'path 不在白名单内（仅允许 xxx.html / assets/*.css|js / package.json / server.js）'
+          : 'path 不在白名单内（仅允许 xxx.html 与 assets/*.css|js）',
+      });
       continue;
     }
     if (p.includes('..') || path.isAbsolute(p)) {
@@ -201,7 +277,8 @@ function validateFileTree(files) {
       errors.push({ type: 'GENERATE_PARSE', file: p, message: `文件 ${bytes} 字节超上限 ${MAX_FILE_BYTES}` });
     }
     // 语法/截断检查
-    if (p.endsWith('.js') && !jsSyntaxOk(f.content)) {
+    // assets/*.js 走通用语法检查；server.js 由 checkServerJs 统一处理（避免重复报错）
+    if (PATH_RE_ASSET.test(p) && p.endsWith('.js') && !jsSyntaxOk(f.content)) {
       errors.push({ type: 'SYNTAX', file: p, message: 'JS 语法错误（new Function 解析失败）' });
     }
     if (p.endsWith('.html')) {
@@ -218,9 +295,21 @@ function validateFileTree(files) {
         }
       }
     }
+    // T11：node 模式的两个固定文件走专项校验（依赖白名单 / 服务端约定）
+    if (isNode && PATH_RE_PKG.test(p)) errors.push(...checkPackageJson(f.content));
+    if (isNode && PATH_RE_SERVER.test(p)) errors.push(...checkServerJs(f.content));
   }
   if (!hasEntry) {
     errors.push({ type: 'GENERATE_PARSE', file: REQUIRED_ENTRY, message: `缺少入口 ${REQUIRED_ENTRY}（打包管线固定假设）` });
+  }
+  // T11：node 模式必须同时具备 server.js 与 package.json（容器启动依赖）
+  if (isNode) {
+    if (!paths.has('server.js')) {
+      errors.push({ type: 'GENERATE_PARSE', file: 'server.js', message: 'node 产物缺少 server.js' });
+    }
+    if (!paths.has('package.json')) {
+      errors.push({ type: 'GENERATE_PARSE', file: 'package.json', message: 'node 产物缺少 package.json' });
+    }
   }
   return errors.length ? { ok: false, errors } : { ok: true, files };
 }
@@ -229,18 +318,40 @@ function validateFileTree(files) {
 
 const SYSTEM_PROMPT = '你是 JAI-work 平台的静态网站生成引擎。只输出符合要求的 JSON，不输出解释性文字。全程简体中文内容，代码规范整洁，适配手机端。';
 
-function anchorPrompt(prd, answerJson, fewshot, targetPages, cred) {
+/** T11：带后端产物（runtime=node）的额外硬性要求，拼进锚点提示词 */
+const NODE_RULES = [
+  '',
+  '## 带后端产物的额外硬性要求（必须满足，否则自动检查判失败）',
+  'A. package.json 固定为：{"name":"<小写英文短名>","private":true,"version":"1.0.0","scripts":{"start":"node server.js"},"dependencies":{"express":"4.19.2"}}',
+  '   · 依赖只允许 express，版本必须写死 4.19.2（不能写 ^ ~ latest）；不得出现 devDependencies。',
+  'B. server.js 必须：',
+  '   · 监听 process.env.PORT（容器会注入），例如 app.listen(process.env.PORT || 3000)',
+  '   · 实现 GET /api/health 返回 200 与 JSON（如 {"ok":true}）—— 探测依赖，缺了直接判失败',
+  '   · 用 express.static(__dirname) 托管同目录下的静态页面（页面与 server.js 在同一目录）',
+  '   · 业务数据存内存即可（本阶段不接外部数据库），对外提供 REST JSON 接口（如 GET/POST /api/xxx）',
+  '   · 禁止 require child_process、禁止写文件、禁止 eval / new Function',
+];
+
+function anchorPrompt(prd, answerJson, fewshot, targetPages, cred, runtime = 'static') {
+  const isNode = runtime === 'node';
   const pageList = targetPages.join(' / ');
   const credLine = credentialRule(cred);
   return [
-    '为下面的项目生成一个完整静态网站的【设计基调文件】：assets/styles.css 与 home.html。',
+    isNode
+      ? '为下面的项目生成一个完整【带后端】应用的【设计基调文件】：package.json、server.js、assets/styles.css 与 home.html。'
+      : '为下面的项目生成一个完整静态网站的【设计基调文件】：assets/styles.css 与 home.html。',
     '',
     '## 项目信息',
     prdSummary(prd, answerJson),
     '',
     '## 硬性要求',
-    '1. 输出 JSON：{"files":[{"path":"assets/styles.css","content":"..."},{"path":"home.html","content":"..."}],"designNotes":"一句话设计说明"}',
-    '2. path 只能是 xxx.html 或 assets/*.css|js；入口必须叫 home.html',
+    isNode
+      ? '1. 输出 JSON：{"files":[{"path":"package.json","content":"..."},{"path":"server.js","content":"..."},{"path":"assets/styles.css","content":"..."},{"path":"home.html","content":"..."}],"designNotes":"一句话设计说明"}'
+      : '1. 输出 JSON：{"files":[{"path":"assets/styles.css","content":"..."},{"path":"home.html","content":"..."}],"designNotes":"一句话设计说明"}',
+    isNode
+      ? '2. path 只能是 xxx.html / assets/*.css|js / package.json / server.js（本轮四个文件都要给）'
+      : '2. path 只能是 xxx.html 或 assets/*.css|js；入口必须叫 home.html',
+    ...(isNode ? NODE_RULES : []),
     '3. styles.css 用 CSS 变量（--color-primary 等），按上面的视觉风格取色',
     '4. home.html 是本项目的入口页，页面结构按下方「领域知识包」里给出的区块顺序来做；手机端可用；引用 assets/styles.css 与 assets/main.js',
     `5. 导航只能链接到本站页面（${pageList}）或本地资源，禁外链脚本`,
@@ -335,7 +446,7 @@ function withExtras(base, override, skillText) {
  *        （产物涉及账号时强制使用；由编排器 makeCredentials() 生成，见本文件顶部说明）
  * @returns {Promise<{ok:true, files, summary, attemptsLog: string[]}|{ok:false, error, errors?, stage?}>}
  */
-async function generate({ prd, answerJson, caller, mode = 'site', scaffoldMode, attempt = 1, errors = [], prevFiles = [], pages, prompts = {}, skillTexts = {}, credentials = null }) {
+async function generate({ prd, answerJson, caller, mode = 'site', scaffoldMode, attempt = 1, errors = [], prevFiles = [], pages, prompts = {}, skillTexts = {}, credentials = null, runtime = 'static' }) {
   const attemptsLog = [];
   if (!caller) return { ok: false, error: 'no_llm' };
 
@@ -354,7 +465,7 @@ async function generate({ prd, answerJson, caller, mode = 'site', scaffoldMode, 
     const byPath = new Map(prevFiles.map((f) => [f.path, f]));
     for (const f of parsed.files) byPath.set(f.path, f);
     const merged = [...byPath.values()];
-    const v = validateFileTree(merged);
+    const v = validateFileTree(merged, { runtime });
     if (!v.ok) return { ok: false, error: '修复后仍校验失败', errors: v.errors, stage: 'validate' };
     return { ok: true, files: v.files, summary: `attempt ${attempt} 修复生成`, attemptsLog };
   }
@@ -364,8 +475,9 @@ async function generate({ prd, answerJson, caller, mode = 'site', scaffoldMode, 
   const fewshot = readFewshot(scaffoldMode || mode);
 
   // 1) 锚点：styles.css + home.html
-  let raw = await caller(withExtras(anchorPrompt(prd, answerJson, fewshot, targetPages, credentials), prompts.generate, skillTexts.generate), GEN_OPTS);
-  attemptsLog.push('锚点生成（styles.css + home.html）');
+  const isNodeRuntime = runtime === 'node';
+  let raw = await caller(withExtras(anchorPrompt(prd, answerJson, fewshot, targetPages, credentials, runtime), prompts.generate, skillTexts.generate), GEN_OPTS);
+  attemptsLog.push(isNodeRuntime ? '锚点生成（package.json + server.js + styles.css + home.html）' : '锚点生成（styles.css + home.html）');
   if (!raw) return { ok: false, error: 'LLM 锚点调用失败', stage: 'call' };
   let parsed = parseFileTree(raw);
   if (!parsed.ok) return { ok: false, error: parsed.error, stage: 'parse' };
@@ -382,6 +494,19 @@ async function generate({ prd, answerJson, caller, mode = 'site', scaffoldMode, 
       stage: 'validate',
       errors: [{ type: 'GENERATE_PARSE', file: REQUIRED_ENTRY, message: `缺少入口 ${REQUIRED_ENTRY}` }],
     };
+  }
+
+  // T11：node 模式锚点必须同时给出 server.js 与 package.json（缺则走修复通道，让 LLM 补齐）
+  if (isNodeRuntime) {
+    const missing = ['server.js', 'package.json'].filter((x) => !parsed.files.some((f) => f.path === x));
+    if (missing.length) {
+      return {
+        ok: false,
+        error: `锚点输出缺少 ${missing.join('、')}`,
+        stage: 'validate',
+        errors: missing.map((x) => ({ type: 'GENERATE_PARSE', file: x, message: `node 产物缺少 ${x}` })),
+      };
+    }
   }
 
   const byPath = new Map(parsed.files.map((f) => [f.path, f]));
@@ -412,12 +537,21 @@ async function generate({ prd, answerJson, caller, mode = 'site', scaffoldMode, 
     for (const f of parsed.files) byPath.set(f.path, f);
   }
 
-  // 3) 全量校验（安全围栏 + 完整性 + 资源引用）
+  // 3) 全量校验（安全围栏 + 完整性 + 资源引用；node 模式额外校验后端约定）
   const all = [...byPath.values()];
-  const v = validateFileTree(all);
+  const v = validateFileTree(all, { runtime });
   if (!v.ok) return { ok: false, error: '文件树校验失败', errors: v.errors, stage: 'validate' };
 
-  return { ok: true, files: v.files, summary: designNotes || 'LLM 生成静态站', attemptsLog };
+  return {
+    ok: true,
+    files: v.files,
+    summary: designNotes || (isNodeRuntime ? 'LLM 生成带后端应用' : 'LLM 生成静态站'),
+    attemptsLog,
+  };
 }
 
-module.exports = { generate, parseFileTree, validateFileTree, jsSyntaxOk, localRefs, SITE_PAGES, MAX_FILES, MAX_FILE_BYTES, makeCredentials, detectCredentialUse, credentialRule, CRED_USERNAME };
+module.exports = {
+  generate, parseFileTree, validateFileTree, jsSyntaxOk, localRefs, SITE_PAGES, MAX_FILES, MAX_FILE_BYTES,
+  makeCredentials, detectCredentialUse, credentialRule, CRED_USERNAME,
+  ALLOWED_DEPS, checkPackageJson, checkServerJs, // T11 导出（供测试与编排器复用）
+};

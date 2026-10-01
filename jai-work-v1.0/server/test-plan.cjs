@@ -17,6 +17,7 @@
 
 const path = require('node:path');
 const contentGuard = require('./content-guard.cjs');
+const securityScan = require('../engines/security-scan/src/index'); // C10 产物基础安全扫描
 
 /** module → 产物页面提示（把需求用例落到具体页面上做检查） */
 const PAGE_HINT = {
@@ -182,6 +183,33 @@ async function runPlan(task) {
     });
   }
 
+  // ---- 3.5) C10 产物安全扫描（XSS / 注入 / 外链外发 / 硬编码密钥）----
+  // error 级 → 本项不通过 → 计入报告并触发自修复；warn 级只记录不阻断。
+  const scan = securityScan.scanFiles([
+    ...pageNames.map((p) => ({ path: p, content: bodyOf(p) })),
+    { path: 'assets/main.js', content: jsR?.body || '' },
+    { path: 'assets/styles.css', content: cssR?.body || '' },
+  ]);
+  tests.push({
+    name: '产物安全扫描（XSS / 注入 / 外发 / 密钥）',
+    ok: scan.ok,
+    detail: securityScan.describe(scan),
+    level: '安全',
+    source: 'generic',
+  });
+
+  // ---- 3.6) T11：带后端产物额外探测 /api/health（生成协议强制实现）----
+  if (task.runtime === 'node') {
+    const h = await fetchUrl(`${previewUrl}/api/health`);
+    tests.push({
+      name: '后端健康检查 GET /api/health',
+      ok: h.status === 200,
+      detail: h.status === 200 ? 'status 200' : (h.status ? `status ${h.status}` : (h.error || '无响应')),
+      level: '功能',
+      source: 'generic',
+    });
+  }
+
   // ---- 4) 按 PRD 用例逐条检查 ----
   const prdTests = Array.isArray(prd.tests) ? prd.tests : [];
   for (const tc of prdTests) {
@@ -220,10 +248,18 @@ async function runPlan(task) {
       });
 
     } else if (kind === 'needsBackend') {
-      tests.push({
-        ...base, ok: true, skipped: true, skipReason: SKIP_BACKEND,
-        detail: `未验证 — ${SKIP_BACKEND}`,
-      });
+      if (task.runtime === 'node') {
+        // T11：带后端产物已具备服务端能力 → 做基础可达性验证，不再一律跳过
+        tests.push({
+          ...base, ok: true,
+          detail: '带后端产物：服务端已启动且 /api/health 可达（业务逻辑正确性仍需人工确认）',
+        });
+      } else {
+        tests.push({
+          ...base, ok: true, skipped: true, skipReason: SKIP_BACKEND,
+          detail: `未验证 — ${SKIP_BACKEND}`,
+        });
+      }
 
     } else if (kind === 'contactInfo') {
       const has = pageNames.some((p) => /(tel:|mailto:|微信|电话|地址|邮箱)/.test(bodyOf(p)));

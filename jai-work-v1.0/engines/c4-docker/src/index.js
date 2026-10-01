@@ -22,6 +22,9 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 
 const IMAGE = 'nginx:alpine';
+// T11：带后端产物（runtime=node）用 node 镜像；容器内监听端口由 -e PORT 注入
+const NODE_IMAGE = 'node:22-alpine';
+const NODE_CONTAINER_PORT = 3000;
 const CONTAINER_PREFIX = 'jai-c4-';
 const PORT_MIN = 3001;
 const PORT_MAX = 3999;
@@ -112,9 +115,13 @@ function probePort(port, pathName = '/home.html', timeoutMs = 3000) {
  * @returns {Promise<{ok:true, containerId, name, port, previewUrl, pidHandle}>}
  *          | {ok:false, error}
  */
-async function startContainer({ workdir, projectId, port, timeoutMs = DEFAULT_TIMEOUT_MS, image = IMAGE }) {
+async function startContainer({ workdir, projectId, port, timeoutMs = DEFAULT_TIMEOUT_MS, image, runtime = 'static' }) {
   if (!workdir || typeof workdir !== 'string') return { ok: false, error: 'workdir 缺失' };
   if (!path.isAbsolute(workdir)) return { ok: false, error: 'workdir 必须为绝对路径' };
+  const isNode = runtime === 'node';
+  const useImage = image || (isNode ? NODE_IMAGE : IMAGE);
+  const containerPort = isNode ? NODE_CONTAINER_PORT : 80;
+  const startTimeout = isNode ? 180000 : START_TIMEOUT_MS; // 带后端要装依赖，首次可达 1 分钟以上
   const name = `${CONTAINER_PREFIX}${projectId || Date.now().toString(36)}`;
   const usePort = port || (await findFreePort());
 
@@ -125,27 +132,55 @@ async function startContainer({ workdir, projectId, port, timeoutMs = DEFAULT_TI
   const args = [
     'run', '-d', '--rm',
     '--name', name,
-    '-p', `127.0.0.1:${usePort}:80`,
-    '-v', `${hostPath}:/usr/share/nginx/html:ro`,
-    '--memory', '256m',
-    '--cpus', '0.5',
-    '--network', 'bridge',
-    image,
+    '-p', `127.0.0.1:${usePort}:${containerPort}`,
   ];
-  const r = await dockerRun(args, START_TIMEOUT_MS);
+  if (isNode) {
+    // 带后端产物：
+    //  · 源码挂载**必须可写**：Docker 要在 /app 下创建 node_modules 挂载点，只读挂载会失败（实测踩过）；
+    //  · node_modules 挂到容器内**匿名卷** —— 若让它落在宿主挂载目录，
+    //    Windows 上 npm 创建的 .bin 软链会 EACCES，且会污染宿主机目录；
+    //  · npm 缓存用命名卷复用，首次装依赖约 1 分钟、后续几秒；
+    //  · workdir 本身是每次构建重建的临时目录，容器写它无副作用。
+    args.push(
+      '-v', `${hostPath}:/app`,
+      '-v', '/app/node_modules',
+      '-v', 'jai-npm-cache:/root/.npm',
+      '-w', '/app',
+      '-e', `PORT=${containerPort}`,
+      '--memory', '512m',
+      '--cpus', '1',
+      '--network', 'bridge',
+      useImage,
+      'sh', '-c', 'npm install --omit=dev --no-audit --no-fund --no-package-lock && node server.js',
+    );
+  } else {
+    args.push(
+      '-v', `${hostPath}:/usr/share/nginx/html:ro`,
+      '--memory', '256m',
+      '--cpus', '0.5',
+      '--network', 'bridge',
+      useImage,
+    );
+  }
+  const r = await dockerRun(args, startTimeout);
   if (!r.ok) return { ok: false, error: `docker run 失败: ${r.error}` };
   const containerId = r.stdout;
 
-  // 健康检查：探活轮询（nginx 首页可能不是 home.html，先探 / 再探 /home.html）
+  // 健康检查：静态站探页面（nginx 首页可能不是 home.html，先探 /home.html 再探 /）；
+  // 带后端探 /api/health（生成协议强制要求实现，缺了就是产物不合格）
+  const healthPaths = isNode ? ['/api/health'] : ['/home.html', '/'];
   const t0 = Date.now();
   let healthy = false;
-  while (Date.now() - t0 < START_TIMEOUT_MS) {
-    if ((await probePort(usePort, '/home.html')) || (await probePort(usePort, '/'))) { healthy = true; break; }
-    await new Promise((res) => setTimeout(res, 600));
+  while (Date.now() - t0 < startTimeout) {
+    for (const hp of healthPaths) {
+      if (await probePort(usePort, hp, isNode ? 5000 : 3000)) { healthy = true; break; }
+    }
+    if (healthy) break;
+    await new Promise((res) => setTimeout(res, 800));
   }
   if (!healthy) {
     await dockerRun(['rm', '-f', name], 10000);
-    return { ok: false, error: `容器健康检查未通过（${START_TIMEOUT_MS}ms）：${name}` };
+    return { ok: false, error: `容器健康检查未通过（${startTimeout}ms）：${name}` };
   }
 
   // 超时回收（防孤儿容器）
@@ -172,7 +207,10 @@ async function stopContainer(pidHandle) {
   return r.ok;
 }
 
-module.exports = { isDockerAvailable, ensureImage, cleanupOrphans, startContainer, stopContainer, findFreePort, CONTAINER_PREFIX, IMAGE };
+module.exports = {
+  isDockerAvailable, ensureImage, cleanupOrphans, startContainer, stopContainer, findFreePort,
+  CONTAINER_PREFIX, IMAGE, NODE_IMAGE, NODE_CONTAINER_PORT,
+};
 
 /**
  * 待 Docker 就绪后的真验证步骤（T9 完成后执行）：

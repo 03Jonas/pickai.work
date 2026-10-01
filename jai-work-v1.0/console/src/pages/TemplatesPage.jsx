@@ -1,9 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import {
   Box, Paper, Typography, Stack, Card, CardContent, Chip, Alert, CircularProgress, Button, TextField, Divider,
+  MenuItem, FormControlLabel, Switch,
 } from '@mui/material';
 import TuneIcon from '@mui/icons-material/Tune';
 import EmailOutlinedIcon from '@mui/icons-material/EmailOutlined';
+import AddIcon from '@mui/icons-material/Add';
+import CategoryOutlinedIcon from '@mui/icons-material/CategoryOutlined';
 import { api } from '../api';
 import MenuConfigDialog from '../components/MenuConfigDialog';
 import FormDialog from '../components/FormDialog';
@@ -29,6 +32,45 @@ export default function TemplatesPage({ menuSettings, onMenuSaved }) {
   const [mailEdit, setMailEdit] = useState(null);   // {key, subject, body}
   const [mailError, setMailError] = useState('');
   const [mailSaving, setMailSaving] = useState(false);
+  // 行业模板（B4：向导第 2 步「你要做什么」的选项）
+  const [indTpls, setIndTpls] = useState([]);
+  const [indEdit, setIndEdit] = useState(null);   // {id?, mode, name, desc, enabled}
+  const [indError, setIndError] = useState('');
+  const [indSaving, setIndSaving] = useState(false);
+  const [modes, setModes] = useState([]);
+
+  const loadInd = () => {
+    api.listIndustryTemplates()
+      .then((d) => setIndTpls(d.templates || []))
+      .catch(() => {});
+  };
+
+  const saveInd = async () => {
+    if (!indEdit) return;
+    setIndSaving(true);
+    setIndError('');
+    try {
+      const r = await api.saveIndustryTemplate(indEdit);
+      if (!r.ok) { setIndError(r.error || t('ind_save_fail')); return; }
+      setIndTpls(r.templates || []);
+      setIndEdit(null);
+    } catch (err) {
+      setIndError(err.message);
+    } finally {
+      setIndSaving(false);
+    }
+  };
+
+  const delInd = async (row) => {
+    if (!window.confirm(t('ind_del_confirm', { name: row.name }))) return;
+    try {
+      const r = await api.deleteIndustryTemplate(row.id);
+      if (r.ok) setIndTpls(r.templates || []);
+      else setError(r.error || t('ind_save_fail'));
+    } catch (err) {
+      setError(err.message);
+    }
+  };
 
   const loadMail = () => {
     api.listMailTemplates()
@@ -68,6 +110,11 @@ export default function TemplatesPage({ menuSettings, onMenuSaved }) {
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
     loadMail();
+    loadInd();
+    // 可选模式（行业模板要挂在某个模式上）：内置 5 + 中台自定义工作流
+    api.listModes()
+      .then((d) => setModes((d.modes || []).map((m) => m.mode)))
+      .catch(() => {});
   }, []);
 
   return (
@@ -86,6 +133,40 @@ export default function TemplatesPage({ menuSettings, onMenuSaved }) {
         onSaved={onMenuSaved}
       />
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+
+      {/* 行业模板（B4）：用户在向导第 2 步看到的「你要做什么」选项 */}
+      <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1 }}>
+        <CategoryOutlinedIcon color="primary" />
+        <Typography variant="h6" sx={{ fontWeight: 700 }}>{t('ind_section')}</Typography>
+        <Box sx={{ flex: 1 }} />
+        <Button size="small" variant="contained" startIcon={<AddIcon />}
+          onClick={() => setIndEdit({ mode: modes[0] || 'site', name: '', desc: '', enabled: 1 })}>
+          {t('ind_new')}
+        </Button>
+      </Stack>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>{t('ind_section_desc')}</Typography>
+      <Stack spacing={1}>
+        {indTpls.map((row) => (
+          <Paper key={row.id} variant="outlined" sx={{ p: 1.5 }}>
+            <Stack direction="row" alignItems="center" spacing={1.5}>
+              <Chip size="small" variant="outlined" label={row.mode} />
+              <Typography sx={{ fontWeight: 600, flexShrink: 0 }}>{row.name}</Typography>
+              <Typography variant="body2" color="text.secondary"
+                sx={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {row.desc}
+              </Typography>
+              {!row.enabled && <Chip size="small" label={t('ind_disabled')} />}
+              <Button size="small" onClick={() => setIndEdit({ ...row })}>{t('ind_edit')}</Button>
+              <Button size="small" color="error" onClick={() => delInd(row)}>{t('ind_delete')}</Button>
+            </Stack>
+          </Paper>
+        ))}
+        {!indTpls.length && (
+          <Paper variant="outlined" sx={{ p: 3, textAlign: 'center', color: 'text.secondary' }}>{t('ind_empty')}</Paper>
+        )}
+      </Stack>
+      <Divider sx={{ my: 3 }} />
+
       {loading && <Box sx={{ p: 4, textAlign: 'center' }}><CircularProgress size={24} /></Box>}
       <Stack spacing={2}>
         {templates.map((tpl) => {
@@ -154,6 +235,31 @@ export default function TemplatesPage({ menuSettings, onMenuSaved }) {
           </Paper>
         ))}
       </Stack>
+
+      {/* 行业模板编辑弹窗 */}
+      <FormDialog
+        open={!!indEdit} onClose={() => setIndEdit(null)} maxWidth="xs"
+        title={indEdit?.id ? t('ind_edit') : t('ind_new')}
+        busy={indSaving} error={indError}
+        submitLabel={t('save')}
+        onSubmit={saveInd}
+      >
+        <Stack spacing={2} sx={{ mt: 1 }}>
+          <TextField select label={t('ind_mode')} size="small" fullWidth
+            value={indEdit?.mode || ''} onChange={(e) => setIndEdit((s) => ({ ...s, mode: e.target.value }))}>
+            {modes.map((m) => <MenuItem key={m} value={m}>{m}</MenuItem>)}
+          </TextField>
+          <TextField label={t('ind_name')} size="small" fullWidth required
+            value={indEdit?.name || ''} onChange={(e) => setIndEdit((s) => ({ ...s, name: e.target.value }))} />
+          <TextField label={t('ind_desc')} size="small" fullWidth
+            value={indEdit?.desc || ''} onChange={(e) => setIndEdit((s) => ({ ...s, desc: e.target.value }))} />
+          <FormControlLabel
+            control={<Switch checked={!!indEdit?.enabled}
+              onChange={(e) => setIndEdit((s) => ({ ...s, enabled: e.target.checked ? 1 : 0 }))} />}
+            label={t('ind_enabled')}
+          />
+        </Stack>
+      </FormDialog>
 
       {/* 邮件模板编辑弹窗 */}
       <FormDialog

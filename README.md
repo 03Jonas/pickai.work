@@ -44,7 +44,8 @@
 │   ├── app/                       #   用户端前端（5175）：向导 / 对话 / PRD 确认 / 构建进度
 │   ├── console/                   #   业务中台前端（5180）：工作流 / Skill / 用户 / 任务 / 模型 / 敏感词
 │   ├── shared/                    #   ★ 前端公共层（app 与 console 共用）：i18n/theme/api 工厂 + 组件 + hooks
-│   ├── engines/                   #   c2-prd / c3-build / c4-docker / c5-generate / artifacts（产出物注册表 + 生成/校验/交付；CommonJS，零框架依赖）
+│   ├── engines/                   #   c2-prd / c3-build / c4-docker / c5-generate / artifacts（产出物注册表 + 生成/校验/交付）/ security-scan（C10 产物安全扫描）；CommonJS，零框架依赖
+│   │                              #   c5-generate 支持 runtime：static（静态站）/ node（带后端，package.json + server.js）
 │   │   └── sandbox/               #     ★ 统一沙箱接口：Docker 可用走容器，否则自动降级简式沙箱
 │   ├── scaffolds/                 #   脚手架模板库（site / content / form / booking）※已降级为模板 Skill 内容来源
 │   ├── start-jai-work.cjs         #   本地一键启动（同时拉起三端，Ctrl+C 全停）

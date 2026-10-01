@@ -10,6 +10,7 @@
  *   GET  /admin/templates          模板库总览（scaffolds + 文案风格，只读）
  */
 
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const db = require('./db.cjs');
@@ -832,9 +833,71 @@ async function testWorkflow(mode, body) {
   };
 }
 
+// ---------- B4 行业模板（向导第 2 步的选项；原先硬编码在 question-bank.cjs）----------
+
+/** 合法模式集合：内置 5 个 + 中台自定义工作流 */
+function knownModeKeys() {
+  const keys = new Set(['site', 'portal', 'tool', 'doc', 'chat']);
+  try { for (const w of db.listWorkflows()) keys.add(String(w.id || w.key || '')); } catch { /* ignore */ }
+  keys.delete('');
+  return keys;
+}
+
+/** 模板 id 生成：语义化前缀 + 时间戳 + 随机位（稳定、可读、不撞车） */
+function genIndustryTemplateId(mode) {
+  return `tpl_${String(mode).slice(0, 12)}_${Date.now().toString(36)}${crypto.randomBytes(2).toString('hex')}`;
+}
+
+/** 列表（含禁用项；同时给一份按 mode 分组的） */
+function listIndustryTemplates() {
+  return {
+    ok: true,
+    templates: db.listIndustryTemplates(),
+    grouped: db.groupIndustryTemplates({ onlyEnabled: false }),
+  };
+}
+
+/** 新增 / 编辑行业模板 */
+function saveIndustryTemplate(body) {
+  const mode = String(body.mode || '').trim();
+  const name = String(body.name || '').trim();
+  const desc = String(body.desc || '').trim();
+  if (!name) return { ok: false, status: 400, error: '模板名称必填' };
+  if (name.length > 30) return { ok: false, status: 400, error: '模板名称不超过 30 个字' };
+  if (desc.length > 80) return { ok: false, status: 400, error: '模板说明不超过 80 个字' };
+  if (!knownModeKeys().has(mode)) return { ok: false, status: 400, error: '所属模式不存在（请先在中台创建工作流）' };
+
+  const existing = body.id ? db.findIndustryTemplate(body.id) : null;
+  if (body.id && !existing) return { ok: false, status: 404, error: '模板不存在' };
+  const id = existing ? existing.id : genIndustryTemplateId(mode);
+  if (!existing && db.findIndustryTemplate(id)) return { ok: false, status: 409, error: '模板标识冲突，请重试' };
+
+  const row = db.saveIndustryTemplate({
+    id,
+    mode,
+    name,
+    desc,
+    sort_order: body.sort_order === undefined
+      ? (existing ? existing.sort_order : 99)
+      : (Number(body.sort_order) || 0),
+    enabled: body.enabled === undefined ? (existing ? existing.enabled : 1) : (body.enabled ? 1 : 0),
+    created_at: existing ? existing.created_at : undefined,
+  });
+  return { ok: true, template: row, templates: db.listIndustryTemplates() };
+}
+
+/** 删除行业模板 */
+function deleteIndustryTemplate(id) {
+  const row = db.findIndustryTemplate(id);
+  if (!row) return { ok: false, status: 404, error: '模板不存在' };
+  db.deleteIndustryTemplate(id);
+  return { ok: true, templates: db.listIndustryTemplates() };
+}
+
 module.exports = {
   requireAdmin, requireMenu, CONSOLE_MENUS, BRAND_KEYS, MAIL_KEYS, MAIL_PRESETS,
   listTasks, taskDetail, retryTask, listTemplates,
+  listIndustryTemplates, saveIndustryTemplate, deleteIndustryTemplate,
   listConsoleAccounts, createConsoleAccount, updateConsoleAccount,
   getBrand, saveBrand, uploadBrandImage, readUpload,
   getMailConfig, saveMailConfig, testMail, listMailTemplates, saveMailTemplate, resetMailTemplate,

@@ -62,6 +62,10 @@ export const api = {
   importWords(rows, mode) { return post('/admin/words/import', { rows, mode }); },
   // ---- 模板库 ----
   listTemplates() { return get('/admin/templates'); },
+  // B4 行业模板（向导第 2 步「你要做什么」的选项，可增删改）
+  listIndustryTemplates() { return get('/admin/industry-templates'); },
+  saveIndustryTemplate(payload) { return post('/admin/industry-templates', payload); },
+  deleteIndustryTemplate(id) { return del(`/admin/industry-templates/${encodeURIComponent(id)}`); },
   // ---- 工作流 v2（模式列表 + 节点提示词/skill 配置，保存即生效）----
   listModes() { return get('/admin/modes'); },
   saveMode(mode, payload) { return post(`/admin/modes/${encodeURIComponent(mode)}`, payload); },

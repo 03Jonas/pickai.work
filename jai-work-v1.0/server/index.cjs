@@ -51,6 +51,8 @@ harden.hardenDataDir(path.join(__dirname, 'data'));
 auth.ensureAdminSeed();
 auth.ensureAdminEmail();
 adminB.seedDefaultWordsIfEmpty();
+// B4：行业模板首次播种（把内置清单落库；仅一次 —— 之后中台可自由增删改，删除不复活）
+db.seedIndustryTemplatesIfEmpty(qb.TEMPLATES);
 
 // B-101：sessions 落库。Map 为运行时缓存，miss 时从 db 惰性加载回填
 const sessions = new Map();
@@ -216,7 +218,8 @@ const server = http.createServer(async (req, res) => {
       // v3：按 status + audience 过滤 —— 草稿/禁用不下发；未登录只下发 public，登录后按角色/用户匹配。
       return sendJson(res, {
         appTypes: admin.appTypesWithOverrides(auth.optionalUser(req)).filter((x) => x.key !== build.ITERATE_MODE),
-        templates: qb.TEMPLATES,
+        // B4：行业模板改由 DB 下发（中台可增删改）；分组结构与旧硬编码一致 → 用户端零改动
+        templates: db.groupIndustryTemplates(),
         // v3：产出物形态清单（id → 名称），供用户端展示「将交付」并让用户选一种（见 §2.4）
         artifacts: artifacts.selectable().map((a) => ({ id: a.id, label: a.label, kind: a.kind })),
       });
@@ -307,11 +310,17 @@ const server = http.createServer(async (req, res) => {
       // 用户列表只显示用户端用户（role=admin 是中台账号，归账号管理页管）
       return sendJson(res, { ok: true, users: db.listUsers().filter((u) => u.role !== 'admin').map(db.publicUser) });
     }
-    // GET /api/admin/templates 模板库
+    // GET /api/admin/templates 模板库（脚手架目录，只读）
     if (p === '/admin/templates' && req.method === 'GET') {
       const a = guard(req, res, 'admin');
       if (!a.ok) return;
       return sendJson(res, { ok: true, templates: admin.listTemplates() });
+    }
+    // GET /api/admin/industry-templates 行业模板（B4：向导第 2 步「你要做什么」的选项，可增删改）
+    if (p === '/admin/industry-templates' && req.method === 'GET') {
+      const a = guard(req, res, 'menu:templates');
+      if (!a.ok) return;
+      return sendJson(res, admin.listIndustryTemplates());
     }
 
     // ---- 中台 B 系列（B1 邀请码 / B2 统计 / B3 模型 / B5 监控 / B12 敏感词）----
@@ -506,6 +515,14 @@ const server = http.createServer(async (req, res) => {
       const a = guard(req, res, 'menu:skills');
       if (!a.ok) return;
       const r = admin.deleteSkill(decodeURIComponent(delSkill[1]));
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // DELETE /api/admin/industry-templates/:id 删除行业模板（B4）
+    const delIndTpl = /^\/admin\/industry-templates\/([^/]+)$/.exec(p);
+    if (delIndTpl && req.method === 'DELETE') {
+      const a = guard(req, res, 'menu:templates');
+      if (!a.ok) return;
+      const r = admin.deleteIndustryTemplate(decodeURIComponent(delIndTpl[1]));
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
     // ⚠️ 锁定/解锁/改绑邮箱等 POST 路由已移至下方全局 readBody 之后（body TDZ 教训 58f2647）
@@ -731,6 +748,14 @@ const server = http.createServer(async (req, res) => {
     }
 
     // ---- 账号管理（menu=accounts）----
+    // POST /api/admin/industry-templates 新增/编辑行业模板（B4）{id?, mode, name, desc?, sort_order?, enabled?}
+    if (p === '/admin/industry-templates') {
+      const a = guard(req, res, 'menu:templates');
+      if (!a.ok) return;
+      const r = admin.saveIndustryTemplate(body);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+
     // POST /api/admin/console-accounts 新增中台账号 {username, password, nickname?, permissions?}
     if (p === '/admin/console-accounts') {
       const a = guard(req, res, 'menu:accounts');
