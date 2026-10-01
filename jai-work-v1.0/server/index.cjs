@@ -45,6 +45,7 @@ const PROJECT_DESC_MAX = 100;
 
 // 首次启动建种子管理员 + 内置敏感词基础词库
 auth.ensureAdminSeed();
+auth.ensureAdminEmail();
 adminB.seedDefaultWordsIfEmpty();
 
 // B-101：sessions 落库。Map 为运行时缓存，miss 时从 db 惰性加载回填
@@ -421,12 +422,58 @@ const server = http.createServer(async (req, res) => {
       const r = admin.deleteSkill(decodeURIComponent(delSkill[1]));
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
+    // POST /api/admin/skills/:id/lock 锁定 / :id/unlock 解锁（解锁双重验证：管理员密码 + 发到其邮箱的验证码）
+    const skillLock = /^\/admin\/skills\/([^/]+)\/(lock|unlock)$/.exec(p);
+    if (skillLock && req.method === 'POST') {
+      const a = guard(req, res, 'menu:skills');
+      if (!a.ok) return;
+      const id = decodeURIComponent(skillLock[1]);
+      if (skillLock[2] === 'lock') {
+        const r = db.setSkillLocked(id, true);
+        return sendJson(res, r, r.ok ? 200 : r.status || 400);
+      }
+      const v = admin.verifyUnlockCredentials(a.user, body);
+      if (!v.ok) return sendJson(res, v, v.status || 400);
+      const r = db.setSkillLocked(id, false);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
     // DELETE /api/admin/modes/:mode 删除自定义工作流（内置 5 个由 API 层拒绝）
     const delMode = /^\/admin\/modes\/([^/]+)$/.exec(p);
     if (delMode && req.method === 'DELETE') {
       const a = guard(req, res, 'menu:workflows');
       if (!a.ok) return;
       const r = admin.deleteMode(decodeURIComponent(delMode[1]));
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // POST /api/admin/modes/:mode/lock 锁定 / :mode/unlock 解锁（解锁双重验证：管理员密码 + 邮箱验证码）
+    const modeLock = /^\/admin\/modes\/([^/]+)\/(lock|unlock)$/.exec(p);
+    if (modeLock && req.method === 'POST') {
+      const a = guard(req, res, 'menu:workflows');
+      if (!a.ok) return;
+      const r = admin.setModeLocked(decodeURIComponent(modeLock[1]), a.user, body);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // POST /api/admin/unlock/code 解锁验证码发送（发到当前登录管理员绑定的邮箱）
+    if (p === '/admin/unlock/code' && req.method === 'POST') {
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
+      const r = await admin.sendUnlockCode(a.user);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // POST /api/admin/users/:id/email/code 改绑邮箱第一步：发验证码到新邮箱
+    const emailCodeRoute = /^\/admin\/users\/([^/]+)\/email\/code$/.exec(p);
+    if (emailCodeRoute && req.method === 'POST') {
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
+      const r = await admin.requestEmailChange(emailCodeRoute[1], body.email);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // POST /api/admin/users/:id/email 改绑邮箱第二步：校验验证码 + 保存
+    const emailSet = /^\/admin\/users\/([^/]+)\/email$/.exec(p);
+    if (emailSet && req.method === 'POST') {
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
+      const r = admin.confirmEmailChange(emailSet[1], body.email, body.code);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
     // 兼容旧路由（v1 类型级配置 → 已迁移到 /admin/modes，保留读取别名避免前端旧缓存 404）
@@ -628,13 +675,17 @@ const server = http.createServer(async (req, res) => {
       const username = String(body.username || '').trim();
       const password = String(body.password || '');
       const nickname = String(body.nickname || username);
+      const email = String(body.email || '').trim().toLowerCase();
       if (!username || password.length < 6) {
         return sendJson(res, { error: '用户名必填，密码至少 6 位' }, 400);
       }
+      if (!emailCode.EMAIL_RE.test(email)) return sendJson(res, { error: '请填写正确的邮箱地址（必填）' }, 400);
       if (db.findUserByUsername(username)) return sendJson(res, { error: '用户名已存在' }, 409);
+      if (db.findUserByEmail(email)) return sendJson(res, { error: '该邮箱已被其他账号使用' }, 409);
       const user = {
         id: `u_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
         username,
+        email,
         password_hash: auth.hashPassword(password),
         nickname,
         role: body.role === 'admin' ? 'admin' : 'user',

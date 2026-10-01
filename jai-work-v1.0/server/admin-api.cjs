@@ -192,15 +192,20 @@ function createConsoleAccount(body) {
   const username = String(body.username || '').trim();
   const password = String(body.password || '');
   const nickname = String(body.nickname || username).trim();
+  const email = String(body.email || '').trim().toLowerCase();
   if (!username || !/^[\w\u4e00-\u9fa5-]{2,24}$/.test(username)) {
     return { ok: false, status: 400, error: '用户名必填（2-24 位中文/字母/数字/下划线/连字符）' };
   }
   const strong = auth.checkPasswordStrength(password);
   if (!strong.ok) return { ok: false, status: 400, error: strong.error };
+  // 邮箱必填（用于解锁双重验证 / 通知）；中台代建不走邮箱验证，但要格式合法且未被占用
+  if (!emailCode.EMAIL_RE.test(email)) return { ok: false, status: 400, error: '请填写正确的邮箱地址（必填）' };
   if (db.findUserByUsername(username)) return { ok: false, status: 409, error: '用户名已存在' };
+  if (db.findUserByEmail(email)) return { ok: false, status: 409, error: '该邮箱已被其他账号使用' };
   db.saveUser({
     id: `u_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
     username,
+    email,
     password_hash: auth.hashPassword(password),
     nickname,
     role: 'admin',
@@ -369,16 +374,20 @@ function listModes() {
   const saved = new Map(db.listWorkflows().map((w) => [w.type, w]));
   return {
     ok: true,
-    modes: build.allModes().map((m) => ({
-      mode: m.mode,
-      builtin: m.builtin,
-      sortOrder: m.sortOrder,
-      baseMode: build.resolveBaseMode(m.mode),
-      pages: build.modePages(m.mode),
-      meta: modeMeta(m.mode),
-      config: build.getWorkflowConfig(m.mode),
-      updatedAt: saved.get(m.mode)?.updatedAt || null,
-    })),
+    modes: build.allModes().map((m) => {
+      const cfg = (saved.get(m.mode) || {}).config || {};
+      return {
+        mode: m.mode,
+        builtin: m.builtin,
+        locked: !!cfg.locked,
+        sortOrder: m.sortOrder,
+        baseMode: build.resolveBaseMode(m.mode),
+        pages: build.modePages(m.mode),
+        meta: modeMeta(m.mode),
+        config: build.getWorkflowConfig(m.mode),
+        updatedAt: saved.get(m.mode)?.updatedAt || null,
+      };
+    }),
   };
 }
 
@@ -438,13 +447,80 @@ function createMode(body) {
   };
 }
 
-/** 删除工作流（**「继续迭代」为系统工作流不可删**；其余全部可删——含系统预置 5 个，删除后不复活，可重建/AI 生成） */
+/** 删除工作流（**「继续迭代」为系统工作流不可删**；其余全部可删——含系统预置 5 个，删除后不复活，可重建/AI 生成）；**已锁定的须先解锁** */
 function deleteMode(mode) {
   const m = String(mode || '');
   if (m === build.ITERATE_MODE) return { ok: false, status: 400, error: '「继续迭代」为系统工作流，不可删除' };
-  if (!db.loadWorkflow(m)) return { ok: false, status: 404, error: `模式 ${m} 不存在` };
+  const wf = db.loadWorkflow(m);
+  if (!wf) return { ok: false, status: 404, error: `模式 ${m} 不存在` };
+  if (wf.locked) return { ok: false, status: 400, error: '该工作流已锁定，请先解锁后再删除' };
   db.deleteWorkflow(m);
   return { ok: true, mode: m };
+}
+
+/**
+ * 锁定/解锁工作流。锁定自由；**解锁是危险操作**——须双重验证：
+ * ① 当前登录管理员的登录密码 ② 发到该管理员邮箱的验证码（均在此函数校验）。
+ */
+function setModeLocked(mode, adminUser, creds) {
+  const m = String(mode || '');
+  const wf = db.loadWorkflow(m);
+  if (!wf) return { ok: false, status: 404, error: `模式 ${m} 不存在` };
+  const next = !wf.locked;
+  if (next === false) {
+    const v = verifyUnlockCredentials(adminUser, creds || {});
+    if (!v.ok) return v;
+  }
+  db.saveWorkflow(m, { ...wf, locked: next });
+  return { ok: true, mode: m, locked: next };
+}
+
+/** 解锁凭证统一校验：管理员登录密码 + 发到其邮箱的验证码（工作流/Skill 共用） */
+function verifyUnlockCredentials(adminUser, { password, code } = {}) {
+  if (!adminUser) return { ok: false, status: 401, error: '请先登录' };
+  if (!adminUser.email) return { ok: false, status: 400, error: '当前账号未绑定邮箱，请先在账号管理中设置邮箱' };
+  if (!auth.verifyPassword(String(password || ''), adminUser.password_hash)) {
+    return { ok: false, status: 400, error: '密码不正确，请重新输入' };
+  }
+  const vc = emailCode.verifyCode(adminUser.email, code);
+  if (!vc.ok) return { ok: false, status: vc.status || 400, error: vc.error };
+  return { ok: true };
+}
+
+/** 解锁验证码发送：发到**当前登录管理员**绑定的邮箱（复用注册验证码的生成/限流/过期体系） */
+async function sendUnlockCode(adminUser) {
+  if (!adminUser) return { ok: false, status: 401, error: '请先登录' };
+  const email = String(adminUser.email || '').trim();
+  if (!email) return { ok: false, status: 400, error: '当前账号未绑定邮箱，请先在账号管理中设置邮箱' };
+  return emailCode.sendCode(email);
+}
+
+/**
+ * 改绑账号邮箱（账号管理）：**验证码发到新邮箱**验证归属后保存。
+ * 步骤 1：POST /admin/users/:id/email/code {email} → 发码
+ * 步骤 2：POST /admin/users/:id/email {email, code} → 校验 + 保存
+ */
+function requestEmailChange(targetUserId, rawEmail) {
+  const target = db.findUserById(String(targetUserId || ''));
+  if (!target) return { ok: false, status: 404, error: '用户不存在' };
+  const email = String(rawEmail || '').trim().toLowerCase();
+  if (!emailCode.EMAIL_RE.test(email)) return { ok: false, status: 400, error: '请填写正确的邮箱地址' };
+  const existing = db.findUserByEmail(email);
+  if (existing && existing.id !== target.id) return { ok: false, status: 409, error: '该邮箱已被其他账号使用' };
+  return emailCode.sendCode(email);
+}
+
+function confirmEmailChange(targetUserId, rawEmail, rawCode) {
+  const target = db.findUserById(String(targetUserId || ''));
+  if (!target) return { ok: false, status: 404, error: '用户不存在' };
+  const email = String(rawEmail || '').trim().toLowerCase();
+  if (!emailCode.EMAIL_RE.test(email)) return { ok: false, status: 400, error: '请填写正确的邮箱地址' };
+  const existing = db.findUserByEmail(email);
+  if (existing && existing.id !== target.id) return { ok: false, status: 409, error: '该邮箱已被其他账号使用' };
+  const vc = emailCode.verifyCode(email, rawCode);
+  if (!vc.ok) return { ok: false, status: vc.status || 400, error: vc.error };
+  db.saveUser({ ...target, email });
+  return { ok: true, user: db.publicUser(db.findUserById(target.id)) };
 }
 
 /**
@@ -725,6 +801,7 @@ module.exports = {
   getMailConfig, saveMailConfig, testMail,
   getMenuConfig, saveMenuConfig,
   listModes, saveMode, createMode, deleteMode, moveMode, appTypesWithOverrides,
+  setModeLocked, sendUnlockCode, verifyUnlockCredentials, requestEmailChange, confirmEmailChange,
   listSkills, saveSkill, deleteSkill,
   listArtifacts, draftWorkflow,
   testWorkflow,

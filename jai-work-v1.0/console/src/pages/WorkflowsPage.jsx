@@ -21,9 +21,12 @@ import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
+import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
+import LockOpenOutlinedIcon from '@mui/icons-material/LockOpenOutlined';
 import { api } from '../api';
 import { useT } from '../i18n';
 import CrudPage from '../components/CrudPage';
+import UnlockDialog from '../components/UnlockDialog';
 import { useCrudList } from '@shared/hooks/useCrudList';
 import WorkflowEditor from './WorkflowEditor';
 
@@ -51,6 +54,7 @@ export default function WorkflowsPage() {
   const [draftMsg, setDraftMsg] = useState(null);
   const [pendingDraft, setPendingDraft] = useState(null);
   const [delTarget, setDelTarget] = useState(null);    // 删除确认的目标模式
+  const [unlockTarget, setUnlockTarget] = useState(null); // 解锁双重验证的目标模式
 
   const saveMeta = async (meta) => {
     setSaving(true);
@@ -104,6 +108,17 @@ export default function WorkflowsPage() {
       crud.setError(e.message);
     }
   };
+
+  /** 锁定 = 自由操作；解锁走 UnlockDialog 双重验证（密码 + 管理员邮箱验证码） */
+  const doLock = async (row) => {
+    try {
+      const r = await api.lockMode(row.mode);
+      crud.setRows((list) => list.map((m) => (m.mode === r.mode ? { ...m, locked: r.locked } : m)));
+    } catch (e) {
+      crud.setError(e.message);
+    }
+  };
+  const doUnlock = async (creds) => api.unlockMode(unlockTarget, creds);
 
   /** v3：AI 生成草稿（走平台兜底 Key；只填表单不落库，管理员改完再创建） */
   const doDraft = async () => {
@@ -221,7 +236,7 @@ export default function WorkflowsPage() {
             </DialogActions>
           </Dialog>
 
-          {/* 删除确认（仅自定义模式） */}
+          {/* 删除确认（除「继续迭代」外均可删；锁定的行按钮已禁用） */}
           <Dialog open={!!delTarget} onClose={() => setDelTarget(null)} maxWidth="xs" fullWidth>
             <DialogTitle sx={{ fontWeight: 700 }}>{t('wf_delete')}</DialogTitle>
             <DialogContent>
@@ -233,6 +248,13 @@ export default function WorkflowsPage() {
               <Button color="error" variant="contained" disabled={saving} onClick={doDelete}>{t('btn_delete')}</Button>
             </DialogActions>
           </Dialog>
+
+          {/* 解锁双重验证（工作流被锁定后删除/需先解锁） */}
+          <UnlockDialog
+            open={!!unlockTarget} onClose={() => setUnlockTarget(null)} onUnlocked={crud.load}
+            target={unlockTarget ? `${unlockTarget.meta?.name || ''}（${unlockTarget.mode}）` : ''}
+            unlock={doUnlock}
+          />
 
           {/* 文案编辑弹窗（保存后同步用户端向导卡片） */}
           <Dialog open={!!metaEdit} onClose={() => setMetaEdit(null)} maxWidth="sm" fullWidth>
@@ -318,9 +340,17 @@ export default function WorkflowsPage() {
                       </IconButton>
                     </span>
                   </Tooltip>
-                  <Tooltip title={row.builtin ? t('wf_builtin_locked') : t('wf_delete')}>
+                  <Tooltip title={row.locked ? t('wf_unlock') : t('wf_lock')}>
                     <span>
-                      <IconButton size="small" color="error" disabled={row.builtin} onClick={() => setDelTarget(row.mode)}>
+                      <IconButton size="small" color={row.locked ? 'warning' : 'default'}
+                        onClick={() => (row.locked ? setUnlockTarget(row) : doLock(row))}>
+                        {row.locked ? <LockOutlinedIcon fontSize="small" /> : <LockOpenOutlinedIcon fontSize="small" />}
+                      </IconButton>
+                    </span>
+                  </Tooltip>
+                  <Tooltip title={row.builtin ? t('wf_builtin_locked') : (row.locked ? t('wf_locked_delete') : t('wf_delete'))}>
+                    <span>
+                      <IconButton size="small" color="error" disabled={row.builtin || row.locked} onClick={() => setDelTarget(row.mode)}>
                         <DeleteOutlineIcon fontSize="small" />
                       </IconButton>
                     </span>

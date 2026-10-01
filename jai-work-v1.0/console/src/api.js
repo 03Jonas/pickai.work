@@ -63,6 +63,8 @@ export const api = {
   saveMode(mode, payload) { return post(`/admin/modes/${encodeURIComponent(mode)}`, payload); },
   createMode(payload) { return post('/admin/modes', payload); },
   deleteMode(mode) { return del(`/admin/modes/${encodeURIComponent(mode)}`); },
+  lockMode(mode) { return post(`/admin/modes/${encodeURIComponent(mode)}/lock`, {}); },
+  unlockMode(mode, payload) { return post(`/admin/modes/${encodeURIComponent(mode)}/unlock`, payload); },
   moveMode(mode, dir) { return post(`/admin/modes/${encodeURIComponent(mode)}/move`, { dir }); },
   testWorkflow(mode) { return post('/admin/workflow/test', { mode }); },
   // ---- Skill 仓库（markdown 提示词片段，供工作流节点挂载）----
@@ -71,6 +73,12 @@ export const api = {
   draftWorkflow(prompt) { return post('/admin/workflows/draft', { prompt }); }, // v3 AI 生成工作流草稿
   saveSkill(payload) { return post('/admin/skills', payload); },
   deleteSkill(id) { return del(`/admin/skills/${encodeURIComponent(id)}`); },
+  lockSkill(id) { return post(`/admin/skills/${encodeURIComponent(id)}/lock`, {}); },
+  unlockSkill(id, payload) { return post(`/admin/skills/${encodeURIComponent(id)}/unlock`, payload); },
+  sendUnlockCode() { return post('/admin/unlock/code', {}); },
+  // 改绑账号邮箱（两步：发码到新邮箱 → 验证码校验后保存）
+  sendEmailChangeCode(id, email) { return post(`/admin/users/${encodeURIComponent(id)}/email/code`, { email }); },
+  setEmail(id, email, code) { return post(`/admin/users/${encodeURIComponent(id)}/email`, { email, code }); },
   // ---- 账号管理（中台登录账号）----
   listAccounts() { return get('/admin/console-accounts'); },
   createAccount(payload) { return post('/admin/console-accounts', payload); },

@@ -14,10 +14,12 @@ import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import BlockOutlinedIcon from '@mui/icons-material/BlockOutlined';
 import PlayCircleOutlineIcon from '@mui/icons-material/PlayCircleOutline';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
+import MailOutlinedIcon from '@mui/icons-material/MailOutlined';
 import { api } from '../api';
 import { MENUS } from '../menus';
 import CrudPage from '../components/CrudPage';
 import FormDialog from '../components/FormDialog';
+import ChangeEmailDialog from '../components/ChangeEmailDialog';
 import { useCrudList } from '@shared/hooks/useCrudList';
 import { useT } from '../i18n';
 
@@ -66,18 +68,19 @@ export default function AccountsPage({ user, menus: menuDefs }) {
 
   // 弹窗：add / edit
   const [dialog, setDialog] = useState(null); // { mode, account? }
-  const [form, setForm] = useState({ username: '', nickname: '', password: '', permissions: null });
+  const [form, setForm] = useState({ username: '', nickname: '', password: '', email: '', permissions: null });
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
 
   // 修改我的密码弹窗
   const [pwdOpen, setPwdOpen] = useState(false);
+  const [emailTarget, setEmailTarget] = useState(null); // 改绑邮箱的目标账号
   const [pwdForm, setPwdForm] = useState({ oldPassword: '', newPassword: '', confirm: '' });
   const [pwdError, setPwdError] = useState('');
   const [pwdSaving, setPwdSaving] = useState(false);
 
   const openAdd = () => {
-    setForm({ username: '', nickname: '', password: '', permissions: null });
+    setForm({ username: '', nickname: '', password: '', email: '', permissions: null });
     setFormError('');
     setDialog({ mode: 'add' });
   };
@@ -94,7 +97,7 @@ export default function AccountsPage({ user, menus: menuDefs }) {
       if (dialog.mode === 'add') {
         await api.createAccount({
           username: form.username.trim(), nickname: form.nickname.trim(),
-          password: form.password, permissions: form.permissions,
+          password: form.password, email: form.email.trim(), permissions: form.permissions,
         });
         setNotice(t('accounts_created', { username: form.username.trim() }));
       } else {
@@ -183,6 +186,9 @@ export default function AccountsPage({ user, menus: menuDefs }) {
                   value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} required />
                 <TextField label={t('accounts_f_pwd')} type="password" size="small" fullWidth sx={{ mb: 2 }}
                   value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required />
+                <TextField label={t('email_required_field')} type="email" size="small" fullWidth sx={{ mb: 2 }}
+                  value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required
+                  helperText={t('email_helper')} />
               </>
             ) : null}
             <TextField label={t('accounts_f_nick')} size="small" fullWidth sx={{ mb: 2 }}
@@ -210,6 +216,12 @@ export default function AccountsPage({ user, menus: menuDefs }) {
           </FormDialog>
         </>
       )}
+
+      {/* 改绑邮箱弹窗（验证码发到新邮箱验证归属）——须在 dialog 条件块之外，独立开关 */}
+      <ChangeEmailDialog
+        open={!!emailTarget} onClose={() => setEmailTarget(null)} account={emailTarget}
+        onChanged={() => { setEmailTarget(null); crud.load(); }}
+      />
     >
       <Table size="small" stickyHeader>
         <TableHead>
@@ -218,6 +230,7 @@ export default function AccountsPage({ user, menus: menuDefs }) {
             <TableCell sx={{ width: 56 }}>#</TableCell>
             <TableCell>{t('col_status')}</TableCell>
             <TableCell>{t('username')}</TableCell>
+            <TableCell>{t('users_col_email')}</TableCell>
             <TableCell>{t('accounts_f_nick')}</TableCell>
             <TableCell>{t('accounts_col_perms')}</TableCell>
             <TableCell>{t('col_last_login')}</TableCell>
@@ -226,7 +239,7 @@ export default function AccountsPage({ user, menus: menuDefs }) {
         </TableHead>
         <TableBody>
           {crud.rows.length === 0 && !crud.loading && (
-            <TableRow><TableCell colSpan={8} align="center" sx={{ py: 5, color: 'text.secondary' }}>
+            <TableRow><TableCell colSpan={9} align="center" sx={{ py: 5, color: 'text.secondary' }}>
               {t('accounts_empty')}
             </TableCell></TableRow>
           )}
@@ -235,6 +248,9 @@ export default function AccountsPage({ user, menus: menuDefs }) {
               <TableCell sx={{ whiteSpace: 'nowrap' }}>
                 <Tooltip title={t('accounts_tip_edit')}>
                   <IconButton size="small" onClick={() => openEdit(a)}><EditOutlinedIcon fontSize="small" /></IconButton>
+                </Tooltip>
+                <Tooltip title={t('email_change_title')}>
+                  <IconButton size="small" onClick={() => setEmailTarget(a)}><MailOutlinedIcon fontSize="small" /></IconButton>
                 </Tooltip>
                 {a.id !== user?.id && (
                   <Tooltip title={a.status === 'active' ? t('st_disabled') : t('st_active')}>
@@ -253,6 +269,7 @@ export default function AccountsPage({ user, menus: menuDefs }) {
                 {a.username}
                 {a.id === user?.id && <Chip size="small" label={t('accounts_chip_current')} sx={{ ml: 1 }} />}
               </TableCell>
+              <TableCell sx={{ fontSize: 12, color: 'text.secondary' }}>{a.email || '-'}</TableCell>
               <TableCell>{a.nickname || '-'}</TableCell>
               <TableCell sx={{ maxWidth: 320 }}>{permSummary(a)}</TableCell>
               <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>

@@ -17,9 +17,12 @@ import BlockOutlinedIcon from '@mui/icons-material/BlockOutlined';
 import PlayCircleOutlineIcon from '@mui/icons-material/PlayCircleOutline';
 import UploadFileRoundedIcon from '@mui/icons-material/UploadFileRounded';
 import RefreshIcon from '@mui/icons-material/Refresh';
+import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
+import LockOpenOutlinedIcon from '@mui/icons-material/LockOpenOutlined';
 import { api } from '../api';
 import { useT } from '../i18n';
 import CrudPage from '../components/CrudPage';
+import UnlockDialog from '../components/UnlockDialog';
 import { useCrudList } from '@shared/hooks/useCrudList';
 
 const EMPTY = { id: '', name: '', description: '', content: '', enabled: true };
@@ -62,6 +65,18 @@ export default function SkillsPage() {
       crud.setError(e.message);
     }
   };
+
+  /** 锁定 = 自由操作；解锁走 UnlockDialog 双重验证（密码 + 管理员邮箱验证码） */
+  const doLock = async (s) => {
+    try {
+      const r = await api.lockSkill(s.id);
+      crud.setRows((l) => l.map((x) => (x.id === s.id ? { ...x, locked: r.skill?.locked } : x)));
+    } catch (e) {
+      crud.setError(e.message);
+    }
+  };
+  const doUnlock = async (creds) => api.unlockSkill(unlockTarget.id, creds);
+  const [unlockTarget, setUnlockTarget] = useState(null);
 
   const remove = async (id) => {
     try {
@@ -161,6 +176,13 @@ export default function SkillsPage() {
               <Button color="error" variant="contained" onClick={() => remove(confirmDel.id)}>{t('delete')}</Button>
             </DialogActions>
           </Dialog>
+
+          {/* 解锁双重验证（Skill 锁定后须先解锁） */}
+          <UnlockDialog
+            open={!!unlockTarget} onClose={() => setUnlockTarget(null)} onUnlocked={crud.load}
+            target={unlockTarget?.name || ''}
+            unlock={doUnlock}
+          />
         </>
       )}
     >
@@ -196,8 +218,14 @@ export default function SkillsPage() {
                       {row.enabled ? <BlockOutlinedIcon fontSize="small" /> : <PlayCircleOutlineIcon fontSize="small" />}
                     </IconButton>
                   </Tooltip>
-                  <Tooltip title={t('delete')}>
-                    <IconButton size="small" color="error" onClick={() => setConfirmDel(row)}><DeleteOutlineIcon fontSize="small" /></IconButton>
+                  <Tooltip title={row.locked ? t('sk_unlock') : t('sk_lock')}>
+                    <IconButton size="small" color={row.locked ? 'warning' : 'default'}
+                      onClick={() => (row.locked ? setUnlockTarget(row) : doLock(row))}>
+                      {row.locked ? <LockOutlinedIcon fontSize="small" /> : <LockOpenOutlinedIcon fontSize="small" />}
+                    </IconButton>
+                  </Tooltip>
+                  <Tooltip title={row.locked ? t('sk_locked_delete') : t('delete')}>
+                    <IconButton size="small" color="error" disabled={row.locked} onClick={() => setConfirmDel(row)}><DeleteOutlineIcon fontSize="small" /></IconButton>
                   </Tooltip>
                 </TableCell>
                 <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>{crud.page * crud.rowsPerPage + idx + 1}</TableCell>

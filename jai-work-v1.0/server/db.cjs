@@ -140,6 +140,7 @@ for (const migration of [
   'ALTER TABLE users ADD COLUMN background TEXT',
   'ALTER TABLE users ADD COLUMN bg_opacity TEXT',
   'ALTER TABLE skills ADD COLUMN builtin INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE skills ADD COLUMN locked INTEGER NOT NULL DEFAULT 0',
 ]) {
   try { db.exec(migration); } catch { /* 列已存在，跳过 */ }
 }
@@ -440,6 +441,7 @@ function publicSkill(row) {
   return {
     id: row.id, name: row.name, description: row.description || '',
     content: row.content, enabled: !!row.enabled, builtin: !!row.builtin,
+    locked: !!row.locked,
     createdAt: row.created_at, updatedAt: row.updated_at,
   };
 }
@@ -477,8 +479,17 @@ function listSkills() { return allSkillsStmt.all().map(publicSkill); }
 function deleteSkill(id) {
   const row = getSkillRaw(id);
   if (!row) return { ok: false, status: 404, error: 'skill 不存在' };
+  if (row.locked) return { ok: false, status: 400, error: '该 Skill 已锁定，请先解锁后再删除' };
   db.prepare('DELETE FROM skills WHERE id = ?').run(String(id));
   return { ok: true };
+}
+
+/** 锁定/解锁 skill（锁定后不可删除；解锁需双重验证，由 API 层校验密码+验证码后调用） */
+function setSkillLocked(id, locked) {
+  const row = getSkillRaw(id);
+  if (!row) return { ok: false, status: 404, error: 'skill 不存在' };
+  db.prepare('UPDATE skills SET locked = ?, updated_at = ? WHERE id = ?').run(locked ? 1 : 0, now(), String(id));
+  return { ok: true, skill: publicSkill(getSkillRaw(id)) };
 }
 
 /** 播种内置模板 Skill：**仅首次**（kv 标记 seed_skills_v1）——之后删除不复活，由管理员自行重建 */
@@ -608,6 +619,6 @@ module.exports = {
   saveBrandSettings, getBrandSettings, saveMenuSettings, loadMenuSettings,
   saveMailSettings, getMailSettings,
   saveWorkflow, loadWorkflow, listWorkflows, deleteWorkflow, kvGet, kvSet,
-  saveSkill, loadSkill, listSkills, deleteSkill, seedBuiltinSkills,
+  saveSkill, loadSkill, listSkills, deleteSkill, setSkillLocked, seedBuiltinSkills,
   db,
 };

@@ -93,6 +93,7 @@ function ensureAdminSeed() {
   db.saveUser({
     id: `u_${Date.now().toString(36)}`,
     username,
+    email: process.env.JAI_ADMIN_EMAIL || 'admin@example.com', // 默认邮箱：解锁双重验证 / 任务通知依赖
     password_hash: hashPassword(password),
     nickname: '平台管理员',
     role: 'admin',
@@ -101,6 +102,18 @@ function ensureAdminSeed() {
   });
   const hint = process.env.JAI_ADMIN_PASS ? '' : '（默认密码，请尽快在中台修改或设 JAI_ADMIN_PASS）';
   console.log(`[auth] 已创建种子管理员 ${username}${hint}`);
+}
+
+/**
+ * 存量库补填：主管理员（admin）邮箱为空 → 填默认 admin@example.com。
+ * 幂等：只在为空时填充，管理员此后可自行改绑（改绑走验证码流程）。
+ */
+function ensureAdminEmail() {
+  const admin = db.findUserByUsername(process.env.JAI_ADMIN_USER || 'admin');
+  if (admin && admin.role === 'admin' && !String(admin.email || '').trim()) {
+    db.saveUser({ ...admin, email: process.env.JAI_ADMIN_EMAIL || 'admin@example.com' });
+    console.log('[auth] 已为主管理员补填默认邮箱 admin@example.com（可在账号管理中改绑）');
+  }
 }
 
 /**
@@ -195,5 +208,5 @@ function optionalUser(req) {
 
 module.exports = {
   hashPassword, verifyPassword, createToken, verifyToken,
-  requireAuth, optionalUser, ensureAdminSeed, registerUser, checkPasswordStrength, changePassword, db,
+  requireAuth, optionalUser, ensureAdminSeed, ensureAdminEmail, registerUser, checkPasswordStrength, changePassword, db,
 };
