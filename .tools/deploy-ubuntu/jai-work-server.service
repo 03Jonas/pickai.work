@@ -14,6 +14,8 @@ Environment=JAI_SERVER_PORT=3101
 Environment=JAI_ADMIN_PASS=CHANGE_ME_STRONG_PASSWORD
 # 跨域白名单（前端走同源反代时可留空，多端分离域名时填写）
 Environment=JAI_CORS_ORIGINS=https://app.example.com,https://admin.example.com
+# 安全 P0 · H-1：走 Nginx 反代时必须设 1，后端才按真实客户端 IP 限流（直连部署请删除本行）
+Environment=JAI_TRUST_PROXY=1
 # 关闭演示等待，真实交付提速
 Environment=JAI_DEMO_DELAY=0
 # 同时进行的构建任务上限（超出的排队），按服务器 CPU/内存与 LLM 配额调整

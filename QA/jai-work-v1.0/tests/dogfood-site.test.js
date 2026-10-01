@@ -22,19 +22,30 @@ const path = require('node:path');
 const ROOT = path.join(__dirname, '../../../jai-work-v1.0');
 const build = require(path.join(ROOT, 'server/build-orchestrator.cjs'));
 const { server } = require(path.join(ROOT, 'server/index.cjs'));
+// 安全 P0 · C-1：主线接口需登录，测试进程签发 admin token（与 server 共用 data/.secret）
+const auth = require(path.join(ROOT, 'server/auth.cjs'));
+const db = require(path.join(ROOT, 'server/db.cjs'));
+const ADMIN_ROW = db.findUserByUsername(process.env.JAI_ADMIN_USER || 'admin');
+const TOKEN = ADMIN_ROW ? auth.createToken(ADMIN_ROW) : null;
 
 let BASE = '';
 
 const post = async (p, body) => {
   const res = await fetch(`${BASE}${p}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(TOKEN ? { Authorization: `Bearer ${TOKEN}` } : {}),
+    },
     body: JSON.stringify(body || {}),
   });
   return res.json();
 };
 const getJson = async (p) => {
-  const res = await fetch(`${BASE}${p}`);
+  // C-2：任务查询接口需登录 + 归属校验
+  const res = await fetch(`${BASE}${p}`, {
+    headers: TOKEN ? { Authorization: `Bearer ${TOKEN}` } : {},
+  });
   return res.json();
 };
 const getRaw = async (url) => {
@@ -194,8 +205,9 @@ async function run() {
   console.log(`7️⃣ 生成页面：${genPages.join(', ')}（site 5 页固定，导航无死链 ✓）`);
   assert.ok((task.testReport || []).every((t) => t.ok), 'TESTING 报告应全过');
   console.log(`   ✅ 测试 ${task.testReport.length} 条全过：${task.testReport.map((t) => t.name).join(' / ')}`);
-  assert.ok(task.packagePath && fs.existsSync(task.packagePath), `zip 应存在: ${task.packagePath}`);
-  console.log(`   📦 交付包：${task.packagePath}（${task.c3Result.pages.length} 页）`);
+  // C-2：对外接口不再返回服务器绝对路径 packagePath，改以 packageName 判定交付包已生成
+  assert.ok(task.packageName, `交付包文件名应存在: ${task.packageName}`);
+  console.log(`   📦 交付包：${task.packageName}（${task.c3Result.pages.length} 页）`);
 
   // 8) 预览 HTTP 200 × 5 页
   for (const pg of genPages) {
@@ -215,7 +227,8 @@ async function run() {
   console.log('9️⃣ 验收通过 → DELIVERED');
 
   // 10) zip 解压校验（PowerShell Expand-Archive，Git Bash unzip 对 \ 路径不稳）
-  const zipPath = task.packagePath;
+  // C-2：HTTP 接口已不再对外返回绝对路径，测试改从服务端模块直接取（内部保留 packagePath）
+  const zipPath = build.getTask(taskId).packagePath;
   const extractDir = path.join(path.dirname(zipPath), `${taskId}_dogfood_extract`);
   if (fs.existsSync(extractDir)) fs.rmSync(extractDir, { recursive: true, force: true });
   fs.mkdirSync(extractDir, { recursive: true });

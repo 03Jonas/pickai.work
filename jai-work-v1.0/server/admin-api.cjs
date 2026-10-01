@@ -148,9 +148,11 @@ async function retryTask(taskId) {
   if (raw.c3Result?.pidHandle) build.stopBuild(taskId);
   // 直接传 prd/answerJson 重跑（不依赖 session 是否还活着）
   // 归属用户随重试带过去（否则新任务 sessionUsername 为 null → 用户端「我的项目」看不到它，
-  // 版本号也会被分到无归属分组里）
-  const owner = raw.sessionUsername || (raw.sessionId ? db.loadSession(raw.sessionId)?.meta?.username : null) || null;
-  const started = await build.startBuild({ prd, answerJson, sessionId: raw.sessionId, sessionUsername: owner });
+  // 版本号也会被分到无归属分组里）。C-2：userId 一并带上，新任务才能通过归属校验。
+  const origSession = raw.sessionId ? db.loadSession(raw.sessionId) : null;
+  const owner = raw.sessionUsername || origSession?.meta?.username || null;
+  const ownerId = raw.userId || origSession?.meta?.userId || null;
+  const started = await build.startBuild({ prd, answerJson, sessionId: raw.sessionId, sessionUsername: owner, sessionUserId: ownerId });
   if (!started.ok) return { ok: false, status: 400, error: started.error };
   return { ok: true, taskId: started.taskId, status: started.status };
 }

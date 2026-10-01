@@ -6,12 +6,23 @@
  */
 
 const assert = require('node:assert');
+const path = require('node:path');
+
+// 安全 P0 · C-1：主线接口已加鉴权。测试进程直接签发 token（与 server 共用 data/.secret）
+const SRV = path.join(__dirname, '..', '..', '..', 'jai-work-v1.0', 'server');
+const auth = require(path.join(SRV, 'auth.cjs'));
+const db = require(path.join(SRV, 'db.cjs'));
+const ADMIN = db.findUserByUsername(process.env.JAI_ADMIN_USER || 'admin');
+const TOKEN = ADMIN ? auth.createToken(ADMIN) : null;
 
 const BASE = 'http://localhost:5175/api';
-const post = async (path, body) => {
-  const res = await fetch(`${BASE}${path}`, {
+const post = async (p, body) => {
+  const res = await fetch(`${BASE}${p}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(TOKEN ? { Authorization: `Bearer ${TOKEN}` } : {}),
+    },
     body: JSON.stringify(body || {}),
   });
   return res.json();

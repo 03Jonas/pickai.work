@@ -77,7 +77,7 @@ export default function MyAppsDrawer({ open, onClose }) {
                       {row.previewUrl && (
                         <Button size="small" variant="outlined" href={row.previewUrl} target="_blank">{t('apps_preview')}</Button>
                       )}
-                      {row.packagePath && (
+                      {row.packageName && (
                         <Button size="small" variant="outlined" startIcon={<DownloadRounded />}
                           onClick={() => downloadPkg(row)}>
                           {t('apps_pkg')}

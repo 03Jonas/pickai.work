@@ -47,7 +47,9 @@ async function run() {
   console.log('2️⃣ 无 token 访问中台被拒（401 ✓）');
 
   // 3) 普通角色被拒（开一个 user 账号验证权限边界）
-  const user2 = await post('/admin/users', { username: `u_${Date.now().toString(36)}`, password: 'demo123456', nickname: '权限测试' }, token);
+  // 10-01 起代开账号邮箱必填（解锁双重验证 / 任务通知依赖）
+  const uname2 = `u_${Date.now().toString(36)}`;
+  const user2 = await post('/admin/users', { username: uname2, email: `${uname2}@test.local`, password: 'demo123456', nickname: '权限测试' }, token);
   assert.strictEqual(user2.status, 200, '代开账号应成功');
   const uLogin = await makeCaptchaLogin({ post, get })(user2.body.user.username, 'demo123456');
   const userToken = uLogin.body.token;
@@ -56,9 +58,10 @@ async function run() {
   console.log(`3️⃣ 普通用户访问中台被拒（403 ✓）：${user2.body.user.username}`);
 
   // 4) demo 用户创建会话并做官网
+  // 安全 P0 · C-1：主线接口需登录，统一带 demo 用户 token
   const sess = await post('/session', {
     meta: { nickname: '测试用户', project_name: '中台冒烟测试站', type: 'site', template_id: 'company_site', type_name: '官网/落地页' },
-  });
+  }, userToken);
   assert.strictEqual(sess.status, 200, '会话创建应 200');
   const sid = sess.body.sessionId;
   let r = sess.body;
@@ -66,16 +69,16 @@ async function run() {
   while ((r.kind === 'question' || r.kind === 'undone') && rounds < 30) {
     const qid = r.question.id;
     const v = SITE_PLAN[qid];
-    if (qid === 'COLOR') r = (await post('/chat', { sessionId: sid, answer: { questionId: 'COLOR', raw: '' } })).body;
-    else r = (await post('/chat', { sessionId: sid, answer: { questionId: qid, value: v } })).body;
+    if (qid === 'COLOR') r = (await post('/chat', { sessionId: sid, answer: { questionId: 'COLOR', raw: '' } }, userToken)).body;
+    else r = (await post('/chat', { sessionId: sid, answer: { questionId: qid, value: v } }, userToken)).body;
     rounds += 1;
   }
   assert.strictEqual(r.kind, 'done', '对话应收敛');
-  const prd = await post('/prd', { sessionId: sid });
+  const prd = await post('/prd', { sessionId: sid }, userToken);
   assert.strictEqual(prd.body.ok, true, 'PRD 应生成');
-  const cf = await post('/prd/confirm', { sessionId: sid });
+  const cf = await post('/prd/confirm', { sessionId: sid }, userToken);
   assert.strictEqual(cf.body.ok, true, '确认应通过');
-  const bd = await post('/build', { sessionId: sid });
+  const bd = await post('/build', { sessionId: sid }, userToken);
   assert.strictEqual(bd.body.ok, true, 'build 应启动');
   console.log(`4️⃣ 用户建站：对话 ${rounds} 题 → PRD → 确认 → build 已启动`);
 
@@ -83,7 +86,7 @@ async function run() {
   let task = null;
   const t0 = Date.now();
   while (Date.now() - t0 < 25000) {
-    const q = await get(`/build/${bd.body.taskId}`);
+    const q = await get(`/build/${bd.body.taskId}`, userToken); // C-2：任务查询需登录 + 归属
     task = q.body.task;
     if (['READY_FOR_REVIEW', 'DELIVERED', 'FAILED', 'STOPPED'].includes(task.status)) break;
     await new Promise((s) => setTimeout(s, 600));
@@ -116,7 +119,7 @@ async function run() {
   console.log(`8️⃣ 用户列表 ${users.body.users.length} 人 / 模板库 ${tpls.body.templates.map((t) => t.key).join(', ')} ✓`);
 
   // 9) FAILED 任务不可验收（状态机保护）
-  const acc = await post(`/build/${found.taskId}/accept`);
+  const acc = await post(`/build/${found.taskId}/accept`, {}, userToken); // C-2：验收需登录 + 归属
   assert.strictEqual(acc.body.ok, false, 'FAILED 任务不应可验收');
   console.log('9️⃣ FAILED 任务验收被拒（状态机保护 ✓）');
 

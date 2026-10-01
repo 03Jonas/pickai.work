@@ -51,13 +51,78 @@ adminB.seedDefaultWordsIfEmpty();
 // B-101：sessions 落库。Map 为运行时缓存，miss 时从 db 惰性加载回填
 const sessions = new Map();
 
+/**
+ * 归属用户 id 解析（安全 P0 · C-1）
+ * 优先 `meta.userId`（服务端在 /api/session 从 token 写入，客户端无法伪造）；
+ * 仅当缺失时（修复前创建的存量会话）才按历史落库的 username 反查一次兜底。
+ * ⚠️ 任何「决定用谁的 Key / 这条数据归谁」的判断都必须走这里或 sessionOwnerId()，
+ *    绝不能再直接采信请求体里的 username。
+ */
+function resolveOwnerId(meta) {
+  if (!meta) return null;
+  if (meta.userId) return String(meta.userId);
+  if (meta.username) {
+    const u = db.findUserByUsername(meta.username);
+    if (u) return String(u.id);
+  }
+  return null;
+}
+
+/**
+ * 取会话归属 userId，并对存量会话做一次惰性迁移（把 username 固化为服务端 userId）。
+ * 迁移后归属判定完全基于服务端 userId：修复前「伪造 username 建出的存量会话」，
+ * 迁移后归属仍是那个 username 对应的真实用户 —— 攻击者以自己身份登录也通不过校验。
+ */
+function sessionOwnerId(session) {
+  if (!session || !session.meta) return null;
+  if (session.meta.userId) return String(session.meta.userId);
+  const u = session.meta.username ? db.findUserByUsername(session.meta.username) : null;
+  if (!u) return null;
+  session.meta.userId = String(u.id);
+  try { db.saveSession(session); } catch { /* 迁移落库失败不影响本次校验 */ }
+  return String(u.id);
+}
+
+/** 会话是否归属当前登录用户（C-1 归属校验统一入口） */
+function ownsSession(session, user) {
+  if (!session || !user) return false;
+  const ownerId = sessionOwnerId(session);
+  return !!ownerId && String(user.id) === ownerId;
+}
+
+/** 任务是否归属当前登录用户（C-2；userId 优先，存量任务回退 sessionUsername） */
+function ownsTask(task, user) {
+  if (!task || !user) return false;
+  if (task.userId) return String(task.userId) === String(user.id);
+  return !!task.sessionUsername && task.sessionUsername === user.username;
+}
+
+function isAdminUser(user) {
+  return !!(user && user.role === 'admin');
+}
+
+/**
+ * 任务对外视图（C-2 裁剪）：剥离服务器绝对路径；演示账号口令仅任务所有者/管理员可见。
+ * 防止批量枚举 taskId 拿到他人交付物的后台口令（审计 C-2）。
+ */
+function taskView(task, user) {
+  if (!task) return task;
+  const out = { ...task };
+  // 不对外暴露服务器绝对路径；存量任务（无 packageName）用 basename 兜底补上，
+  // 保证前端「项目文件」区块仍能显示文件名并下载。
+  if (!out.packageName && task.packagePath) out.packageName = path.basename(task.packagePath);
+  delete out.packagePath;
+  if (!(ownsTask(task, user) || isAdminUser(user))) delete out.credentials;
+  return out;
+}
+
 // F 主线：按会话归属用户解析 LLM caller
 // D5 定盘：用户端仅用该用户自己的 BYOK，无 Key → null 走规则版（不消耗平台兜底 Key）
 // nodeKey：工作流节点级注入（'chat' 对话人设 / 'prd' 需求书润色）——提示词覆盖 + skill 挂载
+// ⚠️ C-1：归属一律走 resolveOwnerId（服务端判定），不再按客户端传入的 username 取 Key
 function callerFor(meta, nodeKey) {
   try {
-    const u = meta && meta.username ? db.findUserByUsername(meta.username) : null;
-    const caller = llm.makeCaller(u ? u.id : null, { byokOnly: true });
+    const caller = llm.makeCaller(resolveOwnerId(meta), { byokOnly: true });
     if (!caller || !nodeKey) return caller;
     const wf = build.getWorkflowConfig(meta?.type || 'site');
     const x = build.llmNodeExtras(nodeKey, wf);
@@ -316,7 +381,8 @@ const server = http.createServer(async (req, res) => {
       if (!a.ok) return;
       const entries = db.loadTasks()
         .map((t) => ({ t, s: t.sessionId ? db.loadSession(t.sessionId) : null }))
-        .filter(({ s }) => s?.meta?.username === a.user.username);
+        // C-1：归属优先按服务端 userId 判定；存量会话（无 userId）回退 username 兼容
+        .filter(({ s }) => (s?.meta?.userId ? String(s.meta.userId) === String(a.user.id) : s?.meta?.username === a.user.username));
       // 版本号与中台任务总览同口径：改造前的历史任务没有 t.version，按「同名同用户 + 创建时间升序」补算
       const versionOf = buildVersionMap(entries.map(({ t, s }) => ({ t, session: s })));
       const mine = entries
@@ -333,7 +399,7 @@ const server = http.createServer(async (req, res) => {
           createdAt: t.startedAt || t.createdAt || null,
           acceptedAt: t.acceptedAt || null,
           previewUrl: t.previewUrl || null,
-          packagePath: t.packagePath || null,
+          // C-2：不对外暴露服务器绝对路径（下载统一走 /api/build/:id/download）；packageName 供前端显示
           packageName: t.packageName || (t.packagePath ? path.basename(t.packagePath) : null),
           version: t.version || versionOf.get(t.taskId) || null,
           error: t.error || null,
@@ -343,19 +409,31 @@ const server = http.createServer(async (req, res) => {
     }
 
     // GET /api/build/:id（前端轮询）
+    // C-2（安全 P0）：需登录 + 归属校验 + 对外裁剪（剥离 packagePath；credentials 仅本人/管理员）。
+    // 修复前无鉴权直出 task，taskId 熵低可枚举 → 批量拿到他人交付物的演示后台口令（审计 C-2）。
     const buildGetMatch = /^\/build\/([^/]+)$/.exec(p);
     if (buildGetMatch && req.method === 'GET') {
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
       const task = build.getTask(buildGetMatch[1]);
       if (!task) return sendJson(res, { error: '任务不存在' }, 404);
-      return sendJson(res, { ok: true, task });
+      if (!ownsTask(task, a.user) && !isAdminUser(a.user)) {
+        return sendJson(res, { error: '无权查看该任务' }, 403);
+      }
+      return sendJson(res, { ok: true, task: taskView(task, a.user) });
     }
 
     // GET /api/build/session/:sessionId（按会话查任务）
     const taskBySess = /^\/build\/session\/([^/]+)$/.exec(p);
     if (taskBySess && req.method === 'GET') {
+      const a = guard(req, res, 'auth'); // C-2
+      if (!a.ok) return;
       const task = build.getTaskBySession(taskBySess[1]);
       if (!task) return sendJson(res, { error: '任务不存在' }, 404);
-      return sendJson(res, { ok: true, task });
+      if (!ownsTask(task, a.user) && !isAdminUser(a.user)) {
+        return sendJson(res, { error: '无权查看该任务' }, 403);
+      }
+      return sendJson(res, { ok: true, task: taskView(task, a.user) });
     }
 
     // GET /api/build/:id/download（下载「项目文件」压缩包；需登录 + 归属校验）
@@ -367,9 +445,7 @@ const server = http.createServer(async (req, res) => {
       if (!a.ok) return;
       const task = build.getTask(buildDlMatch[1]);
       if (!task) return sendJson(res, { error: '任务不存在' }, 404);
-      const owner = task.sessionUsername || null;
-      const isAdmin = a.user && a.user.role === 'admin';
-      if (owner && owner !== a.user.username && !isAdmin) {
+      if (!ownsTask(task, a.user) && !isAdminUser(a.user)) {
         return sendJson(res, { error: '无权下载该项目的文件' }, 403);
       }
       if (!task.packagePath || !fs.existsSync(task.packagePath)) {
@@ -893,11 +969,21 @@ const server = http.createServer(async (req, res) => {
 
     // POST /api/session
     if (p === '/session') {
+      // C-1（安全 P0）：必须登录；归属由服务端从 token 写入，**忽略客户端传入的同名字段**。
+      // 修复前该接口无鉴权且采信 meta.username → 未登录即可借用他人 BYOK Key（审计 C-1）。
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
       const meta = { ...(body.meta || {}) };
+      meta.userId = String(a.user.id);
+      meta.username = a.user.username;
       // 继续迭代：从原任务取上下文（原项目名 / 类型 / 答案基线 / 原项目摘要），
       // 让本轮只问「改什么」，且产物形态跟随原项目而不是固定 site
       if (meta.type === build.ITERATE_MODE) {
         const orig = meta.iterateOf ? db.loadTask(String(meta.iterateOf)) : null;
+        // C-1：迭代必须基于「自己的」项目，禁止拿别人的 taskId 迭代（否则等于读到别人的方案基线）
+        if (orig && !ownsTask(orig, a.user) && !isAdminUser(a.user)) {
+          return sendJson(res, { error: '无权基于该项目继续迭代' }, 403);
+        }
         if (orig) {
           meta.project_name = meta.project_name || orig.projectName || '';
           const origMode = orig.mode || orig.answerJson?.meta?.type || 'site';
@@ -921,8 +1007,11 @@ const server = http.createServer(async (req, res) => {
 
     // POST /api/chat
     if (p === '/chat') {
+      const a = guard(req, res, 'auth'); // C-1：必须登录 + 会话归属校验
+      if (!a.ok) return;
       const session = getSessionSafe(body.sessionId);
       if (!session) return sendJson(res, { error: '会话不存在或已过期，请重新开始' }, 404);
+      if (!ownsSession(session, a.user)) return sendJson(res, { error: '无权操作该会话' }, 403);
       const result = await handleAnswer(session, body.answer || {}, callerFor(session.meta, 'chat'));
       db.saveSession(session);
       return sendJson(res, result);
@@ -930,8 +1019,11 @@ const server = http.createServer(async (req, res) => {
 
     // POST /api/chat/undo
     if (p === '/chat/undo') {
+      const a = guard(req, res, 'auth'); // C-1
+      if (!a.ok) return;
       const session = getSessionSafe(body.sessionId);
       if (!session) return sendJson(res, { error: '会话不存在' }, 404);
+      if (!ownsSession(session, a.user)) return sendJson(res, { error: '无权操作该会话' }, 403);
       const result = undo(session);
       db.saveSession(session);
       return sendJson(res, result);
@@ -939,8 +1031,11 @@ const server = http.createServer(async (req, res) => {
 
     // POST /api/prd
     if (p === '/prd') {
+      const a = guard(req, res, 'auth'); // C-1
+      if (!a.ok) return;
       const session = getSessionSafe(body.sessionId);
       if (!session) return sendJson(res, { error: '会话不存在' }, 404);
+      if (!ownsSession(session, a.user)) return sendJson(res, { error: '无权操作该会话' }, 403);
       if (!session.answerJson) return sendJson(res, { error: '对话尚未收敛，不能生成需求书' }, 400);
       // C2 白名单只认 site/portal/tool：doc/chat/中台新建的自定义模式在边界映射为最近的可生成类型
       // （answerJson.meta.type 保留原值存库，仅送入 C2 的副本做别名）
@@ -980,8 +1075,11 @@ const server = http.createServer(async (req, res) => {
 
     // POST /api/prd/confirm
     if (p === '/prd/confirm') {
+      const a = guard(req, res, 'auth'); // C-1
+      if (!a.ok) return;
       const session = getSessionSafe(body.sessionId);
       if (!session) return sendJson(res, { error: '会话不存在' }, 404);
+      if (!ownsSession(session, a.user)) return sendJson(res, { error: '无权操作该会话' }, 403);
       if (!session.prdResult || !session.prdResult.ok) {
         return sendJson(res, { error: '需求书未生成或生成失败，请先返回确认' }, 400);
       }
@@ -1003,9 +1101,7 @@ const server = http.createServer(async (req, res) => {
       if (!a.ok) return;
       const task = build.getTask(myDescMatch[1]);
       if (!task) return sendJson(res, { error: '任务不存在' }, 404);
-      const owner = task.sessionUsername || null;
-      const isAdmin = a.user && a.user.role === 'admin';
-      if (owner && owner !== a.user.username && !isAdmin) {
+      if (!ownsTask(task, a.user) && !isAdminUser(a.user)) {
         return sendJson(res, { error: '无权修改该项目' }, 403);
       }
       if (!task.sessionId) return sendJson(res, { error: '该项目没有可编辑的会话' }, 400);
@@ -1020,7 +1116,12 @@ const server = http.createServer(async (req, res) => {
 
     // POST /api/build
     if (p === '/build') {
+      const a = guard(req, res, 'auth'); // C-1：必须登录 + 会话归属校验
+      if (!a.ok) return;
       if (!rateLimit(req, res, { bucket: 'build', limit: 20, windowMs: 60_000, label: '构建请求' })) return;
+      const session = getSessionSafe(body.sessionId);
+      if (!session) return sendJson(res, { error: '会话不存在' }, 404);
+      if (!ownsSession(session, a.user)) return sendJson(res, { error: '无权操作该会话' }, 403);
       const r = await build.startBuild({
         sessionId: body.sessionId,
         getSession: (sid) => getSessionSafe(sid),
@@ -1029,15 +1130,31 @@ const server = http.createServer(async (req, res) => {
     }
 
     // POST /api/build/:id/stop
+    // C-2：需登录 + 归属校验（修复前任何人可中断他人构建 = 拒绝服务）
     const buildStopMatch = /^\/build\/([^/]+)\/stop$/.exec(p);
     if (buildStopMatch) {
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
+      const task = build.getTask(buildStopMatch[1]);
+      if (!task) return sendJson(res, { error: '任务不存在' }, 404);
+      if (!ownsTask(task, a.user) && !isAdminUser(a.user)) {
+        return sendJson(res, { error: '无权停止该任务' }, 403);
+      }
       const r = build.stopBuild(buildStopMatch[1]);
       return sendJson(res, r, r.ok ? 200 : 400);
     }
 
     // POST /api/build/:id/accept
+    // C-2：需登录 + 归属校验（修复前任何人可伪造验收）
     const buildAcceptMatch = /^\/build\/([^/]+)\/accept$/.exec(p);
     if (buildAcceptMatch) {
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
+      const task = build.getTask(buildAcceptMatch[1]);
+      if (!task) return sendJson(res, { error: '任务不存在' }, 404);
+      if (!ownsTask(task, a.user) && !isAdminUser(a.user)) {
+        return sendJson(res, { error: '无权验收该任务' }, 403);
+      }
       const r = build.acceptBuild(buildAcceptMatch[1]);
       return sendJson(res, r, r.ok ? 200 : 400);
     }

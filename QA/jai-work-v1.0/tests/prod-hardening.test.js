@@ -50,9 +50,19 @@ t('超限拒绝并给 retryAfterMs', () => {
   assert.strictEqual(r.ok, false);
   assert.ok(r.retryAfterMs > 0);
 });
-t('clientIp 优先取 X-Forwarded-For', () => {
-  const ip = rl.clientIp({ headers: { 'x-forwarded-for': '1.2.3.4, 5.6.7.8' }, socket: {} });
-  assert.strictEqual(ip, '1.2.3.4');
+// 安全 P0 · H-1：XFF 客户端可伪造，默认不再采信；仅在显式信任反代时取最后一段
+t('clientIp 默认忽略 XFF（用 socket 地址）', () => {
+  const ip = rl.clientIp({ headers: { 'x-forwarded-for': '1.2.3.4, 5.6.7.8' }, socket: { remoteAddress: '10.0.0.9' } });
+  assert.strictEqual(ip, '10.0.0.9');
+});
+t('clientIp 信任代理时取 XFF 最后一段', () => {
+  process.env.JAI_TRUST_PROXY = '1';
+  try {
+    const ip = rl.clientIp({ headers: { 'x-forwarded-for': '1.2.3.4, 5.6.7.8' }, socket: { remoteAddress: '10.0.0.9' } });
+    assert.strictEqual(ip, '5.6.7.8');
+  } finally {
+    delete process.env.JAI_TRUST_PROXY;
+  }
 });
 
 console.log('== db 并发 pragma ==');

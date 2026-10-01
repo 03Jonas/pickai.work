@@ -179,7 +179,7 @@ export default function ProjectPage({ row, onBack, onIterate, onOpenBuild }) {
       </Paper>
 
       {/* 项目文件（压缩包名 + 下载，不给路径） */}
-      {row.packagePath && (
+      {pkgFileName(row) && (
         <Paper variant="outlined" sx={{ p: 3, mb: 2 }}>
           <Typography variant="subtitle2" color="primary" sx={{ mb: 1 }}>{t('proj_files_t')}</Typography>
           <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
@@ -220,7 +220,7 @@ export default function ProjectPage({ row, onBack, onIterate, onOpenBuild }) {
                 {h.previewUrl && (
                   <Button size="small" onClick={() => window.open(h.previewUrl, '_blank')}>{t('apps_preview')}</Button>
                 )}
-                {h.packagePath && (
+                {h.packageName && (
                   <Button size="small" onClick={() => download(h.taskId, h.packageName)}>{t('apps_pkg')}</Button>
                 )}
               </Stack>

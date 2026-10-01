@@ -29,10 +29,27 @@ function check(key, limit, windowMs) {
   return { ok: true, remaining: limit - list.length, retryAfterMs: 0 };
 }
 
-/** 取客户端 IP：优先 X-Forwarded-For（Nginx 反代场景），否则 socket 地址 */
+/**
+ * 取客户端 IP（安全 P0 · H-1）
+ *
+ * ⚠️ X-Forwarded-For 是**客户端可以自行设置**的请求头。直接采信它 = 限流可被绕过：
+ *    攻击者每次请求换一个假 IP，限流键永不累积 → 登录可无限爆破、发码可无限轰炸。
+ *
+ * 因此：
+ *  - 默认（未显式开 JAI_TRUST_PROXY）**完全忽略**代理头，一律用 socket 真实地址；
+ *  - 仅当确实部署在可信反代（Nginx）之后并设置 `JAI_TRUST_PROXY=1` 时才采信代理头，
+ *    且取 **最后一段**（可信代理追加的那段），而不是最左（攻击者可控）那一段。
+ *  - 优先 `X-Real-IP`：Nginx 用 `proxy_set_header X-Real-IP $remote_addr` 会**覆盖**客户端值，
+ *    比 XFF 更不易被伪造（即使 Nginx 仍用 $proxy_add_x_forwarded_for 也不受影响）。
+ */
 function clientIp(req) {
-  const xff = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-  return xff || (req.socket && req.socket.remoteAddress) || 'unknown';
+  const sock = (req.socket && req.socket.remoteAddress) || 'unknown';
+  if (process.env.JAI_TRUST_PROXY !== '1') return sock;
+  const real = String(req.headers['x-real-ip'] || '').trim();
+  if (real) return real;
+  const parts = String(req.headers['x-forwarded-for'] || '')
+    .split(',').map((s) => s.trim()).filter(Boolean);
+  return parts.length ? parts[parts.length - 1] : sock;
 }
 
 // 定期清理过期桶，防内存泄漏（unref 不阻塞进程退出）

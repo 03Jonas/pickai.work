@@ -98,7 +98,7 @@ export const api = {
   parseDoc(name, dataBase64) {
     return post('/wizard/parse-doc', { name, dataBase64 });
   },
-  // POST /api/session：创建对话会话（meta 可带 username，登录后任务归属账号）
+  // POST /api/session：创建对话会话（归属账号由服务端从登录 token 写入，前端无需传 username）
   createSession(meta) {
     return post('/session', { meta });
   },

@@ -41,6 +41,9 @@ function createSession(meta) {
       type_name: rest.type_name || '',
       baseMode: rest.baseMode || null, // 自定义模式（中台新建）派生的基础模式；决定出题队列
       username: rest.username || null, // S1.4：登录用户归属（/api/my/tasks 按此过滤）
+      // 安全 P0 · C-1：归属权威依据。由 /api/session 从登录 token 写入（忽略客户端传值），
+      // 后续所有归属校验与 LLM Key 解析都以它为准，不再按客户端 username 反查。
+      userId: rest.userId || null,
       doc_text: rest.doc_text || null, // 「上传文档」入口抽取的文本（随会话携带）
       doc_name: rest.doc_name || null,
       // v3：用户选定的产出物形态（交付格式）。build 时快照到 task.artifact；

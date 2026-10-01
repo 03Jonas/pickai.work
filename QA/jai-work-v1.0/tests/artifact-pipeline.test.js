@@ -167,7 +167,8 @@ async function run() {
     // 清理：删测试任务与模式，还原 workflows 存档
     build.__setLlmCallerResolver(null);
     for (const id of createdTaskIds) {
-      try { db.db.prepare('DELETE FROM tasks WHERE task_id = ?').run(id); } catch { /* ignore */ }
+      // 修正：tasks 表主键列名是 id（曾误写 task_id → 删除静默失败，每次跑都留一条「无Key」垃圾任务）
+      try { db.db.prepare('DELETE FROM tasks WHERE id = ?').run(id); } catch { /* ignore */ }
       try { build.tasks.delete(id); } catch { /* ignore */ }
     }
     for (const k of createdModes) { try { db.deleteWorkflow(k); } catch { /* ignore */ } }

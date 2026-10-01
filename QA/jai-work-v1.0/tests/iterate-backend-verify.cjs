@@ -22,9 +22,13 @@ const check = (name, cond, extra = '') => {
 };
 
 async function post(p, body) {
+  // 安全 P0 · C-1：主线接口需登录
   const res = await fetch(BASE + p, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
     body: JSON.stringify(body),
   });
   return { status: res.status, data: await res.json().catch(() => ({})) };

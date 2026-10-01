@@ -83,6 +83,7 @@ async function main() {
   // 2. 创建受限账号（仅 stats）
   const create = await post('/admin/console-accounts', {
     username: U('op'), password: 'Passw0rd123', nickname: '运营小妹', permissions: ['stats'],
+    email: `${U('op')}@test.local`, // 10-01 起中台账号邮箱必填（解锁双重验证 / 任务通知依赖）
   }, admin);
   assert.strictEqual(create.status, 200, `创建受限账号应成功: ${JSON.stringify(create.data)}`);
   const bLogin = await login(U('op'), 'Passw0rd123');

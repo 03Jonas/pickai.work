@@ -10,6 +10,7 @@
  * 4. STOPPED：用户主动停 → 杀沙箱进程
  */
 
+const crypto = require('node:crypto');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -415,13 +416,15 @@ function getTaskRaw(taskId) {
  * @param {Object} [args.prd] - 直接传 PRD（绕过 session 查询）
  * @param {Object} [args.answerJson] - 直接传 answerJson
  * @param {string} [args.getSession] - 取会话的函数（注入式，便于解耦）
- * @param {string} [args.sessionUsername] - 归属用户（中台重试等「直接传 prd」的场景显式带上，
+ * @param {string} [args.sessionUsername] - 归属用户名（中台重试等「直接传 prd」的场景显式带上，
  *   否则任务无归属 → 用户端「我的项目」看不到、版本号分组错误）
+ * @param {string} [args.sessionUserId] - 归属用户 id（C-2：鉴权/归属校验的权威依据，优先于用户名）
  * @returns {Promise<{taskId, status}>}
  */
-async function startBuild({ sessionId, prd, answerJson, getSession, sessionUsername: ownerHint = null }) {
+async function startBuild({ sessionId, prd, answerJson, getSession, sessionUsername: ownerHint = null, sessionUserId: ownerIdHint = null }) {
   // 取 prd + answerJson（+ 登录用户名，LLM Key 解析用）
   let sessionUsername = ownerHint || null;
+  let sessionUserId = ownerIdHint || null;
   let sessionOutput = null; // v3：用户在向导选定的产出物（交付格式）
   let sessionMaterial = null; // v3：用户上传的素材（输入方式 = 上传素材时）
   if (!prd && getSession) {
@@ -431,6 +434,7 @@ async function startBuild({ sessionId, prd, answerJson, getSession, sessionUsern
     prd = session.prdResult.prd;
     answerJson = session.answerJson;
     sessionUsername = session.meta?.username || null;
+    sessionUserId = session.meta?.userId || null; // C-2：归属权威依据（服务端写入）
     sessionOutput = session.meta?.output || null; // v3：产出物形态（用户在起名页选的交付格式）
     sessionMaterial = session.meta?.doc_text
       ? { text: session.meta.doc_text, name: session.meta.doc_name || '' }
@@ -454,7 +458,9 @@ async function startBuild({ sessionId, prd, answerJson, getSession, sessionUsern
   }
 
   // 创建任务
-  const taskId = `t_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  // C-2（安全 P0）：随机位从 4 位（36⁴≈168 万，可枚举）提到 12 位 hex（16¹²），
+  // 与「加鉴权 + 归属校验」构成纵深防御，不替代鉴权。
+  const taskId = `t_${Date.now().toString(36)}${crypto.randomBytes(6).toString('hex')}`;
   const projectName = prd.project?.name || '未命名';
   const task = {
     taskId,
@@ -469,6 +475,7 @@ async function startBuild({ sessionId, prd, answerJson, getSession, sessionUsern
     prd,
     answerJson,
     sessionUsername,
+    userId: sessionUserId || null, // C-2：任务归属用户 id（鉴权与归属校验的权威依据）
     mode, // 工作模式（site/portal/tool/doc/chat/iterate）——工作流配置与 prompt/skill 生效键
     // 产出物形态（v3）：用户选定 > 工作流 outputs[0] > html。决定生成器 / 校验器 / 交付形态
     artifact: pickArtifact(sessionOutput, getWorkflowConfig(mode)),

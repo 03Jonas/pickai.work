@@ -140,7 +140,7 @@ export default function BuildPage({ taskId, onRestart, onBindKey }) {
           <Stack spacing={1}>
             <Typography variant="body2">{t('build_info_preview')}<a href={task.previewUrl} target="_blank" rel="noreferrer">{task.previewUrl}</a></Typography>
             <Typography variant="body2">{t('build_info_test', { ok: ranTests.filter((x) => x.ok).length, all: ranTests.length })}</Typography>
-            {task.packagePath && (
+            {pkgFileName(task) && (
               <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
                 <Typography variant="body2">{t('build_info_pkg')}</Typography>
                 <Typography variant="body2" sx={{ fontWeight: 600 }}>{pkgFileName(task)}</Typography>

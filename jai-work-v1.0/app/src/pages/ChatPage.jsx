@@ -9,7 +9,7 @@ import {
 } from '@mui/material';
 import UndoRounded from '@mui/icons-material/UndoRounded';
 import RefreshRounded from '@mui/icons-material/RefreshRounded';
-import { api, getStoredUser } from '../api';
+import { api } from '../api';
 import { useT } from '../i18n';
 import { ErrorAlert } from '../components/ui';
 
@@ -48,8 +48,7 @@ export default function ChatPage({ wizard, brand, user, onDone, onBack }) {
         iterateOf: wizard.iterateOf,
         // v3：用户选定的产出物形态（交付格式；服务端在 build 时快照到 task.artifact）
         output: wizard.output,
-        // 登录后任务归属账号（server 侧 /api/my/tasks 按此过滤）
-        username: getStoredUser()?.username || undefined,
+        // 归属账号由服务端从登录 token 写入（安全 P0 · C-1），前端不再传 username
       });
     }
     let alive = true;
