@@ -35,9 +35,8 @@ const STATUS_KEY = {
 // 还没跑完的状态 → 可跳回开发进度页
 const ACTIVE = new Set(['DRAFTING', 'PRD_READY', 'BUILDING', 'TESTING', 'PACKAGING', 'READY_FOR_REVIEW']);
 
-/** 压缩包文件名：优先后端下发的 packageName，旧数据回退路径 basename */
-const pkgFileName = (row) => row.packageName
-  || (row.packagePath ? String(row.packagePath).split(/[\\/]/).pop() : '');
+/** 压缩包文件名：后端统一下发 packageName（绝对路径已不对外返回，服务端用 basename 兜底） */
+const pkgFileName = (row) => row.packageName || '';
 
 export default function ProjectPage({ row, onBack, onIterate, onOpenBuild }) {
   const t = useT();

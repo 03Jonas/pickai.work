@@ -16,9 +16,8 @@ import { api } from '../api';
 import { useT } from '../i18n';
 import { ErrorAlert } from '../components/ui';
 
-/** 压缩包文件名：优先用后端下发的 packageName，旧数据回退到 packagePath 的 basename */
-const pkgFileName = (task) => task?.packageName
-  || (task?.packagePath ? String(task.packagePath).split(/[\\/]/).pop() : '');
+/** 压缩包文件名：后端统一下发 packageName（绝对路径 packagePath 已不对外返回，服务端用 basename 兜底） */
+const pkgFileName = (task) => task?.packageName || '';
 
 // 状态 → i18n key / 颜色
 const STATUS_META = {
