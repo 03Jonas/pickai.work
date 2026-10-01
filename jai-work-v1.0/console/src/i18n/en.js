@@ -436,7 +436,7 @@ export default {
   accounts_f_username: 'Username (for sign-in)',
   accounts_f_nick: 'Nickname',
   accounts_f_pwd: 'Initial password (min 6 chars)',
-  accounts_f_perms:
+  accounts_f_perms: 'Menu permissions',
   accounts_col_email: 'Email',
   email_required_field: 'Email (required)',
   email_helper: 'Used for unlock verification codes and system notifications',

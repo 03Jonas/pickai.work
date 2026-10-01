@@ -446,7 +446,7 @@ export default {
   accounts_f_username: '用户名（登录用）',
   accounts_f_nick: '昵称',
   accounts_f_pwd: '初始密码（至少 6 位）',
-  accounts_f_perms:
+  accounts_f_perms: '菜单权限',
   accounts_col_email: '邮箱',
   email_required_field: '邮箱（必填）',
   email_helper: '用于接收解锁验证码与系统通知',

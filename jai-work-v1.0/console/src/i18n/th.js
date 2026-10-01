@@ -436,7 +436,7 @@ export default {
   accounts_f_username: 'ชื่อผู้ใช้ (สำหรับเข้าสู่ระบบ)',
   accounts_f_nick: 'ชื่อเล่น',
   accounts_f_pwd: 'รหัสผ่านเริ่มต้น (อย่างน้อย 6 ตัว)',
-  accounts_f_perms:
+  accounts_f_perms: 'สิทธิ์เมนู',
   accounts_col_email: 'อีเมล',
   email_required_field: 'อีเมล (จำเป็น)',
   email_helper: 'ใช้รับรหัสยืนยันการปลดล็อกและการแจ้งเตือนของระบบ',
