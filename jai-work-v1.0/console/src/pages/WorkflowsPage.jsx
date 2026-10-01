@@ -193,10 +193,10 @@ export default function WorkflowsPage() {
       list={crud}
       primary={(
         <Stack direction="row" spacing={1} alignItems="center">
-          <Button variant="contained" size="small" startIcon={<AddIcon />} onClick={() => { setDraft(EMPTY_DRAFT); setCreateOpen(true); }}>
+          <Button variant="contained" startIcon={<AddIcon />} onClick={() => { setDraft(EMPTY_DRAFT); setCreateOpen(true); }}>
             {t('wf_new')}
           </Button>
-          <Button variant="outlined" size="small" startIcon={<SortOutlinedIcon />} onClick={() => setSortOpen(true)}>
+          <Button variant="outlined" startIcon={<SortOutlinedIcon />} onClick={() => setSortOpen(true)}>
             {t('wf_sort')}
           </Button>
         </Stack>
