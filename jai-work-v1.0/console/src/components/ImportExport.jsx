@@ -3,8 +3,8 @@ import {
   Button, Dialog, DialogTitle, DialogContent, DialogActions, Stack, Alert,
   RadioGroup, FormControlLabel, Radio, Typography, CircularProgress,
 } from '@mui/material';
-import UploadFileIcon from '@mui/icons-material/UploadFile';
-import DownloadIcon from '@mui/icons-material/Download';
+import UploadOutlinedIcon from '@mui/icons-material/UploadOutlined';
+import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined';
 import { useT } from '../i18n';
 
 /**
@@ -135,8 +135,8 @@ export default function ImportExport({
     <>
       {/* 按钮顺序硬规范：导入在左、导出在右 */}
       <Stack direction="row" spacing={1}>
-        <Button startIcon={<UploadFileIcon />} onClick={openImport} disabled={busy}>{t('ie_import')}</Button>
-        <Button startIcon={<DownloadIcon />} onClick={handleExport} disabled={busy}>{t('ie_export')}</Button>
+        <Button startIcon={<UploadOutlinedIcon />} onClick={openImport} disabled={busy}>{t('ie_import')}</Button>
+        <Button startIcon={<DownloadOutlinedIcon />} onClick={handleExport} disabled={busy}>{t('ie_export')}</Button>
       </Stack>
 
       <Dialog open={open} onClose={() => !busy && setOpen(false)} maxWidth="xs" fullWidth>
@@ -150,10 +150,10 @@ export default function ImportExport({
                 {t('ie_step_hint')}
               </Typography>
               <Stack direction="row" spacing={1}>
-                <Button variant="outlined" startIcon={<DownloadIcon />} onClick={downloadTemplate}>
+                <Button variant="outlined" startIcon={<DownloadOutlinedIcon />} onClick={downloadTemplate}>
                   {t('ie_btn_tpl')}
                 </Button>
-                <Button variant="contained" startIcon={<UploadFileIcon />} onClick={() => fileRef.current && fileRef.current.click()}>
+                <Button variant="contained" startIcon={<UploadOutlinedIcon />} onClick={() => fileRef.current && fileRef.current.click()}>
                   {t('ie_btn_pick')}
                 </Button>
                 <input ref={fileRef} type="file" accept=".csv,text/csv" hidden onChange={onFile} />

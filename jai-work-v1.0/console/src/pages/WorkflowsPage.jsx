@@ -18,6 +18,8 @@ import RefreshIcon from '@mui/icons-material/Refresh';
 import AutoAwesomeOutlinedIcon from '@mui/icons-material/AutoAwesomeOutlined';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
+import BlockOutlinedIcon from '@mui/icons-material/BlockOutlined';
+import PlayCircleOutlineIcon from '@mui/icons-material/PlayCircleOutline';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
@@ -26,6 +28,7 @@ import LockOpenOutlinedIcon from '@mui/icons-material/LockOpenOutlined';
 import { api } from '../api';
 import { useT } from '../i18n';
 import CrudPage from '../components/CrudPage';
+import FilterChips from '../components/FilterChips';
 import UnlockDialog from '../components/UnlockDialog';
 import { useCrudList } from '@shared/hooks/useCrudList';
 import WorkflowEditor from './WorkflowEditor';
@@ -38,9 +41,16 @@ const EMPTY_DRAFT = { key: '', name: '', desc: '' };
 export default function WorkflowsPage() {
   const t = useT();
 
-  // 列表状态（拉取 / 分页）统一交给公共 hook；本页无筛选与搜索
+  // 列表状态（拉取 / 分页 / 状态筛选 / 搜索）统一交给公共 hook
   const crud = useCrudList({
     fetcher: async () => (await api.listModes()).modes || [],
+    filterFn: (f) => (row) => {
+      if (f === 'all') return true;
+      if (f === 'locked') return !!row.locked;
+      return (row.config?.status || 'active') === f;
+    },
+    searchFn: (kw) => (row) => [row.mode, row.meta?.name, row.meta?.desc]
+      .some((s) => String(s || '').toLowerCase().includes(kw)),
   });
 
   const [editing, setEditing] = useState(null);   // 进入工作流编辑器的模式
@@ -203,6 +213,20 @@ export default function WorkflowsPage() {
           <IconButton size="small" onClick={crud.load}><RefreshIcon fontSize="small" /></IconButton>
         </Tooltip>
       )}
+      filters={(
+        <FilterChips
+          options={[
+            { key: 'all', label: t('wf_filter_all') },
+            { key: 'active', label: t('wf_status_active') },
+            { key: 'draft', label: t('wf_status_draft') },
+            { key: 'disabled', label: t('wf_status_disabled') },
+            { key: 'locked', label: t('wf_filter_locked') },
+          ]}
+          value={crud.filter}
+          onChange={crud.setFilter}
+        />
+      )}
+      searchPlaceholder={t('wf_search_ph')}
       dialogs={(
         <>
           {/* 新建工作流（派生自定义模式：主流程不变，差异靠提示词 + Skill） */}
@@ -320,10 +344,10 @@ export default function WorkflowsPage() {
                     </Tooltip>
                   )}
                   <Tooltip title={row.config?.status === 'active' ? t('wf_disable') : t('wf_enable')}>
-                    <IconButton size="small" onClick={() => toggleStatus(row)}>
+                    <IconButton size="small" color={row.config?.status === 'active' ? 'warning' : 'success'} onClick={() => toggleStatus(row)}>
                       {row.config?.status === 'active'
-                        ? <VisibilityOffOutlinedIcon fontSize="small" />
-                        : <VisibilityOutlinedIcon fontSize="small" />}
+                        ? <BlockOutlinedIcon fontSize="small" />
+                        : <PlayCircleOutlineIcon fontSize="small" />}
                     </IconButton>
                   </Tooltip>
                   <Tooltip title={t('wf_move_up')}>

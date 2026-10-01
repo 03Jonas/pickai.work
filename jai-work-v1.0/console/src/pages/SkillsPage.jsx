@@ -15,13 +15,14 @@ import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import BlockOutlinedIcon from '@mui/icons-material/BlockOutlined';
 import PlayCircleOutlineIcon from '@mui/icons-material/PlayCircleOutline';
-import UploadFileRoundedIcon from '@mui/icons-material/UploadFileRounded';
+import UploadOutlinedIcon from '@mui/icons-material/UploadOutlined';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import LockOpenOutlinedIcon from '@mui/icons-material/LockOpenOutlined';
 import { api } from '../api';
 import { useT } from '../i18n';
 import CrudPage from '../components/CrudPage';
+import FilterChips from '../components/FilterChips';
 import UnlockDialog from '../components/UnlockDialog';
 import { useCrudList } from '@shared/hooks/useCrudList';
 
@@ -34,6 +35,13 @@ export default function SkillsPage() {
   // 列表状态（拉取 / 分页）统一交给公共 hook；本页无筛选与搜索
   const crud = useCrudList({
     fetcher: async () => (await api.listSkills()).skills || [],
+    filterFn: (f) => (row) => {
+      if (f === 'all') return true;
+      if (f === 'enabled') return !!row.enabled;
+      return !row.enabled;
+    },
+    searchFn: (kw) => (row) => [row.name, row.description]
+      .some((s) => String(s || '').toLowerCase().includes(kw)),
   });
 
   const [editing, setEditing] = useState(null); // {id?, name...} | null
@@ -110,7 +118,7 @@ export default function SkillsPage() {
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing({ ...EMPTY })}>
             {t('sk_new')}
           </Button>
-          <Button variant="outlined" startIcon={<UploadFileRoundedIcon />} onClick={() => fileRef.current?.click()}>
+          <Button variant="outlined" startIcon={<UploadOutlinedIcon />} onClick={() => fileRef.current?.click()}>
             {t('sk_upload')}
           </Button>
           <input ref={fileRef} type="file" accept=".md,.markdown,.txt" hidden onChange={onFile} />
@@ -119,6 +127,18 @@ export default function SkillsPage() {
           </Typography>
         </>
       )}
+      filters={(
+        <FilterChips
+          options={[
+            { key: 'all', label: t('sk_filter_all') },
+            { key: 'enabled', label: t('st_active') },
+            { key: 'disabled', label: t('sk_disabled') },
+          ]}
+          value={crud.filter}
+          onChange={crud.setFilter}
+        />
+      )}
+      searchPlaceholder={t('sk_search_ph')}
       right={(
         <>
           <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
@@ -148,7 +168,7 @@ export default function SkillsPage() {
                       endAdornment: (
                         <InputAdornment position="end" sx={{ alignSelf: 'flex-start', mt: 1 }}>
                           <Tooltip title={t('sk_upload')}>
-                            <IconButton size="small" onClick={() => fileRef.current?.click()}><UploadFileRoundedIcon fontSize="small" /></IconButton>
+                            <IconButton size="small" onClick={() => fileRef.current?.click()}><UploadOutlinedIcon fontSize="small" /></IconButton>
                           </Tooltip>
                         </InputAdornment>
                       ),
