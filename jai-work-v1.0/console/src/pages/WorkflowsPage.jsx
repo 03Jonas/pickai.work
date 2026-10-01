@@ -118,7 +118,7 @@ export default function WorkflowsPage() {
       crud.setError(e.message);
     }
   };
-  const doUnlock = async (creds) => api.unlockMode(unlockTarget, creds);
+  const doUnlock = async (creds) => api.unlockMode(unlockTarget.mode, creds);
 
   /** v3：AI 生成草稿（走平台兜底 Key；只填表单不落库，管理员改完再创建） */
   const doDraft = async () => {
