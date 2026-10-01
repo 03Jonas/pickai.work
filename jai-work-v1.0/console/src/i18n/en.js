@@ -108,7 +108,6 @@ export default {
   wf_edit_meta: 'Edit copy',
   wf_reset_meta: 'Reset to built-in copy',
   wf_edit_flow: 'Edit workflow',
-  wf_list_hint: 'Copy changes update the corresponding cards in the user-app wizard immediately; workflow config applies to future builds only (running tasks keep their snapshot).',
   wf_meta_name: 'Mode name',
   wf_meta_desc: 'One-line description',
   wf_meta_sync_hint: 'Saved copy syncs to the wizard step-1 card (name / description).',
@@ -274,7 +273,6 @@ export default {
   sk_col_size: 'Length',
   sk_del_title: 'Delete Skill',
   sk_del_msg: 'Delete "{name}"? References mounted on workflow nodes will break as well.',
-  sk_hint: 'Skills are markdown knowledge packs (page structure & copy style fed to the AI). All can be edited, disabled or deleted; rebuild via New Skill or AI generation.',
   sub_invites: 'Invite codes for user-app sign-up (consumed on registration, one per user).',
 
   tasks_filter_all: 'All',

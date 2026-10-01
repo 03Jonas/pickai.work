@@ -112,7 +112,6 @@ export default {
   wf_edit_meta: '编辑文案',
   wf_reset_meta: '恢复内置文案',
   wf_edit_flow: '编辑工作流',
-  wf_list_hint: '文案修改保存后，用户端新项目向导的对应卡片即时更新；工作流配置对进行中的任务不生效（构建开始时已快照）。',
   wf_meta_name: '模式名称',
   wf_meta_desc: '一句话描述',
   wf_meta_sync_hint: '保存后同步到用户端向导第 1 步的卡片（名称 / 描述）。',
@@ -278,7 +277,6 @@ export default {
   sk_col_size: '字数',
   sk_del_title: '删除 Skill',
   sk_del_msg: '确定删除「{name}」？已挂载到工作流节点的引用会同时失效。',
-  sk_hint: 'Skill = markdown 领域知识包（把页面结构与文案规范喂给 AI）。全部可编辑、可停用、可删除；删除后可新建或让 AI 重新生成。',
   sub_invites: '凭邀请码注册用户端账号（注册时消费，一码一人）',
 
   // ---- 任务总览 ----

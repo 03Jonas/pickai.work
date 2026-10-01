@@ -199,14 +199,9 @@ export default function WorkflowsPage() {
     <CrudPage
       list={crud}
       primary={(
-        <Stack direction="row" spacing={1.5} alignItems="center" sx={{ minWidth: 0 }}>
-          <Button variant="contained" size="small" startIcon={<AddIcon />} onClick={() => { setDraft(EMPTY_DRAFT); setCreateOpen(true); }}>
-            {t('wf_new')}
-          </Button>
-          <Typography variant="caption" color="text.secondary" sx={{ maxWidth: 640, lineHeight: 1.5 }}>
-            {t('wf_list_hint')}
-          </Typography>
-        </Stack>
+        <Button variant="contained" size="small" startIcon={<AddIcon />} onClick={() => { setDraft(EMPTY_DRAFT); setCreateOpen(true); }}>
+          {t('wf_new')}
+        </Button>
       )}
       right={(
         <Tooltip title={t('btn_refresh')}>

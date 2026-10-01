@@ -122,9 +122,6 @@ export default function SkillsPage() {
             {t('sk_upload')}
           </Button>
           <input ref={fileRef} type="file" accept=".md,.markdown,.txt" hidden onChange={onFile} />
-          <Typography variant="caption" color="text.secondary" sx={{ maxWidth: 340, lineHeight: 1.5 }}>
-            {t('sk_hint')}
-          </Typography>
         </>
       )}
       filters={(
