@@ -55,7 +55,7 @@ export default {
   no_match: 'No matching results',
   err_request: 'Request failed ({status})',
 
-  sub_models: 'Configure AI models used by the platform (dialogue / PRD generation). ⭐ marks the current fallback model; user-provided keys (BYOK) take priority. The engine is still a rule-based demo — configs are stored now and take effect once a real model is connected.',
+  sub_models: 'Configure AI models used by the platform (dialogue / PRD generation). ⭐ marks the current fallback model; user-provided keys (BYOK) take priority.',
   sub_words: 'These words are scanned when generating apps (add your own industry terms). Levels: Block, Warn, Hint.',
   sub_templates: 'Site templates available in the user app (read-only for now; CRUD comes later).',
   sub_workflows: 'One fixed pipeline shared by five work modes: edit copy to sync user-app cards, click nodes to configure prompts and Skills. Changes apply from the next build.',
