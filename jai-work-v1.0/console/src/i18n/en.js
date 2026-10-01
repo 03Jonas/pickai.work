@@ -545,7 +545,7 @@ export default {
   brand_unset: 'Not set',
   brand_err_read: 'Failed to read image',
 
-  templates_btn_menu: 'Adjust menus',
+  accounts_btn_menu: 'Adjust menus',
   menucfg_title: 'Adjust console menus',
   menucfg_hint: 'Rename items and reorder with the arrows (top to bottom = sidebar order). Sidebar and page titles update immediately after saving.',
   menucfg_hint2: 'Leave a name empty or keep the default to follow the UI language (e.g. "Dashboard"); only renamed items are pinned. Permission tree names follow these changes too.',

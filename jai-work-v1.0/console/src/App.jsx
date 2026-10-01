@@ -306,10 +306,18 @@ export default function App({ mode = 'light', onToggleMode }) {
             {page === 'invites' && <InvitesPage />}
             {page === 'models' && <ModelsPage />}
             {page === 'words' && <WordsPage />}
-            {page === 'templates' && <TemplatesPage menuSettings={menuSettings} onMenuSaved={(s) => setMenuSettings(s || {})} />}
+            {page === 'templates' && <TemplatesPage />}
             {page === 'workflows' && <WorkflowsPage />}
             {page === 'skills' && <SkillsPage />}
-            {page === 'accounts' && <AccountsPage user={user} menus={allMenus} />}
+            {/* 菜单配置入口放在账号管理页（2026-10-02 由「模板库」页迁来：菜单属于账号/权限配置） */}
+            {page === 'accounts' && (
+              <AccountsPage
+                user={user}
+                menus={allMenus}
+                menuSettings={menuSettings}
+                onMenuSaved={(s) => setMenuSettings(s || {})}
+              />
+            )}
             {page === 'brand' && <BrandPage onSaved={(s) => setBrand(s)} />}
             {page === 'mail' && <MailPage />}
             {/* 未知页面：给 404 而不是空白（侧栏权限变动/URL 直书等场景） */}

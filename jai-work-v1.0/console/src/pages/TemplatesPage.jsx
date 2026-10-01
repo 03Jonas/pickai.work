@@ -2,11 +2,9 @@ import React, { useState, useEffect } from 'react';
 import {
   Box, Paper, Typography, Stack, Card, CardContent, Chip, Alert, CircularProgress, Button, TextField, Divider,
 } from '@mui/material';
-import TuneIcon from '@mui/icons-material/Tune';
 import EmailOutlinedIcon from '@mui/icons-material/EmailOutlined';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import { api } from '../api';
-import MenuConfigDialog from '../components/MenuConfigDialog';
 import FormDialog from '../components/FormDialog';
 import { useT } from '../i18n';
 
@@ -19,12 +17,11 @@ const TYPE_META = {
 const MT_NAME = { verify_code: 'mt_vc_name', task_done: 'mt_td_name', task_failed: 'mt_tf_name' };
 const MT_DESC = { verify_code: 'mt_vc_desc', task_done: 'mt_td_desc', task_failed: 'mt_tf_desc' };
 
-export default function TemplatesPage({ menuSettings, onMenuSaved }) {
+export default function TemplatesPage() {
   const t = useT();
   const [templates, setTemplates] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [menuOpen, setMenuOpen] = useState(false);
   // 邮件模板
   const [mailTemplates, setMailTemplates] = useState([]);
   const [mailEdit, setMailEdit] = useState(null);   // {key, subject, body}
@@ -73,19 +70,6 @@ export default function TemplatesPage({ menuSettings, onMenuSaved }) {
 
   return (
     <Box sx={{ height: '100%', overflowY: 'auto' }}>
-      {/* 页面说明在 App 顶栏副标题，此处不再重复 */}
-      {/* 工具行规范：左=主操作（菜单配置入口），右=辅助 */}
-      <Stack direction="row" alignItems="center" sx={{ mb: 2 }}>
-        <Button variant="outlined" startIcon={<TuneIcon />} onClick={() => setMenuOpen(true)}>
-          {t('templates_btn_menu')}
-        </Button>
-      </Stack>
-      <MenuConfigDialog
-        open={menuOpen}
-        onClose={() => setMenuOpen(false)}
-        settings={menuSettings}
-        onSaved={onMenuSaved}
-      />
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
       {/* 2026-10-02：原「行业模板」体系已废弃 —— 具体场景改由「工作流」承载（见 06 任务表） */}

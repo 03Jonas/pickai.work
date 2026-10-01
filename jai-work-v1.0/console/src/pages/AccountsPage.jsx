@@ -15,11 +15,13 @@ import BlockOutlinedIcon from '@mui/icons-material/BlockOutlined';
 import PlayCircleOutlineIcon from '@mui/icons-material/PlayCircleOutline';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import MailOutlinedIcon from '@mui/icons-material/MailOutlined';
+import TuneIcon from '@mui/icons-material/Tune';
 import { api } from '../api';
 import { MENUS } from '../menus';
 import CrudPage from '../components/CrudPage';
 import FormDialog from '../components/FormDialog';
 import ChangeEmailDialog from '../components/ChangeEmailDialog';
+import MenuConfigDialog from '../components/MenuConfigDialog';
 import { useCrudList } from '@shared/hooks/useCrudList';
 import { useT } from '../i18n';
 
@@ -56,10 +58,12 @@ function PermissionPicker({ value, onChange, menuDefs }) {
   );
 }
 
-export default function AccountsPage({ user, menus: menuDefs }) {
+export default function AccountsPage({ user, menus: menuDefs, menuSettings, onMenuSaved }) {
   const t = useT();
   const MENU_LIST = menuDefs && menuDefs.length ? menuDefs : MENUS;
   const [notice, setNotice] = useState('');
+  // 调整中台菜单（2026-10-02 由「模板库」页迁来：菜单属于账号/权限配置，放这里更顺）
+  const [menuOpen, setMenuOpen] = useState(false);
 
   // 列表状态（拉取 / 分页）统一交给公共 hook；本页无筛选与搜索
   const crud = useCrudList({
@@ -160,7 +164,12 @@ export default function AccountsPage({ user, menus: menuDefs }) {
         ? <Alert severity="success" sx={{ mb: 2, flexShrink: 0 }} onClose={() => setNotice('')}>{notice}</Alert>
         : null}
       primary={(
-        <Button variant="contained" startIcon={<AddIcon />} onClick={openAdd}>{t('accounts_btn_add')}</Button>
+        <>
+          <Button variant="contained" startIcon={<AddIcon />} onClick={openAdd}>{t('accounts_btn_add')}</Button>
+          <Button variant="outlined" startIcon={<TuneIcon />} onClick={() => setMenuOpen(true)}>
+            {t('accounts_btn_menu')}
+          </Button>
+        </>
       )}
       right={(
         <>
@@ -214,6 +223,14 @@ export default function AccountsPage({ user, menus: menuDefs }) {
                 value={pwdForm.confirm} onChange={(e) => setPwdForm({ ...pwdForm, confirm: e.target.value })} required />
             </Stack>
           </FormDialog>
+
+          {/* 调整中台菜单（2026-10-02 由「模板库」页迁来） */}
+          <MenuConfigDialog
+            open={menuOpen}
+            onClose={() => setMenuOpen(false)}
+            settings={menuSettings}
+            onSaved={onMenuSaved}
+          />
         </>
       )}
     >

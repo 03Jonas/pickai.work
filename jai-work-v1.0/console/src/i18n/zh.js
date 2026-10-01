@@ -557,7 +557,7 @@ export default {
   brand_err_read: '读取图片失败',
 
   // ---- 模板库 + 菜单配置 ----
-  templates_btn_menu: '调整中台菜单',
+  accounts_btn_menu: '调整中台菜单',
   menucfg_title: '调整中台菜单',
   menucfg_hint: '修改显示名称、用箭头调整顺序（自上而下即侧栏自上而下），保存后侧栏与各页面标题同步生效。',
   menucfg_hint2: '显示名留空或保持默认，即跟随界面语言显示默认名称（如「工作台」）；只有改过的名称才会固定下来。权限树中的菜单名也会跟随此处修改。',
