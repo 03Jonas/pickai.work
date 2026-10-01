@@ -126,15 +126,35 @@ function sortOrderOf(mode, cfg) {
 }
 
 /**
- * 全部模式（内置 + 自定义），按 sortOrder 升序。
+ * 全部模式 = **workflows 表全部行**（系统预置 5 个在首启时播种入库，见 seedBuiltinWorkflows；
+ * 中台可删除除「继续迭代」外的任何行），按 sortOrder 升序。
  * 用户端向导卡片顺序与中台工作流列表顺序的**唯一权威源**。
- * @returns {Array<{mode:string, builtin:boolean, sortOrder:number}>}
+ * @returns {Array<{mode:string, builtin:boolean, sortOrder:number}>}  builtin 现仅标记「继续迭代」系统工作流（不可删）
  */
 function allModes() {
-  const saved = new Map(db.listWorkflows().map((w) => [w.type, w.config || {}]));
-  const list = BUILTIN_MODES.map((m) => ({ mode: m, builtin: true, sortOrder: sortOrderOf(m, saved.get(m)) }));
-  for (const c of customModes()) list.push({ mode: c.mode, builtin: false, sortOrder: sortOrderOf(c.mode, c.cfg) });
+  const list = db.listWorkflows()
+    .filter((w) => !LEGACY_MODE_ALIAS[w.type]) // 旧别名存档是历史遗留，不作为独立模式
+    .map((w) => ({ mode: w.type, builtin: w.type === ITERATE_MODE, sortOrder: sortOrderOf(w.type, w.config || {}) }));
   return list.sort((a, b) => a.sortOrder - b.sortOrder || String(a.mode).localeCompare(String(b.mode)));
+}
+
+/**
+ * 播种系统预置工作流：**仅首次**（kv 标记 seed_workflows_v1）——
+ * 5 个默认模式 + 「继续迭代」写入 workflows 表（成为可删数据行，iterate 除外）；
+ * 之后中台删除不复活。已存在的行不动（保留管理员的修改）。
+ */
+function seedBuiltinWorkflows() {
+  if (db.kvGet('seed_workflows_v1')) return;
+  for (const m of BUILTIN_MODES) {
+    if (!db.loadWorkflow(m)) db.saveWorkflow(m, defCfg(m));
+  }
+  if (!db.loadWorkflow(ITERATE_MODE)) {
+    const cfg = defCfg('site');
+    cfg.meta = { ...(cfg.meta || {}), name: '继续迭代', type_name: 'iterate', desc: '对已交付项目做增量修改：先理清本轮改什么，再产出下一版' };
+    cfg.sortOrder = 60;
+    db.saveWorkflow(ITERATE_MODE, cfg);
+  }
+  db.kvSet('seed_workflows_v1', new Date().toISOString());
 }
 
 /** 新建自定义模式应分配的排序号（当前最大值 + 步长 → 排到末尾） */
@@ -1234,5 +1254,8 @@ for (const t of db.loadTasks()) {
   db.saveTask(t);
   tasks.set(t.taskId, t);
 }
+
+// 播种系统预置工作流（仅首次；须在 db 与 defCfg/WORKFLOW_DEFAULTS 就绪后执行）
+seedBuiltinWorkflows();
 
 module.exports = { STATUS, STAGES, startBuild, stopBuild, acceptBuild, getTask, getTaskBySession, runPackage, computeVersion, sanitizeFileName, ITERATE_MODE, baseModeOf, tasks, WORKFLOW_MODES: BUILTIN_MODES, BUILTIN_MODES, WORKFLOW_DEFAULTS, NODE_KEYS, MODE_TO_C2_TYPE, MODE_PAGES, MODE_TEMPLATE_SKILL, CONFIG_VERSION, normalizeWorkflowConfig, getWorkflowConfig, llmNodeExtras, isBuiltinMode, isValidModeKey, normalizeModeKey, customModes, allModes, nextSortOrder, sortOrderOf, resolveBaseMode, modePages, c2TypeOf, __setLlmCallerResolver: (fn) => { llmCallerResolver = fn; } };

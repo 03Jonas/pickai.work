@@ -107,7 +107,7 @@ export default {
   wf_delete: '删除',
   wf_delete_confirm: '确定删除这个自定义工作流吗？删除后用户端向导不再出现该模式，且不可恢复。',
   wf_custom: '自定义',
-  wf_builtin_locked: '内置模式，不可删除',
+  wf_builtin_locked: '「继续迭代」为系统工作流，不可删除',
   btn_delete: '删除',
   wf_edit_meta: '编辑文案',
   wf_reset_meta: '恢复内置文案',
@@ -273,9 +273,7 @@ export default {
   sk_col_size: '字数',
   sk_del_title: '删除 Skill',
   sk_del_msg: '确定删除「{name}」？已挂载到工作流节点的引用会同时失效。',
-  sk_hint: '带「内置」标记的是模板知识包（把该模式的页面结构与文案规范喂给 AI）；内置项可编辑内容、可停用，但不能删除。',
-  sk_builtin: '内置',
-  sk_builtin_locked: '内置模板 Skill 不可删除（可编辑内容或停用）',
+  sk_hint: 'Skill = markdown 领域知识包（把页面结构与文案规范喂给 AI）。全部可编辑、可停用、可删除；删除后可新建或让 AI 重新生成。',
   sub_invites: '凭邀请码注册用户端账号（注册时消费，一码一人）',
 
   // ---- 任务总览 ----

@@ -117,9 +117,13 @@ db.exec(`
     description TEXT NOT NULL DEFAULT '',
     content    TEXT NOT NULL,             -- markdown 提示词片段（注入 LLM 节点 prompt）
     enabled    INTEGER NOT NULL DEFAULT 1,
-    builtin    INTEGER NOT NULL DEFAULT 0, -- 1=内置模板 skill（中台可看可改，不可删）
+    builtin    INTEGER NOT NULL DEFAULT 0, -- 1=系统预置（仅作来源标记，可编辑/停用/删除）
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS kv (
+    k TEXT PRIMARY KEY,
+    v TEXT NOT NULL
   );
 `);
 
@@ -469,23 +473,30 @@ function loadSkill(id) {
 
 function listSkills() { return allSkillsStmt.all().map(publicSkill); }
 
-/** 删除 skill（内置模板 skill 不可删，只能改内容或停用） */
+/** 删除 skill（全部可删，含系统预置；删错了可重建/重新播种入口见管理端「新建 Skill」） */
 function deleteSkill(id) {
   const row = getSkillRaw(id);
   if (!row) return { ok: false, status: 404, error: 'skill 不存在' };
-  if (row.builtin) return { ok: false, status: 400, error: '内置模板 Skill 不可删除（可编辑内容或停用）' };
   db.prepare('DELETE FROM skills WHERE id = ?').run(String(id));
   return { ok: true };
 }
 
-/** 播种内置模板 Skill：不存在则插入，已存在不动（保留中台对内容的修改） */
+/** 播种内置模板 Skill：**仅首次**（kv 标记 seed_skills_v1）——之后删除不复活，由管理员自行重建 */
 function seedBuiltinSkills() {
+  if (kvGet('seed_skills_v1')) return;
   const ts = now();
   for (const s of BUILTIN_SKILLS) {
     if (getSkillRaw(s.id)) continue;
     upsertSkill.run(s.id, s.name, s.description || '', s.content, 1, 1, ts, ts);
   }
+  kvSet('seed_skills_v1', now());
 }
+
+// ---- 轻量 kv（播种标记等元数据；不走 brand_settings 避免语义混杂）----
+const kvGetStmt = db.prepare('SELECT v FROM kv WHERE k = ?');
+const kvSetStmt = db.prepare('INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v');
+function kvGet(k) { const r = kvGetStmt.get(String(k)); return r ? r.v : null; }
+function kvSet(k, v) { kvSetStmt.run(String(k), String(v)); }
 
 // ---- 邀请码（invite_codes）----
 const insInvite = db.prepare('INSERT OR REPLACE INTO invite_codes (code, note, created_at) VALUES (?, ?, ?)');
@@ -596,7 +607,7 @@ module.exports = {
   saveWord, findWordById, findWordByText, listWords, updateWord, deleteWord, wordsByLevel,
   saveBrandSettings, getBrandSettings, saveMenuSettings, loadMenuSettings,
   saveMailSettings, getMailSettings,
-  saveWorkflow, loadWorkflow, listWorkflows, deleteWorkflow,
+  saveWorkflow, loadWorkflow, listWorkflows, deleteWorkflow, kvGet, kvSet,
   saveSkill, loadSkill, listSkills, deleteSkill, seedBuiltinSkills,
   db,
 };

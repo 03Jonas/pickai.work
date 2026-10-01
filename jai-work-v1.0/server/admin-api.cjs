@@ -438,10 +438,10 @@ function createMode(body) {
   };
 }
 
-/** 删除自定义工作流（内置 5 个不可删，只能改文案与提示词） */
+/** 删除工作流（**「继续迭代」为系统工作流不可删**；其余全部可删——含系统预置 5 个，删除后不复活，可重建/AI 生成） */
 function deleteMode(mode) {
   const m = String(mode || '');
-  if (build.isBuiltinMode(m)) return { ok: false, status: 400, error: '内置模式不可删除，只能改文案与提示词' };
+  if (m === build.ITERATE_MODE) return { ok: false, status: 400, error: '「继续迭代」为系统工作流，不可删除' };
   if (!db.loadWorkflow(m)) return { ok: false, status: 404, error: `模式 ${m} 不存在` };
   db.deleteWorkflow(m);
   return { ok: true, mode: m };

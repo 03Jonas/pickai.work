@@ -196,15 +196,9 @@ export default function SkillsPage() {
                       {row.enabled ? <BlockOutlinedIcon fontSize="small" /> : <PlayCircleOutlineIcon fontSize="small" />}
                     </IconButton>
                   </Tooltip>
-                  {row.builtin ? (
-                    <Tooltip title={t('sk_builtin_locked')}>
-                      <span><IconButton size="small" disabled><DeleteOutlineIcon fontSize="small" /></IconButton></span>
-                    </Tooltip>
-                  ) : (
-                    <Tooltip title={t('delete')}>
-                      <IconButton size="small" color="error" onClick={() => setConfirmDel(row)}><DeleteOutlineIcon fontSize="small" /></IconButton>
-                    </Tooltip>
-                  )}
+                  <Tooltip title={t('delete')}>
+                    <IconButton size="small" color="error" onClick={() => setConfirmDel(row)}><DeleteOutlineIcon fontSize="small" /></IconButton>
+                  </Tooltip>
                 </TableCell>
                 <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>{crud.page * crud.rowsPerPage + idx + 1}</TableCell>
                 <TableCell>
@@ -212,10 +206,6 @@ export default function SkillsPage() {
                     label={row.enabled ? t('st_active') : t('sk_disabled')} />
                 </TableCell>
                 <TableCell sx={{ fontWeight: 600, maxWidth: 280, ...ellipsis }}>
-                  {row.builtin && (
-                    <Chip size="small" label={t('sk_builtin')} color="primary" variant="outlined"
-                      sx={{ mr: 0.75, height: 18, fontSize: 11, verticalAlign: 'middle' }} />
-                  )}
                   <span>{row.name}</span>
                 </TableCell>
                 <TableCell sx={{ fontSize: 12.5, color: 'text.secondary', maxWidth: 260, ...ellipsis }}>
