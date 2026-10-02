@@ -5,7 +5,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Box, Paper, Typography, Chip, Stack, LinearProgress, Button, Alert,
-  Divider, IconButton, Tooltip, CircularProgress, Avatar, TextField,
+  Divider, IconButton, Tooltip, CircularProgress,
 } from '@mui/material';
 import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
 import SendRoundedIcon from '@mui/icons-material/SendRounded';
@@ -16,6 +16,8 @@ import StopCircleRounded from '@mui/icons-material/StopCircleRounded';
 import CheckCircleRounded from '@mui/icons-material/CheckCircleRounded';
 import RefreshRounded from '@mui/icons-material/RefreshRounded';
 import DownloadRounded from '@mui/icons-material/DownloadRounded';
+import UserAvatar from '@shared/components/UserAvatar';
+import AutoGrowTextField from '@shared/components/AutoGrowTextField';
 import { api } from '../api';
 import { useT } from '../i18n';
 import { ErrorAlert } from '../components/ui';
@@ -268,12 +270,10 @@ export default function BuildPage({ taskId, user, onRestart, onBindKey, onBack, 
                 {(task.comments || []).map((c) => (
                   <Stack key={c.id} direction="row" spacing={1.25} alignItems="flex-start"
                     sx={{ '&:hover .pv-cm-del': { opacity: 1 } }}>
-                    <Avatar
+                    <UserAvatar
                       src={(c.avatar || user?.avatarUrl) || undefined}
-                      sx={{ width: 30, height: 30, flexShrink: 0, bgcolor: '#33CCCC', color: '#fff', fontSize: 12, fontWeight: 700 }}
-                    >
-                      {(c.user || '?').slice(0, 1)}
-                    </Avatar>
+                      name={c.user || '?'} size={30} fontSize={12} color="#33CCCC"
+                    />
                     <Box sx={{ flex: 1, minWidth: 0 }}>
                       <Stack direction="row" spacing={1} alignItems="center">
                         <Typography variant="caption" sx={{ fontWeight: 700 }}>{c.user}</Typography>
@@ -293,17 +293,12 @@ export default function BuildPage({ taskId, user, onRestart, onBindKey, onBack, 
                 ))}
               </Stack>
               <Stack direction="row" spacing={1.25} alignItems="center">
-                <Avatar
-                  src={user?.avatarUrl || undefined}
-                  sx={{ width: 30, height: 30, flexShrink: 0, bgcolor: 'primary.main', color: '#fff', fontSize: 12, fontWeight: 700 }}
-                >
-                  {(user?.nickname || user?.username || '?').slice(0, 1)}
-                </Avatar>
-                <TextField
+                <UserAvatar user={user} size={30} name={user?.nickname || user?.username || '?'} />
+                <AutoGrowTextField
                   value={cmDraft}
                   onChange={(e) => setCmDraft(e.target.value.slice(0, 200))}
                   placeholder={t('proj_note_ph')}
-                  fullWidth multiline minRows={1} maxRows={4}
+                  fullWidth minRows={1} maxRows={4}
                   inputProps={{ maxLength: 200 }}
                   sx={{ '& .MuiOutlinedInput-root': { bgcolor: 'background.paper', borderRadius: '12px' } }}
                 />

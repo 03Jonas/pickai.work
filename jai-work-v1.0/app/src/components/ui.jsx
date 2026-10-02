@@ -1,11 +1,14 @@
 /**
- * JAI-work · 用户端公共 UI 组件（第一批收编）
- * ErrorAlert   —— 页面级错误条（原来 8 处复制 Alert severity="error"）
+ * JAI-work · 用户端公共 UI 组件
+ * ErrorAlert   —— 页面级错误条（**2026-10-03 上提到公共层**，此处仅转出，见 shared/components/ErrorAlert）
  * PageLoading  —— 页面级加载态（原来各页复制 justify-center + CircularProgress）
  * BackNextBar  —— 底部「上一步 / 下一步」操作条，固化配色规范：
  *                 灰底 = 次要动作（返回），青绿 = 主要动作（下一步/开始）
  */
-import { Alert, Box, Button, CircularProgress, useTheme } from '@mui/material';
+import { Box, Button, CircularProgress, useTheme } from '@mui/material';
+
+// 错误条已收编到公共层（中台同样需要）；此处转出，用户端既有 `from './ui'` 的引用无需改动
+export { default as ErrorAlert } from '@shared/components/ErrorAlert';
 
 /** 项目「一句话描述」最长字数（与后端 server/index.cjs 的 PROJECT_DESC_MAX 保持一致） */
 export const PROJECT_DESC_MAX = 100;
@@ -19,15 +22,6 @@ export const ellipsisSx = (maxLines = 2) => ({
   textOverflow: 'ellipsis',
   wordBreak: 'break-word',
 });
-
-/** 页面级错误条。error 为空时渲染 null；onClose 可选（带关闭按钮） */
-export function ErrorAlert({ error, onClose }) {
-  if (!error) return null;
-  // 兜底：调用方若误传 Error 对象（规范是传 e.message），React 渲染对象会抛
-  // "Objects are not valid as a React child" 并触发整树 ErrorBoundary 兜底页。此处统一取 message。
-  const text = typeof error === 'string' ? error : (error?.message || String(error));
-  return <Alert severity="error" sx={{ mb: 2 }} onClose={onClose}>{text}</Alert>;
-}
 
 /** 页面级加载态：水平垂直居中的转圈 */
 export function PageLoading() {

@@ -6,11 +6,12 @@
  */
 import React, { useEffect, useState } from 'react';
 import {
-  Dialog, DialogTitle, DialogContent, DialogActions, Button, Avatar, Stack, Typography,
+  Dialog, DialogTitle, DialogContent, DialogActions, Button, Stack, Typography,
   IconButton, Box, TextField, CircularProgress,
 } from '@mui/material';
 import PhotoCameraRounded from '@mui/icons-material/PhotoCameraRounded';
 import { useImagePicker } from '@shared/hooks/useImagePicker';
+import UserAvatar from '@shared/components/UserAvatar';
 import { api } from '../api';
 import { useT } from '../i18n';
 import { ErrorAlert } from './ui';
@@ -69,12 +70,12 @@ export default function ProfileDialog({ open, user, onClose, onSaved }) {
       <DialogContent>
         <Stack alignItems="center" spacing={1.5} sx={{ py: 2 }}>
           <Box sx={{ position: 'relative' }}>
-            <Avatar
+            <UserAvatar
               src={currentAvatar || undefined}
-              sx={{ width: 96, height: 96, fontSize: 34, bgcolor: 'primary.main', boxShadow: '0 4px 14px rgba(31,41,55,0.15)' }}
-            >
-              {!currentAvatar && initial}
-            </Avatar>
+              size={96} fontSize={34}
+              name={currentAvatar ? '' : initial}
+              sx={{ boxShadow: '0 4px 14px rgba(31,41,55,0.15)', fontWeight: 400 }}
+            />
             <IconButton
               size="small"
               onClick={picker.open}

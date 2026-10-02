@@ -9,6 +9,7 @@ import {
 } from '@mui/material';
 import UndoRounded from '@mui/icons-material/UndoRounded';
 import RefreshRounded from '@mui/icons-material/RefreshRounded';
+import UserAvatar from '@shared/components/UserAvatar';
 import { api } from '../api';
 import { useT } from '../i18n';
 import { ErrorAlert } from '../components/ui';
@@ -251,12 +252,7 @@ function describeAnswer(t, q, value, raw) {
 function ChatAvatar({ side, brand, user }) {
   if (side === 'user') {
     return (
-      <Avatar
-        src={user?.avatarUrl || undefined}
-        sx={{ width: 32, height: 32, fontSize: 13, bgcolor: 'primary.main', color: '#fff', flexShrink: 0 }}
-      >
-        {(user?.nickname || user?.username || '友').slice(0, 1)}
-      </Avatar>
+      <UserAvatar user={user} size={32} fontSize={13} name={user?.nickname || user?.username || '友'} sx={{ fontWeight: 400 }} />
     );
   }
   return (

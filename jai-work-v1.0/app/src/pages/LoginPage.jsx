@@ -16,6 +16,7 @@ import CheckIcon from '@mui/icons-material/Check';
 import { api } from '../api';
 import { LANGS, useT, getLang, setLang } from '../i18n';
 import FlagIcon from '@shared/components/FlagIcon';
+import SendCodeButton from '@shared/components/SendCodeButton';
 import { ErrorAlert } from '../components/ui';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -162,10 +163,8 @@ export default function LoginPage({ brand, onLogin, onGuest, mode = 'light', onT
                 InputProps={{
                   endAdornment: (
                     <InputAdornment position="end">
-                      <Button size="small" onClick={sendCode} disabled={sending || countdown > 0}
-                        sx={{ whiteSpace: 'nowrap', minWidth: 96 }}>
-                        {sending ? <CircularProgress size={16} /> : (countdown > 0 ? t('resend_in', { s: countdown }) : t('send_code'))}
-                      </Button>
+                      <SendCodeButton size="small" sending={sending} cooldown={countdown} onSend={sendCode}
+                        labelSend={t('send_code')} labelResend={(s) => t('resend_in', { s })} sx={{ minWidth: 96 }} />
                     </InputAdornment>
                   ),
                 }} />

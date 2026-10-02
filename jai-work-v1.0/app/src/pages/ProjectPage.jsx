@@ -8,7 +8,7 @@ import React, { useEffect, useState } from 'react';
 import {
   Alert, Box, Paper, Typography, Chip, Stack, Button, TextField, IconButton, Tooltip,
   Dialog, DialogTitle, DialogContent, DialogActions, Divider, CircularProgress,
-  Accordion, AccordionSummary, AccordionDetails, Avatar,
+  Accordion, AccordionSummary, AccordionDetails,
 } from '@mui/material';
 import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
@@ -20,6 +20,8 @@ import OpenInNewRoundedIcon from '@mui/icons-material/OpenInNewRounded';
 import AutorenewRoundedIcon from '@mui/icons-material/AutorenewRounded';
 import TimelineRoundedIcon from '@mui/icons-material/TimelineRounded';
 import UploadFileRoundedIcon from '@mui/icons-material/UploadFileRounded';
+import UserAvatar from '@shared/components/UserAvatar';
+import AutoGrowTextField from '@shared/components/AutoGrowTextField';
 import { api } from '../api';
 import { useT } from '../i18n';
 import { ErrorAlert, PROJECT_DESC_MAX } from '../components/ui';
@@ -346,12 +348,10 @@ export default function ProjectPage({ row, user, onBack, onIterate, onOpenBuild 
                         {h.comments.map((c) => (
                           <Stack key={c.id} direction="row" spacing={1.25} alignItems="flex-start"
                             sx={{ '&:hover .pv-cm-del': { opacity: 1 } }}>
-                            <Avatar
+                            <UserAvatar
                               src={(c.avatar || user?.avatarUrl) || undefined}
-                              sx={{ width: 30, height: 30, flexShrink: 0, bgcolor: '#33CCCC', color: '#fff', fontSize: 12, fontWeight: 700 }}
-                            >
-                              {(c.user || '?').slice(0, 1)}
-                            </Avatar>
+                              name={c.user || '?'} size={30} fontSize={12} color="#33CCCC"
+                            />
                             <Box sx={{ flex: 1, minWidth: 0 }}>
                               <Stack direction="row" spacing={1} alignItems="center">
                                 <Typography variant="caption" sx={{ fontWeight: 700 }}>{c.user}</Typography>
@@ -375,18 +375,13 @@ export default function ProjectPage({ row, user, onBack, onIterate, onOpenBuild 
 
                     {/* 输入评论：头像 + 填充式输入框 + 圆形发送按钮（垂直居中） */}
                     <Stack direction="row" spacing={1.25} alignItems="center">
-                      <Avatar
-                        src={user?.avatarUrl || undefined}
-                        sx={{ width: 30, height: 30, flexShrink: 0, bgcolor: 'primary.main', color: '#fff', fontSize: 12, fontWeight: 700 }}
-                      >
-                        {(user?.nickname || user?.username || '?').slice(0, 1)}
-                      </Avatar>
-                      <TextField
+                      <UserAvatar user={user} size={30} name={user?.nickname || user?.username || '?'} />
+                      <AutoGrowTextField
                         value={cmTaskId === h.taskId ? cmDraft : ''}
                         onChange={(e) => { setCmTaskId(h.taskId); setCmDraft(e.target.value.slice(0, 200)); }}
                         onFocus={() => setCmTaskId(h.taskId)}
                         placeholder={t('proj_note_ph')}
-                        fullWidth multiline minRows={1} maxRows={4}
+                        fullWidth minRows={1} maxRows={4}
                         inputProps={{ maxLength: 200 }}
                         sx={{ '& .MuiOutlinedInput-root': { bgcolor: 'background.paper', borderRadius: '12px' } }}
                       />

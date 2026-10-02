@@ -8,6 +8,7 @@ import {
   Dialog, DialogContent, Box, Typography, TextField, Button, Alert, CircularProgress,
   Tabs, Tab, InputAdornment, Stack, Checkbox, Link, Tooltip,
 } from '@mui/material';
+import SendCodeButton from '@shared/components/SendCodeButton';
 import { api } from '../api';
 import { useT } from '../i18n';
 import { ErrorAlert } from './ui';
@@ -104,10 +105,8 @@ export default function AuthDialog({ open, brand, onAuthed, onClose }) {
               InputProps={{
                 endAdornment: (
                   <InputAdornment position="end">
-                    <Button size="small" onClick={sendCode} disabled={sending || countdown > 0}
-                      sx={{ whiteSpace: 'nowrap', minWidth: 96 }}>
-                      {sending ? <CircularProgress size={16} /> : (countdown > 0 ? t('resend_in', { s: countdown }) : t('send_code'))}
-                    </Button>
+                    <SendCodeButton size="small" sending={sending} cooldown={countdown} onSend={sendCode}
+                      labelSend={t('send_code')} labelResend={(s) => t('resend_in', { s })} sx={{ minWidth: 96 }} />
                   </InputAdornment>
                 ),
               }} />

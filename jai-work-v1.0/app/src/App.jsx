@@ -5,7 +5,7 @@
 import React, { useState, useEffect } from 'react';
 import {
   Box, AppBar, Toolbar, Typography, Stepper, Step, StepLabel,
-  Container, Chip, Alert, Button, IconButton, Menu, MenuItem, Avatar, ListItemIcon,
+  Container, Chip, Alert, Button, IconButton, Menu, MenuItem, ListItemIcon,
   useTheme,
 } from '@mui/material';
 import CheckRoundedIcon from '@mui/icons-material/CheckRounded';
@@ -20,6 +20,7 @@ import Tooltip from '@mui/material/Tooltip';
 import { api, getStoredUser, clearAuth } from './api';
 import { useT } from './i18n';
 import LangMenu from '@shared/components/LangMenu';
+import UserAvatar from '@shared/components/UserAvatar';
 import PushOverlay from '@shared/components/PushOverlay';
 import { useBrand } from '@shared/hooks/useBrand';
 import { usePushTransition, pushTransform } from '@shared/hooks/usePushTransition';
@@ -421,9 +422,7 @@ export default function App({ mode = 'light', onToggleMode }) {
           ) : (
             <>
               <IconButton onClick={(e) => setUserMenu(e.currentTarget)}>
-                <Avatar src={user.avatarUrl || undefined} sx={{ width: 30, height: 30, bgcolor: 'primary.main', color: '#fff', fontSize: 14 }}>
-                  {(user.nickname || user.username || '友').slice(0, 1)}
-                </Avatar>
+                <UserAvatar user={user} size={30} fontSize={14} name={user.nickname || user.username || '友'} sx={{ fontWeight: 400 }} />
               </IconButton>
               <Menu anchorEl={userMenu} open={!!userMenu} onClose={() => setUserMenu(null)}>
                 <MenuItem disabled sx={{ minWidth: 160 }}>
