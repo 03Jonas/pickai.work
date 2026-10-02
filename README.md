@@ -33,17 +33,18 @@
 │       ├── 12-继续迭代/           #   已交付项目的增量迭代工作流（提示词与流程规格）
 │       ├── 13-可配置工作流框架/    #   ★ 固定骨架 + 四个配置面（输入方式/提示词/Skill/产出物形态）
 │       ├── 14-知识库功能设计/      #   ★ B13 知识库（业务资料集，与 Skill 并列的工作流挂载维度）
-│       └── 99-归档/               #   ⛔ 已废弃的技术路线 + 已砍功能（不是待办）
+│       ├── 15-用户分组与工作流授权/ #   ★ B15 用户分组（组织维度）+ 工作流按分组授权（企业内部办公场景）
+│       └── 99-归档/               #   ⛔ 已废弃的技术路线 + 已砍功能 + 过时方案（不是待办）
 ├── QA/
 │   └── jai-work-v1.0/             # 归档层 · v1.0 测试与缺陷（发布后冻结）
 │       ├── tests/                 #   测试用例 + fixtures/ + screenshots/ + artifacts/（gitignore）＋ tests/99-归档/（废弃用例）
-│       ├── tools/                 #   check-i18n / scan-undefined-refs 等扫描工具
+│       ├── tools/                 #   check-i18n / scan-undefined-refs 等扫描工具（＋99-归档/ 一次性脚本，勿执行）
 │       └── bugs/                  #   BUGS.md 缺陷清单
 ├── jai-work-v1.0/                   # 代码层 · v1.0 正式版完整源代码（可直接部署）
 │   ├── server/                    #   共享后端（3101）：C1 对话 / build 编排 / SQLite 落库 / 鉴权 / 中台 API
 │   │                              #   ＋ 生产加固：凭证加密（keyvault）/ 端点限流（rate-limit）/ WAL / 并发闸门
 │   ├── app/                       #   用户端前端（5175）：向导 / 对话 / PRD 确认 / 构建进度
-│   ├── console/                   #   业务中台前端（5180）：工作流 / Skill / 知识库 / 用户 / 任务 / 模型 / 敏感词
+│   ├── console/                   #   业务中台前端（5180）：工作流 / Skill / 知识库 / 用户与用户分组 / 任务 / 模型 / 敏感词
 │   ├── shared/                    #   ★ 前端公共层（app 与 console 共用）：i18n/theme/api 工厂 + 组件 + hooks
 │   ├── engines/                   #   c2-prd / c3-build（沙箱与配色；脚手架构建路径已于 2026-10-02 移除）/ c4-docker / c5-generate / artifacts（产出物注册表 + 生成/校验/交付）/ security-scan（C10 产物安全扫描）；CommonJS，零框架依赖
 │   │                              #   c5-generate 支持 runtime：static（静态站）/ node（带后端，package.json + server.js）
