@@ -23,7 +23,7 @@
 │       ├── 02-原型说明/           #   对话脚本、应用模板骨架、流程内核
 │       ├── 03-指标定义/           #   平台指标（待补，见 06 任务表 P3-1）
 │       ├── 04-技术方案/           #   C1 Prompt、C2 实现方案、MVP 管线方案
-│       ├── 05-交接文档/           #   换机 Checklist + 硬规范（09-29 快照）
+│       ├── 05-交接文档/           #   换机 Checklist + 硬规范（10-03 补记 T15/T16）
 │       ├── 06-开发任务表/         #   ★ 全项目唯一权威任务源（任务全景矩阵 + 待办）
 │       ├── 07-LLM生成闭环-技术方案/  # P1 闭环设计（⚠️ D3 已废弃，见 99-归档）
 │       ├── 08-法务文档/           #   用户协议、个人信息保护政策
@@ -98,6 +98,13 @@ cd jai-work-v1.0 && node start-jai-work.cjs
 node QA/jai-work-v1.0/tests/knowledge.test.js     # 知识库（B13）
 node QA/jai-work-v1.0/tests/c5-pipeline.test.js   # LLM 生成闭环
 
+# i18n key 对齐校验（五语 zh/en/th/ms/fr，自动发现语言文件）
+node QA/jai-work-v1.0/tools/check-i18n.mjs
+
+# 前端构建校验（改完前端跑一遍，两端各自 build）
+cd jai-work-v1.0/console && npm run build
+cd jai-work-v1.0/app && npm run build
+
 # 清理沙箱残留进程（3001-3999）
 # 见 .tools/（待固化为脚本）
 
@@ -134,7 +141,7 @@ node jai-work-v1.0/tools/clear-test-data.cjs --yes       # 确认清空
 - 技术方案 → `docs/jai-work-v1.0/04-技术方案/`、`docs/jai-work-v1.0/07-LLM生成闭环-技术方案/`、`docs/jai-work-v1.0/09-工作流v2/`
 - **可配置工作流框架**（固定骨架 + 四个配置面，**现行**）→ `docs/jai-work-v1.0/13-可配置工作流框架/`
 - **知识库**（B13 业务资料集，**现行 · 已实现**）→ `docs/jai-work-v1.0/14-知识库功能设计/`
-- 换机交接 / 硬规范 → `docs/jai-work-v1.0/05-交接文档/`（09-29 快照）
+- 换机交接 / 硬规范 → `docs/jai-work-v1.0/05-交接文档/`
 - **🚀 生产部署（逐步操作手册）** → `docs/jai-work-v1.0/10-部署操作手册/`（配置实体见 `.tools/deploy-ubuntu/`）
 - 法务文本 → `docs/jai-work-v1.0/08-法务文档/`
 - 缺陷清单 → `QA/jai-work-v1.0/bugs/BUGS.md`
