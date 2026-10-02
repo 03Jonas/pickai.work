@@ -14,6 +14,7 @@ import {
   Stack, TextField, Dialog, DialogTitle, DialogContent, DialogActions, Chip, Alert,
   Tooltip, Box, Divider,
 } from '@mui/material';
+import ErrorAlert from '@shared/components/ErrorAlert';
 import AddIcon from '@mui/icons-material/Add';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
@@ -463,7 +464,7 @@ function MdImportDialog({ open, kb, onClose, onDone }) {
             </Button>
             {fileName && <Chip size="small" label={fileName} onDelete={() => reset()} />}
           </Stack>
-          {error && <Alert severity="error">{error}</Alert>}
+          {error && <ErrorAlert error={error} sx={{ mb: 0 }} />}
           {busy && <Typography variant="body2" color="text.secondary">{t('kb_parsing')}</Typography>}
           {items && (
             <>

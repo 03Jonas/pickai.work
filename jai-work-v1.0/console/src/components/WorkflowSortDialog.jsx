@@ -6,8 +6,9 @@
 import React, { useEffect, useState } from 'react';
 import {
   Dialog, DialogTitle, DialogContent, DialogActions,
-  Stack, Typography, IconButton, Tooltip, Button, Alert, CircularProgress, Divider,
+  Stack, Typography, IconButton, Tooltip, Button, CircularProgress, Divider,
 } from '@mui/material';
+import ErrorAlert from '@shared/components/ErrorAlert';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import VerticalAlignTopIcon from '@mui/icons-material/VerticalAlignTop';
@@ -58,7 +59,7 @@ export default function WorkflowSortDialog({ open, onClose }) {
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
           {t('wf_sort_hint')}
         </Typography>
-        {!!error && <Alert severity="error" sx={{ mb: 1.5 }}>{error}</Alert>}
+        {!!error && <ErrorAlert error={error} sx={{ mb: 1.5 }} />}
         {loading && rows.length === 0 ? (
           <Stack alignItems="center" sx={{ py: 3 }}><CircularProgress size={22} /></Stack>
         ) : (

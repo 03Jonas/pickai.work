@@ -8,6 +8,7 @@ import {
   Box, Paper, Typography, TextField, Button, Alert, Stack, CircularProgress,
   MenuItem, FormControlLabel, Switch, Chip, Radio,
 } from '@mui/material';
+import ErrorAlert from '@shared/components/ErrorAlert';
 import SendOutlinedIcon from '@mui/icons-material/SendOutlined';
 import UploadOutlinedIcon from '@mui/icons-material/UploadOutlined';
 import { api } from '../api';
@@ -204,7 +205,7 @@ export default function MailPage() {
     <Box sx={{ height: '100%', overflowY: 'auto' }}>
       <Alert severity={statusAlert.severity} sx={{ mb: 2 }}>{statusAlert.text}</Alert>
       {notice && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setNotice('')}>{notice}</Alert>}
-      {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>{error}</Alert>}
+      {error && <ErrorAlert error={error} onClose={() => setError('')} />}
 
       <Paper variant="outlined" sx={{ p: 2.5, mb: 2 }}>
         <Stack direction="row" alignItems="flex-start" justifyContent="space-between" sx={{ mb: 2 }}>

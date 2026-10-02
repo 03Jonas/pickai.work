@@ -7,10 +7,13 @@
 import React, { useEffect, useState } from 'react';
 import {
   Dialog, DialogTitle, DialogContent, DialogActions,
-  TextField, Button, Alert, Typography, CircularProgress, InputAdornment, IconButton, Stack,
+  TextField, Button, Alert, Typography, InputAdornment, IconButton, Stack,
 } from '@mui/material';
 import Visibility from '@mui/icons-material/Visibility';
 import VisibilityOff from '@mui/icons-material/VisibilityOff';
+import ErrorAlert from '@shared/components/ErrorAlert';
+import SendCodeButton from '@shared/components/SendCodeButton';
+import BusyButton from '@shared/components/BusyButton';
 import { api } from '../api';
 import { useT } from '../i18n';
 
@@ -75,7 +78,7 @@ export default function UnlockDialog({ open, target, onClose, onUnlocked, unlock
         <Typography variant="body2" sx={{ mb: 2 }}>
           {t('unlock_target', { target })}{t('unlock_hint')}
         </Typography>
-        {!!error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+        {!!error && <ErrorAlert error={error} />}
         {!!info && <Alert severity="success" sx={{ mb: 2 }}>{info}</Alert>}
         <TextField
           label={t('unlock_admin_pwd')} type={showPwd ? 'text' : 'password'} size="small"
@@ -94,17 +97,15 @@ export default function UnlockDialog({ open, target, onClose, onUnlocked, unlock
         <Stack direction="row" spacing={1} alignItems="center">
           <TextField label={t('unlock_email_code')} size="small" fullWidth value={code}
             onChange={(e) => setCode(e.target.value)} />
-          <Button variant="outlined" sx={{ flexShrink: 0, whiteSpace: 'nowrap' }}
-            disabled={sending || cooldown > 0} onClick={sendCode}>
-            {sending ? <CircularProgress size={16} /> : (cooldown > 0 ? t('resend_in_s', { s: cooldown }) : t('send_code_btn'))}
-          </Button>
+          <SendCodeButton variant="outlined" sending={sending} cooldown={cooldown} onSend={sendCode}
+            labelSend={t('send_code_btn')} labelResend={(s) => t('resend_in_s', { s })} />
         </Stack>
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2 }}>
         <Button onClick={onClose} disabled={busy}>{t('btn_cancel')}</Button>
-        <Button variant="contained" onClick={submit} disabled={busy}>
-          {busy ? <CircularProgress size={18} /> : t('unlock_confirm')}
-        </Button>
+        <BusyButton variant="contained" onClick={submit} busy={busy}>
+          {t('unlock_confirm')}
+        </BusyButton>
       </DialogActions>
     </Dialog>
   );

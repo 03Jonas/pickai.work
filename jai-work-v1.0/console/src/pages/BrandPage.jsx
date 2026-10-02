@@ -7,6 +7,7 @@ import React, { useRef, useState } from 'react';
 import {
   Box, Paper, Typography, TextField, Button, Alert, Stack, CircularProgress, Slider,
 } from '@mui/material';
+import ErrorAlert from '@shared/components/ErrorAlert';
 import CloudUploadOutlinedIcon from '@mui/icons-material/CloudUploadOutlined';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import { api } from '../api';
@@ -79,7 +80,7 @@ function ImageField({ label, value, onChange, usingDefault = false }) {
           <Typography variant="caption" color="text.secondary">{t('brand_img_hint')}</Typography>
         </Stack>
       </Stack>
-      {error && <Alert severity="error" sx={{ mt: 1 }}>{error}</Alert>}
+      {error && <ErrorAlert error={error} sx={{ mt: 1 }} />}
       <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml" hidden onChange={pick} />
     </Box>
   );
@@ -147,7 +148,7 @@ function BrandSection({ title, desc, settings, onChange, keys, defaults = {}, on
       </Stack>
 
       {notice && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setNotice('')}>{notice}</Alert>}
-      {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>{error}</Alert>}
+      {error && <ErrorAlert error={error} onClose={() => setError('')} />}
 
       <TextField label={t('brand_f_page_title')} size="small" fullWidth sx={{ mb: 2 }}
         value={val(keys.title, defaults.title)}
@@ -234,7 +235,7 @@ function LegalSection({ settings, onChange, onSaved }) {
       </Stack>
 
       {notice && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setNotice('')}>{notice}</Alert>}
-      {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>{error}</Alert>}
+      {error && <ErrorAlert error={error} onClose={() => setError('')} />}
 
       <TextField label={t('brand_f_ua')} size="small" fullWidth multiline minRows={5} maxRows={14} sx={{ mb: 2 }}
         placeholder={t('brand_legal_ph')}
@@ -274,7 +275,7 @@ export default function BrandPage({ onSaved }) {
 
   return (
     <Box sx={{ height: '100%', overflowY: 'auto' }}>
-      {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+      {error && <ErrorAlert error={error} />}
 
       <BrandSection
         title={t('brand_console_title')}

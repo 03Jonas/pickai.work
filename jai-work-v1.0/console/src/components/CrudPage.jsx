@@ -15,7 +15,8 @@
  *   </CrudPage>
  */
 import React from 'react';
-import { Box, Alert } from '@mui/material';
+import { Box } from '@mui/material';
+import ErrorAlert from '@shared/components/ErrorAlert';
 import PageToolbar from './PageToolbar';
 import PagedList from './PagedList';
 
@@ -31,7 +32,7 @@ export default function CrudPage({ list, primary, filters, searchPlaceholder, ri
           : undefined}
       />
       {banners}
-      {list.error && <Alert severity="error" sx={{ mb: 2, flexShrink: 0 }}>{list.error}</Alert>}
+      {list.error && <ErrorAlert error={list.error} sx={{ flexShrink: 0 }} />}
       <PagedList
         page={list.page}
         rowsPerPage={list.rowsPerPage}

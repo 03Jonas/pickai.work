@@ -5,9 +5,10 @@
  */
 import React from 'react';
 import {
-  Dialog, DialogTitle, DialogContent, DialogActions,
-  Button, Alert, CircularProgress,
+  Dialog, DialogTitle, DialogContent, DialogActions, Button,
 } from '@mui/material';
+import ErrorAlert from '@shared/components/ErrorAlert';
+import BusyButton from '@shared/components/BusyButton';
 import { useT } from '../i18n';
 
 export default function FormDialog({
@@ -20,14 +21,14 @@ export default function FormDialog({
     <Dialog open={open} onClose={onClose} maxWidth={maxWidth} fullWidth>
       <DialogTitle sx={{ fontWeight: 700 }}>{title}</DialogTitle>
       <DialogContent>
-        {!!error && <Alert severity="error" sx={{ mb: 2, mt: 1 }}>{error}</Alert>}
+        {!!error && <ErrorAlert error={error} sx={{ mt: 1 }} />}
         {children}
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2 }}>
         <Button onClick={onClose} disabled={busy}>{t('btn_cancel')}</Button>
-        <Button variant="contained" onClick={onSubmit} disabled={busy}>
-          {busy ? <CircularProgress size={18} /> : (submitLabel || t('btn_confirm'))}
-        </Button>
+        <BusyButton variant="contained" onClick={onSubmit} busy={busy}>
+          {submitLabel || t('btn_confirm')}
+        </BusyButton>
       </DialogActions>
     </Dialog>
   );

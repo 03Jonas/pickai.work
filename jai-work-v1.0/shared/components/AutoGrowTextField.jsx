@@ -1,11 +1,14 @@
 /**
  * 自适应高度的多行输入：内容变多自动撑高，到上限（maxRows）后改为内部滚动。
- * 用于「AI 生成草稿」的场景描述框（中台新建工作流 / 新增 Skill）。
+ *
+ * 原在 `console/src/components/`（用于「AI 生成草稿」的场景描述框），
+ * 2026-10-03 上提到公共层 —— 用户端「版本评论」输入框（BuildPage / ProjectPage）
+ * 是同类需求，此前各自手写 `multiline minRows={1} maxRows={4}`，无精确行高与滚动切换。
  */
 import React, { useEffect, useRef } from 'react';
 import { TextField } from '@mui/material';
 
-export default function AutoGrowTextField({ value, minRows = 2, maxRows = 6, sx, ...rest }) {
+export default function AutoGrowTextField({ value, minRows = 2, maxRows = 6, sx, inputProps, ...rest }) {
   const inputRef = useRef(null);
 
   useEffect(() => {
@@ -25,7 +28,7 @@ export default function AutoGrowTextField({ value, minRows = 2, maxRows = 6, sx,
     <TextField
       multiline
       inputRef={inputRef}
-      inputProps={{ rows: minRows }}
+      inputProps={{ rows: minRows, ...inputProps }}
       value={value}
       sx={sx}
       {...rest}

@@ -5,8 +5,11 @@
 import React, { useEffect, useState } from 'react';
 import {
   Dialog, DialogTitle, DialogContent, DialogActions,
-  TextField, Button, Alert, Typography, CircularProgress, Stack,
+  TextField, Button, Alert, Typography, Stack,
 } from '@mui/material';
+import ErrorAlert from '@shared/components/ErrorAlert';
+import SendCodeButton from '@shared/components/SendCodeButton';
+import BusyButton from '@shared/components/BusyButton';
 import { api } from '../api';
 import { useT } from '../i18n';
 
@@ -72,7 +75,7 @@ export default function ChangeEmailDialog({ open, account, onClose, onChanged })
         <Typography variant="body2" sx={{ mb: 2 }}>
           {t('email_change_hint', { username: account?.username || '' })}
         </Typography>
-        {!!error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+        {!!error && <ErrorAlert error={error} />}
         {!!info && <Alert severity="success" sx={{ mb: 2 }}>{info}</Alert>}
         <TextField
           label={t('email_new')} type="email" size="small" fullWidth sx={{ mb: 2 }}
@@ -81,17 +84,15 @@ export default function ChangeEmailDialog({ open, account, onClose, onChanged })
         <Stack direction="row" spacing={1} alignItems="center">
           <TextField label={t('unlock_email_code')} size="small" fullWidth value={code}
             onChange={(e) => setCode(e.target.value)} />
-          <Button variant="outlined" sx={{ flexShrink: 0, whiteSpace: 'nowrap' }}
-            disabled={sending || cooldown > 0} onClick={sendCode}>
-            {sending ? <CircularProgress size={16} /> : (cooldown > 0 ? t('resend_in_s', { s: cooldown }) : t('send_code_btn'))}
-          </Button>
+          <SendCodeButton variant="outlined" sending={sending} cooldown={cooldown} onSend={sendCode}
+            labelSend={t('send_code_btn')} labelResend={(s) => t('resend_in_s', { s })} />
         </Stack>
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2 }}>
         <Button onClick={onClose} disabled={busy}>{t('btn_cancel')}</Button>
-        <Button variant="contained" onClick={submit} disabled={busy}>
-          {busy ? <CircularProgress size={18} /> : t('email_change_save')}
-        </Button>
+        <BusyButton variant="contained" onClick={submit} busy={busy}>
+          {t('email_change_save')}
+        </BusyButton>
       </DialogActions>
     </Dialog>
   );

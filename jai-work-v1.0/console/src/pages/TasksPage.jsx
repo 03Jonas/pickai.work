@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   Box, Paper, Typography, Table, TableHead, TableBody, TableRow, TableCell,
-  Chip, IconButton, Button, Alert, Drawer, Stack, Divider, Tooltip, CircularProgress,
+  Chip, IconButton, Button, Drawer, Stack, Divider, Tooltip, CircularProgress,
 } from '@mui/material';
+import ErrorAlert from '@shared/components/ErrorAlert';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import ReplayIcon from '@mui/icons-material/Replay';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
@@ -191,7 +192,7 @@ export default function TasksPage({ initialFilterReq }) {
           </Stack>
         </Paper>
       )}
-      {error && <Alert severity="error" sx={{ mb: 2, flexShrink: 0 }}>{error}</Alert>}
+      {error && <ErrorAlert error={error} sx={{ flexShrink: 0 }} />}
       <PagedList
         page={safePage} rowsPerPage={rowsPerPage} count={shown.length} loading={loading}
         onPageChange={setPagerPage}
@@ -254,7 +255,7 @@ export default function TasksPage({ initialFilterReq }) {
         <Box sx={{ p: 3 }}>
           <Typography variant="h6" sx={{ fontWeight: 700, mb: 1 }}>{t('tasks_detail_title')}</Typography>
           {!detailData && <CircularProgress size={22} sx={{ my: 3 }} />}
-          {detailData?.error && <Alert severity="error">{detailData.error}</Alert>}
+          {detailData?.error && <ErrorAlert error={detailData.error} sx={{ mb: 0 }} />}
           {detailData && !detailData.error && (
             <Stack spacing={1.5} divider={<Divider />}>
               <DetailRow k={t('tasks_k_task_id')} v={detailData.taskId} mono />

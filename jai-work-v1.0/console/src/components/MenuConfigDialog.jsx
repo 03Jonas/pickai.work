@@ -4,9 +4,11 @@
  */
 import React, { useEffect, useState } from 'react';
 import {
-  Dialog, DialogTitle, DialogContent, DialogActions, TextField, Button, Alert,
-  Stack, Box, IconButton, Typography, CircularProgress, Paper,
+  Dialog, DialogTitle, DialogContent, DialogActions, TextField, Button,
+  Stack, Box, IconButton, Typography, Paper,
 } from '@mui/material';
+import ErrorAlert from '@shared/components/ErrorAlert';
+import BusyButton from '@shared/components/BusyButton';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import { api } from '../api';
@@ -65,7 +67,7 @@ export default function MenuConfigDialog({ open, onClose, settings, onSaved }) {
     <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
       <DialogTitle sx={{ fontWeight: 700 }}>{t('menucfg_title')}</DialogTitle>
       <DialogContent>
-        {error && <Alert severity="error" sx={{ mb: 2, mt: 1 }}>{error}</Alert>}
+        {error && <ErrorAlert error={error} sx={{ mt: 1 }} />}
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
           {t('menucfg_hint')}
         </Typography>
@@ -99,9 +101,9 @@ export default function MenuConfigDialog({ open, onClose, settings, onSaved }) {
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2 }}>
         <Button onClick={onClose}>{t('btn_cancel')}</Button>
-        <Button variant="contained" onClick={save} disabled={saving}>
-          {saving ? <CircularProgress size={18} /> : t('menucfg_save')}
-        </Button>
+        <BusyButton variant="contained" onClick={save} busy={saving}>
+          {t('menucfg_save')}
+        </BusyButton>
       </DialogActions>
     </Dialog>
   );

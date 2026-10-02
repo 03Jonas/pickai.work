@@ -26,7 +26,7 @@ import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import LockOpenOutlinedIcon from '@mui/icons-material/LockOpenOutlined';
 import SortOutlinedIcon from '@mui/icons-material/SortOutlined';
-import AutoGrowTextField from '../components/AutoGrowTextField';
+import AutoGrowTextField from '@shared/components/AutoGrowTextField';
 import { api } from '../api';
 import { useT } from '../i18n';
 import CrudPage from '../components/CrudPage';

@@ -15,6 +15,7 @@ import {
   CircularProgress, useTheme,
   Dialog, DialogTitle, DialogContent, DialogActions,
 } from '@mui/material';
+import ErrorAlert from '@shared/components/ErrorAlert';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import SaveOutlinedIcon from '@mui/icons-material/SaveOutlined';
 import PlayArrowOutlinedIcon from '@mui/icons-material/PlayArrowOutlined';
@@ -38,7 +39,7 @@ import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
 import { api } from '../api';
 import { useT } from '../i18n';
 import SkillPicker from '../components/SkillPicker';
-import AutoGrowTextField from '../components/AutoGrowTextField';
+import AutoGrowTextField from '@shared/components/AutoGrowTextField';
 
 // 节点定义：kind=llm 可配提示词+skill；params 指定该节点承载的参数区块；outputs=只读产物字段
 const NODES = [
@@ -889,7 +890,7 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
               placeholder={t('wf_opt_note_ph')}
               onChange={(e) => setOptNote(e.target.value)}
             />
-            {optErr && <Alert severity="error" sx={{ py: 0.5 }}>{optErr}</Alert>}
+            {optErr && <ErrorAlert error={optErr} sx={{ mb: 0, py: 0.5 }} />}
 
             {optResult && (
               <Box sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 1.5, p: 2 }}>

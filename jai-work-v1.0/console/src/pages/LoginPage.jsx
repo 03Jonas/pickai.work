@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  Box, Paper, Typography, TextField, Button, Alert, CircularProgress, IconButton,
+  Box, Paper, Typography, TextField, Button, CircularProgress, IconButton,
   Tooltip, Stack, Menu, ListItemButton, ListItemIcon, ListItemText,
 } from '@mui/material';
+import ErrorAlert from '@shared/components/ErrorAlert';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import LanguageOutlinedIcon from '@mui/icons-material/LanguageOutlined';
@@ -102,7 +103,7 @@ export default function LoginPage({ onLogin, brand, mode = 'light', onToggleMode
         <Typography variant="body2" color="text.secondary" sx={{ mb: 3, textAlign: 'center' }}>
           {sub} · {t('login_admin_entry')}
         </Typography>
-        {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+        {error && <ErrorAlert error={error} />}
         <Box component="form" onSubmit={submit}>
           <TextField
             label={t('username')} fullWidth size="small" sx={{ mb: 2 }}

@@ -10,6 +10,7 @@ import {
   Chip, Button, TextField, Stack, IconButton, Tooltip, MenuItem, Checkbox,
   Paper, List, ListItemButton, ListItemText, Typography, Box, Alert,
 } from '@mui/material';
+import ErrorAlert from '@shared/components/ErrorAlert';
 import AddIcon from '@mui/icons-material/Add';
 import BlockIcon from '@mui/icons-material/Block';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
@@ -260,7 +261,7 @@ export default function UsersPage() {
           </Tooltip>
         )}
       />
-      {list.error && <Alert severity="error" sx={{ mb: 2, flexShrink: 0 }} onClose={() => list.setError('')}>{list.error}</Alert>}
+      {list.error && <ErrorAlert error={list.error} sx={{ flexShrink: 0 }} onClose={() => list.setError('')} />}
       {moveMode && (
         <Alert severity="info" sx={{ mb: 2, flexShrink: 0 }}>{t('ugroup_batch_hint', { n: selected.size })}</Alert>
       )}

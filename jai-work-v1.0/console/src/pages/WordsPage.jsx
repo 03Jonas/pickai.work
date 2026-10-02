@@ -7,8 +7,9 @@ import React, { useEffect, useState } from 'react';
 import {
   Table, TableHead, TableBody, TableRow, TableCell,
   Chip, Button, TextField, Stack, IconButton, Tooltip, MenuItem,
-  Paper, List, ListItemButton, ListItemText, Typography, Box, Alert,
+  Paper, List, ListItemButton, ListItemText, Typography, Box,
 } from '@mui/material';
+import ErrorAlert from '@shared/components/ErrorAlert';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
@@ -237,7 +238,7 @@ export default function WordsPage() {
           </Tooltip>
         )}
       />
-      {crud.error && <Alert severity="error" sx={{ mb: 2, flexShrink: 0 }} onClose={() => crud.setError('')}>{crud.error}</Alert>}
+      {crud.error && <ErrorAlert error={crud.error} sx={{ flexShrink: 0 }} onClose={() => crud.setError('')} />}
 
       {/* 左右两栏：左分组 / 右词条 */}
       <Box sx={{ flex: 1, minHeight: 0, display: 'flex', gap: 2 }}>

@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import {
-  Box, Paper, Typography, Grid, Alert, CircularProgress,
+  Box, Paper, Typography, Grid, CircularProgress,
   LinearProgress, Stack, Tooltip, useTheme,
 } from '@mui/material';
+import ErrorAlert from '@shared/components/ErrorAlert';
 import { api } from '../api';
 import { useT } from '../i18n';
 
@@ -88,7 +89,7 @@ export default function StatsPage() {
   if (!s && !error) {
     return <Box sx={{ textAlign: 'center', py: 6 }}><CircularProgress size={26} /></Box>;
   }
-  if (error) return <Alert severity="error">{error}</Alert>;
+  if (error) return <ErrorAlert error={error} sx={{ mb: 0 }} />;
 
   const totals = s.totals;
   // 非活动态中性色（沿用本页既有取值）

@@ -1,8 +1,10 @@
 import React, { useRef, useState } from 'react';
 import {
   Button, Dialog, DialogTitle, DialogContent, DialogActions, Stack, Alert,
-  RadioGroup, FormControlLabel, Radio, Typography, CircularProgress,
+  RadioGroup, FormControlLabel, Radio, Typography,
 } from '@mui/material';
+import ErrorAlert from '@shared/components/ErrorAlert';
+import BusyButton from '@shared/components/BusyButton';
 import UploadOutlinedIcon from '@mui/icons-material/UploadOutlined';
 import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined';
 import { useT } from '../i18n';
@@ -142,7 +144,7 @@ export default function ImportExport({
       <Dialog open={open} onClose={() => !busy && setOpen(false)} maxWidth="xs" fullWidth>
         <DialogTitle sx={{ fontWeight: 700 }}>{t('ie_dialog_title', { name })}</DialogTitle>
         <DialogContent>
-          {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+          {error && <ErrorAlert error={error} />}
 
           {stage === 'pick' && (
             <Stack spacing={2} sx={{ mt: 1 }}>
@@ -186,9 +188,9 @@ export default function ImportExport({
           {stage === 'confirm' && <Button onClick={() => setStage('pick')}>{t('ie_repick')}</Button>}
           <Button onClick={() => setOpen(false)} disabled={busy}>{t('btn_cancel')}</Button>
           {stage === 'confirm' && (
-            <Button variant="contained" disabled={busy} onClick={confirmImport}>
-              {busy ? <CircularProgress size={18} /> : t('ie_confirm')}
-            </Button>
+            <BusyButton variant="contained" busy={busy} onClick={confirmImport}>
+              {t('ie_confirm')}
+            </BusyButton>
           )}
           {stage === 'done' && (
             <Button variant="contained" onClick={() => setOpen(false)}>{t('ie_done_btn')}</Button>
