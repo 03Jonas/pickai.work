@@ -1,7 +1,7 @@
 /**
  * 小国旗图标（内联 SVG，零依赖）· 公共层
  * 为什么不用 emoji 国旗 🇨🇳：Windows 的 Segoe UI Emoji 不渲染旗帜序列，会退化成 "CN" 字母。
- * 三面旗为简化绘制（20x14，仅用于菜单识别）。
+ * 五面旗为简化绘制（20x14，仅用于菜单识别）。
  */
 import React from 'react';
 import { Box } from '@mui/material';
@@ -33,6 +33,31 @@ const FLAGS = {
       <rect width="20" height="14" fill="#A51931" />
       <rect y="2.33" width="20" height="9.34" fill="#F4F5F8" />
       <rect y="4.67" width="20" height="4.66" fill="#2D2A4A" />
+    </>
+  ),
+  // 马来西亚：红白横条 + 左上蓝底 + 黄色新月与星（简化绘制）
+  ms: (
+    <>
+      <rect width="20" height="14" fill="#fff" />
+      <rect y="0" width="20" height="1" fill="#CC0001" />
+      <rect y="2" width="20" height="1" fill="#CC0001" />
+      <rect y="4" width="20" height="1" fill="#CC0001" />
+      <rect y="6" width="20" height="1" fill="#CC0001" />
+      <rect y="8" width="20" height="1" fill="#CC0001" />
+      <rect y="10" width="20" height="1" fill="#CC0001" />
+      <rect y="12" width="20" height="1" fill="#CC0001" />
+      <rect width="10" height="8" fill="#010066" />
+      <circle cx="4.9" cy="4" r="2.05" fill="#FFCC00" />
+      <circle cx="5.75" cy="4" r="1.85" fill="#010066" />
+      <circle cx="8.3" cy="4" r="1.15" fill="#FFCC00" />
+    </>
+  ),
+  // 法国：蓝-白-红 三竖带
+  fr: (
+    <>
+      <rect width="6.67" height="14" fill="#002395" />
+      <rect x="6.67" width="6.67" height="14" fill="#FFFFFF" />
+      <rect x="13.34" width="6.66" height="14" fill="#ED2939" />
     </>
   ),
 };

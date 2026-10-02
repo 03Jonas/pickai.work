@@ -1,6 +1,7 @@
 /**
  * JAI-work · S1.1 前端 · A3 需求确认摘要页
- * 展示"我将为你做什么"：应用名称 / 目标用户 / 核心功能 / 页面清单 / 技术说明
+ * 固定格式：应用名称 / 目标用户 / 核心功能 / 页面清单 / 技术说明
+ * AI 出题模式（summaryView 存在）：分节结构由工作流挂载的 Skill 生成，动态渲染
  * 可编辑：名称 + 补充说明（提交时名称经 m7.applyEdits 进入 PRD）
  */
 import React, { useMemo, useState } from 'react';
@@ -9,14 +10,23 @@ import EditNoteRounded from '@mui/icons-material/EditNoteRounded';
 import { useT } from '../i18n';
 import { ErrorAlert, BackNextBar } from '../components/ui';
 
-export default function SummaryPage({ wizard, answerJson, onBack, onNext }) {
+export default function SummaryPage({ wizard, answerJson, summaryView = null, onBack, onNext }) {
   const t = useT();
   const [name, setName] = useState(wizard?.project_name || '');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
 
-  const items = useMemo(() => buildItems(t, answerJson), [t, answerJson]);
+  // 摘要内容：① AI 写的整篇总结（首选）→ ② AI 分节结构（兼容旧结构）→ ③ 固定格式兜底
+  const aiText = summaryView?.text || '';
+  const items = useMemo(
+    () => (Array.isArray(summaryView?.sections) && summaryView.sections.length
+      ? summaryView.sections.map((s) => ({ title: s.title, rows: s.items }))
+      : buildItems(t, answerJson)),
+    [t, answerJson, summaryView],
+  );
+  // 整篇 AI 总结按 Markdown 轻量渲染：## 小标题 / - 列表 / 空行分段 / 其余正文
+  const textBlocks = useMemo(() => (aiText ? aiText.split('\n').map((ln) => ln.trim()).filter(Boolean) : []), [aiText]);
 
   const submit = async () => {
     setBusy(true);
@@ -70,7 +80,24 @@ export default function SummaryPage({ wizard, answerJson, onBack, onNext }) {
         {/* 摘要分节 */}
         <Box sx={{ mb: 3 }}>
           <Typography variant="h6" sx={{ mb: 2 }}>{t('sum_t')}</Typography>
-          {items.map((sec, i) => (
+          {textBlocks.length > 0 ? textBlocks.map((ln, i) => (
+            ln.startsWith('## ')
+              ? <Typography key={i} variant="subtitle2" color="primary" sx={{ mt: i === 0 ? 0 : 1.5, mb: 0.5 }}>
+                {ln.replace(/^##\s*/, '')}
+              </Typography>
+              : ln.startsWith('- ')
+                ? (
+                  <Box key={i} sx={{ display: 'flex', gap: 1, alignItems: 'baseline' }}>
+                    <span style={{ color: '#FF6633' }}>•</span>
+                    <Typography variant="body2" sx={{ lineHeight: 1.9 }}>{ln.slice(2)}</Typography>
+                  </Box>
+                )
+                : (
+                  <Typography key={i} variant="body2" sx={{ lineHeight: 1.9, mb: 1, mt: i === 0 ? 0 : 0.5 }}>
+                    {ln}
+                  </Typography>
+                )
+          )) : items.map((sec, i) => (
             <Box key={sec.title} sx={{ mb: i === items.length - 1 ? 0 : 2 }}>
               <Typography variant="subtitle2" color="primary" sx={{ mb: 1, mt: i === 0 ? 0 : 1 }}>
                 {sec.title}

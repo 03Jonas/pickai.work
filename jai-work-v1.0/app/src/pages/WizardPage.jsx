@@ -4,36 +4,45 @@
  */
 import React, { useEffect, useState } from 'react';
 import {
-  Box, Typography, TextField,
+  Box, Typography, TextField, Button,
   Chip, Stack, CircularProgress, useTheme, alpha, Paper,
 } from '@mui/material';
 import UploadFileRoundedIcon from '@mui/icons-material/UploadFileRounded';
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
 import { api } from '../api';
 import { useT } from '../i18n';
-import { ErrorAlert, PageLoading, BackNextBar, PROJECT_DESC_MAX } from '../components/ui';
+import { ErrorAlert, PageLoading, BackNextBar, PROJECT_DESC_MAX, ellipsisSx } from '../components/ui';
 
-export default function WizardPage({ onStart, gate }) {
+export default function WizardPage({ onStart, gate, user, listMode = false, listNode = null, tab = 'new', onTabChange }) {
+  // listMode/listNode：工作台「我的项目」标签——标题区不变，仅下方列表区切换为历史项目网格
+  // tab/onTabChange：胶囊标签（仅第 1 步显示；进入第 2 步起消失）
   // gate：游客模式拦截器（返回 true=已拦截弹登录，本次交互中止）；登录用户不传
   const blocked = () => !!(gate && gate());
   // v3：输入方式由工作流配置决定（替代原来的 isDocLike 硬判断，见 13-可配置工作流框架 §2.1）
   //   qa       系统出题      → 直接进对话
   //   card     按问题卡提问  → 服务端注入 chat 节点，用户端与 qa 无感
   //   material 上传素材      → 多一个上传步（accept 由配置决定）
-  const inputOf = (tp) => (tp && tp.input) || { kind: 'qa', accept: ['.md', '.docx', '.pdf', '.xlsx', '.csv'] };
+  const inputOf = (tp) => (tp && tp.input) || { kind: 'ai', accept: ['.md', '.docx', '.pdf', '.xlsx', '.csv'] };
   const isMaterial = (tp) => inputOf(tp).kind === 'material';
   // 产出物形态：用户在起名页选一种交付（只有 1 种时不显示选择；html 是网站，不是"文件格式"）
   const outputsOf = (tp) => (tp?.outputs || []).filter((id) => id && id !== 'html');
   const t = useT();
   const theme = useTheme();
   const dark = theme.palette.mode === 'dark';
-  const [meta, setMeta] = useState(null);       // { appTypes, templates }
+  const [meta, setMeta] = useState(null);       // { appTypes, artifacts }
   const [step, setStep] = useState(1);
   const [type, setType] = useState(null);
-  const [template, setTemplate] = useState(null);
   const [projectName, setProjectName] = useState('');
   const [description, setDescription] = useState('');
-  const [nickname, setNickname] = useState('');
+  // 称呼默认带登录用户的昵称/用户名（可改；提交时空值回退默认文案）
+  const [nickname, setNickname] = useState(user?.nickname || user?.username || '');
+  // 登录发生在向导挂载之后（用户名在登录前取不到）→ user 就绪后补填；用户已手填则不覆盖
+  useEffect(() => {
+    const fallback = user?.nickname || user?.username || '';
+    if (fallback && !nickname) setNickname(fallback);
+  }, [user]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 项目名称上限（用户定盘：50 字）
+  const NAME_MAX = 50;
   const [error, setError] = useState(null);
   const [doc, setDoc] = useState(null);        // 上传文档解析结果 {name, chars, text, truncated}
   const [docBusy, setDocBusy] = useState(false);
@@ -47,7 +56,6 @@ export default function WizardPage({ onStart, gate }) {
     return <PageLoading />;
   }
 
-  const templates = meta.templates[type?.key] || [];
   const canStart = step === 3 && projectName.trim().length > 0;
   // 产出物 id → 中文名（映射由 GET /api/meta 的 artifacts 字段下发，两端共用一份权威源）
   const labelOf = (id) => (meta.artifacts || []).find((a) => a.id === id)?.label || id;
@@ -57,7 +65,7 @@ export default function WizardPage({ onStart, gate }) {
     onStart({
       type: type.key,
       typeName: type.type_name,
-      template_id: template ? template.id : null,
+      template_id: null, // 行业模板体系已废弃（2026-10-02）；server 端 null 落 'none'
       project_name: projectName.trim(),
       description: description.trim(),
       nickname: nickname.trim() || t('w_default_nick'),
@@ -73,8 +81,7 @@ export default function WizardPage({ onStart, gate }) {
     if (blocked()) return;
     setType(tp);
     setOutput(outputsOf(tp)[0] || null); // 默认选中第一种产出物
-    if ((meta.templates[tp.key] || []).length > 0) setStep(2);
-    else setStep(isMaterial(tp) ? 2 : 3);
+    setStep(isMaterial(tp) ? 2 : 3);
   };
 
   // 文件选择 → base64 → 服务端解析
@@ -104,10 +111,43 @@ export default function WizardPage({ onStart, gate }) {
     <Box sx={{ maxWidth: 900, mx: 'auto' }}>
       <ErrorAlert error={error} />
 
-      {/* 第 1 步：应用类型 */}
+      {/* 第 1 步：应用类型（胶囊标签仅本步显示，进入第 2 步起消失；listMode 时标题换文案、列表区为「我的项目」） */}
       {step === 1 && (
         <>
-          <StepTitle title={t('w_s1_title')} desc={t('w_s1_desc')} />
+          {onTabChange && (
+            <Box sx={{ display: 'flex', justifyContent: 'center', mb: 2.5 }}>
+              <Box sx={{
+                display: 'flex', gap: 0.5, p: 0.5, borderRadius: '999px',
+                bgcolor: dark ? '#2A2F38' : '#ECEEF2',
+                border: '1px solid', borderColor: 'divider',
+              }}>
+                {[
+                  { key: 'new', label: t('wt_new'), onColor: 'primary.main' },
+                  { key: 'projects', label: t('home_title'), onColor: '#33CCCC' },
+                ].map((tb) => {
+                  const on = tab === tb.key;
+                  return (
+                    <Button key={tb.key} size="small" disableElevation
+                      onClick={() => onTabChange(tb.key)}
+                      sx={{
+                        borderRadius: '999px', px: 2, py: 0.4, minWidth: 72,
+                        fontSize: 13, fontWeight: on ? 700 : 500, whiteSpace: 'nowrap',
+                        bgcolor: on ? tb.onColor : 'transparent',
+                        color: on ? '#fff' : 'text.secondary',
+                        '&:hover': { bgcolor: on ? tb.onColor : 'action.hover' },
+                      }}>
+                      {tb.label}
+                    </Button>
+                  );
+                })}
+              </Box>
+            </Box>
+          )}
+          <StepTitle
+            title={listMode ? t('w_list_title') : t('w_s1_title')}
+            desc={listMode ? t('w_list_desc') : t('w_s1_desc')}
+          />
+          {listMode ? listNode : (
           <Box sx={{ mt: 3, display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(3, 1fr)' }, gap: 3 }}>
             {meta.appTypes.map((tp) => (
               <Box
@@ -152,12 +192,15 @@ export default function WizardPage({ onStart, gate }) {
                 <Typography variant="h6" sx={{ mt: 2, fontWeight: 700, fontSize: 16 }}>
                   {tp.name}
                 </Typography>
-                <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75, lineHeight: 1.7 }}>
+                {/* 描述统一两行：超出省略，不足占位——与「我的项目」卡等高；颜色再浅一档（弱化层级） */}
+                <Typography variant="body2"
+                  sx={{ mt: 0.75, lineHeight: 1.7, minHeight: 48, color: dark ? '#8A93A0' : '#A5ADB8', ...ellipsisSx(2) }}>
                   {tp.desc}
                 </Typography>
               </Box>
             ))}
           </Box>
+          )}
         </>
       )}
 
@@ -221,44 +264,13 @@ export default function WizardPage({ onStart, gate }) {
         </StepCard>
       )}
 
-      {/* 第 2 步 B：行业模板（可跳过） */}
-      {step === 2 && !isMaterial(type) && (
-        <StepCard>
-          <StepTitle title={t('w_s2_title', { name: type.name })} desc={t('w_s2_desc')} />
-          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, mt: 2.5 }}>
-            {templates.map((tp) => (
-              <Chip
-                key={tp.id}
-                label={tp.name}
-                clickable
-                color={template?.id === tp.id ? 'primary' : 'default'}
-                variant={template?.id === tp.id ? 'filled' : 'outlined'}
-                onClick={() => setTemplate(tp)}
-                sx={{ py: 2.5, px: 1, fontSize: 15 }}
-              />
-            ))}
-            <Chip
-              label={t('w_no_tpl')}
-              clickable
-              variant="outlined"
-              onClick={() => { setTemplate(null); setStep(3); }}
-              sx={{ py: 2.5, px: 1, fontSize: 15 }}
-            />
-          </Box>
-          <BackNextBar
-            onBack={() => setStep(1)}
-            backLabel={t('w_back')}
-            onNext={() => setStep(3)}
-            nextLabel={t('w_next')}
-          />
-        </StepCard>
-      )}
 
       {/* 第 3 步：起名 + 一句话描述 */}
       {step === 3 && (
         <StepCard>
           <StepTitle title={t('w_s3_title')} desc={t('w_s3_desc')} />
-          {outputsOf(type).length > 0 && (
+          {/* 产出物形态：只有一个时没有选择意义，不显示（多个才出现） */}
+          {outputsOf(type).length > 1 && (
             <Box sx={{ mt: 2.5 }}>
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
                 {t('w_s3_outputs')}
@@ -282,8 +294,10 @@ export default function WizardPage({ onStart, gate }) {
               label={t('w_f_name')}
               placeholder={t('w_f_name_ph')}
               value={projectName}
-              onChange={(e) => setProjectName(e.target.value)}
+              onChange={(e) => setProjectName(e.target.value.slice(0, NAME_MAX))}
               fullWidth
+              inputProps={{ maxLength: NAME_MAX }}
+              helperText={`${t('w_f_name_max', { n: NAME_MAX })}  ${projectName.length}/${NAME_MAX}`}
             />
             <TextField
               label={t('w_f_desc')}
@@ -306,7 +320,7 @@ export default function WizardPage({ onStart, gate }) {
             />
           </Stack>
           <BackNextBar
-            onBack={() => setStep(2)}
+            onBack={() => setStep(isMaterial(type) ? 2 : 1)}
             backLabel={t('w_back')}
             onNext={start}
             nextLabel={t('w_start')}

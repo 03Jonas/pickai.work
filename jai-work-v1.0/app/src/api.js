@@ -11,7 +11,7 @@ const client = createApiClient({
 });
 
 export const { getToken, getStoredUser, clearAuth } = client;
-const { get, post, setAuth, setUser } = client;
+const { get, post, del, setAuth, setUser } = client;
 
 export const api = {
   // 登录：POST /api/auth/login（用户名/邮箱 + 密码 + 图形验证码）→ 存 token + user
@@ -84,6 +84,8 @@ export const api = {
   updateTaskDescription(taskId, description) {
     return post(`/my/tasks/${taskId}/description`, { description });
   },
+  // 删除项目：DELETE /api/my/tasks/:taskId（物理删除，不可恢复；进行中项目须先停止）
+  deleteProject(taskId) { return del(`/my/tasks/${taskId}`); },
   // GET /api/meta：应用类型 + 行业模板
   // v3：必须带 token —— 服务端按 status + audience 过滤工作流列表；
   // 不带 token 时只能看到 public 的工作流（"仅限 admin / 指定用户"的会看不到）。
@@ -119,12 +121,31 @@ export const api = {
     return post('/prd/confirm', { sessionId });
   },
   // ---- S1.2 · build 任务状态机 ----
-  // GET /api/build/:id：查任务状态（轮询，不抛错）
+  // GET /api/build/:id：查任务状态（轮询，不抛错；C-2 起服务端强制鉴权，必须带 token）
   async getBuild(taskId) {
-    const res = await fetch(`/api/build/${taskId}`);
+    const token = getToken();
+    const res = await fetch(`/api/build/${taskId}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
     return res.json();
   },
   // POST /api/build：启动开发任务（需已确认的 session）
+  // POST /api/build/:id/comment：新增一条版本评论
+  async addBuildComment(taskId, text) {
+    return post(`/build/${taskId}/comment`, { text });
+  },
+  // DELETE /api/build/:id/comment/:cid：删除一条版本评论
+  async delBuildComment(taskId, cid) {
+    const token = getToken();
+    const res = await fetch(`/api/build/${taskId}/comment/${cid}`, {
+      method: 'DELETE',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `删除失败（${res.status}）`);
+    return data;
+  },
+
   startBuild(sessionId) {
     return post('/build', { sessionId });
   },
@@ -136,6 +157,17 @@ export const api = {
   acceptBuild(taskId) {
     return post(`/build/${taskId}/accept`, {});
   },
+  // GET /api/build/:id/preview-file：文件类产物预览（md → 文本；pdf → base64；其余 binary）
+  async buildPreviewFile(taskId, filePath) {
+    const token = getToken();
+    const res = await fetch(`/api/build/${taskId}/preview-file?path=${encodeURIComponent(filePath)}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `预览读取失败（${res.status}）`);
+    return data;
+  },
+
   // GET /api/build/:id/download：下载「项目文件」压缩包（带 token 取 blob 后浏览器直接保存）
   async downloadBuild(taskId, fileName) {
     const token = getToken();

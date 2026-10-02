@@ -2,14 +2,15 @@
  * JAI-work · 公共层 · i18n 工厂（用户端 / 业务中台共用）
  *
  * 为什么拆成「工厂 + 注册」两段：
- *   字典（zh/en/th）各端自己的，但「当前语言订阅、缺 key 回退、占位符替换」这套机制两端完全一样。
+ *   字典（zh/en/th/ms/fr）各端自己的，但「当前语言订阅、缺 key 回退、占位符替换」这套机制两端完全一样。
  *   createI18n 产出实例；registerI18n 把实例挂到本模块的单例上 ——
  *   这样 shared/ 里的公共组件（ErrorPage / LangMenu）无需知道自己在哪一端，也能拿到 t。
  *
  * 用法（各端 src/i18n/index.js）：
  *   import { createI18n, registerI18n } from '@shared/i18n';
  *   import zh from './zh'; import en from './en'; import th from './th';
- *   const inst = createI18n({ storageKey: 'jai_app_lang', dicts: { zh, en, th } });
+ *   import ms from './ms'; import fr from './fr';
+ *   const inst = createI18n({ storageKey: 'jai_app_lang', dicts: { zh, en, th, ms, fr } });
  *   registerI18n(inst);
  *   export const { LANGS, getLang, setLang, useLang, useT, tRaw } = inst;
  *
@@ -21,13 +22,15 @@ const DEFAULT_LANGS = [
   { code: 'zh', label: '中文' },
   { code: 'en', label: 'English' },
   { code: 'th', label: 'ไทย' },
+  { code: 'ms', label: 'Bahasa Melayu' },
+  { code: 'fr', label: 'Français' },
 ];
 
 /**
  * 建 i18n 实例。
  * @param {string} storageKey 语言持久化的 localStorage key（两端不同，如 jai_app_lang）
- * @param {object} dicts      { zh, en, th } 字典
- * @param {Array}  langs      语言清单（默认中/英/泰）
+ * @param {object} dicts      { zh, en, th, ms, fr } 字典
+ * @param {Array}  langs      语言清单（默认中/英/泰/马来/法）
  * @param {string} fallback   兜底语言（默认 zh）
  */
 export function createI18n({ storageKey, dicts, langs = DEFAULT_LANGS, fallback = 'zh' }) {

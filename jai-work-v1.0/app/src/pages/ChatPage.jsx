@@ -21,6 +21,7 @@ export default function ChatPage({ wizard, brand, user, onDone, onBack }) {
   const [messages, setMessages] = useState([]);   // {role, kind, text, question?}
   const [pending, setPending] = useState(null);   // 当前待答问题
   const [busy, setBusy] = useState(false);
+  const [aiError, setAiError] = useState(false);  // AI 出题失败（用户点「重新连接 AI」重试）
   const [progress, setProgress] = useState({ total: 0, done: 0, section: 'func' });
   const [error, setError] = useState(null);
   const listRef = useRef(null);   // 消息区容器（监听高度变化自动贴底）
@@ -82,14 +83,34 @@ export default function ChatPage({ wizard, brand, user, onDone, onBack }) {
       news.push({ role: 'ai', kind: 'done', text: res.closing || t('chat_done') });
       setMessages((m) => [...m, ...news]);
       setProgress({ total: res.progress.total, done: res.progress.total, section: 'tech' });
-      onDone(res.answerJson, sessionId);
+      onDone(res.answerJson, sessionId, res.summaryView || null);
+    } else if (res.kind === 'ai_error') {
+      // AI 出题失败：不切换任何题目，提示后由用户点「重新连接 AI」重试（进度已保存）
+      news.push({ role: 'ai', kind: 'blocked', text: res.text });
+      setMessages((m) => [...m, ...news]);
+      setAiError(true);
+      setProgress(res.progress);
     } else if (res.question) {
+      setAiError(false);
       news.push({ role: 'ai', kind: 'question', text: res.question.text, question: res.question });
       setMessages((m) => [...m, ...news]);
       setPending(res.question);
       setProgress(res.progress);
     }
     setBusy(false);
+  };
+
+  // 重新连接 AI（出题失败后手动重试；空 answer = 服务端直接重新出题，进度不丢）
+  const retryAi = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const res = await api.sendAnswer(sessionId, { answer: {} });
+      applyResult(res);
+    } catch (e) {
+      setBusy(false);
+      setError(e.message);
+    }
   };
 
   // 提交答案
@@ -198,6 +219,12 @@ export default function ChatPage({ wizard, brand, user, onDone, onBack }) {
         ))}
         {pending && (
           <QuestionBox question={pending} brand={brand} onAnswer={answer} busy={busy} />
+        )}
+        {/* AI 出题失败：显示「重新连接 AI」重试按钮（进度已保存，不丢答案） */}
+        {aiError && !pending && !busy && (
+          <Box sx={{ display: 'flex', justifyContent: 'center', py: 2 }}>
+            <Button variant="contained" onClick={retryAi}>{t('chat_reconnect')}</Button>
+          </Box>
         )}
         {/* AI 响应可能较慢：给明确的「思考中」反馈，避免用户以为卡住 */}
         {busy && <ThinkingBubble brand={brand} />}
@@ -356,7 +383,7 @@ function QuestionBox({ question, brand, onAnswer, busy }) {
   return (
     <Box sx={{ display: 'flex', justifyContent: 'flex-start', alignItems: 'flex-start', gap: 1 }}>
       <ChatAvatar side="ai" brand={brand} />
-      <Paper elevation={0} sx={{ maxWidth: '88%', p: 2, bgcolor: 'background.paper', borderRadius: '14px 14px 14px 4px', border: '1.5px solid', borderColor: 'primary.main' }}>
+      <Paper elevation={0} sx={{ maxWidth: '88%', minWidth: { xs: '100%', md: '70%' }, p: 2, bgcolor: 'background.paper', borderRadius: '14px 14px 14px 4px', border: '1.5px solid', borderColor: 'primary.main' }}>
         {/* 问题标题已在消息流气泡中展示，这里不再重复；仅用隐藏打字机控制选项出现时机 */}
         <Box component="span" sx={{ display: 'none' }}>
           <Typewriter text={question.text} onDone={() => setTyped(true)} />
@@ -400,19 +427,27 @@ function QuestionBox({ question, brand, onAnswer, busy }) {
                 />
               ))}
             </Box>
-            <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 1 }}>
+            <Stack direction="row" spacing={1} alignItems="flex-start" sx={{ mt: 1 }}>
               <TextField
-                size="small"
                 placeholder={t('chat_extra_ph')}
                 value={extra}
                 onChange={(e) => setExtra(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey && selected.length > 0 && !busy) {
+                    e.preventDefault();
+                    onAnswer(selected, extra);
+                  }
+                }}
                 fullWidth
+                multiline
+                minRows={2}
+                maxRows={4}
               />
               <Button
                 variant="contained"
                 disabled={selected.length === 0 || busy}
                 onClick={() => onAnswer(selected, extra)}
-                sx={{ flexShrink: 0, whiteSpace: 'nowrap', alignSelf: 'stretch' }}
+                sx={{ flexShrink: 0, whiteSpace: 'nowrap', alignSelf: 'center' }}
               >
                 {t('chat_ok')}
               </Button>
@@ -422,19 +457,27 @@ function QuestionBox({ question, brand, onAnswer, busy }) {
 
         {/* 自由输入（主色调等） */}
         {isFree && typed && (
-          <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
+          <Stack direction="row" spacing={1} alignItems="flex-start" sx={{ mt: 1 }}>
             <TextField
-              size="small"
               placeholder={busy ? t('chat_thinking') : t('chat_free_ph')}
               value={freeText}
               onChange={(e) => setFreeText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey && !busy && freeText.trim()) {
+                  e.preventDefault();
+                  onAnswer(undefined, freeText);
+                }
+              }}
               fullWidth
+              multiline
+              minRows={3}
+              maxRows={6}
             />
             <Button
               variant="contained"
               disabled={busy || !freeText.trim()}
               onClick={() => onAnswer(undefined, freeText)}
-              sx={{ flexShrink: 0, whiteSpace: 'nowrap', alignSelf: 'stretch' }}
+              sx={{ flexShrink: 0, whiteSpace: 'nowrap', alignSelf: 'center' }}
             >
               {t('chat_send')}
             </Button>
@@ -443,7 +486,7 @@ function QuestionBox({ question, brand, onAnswer, busy }) {
                 variant="text"
                 disabled={busy}
                 onClick={() => onAnswer(undefined, '')}
-                sx={{ flexShrink: 0, whiteSpace: 'nowrap', alignSelf: 'stretch' }}
+                sx={{ flexShrink: 0, whiteSpace: 'nowrap', alignSelf: 'center' }}
               >
                 {t('chat_skip')}
               </Button>

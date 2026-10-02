@@ -74,13 +74,13 @@ export default function PrdPage({ prdData, onBack, onConfirm, confirmInfo }) {
       {/* 需求书正文 */}
       <Paper sx={{ p: 3, mb: 2 }}>
         {blocks.map((b, i) => (
-          <Box key={i} sx={{ mb: b.type === 'li' ? 0.6 : 1.2, ml: b.type === 'li' ? 2.5 : 0 }}>
-            {b.type === 'h3' && <Typography variant="h6" sx={{ mb: 1 }}>{b.text}</Typography>}
-            {b.type === 'h4' && <Typography variant="subtitle1" sx={{ fontWeight: 700, mt: 1, mb: 0.5 }}>{b.text}</Typography>}
+          <Box key={i} sx={{ mb: b.type === 'li' ? 0.4 : 0.8 }}>
+            {b.type === 'h3' && <Typography variant="h6" sx={{ mb: 1 }}>{mdInline(b.text)}</Typography>}
+            {b.type === 'h4' && <Typography variant="subtitle1" sx={{ fontWeight: 700, mt: 1, mb: 0.5 }}>{mdInline(b.text)}</Typography>}
             {b.type === 'li' && (
               <Typography variant="body1" sx={{ display: 'flex', alignItems: 'baseline', gap: 1 }}>
                 <span style={{ color: '#FF6633' }}>•</span>
-                <span>{b.text}</span>
+                <span>{mdInline(b.text)}</span>
               </Typography>
             )}
             {b.type === 'feature' && (
@@ -99,7 +99,7 @@ export default function PrdPage({ prdData, onBack, onConfirm, confirmInfo }) {
                 <Typography variant="body2">{b.text}</Typography>
               </Box>
             )}
-            {b.type === 'p' && <Typography variant="body1">{b.text}</Typography>}
+            {b.type === 'p' && <Typography variant="body2" sx={{ lineHeight: 1.9 }}>{mdInline(b.text)}</Typography>}
           </Box>
         ))}
       </Paper>
@@ -134,6 +134,7 @@ export default function PrdPage({ prdData, onBack, onConfirm, confirmInfo }) {
           <Button
             variant="contained"
             color="success"
+            sx={{ bgcolor: '#33CCCC', '&:hover': { bgcolor: '#2BB5B5' } }}
             disabled={busy}
             onClick={async () => {
               setBusy(true);
@@ -172,4 +173,16 @@ function renderMd(text) {
       if (fm) return { type: 'feature', id: fm[1], label: fm[2], desc: fm[3] };
       return { type: 'p', text: line };
     });
+}
+
+// ---- 行内 Markdown：**加粗** → <strong>（AI 总结输出常带行内加粗，直接显示会裸露 ** 号） ----
+function mdInline(text) {
+  const s = String(text ?? '');
+  const parts = s.split(/(\*\*[^*]+\*\*)/g);
+  if (parts.length === 1) return s;
+  return parts.filter(Boolean).map((p, i) => (
+    p.startsWith('**') && p.endsWith('**')
+      ? <strong key={i} style={{ fontWeight: 700 }}>{p.slice(2, -2)}</strong>
+      : <React.Fragment key={i}>{p}</React.Fragment>
+  ));
 }

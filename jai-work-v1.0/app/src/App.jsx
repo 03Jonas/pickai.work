@@ -9,13 +9,13 @@ import {
   useTheme,
 } from '@mui/material';
 import CheckRoundedIcon from '@mui/icons-material/CheckRounded';
-import ArrowBackIosNewRoundedIcon from '@mui/icons-material/ArrowBackIosNewRounded';
 import LogoutIcon from '@mui/icons-material/Logout';
 import VpnKeyOutlinedIcon from '@mui/icons-material/VpnKeyOutlined';
 import ManageAccountsOutlinedIcon from '@mui/icons-material/ManageAccountsOutlined';
 import WallpaperRoundedIcon from '@mui/icons-material/WallpaperRounded';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
+import LanguageOutlinedIcon from '@mui/icons-material/LanguageOutlined';
 import Tooltip from '@mui/material/Tooltip';
 import { api, getStoredUser, clearAuth } from './api';
 import { useT } from './i18n';
@@ -43,6 +43,12 @@ const STEPS = [
   { labelKey: 'step4', phase: 'prd' },
   { labelKey: 'step5', phase: 'build' },
 ];
+
+// 工作台两个标签：新工作（向导）/ 我的项目（历史项目列表）；退出时选中的标签持久化，登录后停在上次的位置
+const WT_TAB_KEY = 'jai_wt_tab';
+const readWtTab = () => {
+  try { return localStorage.getItem(WT_TAB_KEY) === 'projects' ? 'projects' : 'new'; } catch { return 'new'; }
+};
 
 /** 自定义步骤圆点：当前=主色渐变+光晕；已完成=主色+对勾；未到=浅灰圆 */
 function WizardStepIcon({ active, completed, icon }) {
@@ -138,10 +144,14 @@ function WizardStepper({ activeStep }) {
 
 export default function App({ mode = 'light', onToggleMode }) {
   const t = useT();
-  const [phase, setPhase] = useState('home');       // home=项目列表首页 → wizard=创建向导 → …
+  const dark = mode === 'dark';
+  // 登录落地：进向导第 1 步「今天想做点什么？」（新工作标签）
+  const [phase, setPhase] = useState('wizard');
+  const [wtTab, setWtTab] = useState(readWtTab); // 工作台标签（记忆上次选择）
   const [wizard, setWizard] = useState(null);       // 向导数据
   const [sessionId, setSessionId] = useState(null); // 对话会话
   const [answerJson, setAnswerJson] = useState(null); // 收敛后的答案字典
+  const [summaryView, setSummaryView] = useState(null); // AI 出题模式：按 Skill 生成的摘要结构（null = 固定格式）
   const [prdData, setPrdData] = useState(null);     // { prd, userFacingText }
   const [confirmInfo, setConfirmInfo] = useState(null); // 确认锁定结果
   const [buildTaskId, setBuildTaskId] = useState(null); // 开发任务 ID（A5）
@@ -151,6 +161,7 @@ export default function App({ mode = 'light', onToggleMode }) {
   // 登录态（强制登录：未登录只显示登录/注册页）
   const [user, setUser] = useState(getStoredUser());
   const [userMenu, setUserMenu] = useState(null);
+  const [langAnchor, setLangAnchor] = useState(null); // 语言切换菜单锚点
   // 品牌配置（公开接口）：加载 + 标签页标题/favicon 生效，由公共层 hook 统一处理
   const { brand, setBrand } = useBrand({ fetchBrand: api.brand, prefix: 'app', defaultTitle: 'JAI · work' });
   // BYOK 门禁：新注册用户必须绑定并验证 API Key 后才能使用
@@ -175,6 +186,13 @@ export default function App({ mode = 'light', onToggleMode }) {
       setByokMode('gate');
       setByokOpen(true);
     }
+    setPhase('wizard'); // 登录后第一页 = 向导「今天想做点什么？」
+  };
+
+  // 工作台标签切换（新工作 / 我的项目）：只刷新标题下方列表区，页面框架不动；选择持久化
+  const switchWtTab = (t) => {
+    setWtTab(t);
+    try { localStorage.setItem(WT_TAB_KEY, t); } catch { /* 忽略 */ }
   };
 
   const handleAuthed = (u) => {
@@ -183,8 +201,8 @@ export default function App({ mode = 'light', onToggleMode }) {
     enterWithPush(() => finishAuth(u));
   };
 
-  // 游客进入主界面（与登录一致走上推特效）
-  const handleGuest = () => enterWithPush(() => setGuest(true));
+  // 游客进入主界面（与登录一致走上推特效）：直接看向导，点功能再拦登录
+  const handleGuest = () => enterWithPush(() => { setGuest(true); setPhase('wizard'); });
 
   // 刷新登录态（拿最新 BYOK 状态；token 失效 → 清除登录态回登录页）
   useEffect(() => {
@@ -199,16 +217,37 @@ export default function App({ mode = 'light', onToggleMode }) {
           setByokOpen(true);
         }
       })
-      .catch(() => {
+      .catch((e) => {
         if (!alive) return;
-        clearAuth();
-        setUser(null);
+        // 只有 401（token 真失效）才清除登录态；网络错误 / server 重启间隙（无 status 或 5xx）
+        // 不能误判为未登录——否则一次请求失败就把用户登出（踩坑：server 重启间隙 me() 失败被误登出）
+        if (e?.status === 401) {
+          clearAuth();
+          setUser(null);
+        }
       });
     return () => { alive = false; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // 清空「一轮流程」的中间产物（开始新一轮 / 重新开始 / 退出登录时调用）
+  // ⚠️ confirmInfo 必须清：它是 PrdPage 判定「已锁定」的唯一依据，
+  //    残留会把上一轮的锁定信息串到本轮 PRD 页（B-122：新项目名 + 旧版本号）。
+  const clearFlowArtifacts = () => {
+    setSessionId(null);
+    setAnswerJson(null);
+    setSummaryView(null);
+    setPrdData(null);
+    setConfirmInfo(null);
+    setBuildTaskId(null);
+    setError(null);
+    setChatSeq((n) => n + 1);
+  };
+
   const handleLogout = () => {
     clearAuth();
+    clearFlowArtifacts(); // 防串号：下一个登录者不该看到上一位的流程残留
+    setWizard(null);
+    setProjectRow(null);
     setUser(null);
     setGuest(false); // 退出后回登录页（游客态一并清除）
     setUserMenu(null);
@@ -248,9 +287,10 @@ export default function App({ mode = 'light', onToggleMode }) {
     return Math.min(1, Math.max(0, n / 100));
   })();
 
+  // 开始新一轮（新工作 / 继续迭代）：先清上一轮产物，再带上本轮向导数据进对话页
   const startChat = (w) => {
+    clearFlowArtifacts();
     setWizard(w);
-    setChatSeq((n) => n + 1);
     setPhase('chat');
   };
 
@@ -277,9 +317,10 @@ export default function App({ mode = 'light', onToggleMode }) {
     });
   };
 
-  // 对话收敛 → 进摘要
-  const onChatDone = (json, sid) => {
+  // 对话收敛 → 进摘要（AI 出题模式携带按 Skill 生成的自定义摘要结构，null = 固定格式）
+  const onChatDone = (json, sid, summaryView = null) => {
     setAnswerJson(json);
+    setSummaryView(summaryView);
     setSessionId(sid);
     setPhase('summary');
   };
@@ -291,6 +332,9 @@ export default function App({ mode = 'light', onToggleMode }) {
       const res = await api.generatePrd(sessionId, edits);
       if (!res.ok) throw new Error(res.errors ? `需求书生成校验未通过：${res.errors.join('；')}` : '需求书生成失败');
       setPrdData(res);
+      // 刚重新生成的需求书尚未确认：清掉上一轮的锁定态，否则第 4 步会直接显示「已锁定」而看不到需求书
+      setConfirmInfo(null);
+      setBuildTaskId(null);
       setPhase('prd');
     } catch (e) {
       setError(e.message);
@@ -311,21 +355,21 @@ export default function App({ mode = 'light', onToggleMode }) {
       setPhase('build');
     } catch (e) {
       setError(e.message);
+      // 锁定成功但启动开发失败：回滚锁定视图，让用户看到需求书并能重试
+      // （/api/prd/confirm 幂等：已锁定的 PRD 重复确认直接返回既有版本，不会重复打戳）
+      setConfirmInfo(null);
     }
   };
 
-  // 重新开始（A5 终态）：回项目列表首页，从「创建项目」再进向导
+  // 重新开始 / 首次开发返回：回工作台「新工作」标签，从「今天想做点什么？」再进向导
+  // ⚠️ 必须显式 setPhase('wizard')：否则 phase 仍停在 'build'，而 buildTaskId 已被清空，
+  //    BuildPage 会拿 null 去轮询 /api/build/:id → 报「任务不存在」（B-121）
   const restart = () => {
-    setPhase('home');
+    clearFlowArtifacts();
     setWizard(null);
-    setSessionId(null);
-    setAnswerJson(null);
-    setPrdData(null);
-    setConfirmInfo(null);
-    setBuildTaskId(null);
     setProjectRow(null);
-    setError(null);
-    setChatSeq((n) => n + 1);
+    switchWtTab('new');
+    setPhase('wizard');
   };
 
   return (
@@ -354,12 +398,17 @@ export default function App({ mode = 'light', onToggleMode }) {
             </Typography>
           </Box>
           <Box sx={{ flex: 1 }} />
+          <Tooltip title={t('lang_title')}>
+            <IconButton size="small" sx={{ mr: 0.5 }} onClick={(e) => setLangAnchor(e.currentTarget)}>
+              <LanguageOutlinedIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+          <LangMenu anchorEl={langAnchor} open={!!langAnchor} onClose={() => setLangAnchor(null)} />
           <Tooltip title={mode === 'light' ? t('theme_to_dark') : t('theme_to_light')}>
             <IconButton size="small" sx={{ mr: 0.5 }} onClick={onToggleMode}>
               {mode === 'light' ? <DarkModeOutlinedIcon fontSize="small" /> : <LightModeOutlinedIcon fontSize="small" />}
             </IconButton>
           </Tooltip>
-          <LangMenu />
           {isGuest ? (
             <Button size="small" variant="contained" sx={{ ml: 1, color: '#fff', whiteSpace: 'nowrap' }}
               onClick={() => setAuthOpen(true)}>
@@ -408,7 +457,14 @@ export default function App({ mode = 'light', onToggleMode }) {
       </AppBar>
 
       <Container maxWidth="lg" sx={{ py: { xs: 2, md: 3 } }}>
-        {phase !== 'home' && phase !== 'project' && <WizardStepper activeStep={activeStep} />}
+        {phase !== 'project' && <WizardStepper activeStep={activeStep} />}
+
+        {phase === 'wizard' && (
+          <WizardPage onStart={startChat} gate={guestGate} user={user}
+            tab={wtTab} onTabChange={switchWtTab}
+            listMode={wtTab === 'projects'}
+            listNode={<HomePage onOpenProject={openProject} guest={isGuest} />} />
+        )}
 
         {error && (
           <Alert severity="error" sx={{ maxWidth: 900, mx: 'auto', mb: 2 }} onClose={() => setError(null)}>
@@ -416,31 +472,14 @@ export default function App({ mode = 'light', onToggleMode }) {
           </Alert>
         )}
 
-        {phase === 'home' && (
-          <HomePage
-            onCreate={() => setPhase('wizard')}
-            onOpenProject={openProject}
-            guest={isGuest}
-          />
-        )}
         {phase === 'project' && projectRow && (
           <ProjectPage
             row={projectRow}
-            onBack={() => setPhase('home')}
+            user={user}
+            onBack={() => { switchWtTab('projects'); setPhase('wizard'); }}
             onIterate={startIterate}
             onOpenBuild={openProjectBuild}
           />
-        )}
-        {phase === 'wizard' && (
-          <>
-            <Box sx={{ maxWidth: 900, mx: 'auto', mb: 1 }}>
-              <Button size="small" startIcon={<ArrowBackIosNewRoundedIcon sx={{ fontSize: 14 }} />}
-                onClick={() => setPhase('home')}>
-                {t('home_back')}
-              </Button>
-            </Box>
-            <WizardPage onStart={startChat} gate={guestGate} />
-          </>
         )}
         {phase === 'chat' && (
           <ChatPage
@@ -456,6 +495,7 @@ export default function App({ mode = 'light', onToggleMode }) {
           <SummaryPage
             wizard={wizard}
             answerJson={answerJson}
+            summaryView={summaryView}
             onBack={() => setPhase('chat')}
             onNext={onSummaryNext}
           />
@@ -471,8 +511,11 @@ export default function App({ mode = 'light', onToggleMode }) {
         {phase === 'build' && (
           <BuildPage
             taskId={buildTaskId}
+            user={user}
             onRestart={restart}
             onBindKey={() => { setByokMode('manage'); setByokOpen(true); }}
+            onBack={projectRow ? () => setPhase('project') : restart}
+            backIsProject={!!projectRow}
           />
         )}
       </Container>

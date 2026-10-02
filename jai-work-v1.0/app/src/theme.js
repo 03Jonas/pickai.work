@@ -16,7 +16,8 @@ function palette(dark) {
     secondary: { main: '#22B8A6', light: '#4FD0C0', contrastText: '#FFFFFF' },
     background: { default: dark ? '#111418' : '#F5F7FB', paper: dark ? '#1A1E25' : '#FFFFFF' },
     text: { primary: dark ? '#F3F4F6' : '#1F2937', secondary: dark ? '#9CA3AF' : '#6B7280' },
-    success: { main: dark ? '#4ADE80' : '#15803D' }, // 绿（成功态；浅色配套浅绿 #DCFCE7）
+    // 成功态 = 主题青（与「确认开工/验收交付」同色系；浅色深色统一 #33CCCC，白字）
+    success: { main: '#33CCCC', light: '#7FE0E0', dark: '#2BB5B5', contrastText: '#FFFFFF' },
     error: { main: dark ? '#F87171' : '#DC2626' },
     warning: { main: dark ? '#FBBF24' : '#F59E0B' },
   };
