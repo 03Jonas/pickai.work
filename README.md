@@ -32,22 +32,23 @@
 │       ├── 11-安全审计/           #   安全风险评估与整改 + 企业级安全建设方案（对标等保 2.0 三级）
 │       ├── 12-继续迭代/           #   已交付项目的增量迭代工作流（提示词与流程规格）
 │       ├── 13-可配置工作流框架/    #   ★ 固定骨架 + 四个配置面（输入方式/提示词/Skill/产出物形态）
+│       ├── 14-知识库功能设计/      #   ★ B13 知识库（业务资料集，与 Skill 并列的工作流挂载维度）
 │       └── 99-归档/               #   ⛔ 已废弃的技术路线 + 已砍功能（不是待办）
 ├── QA/
 │   └── jai-work-v1.0/             # 归档层 · v1.0 测试与缺陷（发布后冻结）
-│       ├── tests/                 #   测试用例 + fixtures/ + screenshots/ + artifacts/（gitignore）
+│       ├── tests/                 #   测试用例 + fixtures/ + screenshots/ + artifacts/（gitignore）＋ tests/99-归档/（废弃用例）
 │       ├── tools/                 #   check-i18n / scan-undefined-refs 等扫描工具
 │       └── bugs/                  #   BUGS.md 缺陷清单
 ├── jai-work-v1.0/                   # 代码层 · v1.0 正式版完整源代码（可直接部署）
 │   ├── server/                    #   共享后端（3101）：C1 对话 / build 编排 / SQLite 落库 / 鉴权 / 中台 API
 │   │                              #   ＋ 生产加固：凭证加密（keyvault）/ 端点限流（rate-limit）/ WAL / 并发闸门
 │   ├── app/                       #   用户端前端（5175）：向导 / 对话 / PRD 确认 / 构建进度
-│   ├── console/                   #   业务中台前端（5180）：工作流 / Skill / 用户 / 任务 / 模型 / 敏感词
+│   ├── console/                   #   业务中台前端（5180）：工作流 / Skill / 知识库 / 用户 / 任务 / 模型 / 敏感词
 │   ├── shared/                    #   ★ 前端公共层（app 与 console 共用）：i18n/theme/api 工厂 + 组件 + hooks
-│   ├── engines/                   #   c2-prd / c3-build / c4-docker / c5-generate / artifacts（产出物注册表 + 生成/校验/交付）/ security-scan（C10 产物安全扫描）；CommonJS，零框架依赖
+│   ├── engines/                   #   c2-prd / c3-build（沙箱与配色；脚手架构建路径已于 2026-10-02 移除）/ c4-docker / c5-generate / artifacts（产出物注册表 + 生成/校验/交付）/ security-scan（C10 产物安全扫描）；CommonJS，零框架依赖
 │   │                              #   c5-generate 支持 runtime：static（静态站）/ node（带后端，package.json + server.js）
+│   │                              #   生成规范与结构参考 = Skill（领域知识包）+ 知识库（参考资料），**无预设模板约束**（scaffolds/ 已删）
 │   │   └── sandbox/               #     ★ 统一沙箱接口：Docker 可用走容器，否则自动降级简式沙箱
-│   ├── scaffolds/                 #   脚手架模板库（site / content / form / booking）※已降级为模板 Skill 内容来源
 │   ├── start-jai-work.cjs         #   本地一键启动（同时拉起三端，Ctrl+C 全停）
 │   └── start-jai-work.bat
 ├── .gitignore
@@ -92,8 +93,8 @@ cd jai-work-v1.0 && node start-jai-work.cjs
 # 或直接双击 start-jai-work.bat
 
 # 跑某套测试（模块级，独立可跑）
-node QA/jai-work-v1.0/tests/c3-build.test.js
-node QA/jai-work-v1.0/tests/c6-package.test.js
+node QA/jai-work-v1.0/tests/knowledge.test.js     # 知识库（B13）
+node QA/jai-work-v1.0/tests/c5-pipeline.test.js   # LLM 生成闭环
 
 # 清理沙箱残留进程（3001-3999）
 # 见 .tools/（待固化为脚本）
@@ -125,6 +126,7 @@ node QA/jai-work-v1.0/tests/c6-package.test.js
 - 对话脚本与骨架 → `docs/jai-work-v1.0/02-原型说明/`
 - 技术方案 → `docs/jai-work-v1.0/04-技术方案/`、`docs/jai-work-v1.0/07-LLM生成闭环-技术方案/`、`docs/jai-work-v1.0/09-工作流v2/`
 - **可配置工作流框架**（固定骨架 + 四个配置面，**现行**）→ `docs/jai-work-v1.0/13-可配置工作流框架/`
+- **知识库**（B13 业务资料集，**现行 · 已实现**）→ `docs/jai-work-v1.0/14-知识库功能设计/`
 - 换机交接 / 硬规范 → `docs/jai-work-v1.0/05-交接文档/`（09-29 快照）
 - **🚀 生产部署（逐步操作手册）** → `docs/jai-work-v1.0/10-部署操作手册/`（配置实体见 `.tools/deploy-ubuntu/`）
 - 法务文本 → `docs/jai-work-v1.0/08-法务文档/`
