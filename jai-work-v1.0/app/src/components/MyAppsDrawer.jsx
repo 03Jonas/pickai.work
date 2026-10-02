@@ -7,11 +7,7 @@ import CloseIcon from '@mui/icons-material/Close';
 import DownloadRounded from '@mui/icons-material/DownloadRounded';
 import { api } from '../api';
 import { useT } from '../i18n';
-
-const STATUS_KEY = {
-  BUILDING: 'st_building', TESTING: 'st_testing', PACKAGING: 'st_packaging',
-  READY_FOR_REVIEW: 'st_review', DELIVERED: 'st_delivered', FAILED: 'st_failed', STOPPED: 'st_stopped',
-};
+import { statusKey } from '@shared/constants/taskStatus';
 
 export default function MyAppsDrawer({ open, onClose }) {
   const t = useT();
@@ -65,7 +61,7 @@ export default function MyAppsDrawer({ open, onClose }) {
               <ListItemText
                 primary={<Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                   <Typography sx={{ fontWeight: 600 }}>{row.projectName}</Typography>
-                  <Chip size="small" label={STATUS_KEY[row.status] ? t(STATUS_KEY[row.status]) : row.status} variant="outlined" color={row.status === 'FAILED' ? 'error' : 'default'} />
+                  <Chip size="small" label={t(statusKey(row.status))} variant="outlined" color={row.status === 'FAILED' ? 'error' : 'default'} />
                 </Box>}
                 secondary={
                   <Box sx={{ mt: 0.5 }}>

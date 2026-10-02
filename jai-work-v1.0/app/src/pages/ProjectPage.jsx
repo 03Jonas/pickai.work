@@ -11,8 +11,6 @@ import {
   Accordion, AccordionSummary, AccordionDetails,
 } from '@mui/material';
 import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
-import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
-import SendRoundedIcon from '@mui/icons-material/SendRounded';
 import ArrowBackIosNewRoundedIcon from '@mui/icons-material/ArrowBackIosNewRounded';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded';
@@ -20,25 +18,13 @@ import OpenInNewRoundedIcon from '@mui/icons-material/OpenInNewRounded';
 import AutorenewRoundedIcon from '@mui/icons-material/AutorenewRounded';
 import TimelineRoundedIcon from '@mui/icons-material/TimelineRounded';
 import UploadFileRoundedIcon from '@mui/icons-material/UploadFileRounded';
-import UserAvatar from '@shared/components/UserAvatar';
-import AutoGrowTextField from '@shared/components/AutoGrowTextField';
+import { statusKey, ACTIVE } from '@shared/constants/taskStatus';
+import ArtifactRow from '../components/ArtifactRow';
+import VersionComments from '../components/VersionComments';
+import DeliveryHeader from '../components/DeliveryHeader';
 import { api } from '../api';
 import { useT } from '../i18n';
 import { ErrorAlert, PROJECT_DESC_MAX } from '../components/ui';
-
-const STATUS_KEY = {
-  DRAFTING: 'st_drafting',
-  PRD_READY: 'st_prd_ready',
-  BUILDING: 'st_building',
-  TESTING: 'st_testing',
-  PACKAGING: 'st_packaging',
-  READY_FOR_REVIEW: 'st_review',
-  DELIVERED: 'st_delivered',
-  FAILED: 'st_failed',
-  STOPPED: 'st_stopped',
-};
-// 还没跑完的状态 → 可跳回开发进度页
-const ACTIVE = new Set(['DRAFTING', 'PRD_READY', 'BUILDING', 'TESTING', 'PACKAGING', 'READY_FOR_REVIEW']);
 
 /** 压缩包文件名：后端统一下发 packageName（绝对路径已不对外返回，服务端用 basename 兜底） */
 const pkgFileName = (row) => row.packageName || '';
@@ -168,7 +154,7 @@ export default function ProjectPage({ row, user, onBack, onIterate, onOpenBuild 
                 <Typography variant="h5">{row.projectName}</Typography>
                 <Chip
                   size="small"
-                  label={STATUS_KEY[row.status] ? t(STATUS_KEY[row.status]) : row.status}
+                  label={t(statusKey(row.status))}
                   sx={{
                     bgcolor: (row.status === 'READY_FOR_REVIEW' || row.status === 'DELIVERED')
                       ? '#33CCCC'
@@ -262,74 +248,41 @@ export default function ProjectPage({ row, user, onBack, onIterate, onOpenBuild 
                     expandIcon={<ExpandMoreRoundedIcon fontSize="small" />}
                     sx={{ px: 1.5, minHeight: 48, '& .MuiAccordionSummary-content': { my: 0.75, alignItems: 'center', flexWrap: 'wrap', gap: 1 } }}
                   >
-                    <Typography sx={{
-                      fontFamily: 'monospace', fontWeight: selected ? 800 : 700, fontSize: 13, minWidth: 62,
-                      color: selected ? '#33CCCC' : 'text.primary',
-                    }}>
-                      {h.version || '—'}
-                    </Typography>
-                    <Chip
-                      size="small" variant="outlined"
-                      color={h.status === 'FAILED' ? 'error' : 'default'}
-                      label={STATUS_KEY[h.status] ? t(STATUS_KEY[h.status]) : h.status}
-                    />
-                    {isCur && <Chip size="small" color="primary" label={t('proj_history_current')} />}
-                    <Box sx={{ flex: 1 }} />
-                    <Typography variant="caption" color="text.secondary">
-                      {h.createdAt ? new Date(h.createdAt).toLocaleString('zh-CN') : ''}
-                    </Typography>
+                    <DeliveryHeader
+                      current={isCur}
+                      time={h.createdAt ? new Date(h.createdAt).toLocaleString('zh-CN') : ''}
+                      icon={false}
+                      sx={{ px: 0, py: 0, width: '100%' }}
+                    >
+                      <Typography sx={{
+                        fontFamily: 'monospace', fontWeight: selected ? 800 : 700, fontSize: 13, minWidth: 62,
+                        color: selected ? '#33CCCC' : 'text.primary',
+                      }}>
+                        {h.version || '—'}
+                      </Typography>
+                      <Chip
+                        size="small" variant="outlined"
+                        color={h.status === 'FAILED' ? 'error' : 'default'}
+                        label={t(statusKey(h.status))}
+                      />
+                    </DeliveryHeader>
                   </AccordionSummary>
                   <AccordionDetails sx={{ px: 2, pt: 0.5, pb: 2, bgcolor: 'rgba(51,204,204,0.05)', borderTop: '1px dashed', borderColor: 'divider' }}>
-                    {/* 交付物文件行：彩色格式色块（上打扩展名）+ 文件名 + 下载 */}
-                    {h.packageName ? (() => {
-                      // 平台可输出格式的完整配色（engines/artifacts 全集）
-                      const ext = (h.packageName.split('.').pop() || '').toLowerCase();
-                      const FMT = {
-                        html: ['#F97316', 'html'],
-                        md: ['#64748B', 'md'],
-                        json: ['#7C3AED', 'json'],
-                        csv: ['#16A34A', 'csv'],
-                        code: ['#334155', 'code'],
-                        xlsx: ['#217346', 'xlsx'],
-                        docx: ['#2B579A', 'docx'],
-                        doc: ['#2B579A', 'doc'],
-                        pptx: ['#D24726', 'pptx'],
-                        exe: ['#475569', 'exe'],
-                        zip: ['#B45309', 'zip'],
-                        pdf: ['#DC2626', 'pdf'],
-                        txt: ['#64748B', 'txt'],
-                      };
-                      const [color, tag] = FMT[ext] || ['#64748B', ext || 'file'];
-                      return (
-                        <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mt: 1.5, mb: 1.5, gap: 1 }}>
-                          <Stack direction="row" spacing={1.5} alignItems="center" sx={{ minWidth: 0 }}>
-                            <Box sx={{
-                              width: 60, height: 60, borderRadius: '8px', flexShrink: 0,
-                              bgcolor: color, color: '#fff',
-                              display: 'flex', alignItems: 'center', justifyContent: 'center',
-                              fontSize: 13, fontWeight: 700,
-                            }}>
-                              {tag}
-                            </Box>
-                            <Typography variant="body2" sx={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                              {h.packageName}
-                            </Typography>
-                          </Stack>
-                          <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
-                            <Button size="small" startIcon={<DownloadRoundedIcon />}
-                              onClick={() => download(h.taskId, h.packageName)}>
-                              {t('proj_download')}
-                            </Button>
-                            {ACTIVE.has(h.status) && (
-                              <Button size="small" startIcon={<TimelineRoundedIcon />}
-                                onClick={() => onOpenBuild(h.taskId)}>
-                                {t('proj_open_build')}
-                              </Button>
-                            )}
-                          </Stack>
-                        </Stack>
-                      );
-                    })() : (
+                    {/* 交付物文件行：彩色格式色块 + 文件名 + 下载 */}
+                    {h.packageName ? (
+                      <ArtifactRow name={h.packageName} extra={<>
+                        <Button size="small" startIcon={<DownloadRoundedIcon />}
+                          onClick={() => download(h.taskId, h.packageName)}>
+                          {t('proj_download')}
+                        </Button>
+                        {ACTIVE.has(h.status) && (
+                          <Button size="small" startIcon={<TimelineRoundedIcon />}
+                            onClick={() => onOpenBuild(h.taskId)}>
+                            {t('proj_open_build')}
+                          </Button>
+                        )}
+                      </>} />
+                    ) : (
                       <Stack direction="row" alignItems="center" spacing={1.5} sx={{ mt: 1.5, mb: 1.5 }}>
                         <Typography variant="body2" color="text.secondary">{t('proj_files_empty')}</Typography>
                         {ACTIVE.has(h.status) && (
@@ -342,64 +295,17 @@ export default function ProjectPage({ row, user, onBack, onIterate, onOpenBuild 
                     )}
                     <Divider sx={{ mb: 1.5, borderStyle: 'dashed' }} />
 
-                    {/* 版本评论：多条、头像+用户名+时间+内容，可删除 */}
-                    {(h.comments || []).length > 0 && (
-                      <Stack spacing={1.5} sx={{ mb: 2 }}>
-                        {h.comments.map((c) => (
-                          <Stack key={c.id} direction="row" spacing={1.25} alignItems="flex-start"
-                            sx={{ '&:hover .pv-cm-del': { opacity: 1 } }}>
-                            <UserAvatar
-                              src={(c.avatar || user?.avatarUrl) || undefined}
-                              name={c.user || '?'} size={30} fontSize={12} color="#33CCCC"
-                            />
-                            <Box sx={{ flex: 1, minWidth: 0 }}>
-                              <Stack direction="row" spacing={1} alignItems="center">
-                                <Typography variant="caption" sx={{ fontWeight: 700 }}>{c.user}</Typography>
-                                <Typography variant="caption" color="text.disabled">
-                                  {c.createdAt ? new Date(c.createdAt).toLocaleString('zh-CN') : ''}
-                                </Typography>
-                                <Tooltip title={t('proj_note_del')}>
-                                  <IconButton size="small" className="pv-cm-del" disabled={busy}
-                                    onClick={() => delComment(h.taskId, c.id)}
-                                    sx={{ ml: 'auto', opacity: 0.35, transition: 'opacity 0.15s' }}>
-                                    <DeleteOutlineRoundedIcon sx={{ fontSize: 15 }} />
-                                  </IconButton>
-                                </Tooltip>
-                              </Stack>
-                              <Typography variant="body2" sx={{ lineHeight: 1.7, wordBreak: 'break-word', whiteSpace: 'pre-wrap' }}>{c.text}</Typography>
-                            </Box>
-                          </Stack>
-                        ))}
-                      </Stack>
-                    )}
-
-                    {/* 输入评论：头像 + 填充式输入框 + 圆形发送按钮（垂直居中） */}
-                    <Stack direction="row" spacing={1.25} alignItems="center">
-                      <UserAvatar user={user} size={30} name={user?.nickname || user?.username || '?'} />
-                      <AutoGrowTextField
-                        value={cmTaskId === h.taskId ? cmDraft : ''}
-                        onChange={(e) => { setCmTaskId(h.taskId); setCmDraft(e.target.value.slice(0, 200)); }}
-                        onFocus={() => setCmTaskId(h.taskId)}
-                        placeholder={t('proj_note_ph')}
-                        fullWidth minRows={1} maxRows={4}
-                        inputProps={{ maxLength: 200 }}
-                        sx={{ '& .MuiOutlinedInput-root': { bgcolor: 'background.paper', borderRadius: '12px' } }}
-                      />
-                      <Tooltip title={t('proj_comment_send')}>
-                        <IconButton
-                          disabled={busy || !(cmTaskId === h.taskId && cmDraft.trim())}
-                          onClick={() => addComment(h.taskId, cmDraft.trim())}
-                          sx={{
-                            width: 36, height: 36, flexShrink: 0,
-                            bgcolor: '#33CCCC', color: '#fff',
-                            '&:hover': { bgcolor: '#2BB5B5' },
-                            '&.Mui-disabled': { bgcolor: 'action.disabledBackground', color: 'text.disabled' },
-                          }}
-                        >
-                          <SendRoundedIcon sx={{ fontSize: 17 }} />
-                        </IconButton>
-                      </Tooltip>
-                    </Stack>
+                    {/* 版本评论（与开发进度页同款，见 VersionComments） */}
+                    <VersionComments
+                      comments={h.comments || []}
+                      user={user}
+                      busy={busy}
+                      draft={cmTaskId === h.taskId ? cmDraft : ''}
+                      onDraftChange={(text) => { setCmTaskId(h.taskId); setCmDraft(text); }}
+                      onDraftFocus={() => setCmTaskId(h.taskId)}
+                      onSend={() => addComment(h.taskId, cmDraft.trim())}
+                      onDelete={(id) => delComment(h.taskId, id)}
+                    />
                   </AccordionDetails>
                 </Accordion>
               );
