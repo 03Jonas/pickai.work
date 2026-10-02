@@ -288,8 +288,12 @@ export default function App({ mode = 'light', onToggleMode }) {
   })();
 
   // 开始新一轮（新工作 / 继续迭代）：先清上一轮产物，再带上本轮向导数据进对话页
+  // projectRow 决定「开工页返回」去哪：只有「继续迭代」是从项目详情页发起的，
+  // 需保留它以便完成后回到该项目；「新工作」与之前浏览过哪个项目无关，必须清空，
+  // 否则开工页返回会跳到上一个浏览过的旧项目（B-126）。
   const startChat = (w) => {
     clearFlowArtifacts();
+    if (w?.type !== 'iterate') setProjectRow(null);
     setWizard(w);
     setPhase('chat');
   };
@@ -476,7 +480,7 @@ export default function App({ mode = 'light', onToggleMode }) {
           <ProjectPage
             row={projectRow}
             user={user}
-            onBack={() => { switchWtTab('projects'); setPhase('wizard'); }}
+            onBack={() => { switchWtTab('projects'); setProjectRow(null); setPhase('wizard'); }}
             onIterate={startIterate}
             onOpenBuild={openProjectBuild}
           />

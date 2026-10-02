@@ -52,12 +52,35 @@ const H = { phase: 2, prdData: 8, confirmInfo: 9 };
   const appToken = auth.createToken(jonas);
   const appUser = JSON.stringify(db.publicUser(jonas));
 
-  // 用真实 PRD 做样本（项目名 shishi，与用户截图一致）
-  const sample = db.loadSession('s_muraj9yf_bek0r');
-  if (!sample || !sample.prdResult) { console.error('样本会话不存在（s_muraj9yf_bek0r）'); process.exit(2); }
-  const prdData = sample.prdResult;
+  // 样本 PRD：优先用真实会话（更贴近实际），取不到就退回自包含样本
+  // —— 不硬编码会话 id：测试数据随时可能被 clear-test-data 清掉
+  const pickSample = () => {
+    const ids = db.db.prepare('SELECT id FROM sessions ORDER BY rowid DESC LIMIT 30').all().map((r) => r.id);
+    for (const id of ids) {
+      const s = db.loadSession(id);
+      if (s && s.prdResult && s.prdResult.ok && s.prdResult.prd && s.prdResult.prd.project?.name) {
+        return { prdData: s.prdResult, from: id };
+      }
+    }
+    return {
+      prdData: {
+        ok: true,
+        step: 'PRD_READY',
+        prd: {
+          schemaVersion: '0.1',
+          project: { name: 'verify-project', type: 'site', complexity: 'L1', estMinutes: 5 },
+          features: [], pages: [], meta: {},
+        },
+        userFacingText: '## 项目概述\n- 自包含验证样本（库里没有可用会话）',
+        missing: [],
+      },
+      from: '(built-in sample)',
+    };
+  };
+  const sample = pickSample();
+  const prdData = sample.prdData;
   const projName = prdData.prd?.project?.name || '?';
-  console.log(`样本 PRD：${projName}（会话 s_muraj9yf_bek0r）`);
+  console.log(`样本 PRD：${projName}（来源 ${sample.from}）`);
 
   const edge = spawn(EDGE, [
     '--headless=new', `--remote-debugging-port=${CDP_PORT}`,
