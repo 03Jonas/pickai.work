@@ -231,7 +231,7 @@ export default function App({ mode = 'light', onToggleMode }) {
 
   // 清空「一轮流程」的中间产物（开始新一轮 / 重新开始 / 退出登录时调用）
   // ⚠️ confirmInfo 必须清：它是 PrdPage 判定「已锁定」的唯一依据，
-  //    残留会把上一轮的锁定信息串到本轮 PRD 页（B-122：新项目名 + 旧版本号）。
+  //    残留会把上一轮的锁定信息串到本轮 PRD 页（B-125：新项目名 + 旧版本号）。
   const clearFlowArtifacts = () => {
     setSessionId(null);
     setAnswerJson(null);
