@@ -14,7 +14,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const ROOT = 'E:/WorkBuddy/JAI work/jai-work-v1.0';
+const ROOT = path.join(__dirname, '../../../jai-work-v1.0');
 const db = require(path.join(ROOT, 'server/db.cjs'));
 const auth = require(path.join(ROOT, 'server/auth.cjs'));
 

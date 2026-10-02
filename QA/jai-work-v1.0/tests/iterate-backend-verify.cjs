@@ -5,10 +5,11 @@
  *      → 用户撰写/上传的需求被直接当作本轮改动答案 → 收敛出的仍是完整需求
  * 收尾：删除本次新建的会话，不污染数据。
  */
-const ROOT = 'E:/WorkBuddy/JAI work/jai-work-v1.0';
-const db = require(ROOT + '/server/db.cjs');
-const auth = require(ROOT + '/server/auth.cjs');
-const build = require(ROOT + '/server/build-orchestrator.cjs');
+const path = require('node:path');
+const ROOT = path.join(__dirname, '../../../jai-work-v1.0');
+const db = require(path.join(ROOT, 'server/db.cjs'));
+const auth = require(path.join(ROOT, 'server/auth.cjs'));
+const build = require(path.join(ROOT, 'server/build-orchestrator.cjs'));
 
 const BASE = 'http://localhost:3101/api';
 const TASK = 't_muoby06tq7uj';
