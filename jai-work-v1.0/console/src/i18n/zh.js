@@ -618,7 +618,7 @@ export default {
   brand_unset: '未设置',
   brand_err_read: '读取图片失败',
 
-  // ---- 模板库 + 菜单配置 ----
+  // ---- 调整中台菜单（弹窗入口在账号管理页）----
   accounts_btn_menu: '调整中台菜单',
   menucfg_title: '调整中台菜单',
   menucfg_hint: '修改显示名称、用箭头调整顺序（自上而下即侧栏自上而下），保存后侧栏与各页面标题同步生效。',
@@ -656,9 +656,7 @@ export default {
   side_hour_ago: '{n} 小时前',
   side_day_ago: '{n} 天前',
 
-  // ---- 菜单配置（挂模板库入口）----
-  // （在 templates_ 前缀区已含）
-
+  // ---- 菜单配置（模板库相关词条已随页面移除清空）----
   // ---- 导入导出组件 ----
   ie_import: '导入',
   ie_export: '导出',
