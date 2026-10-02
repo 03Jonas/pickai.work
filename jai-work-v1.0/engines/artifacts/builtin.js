@@ -32,7 +32,7 @@ function install() {
     answerJson: ctx.answerJson,
     caller: ctx.caller,
     mode: ctx.mode,
-    scaffoldMode: ctx.scaffoldMode,
+    // 注（2026-10-02）：原 scaffoldMode（脚手架 few-shot 锚点）已随脚手架机制移除
     pages: ctx.pages,
     attempt: ctx.attempt,
     errors: ctx.errors,

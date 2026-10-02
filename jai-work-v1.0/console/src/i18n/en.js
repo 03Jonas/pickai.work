@@ -14,7 +14,6 @@ export default {
   menu_invites: 'Invites',
   menu_models: 'Models',
   menu_words: 'Sensitive words',
-  menu_templates: 'Templates',
   menu_workflows: 'Workflows',
   menu_skills: 'Skill repository',
   menu_accounts: 'Console accounts',
@@ -57,7 +56,6 @@ export default {
 
   sub_models: 'Configure AI models used by the platform (dialogue / PRD generation). ⭐ marks the current fallback model; user-provided keys (BYOK) take priority.',
   sub_words: 'These words are scanned when generating apps (add your own industry terms). Levels: Block, Warn, Hint.',
-  sub_templates: 'Site templates available in the user app (read-only for now; CRUD comes later).',
   sub_workflows: 'One fixed pipeline shared by five work modes: edit copy to sync user-app cards, click nodes to configure prompts and Skills. Changes apply from the next build.',
   sub_skills: 'A Skill is a markdown knowledge block. Upload or paste one, then mount it on any workflow node to inject it into the model context.',
   sub_mail: 'Mailbox used to send sign-up verification codes and task notifications. Saving takes effect immediately — no restart needed. Use "Send test email" to verify.',
@@ -168,7 +166,6 @@ export default {
   wf_filter_locked: 'Locked',
   wf_search_ph: 'Search name / key / description…',
   // Industry templates deprecated (2026-10-02: concrete scenarios are now carried by Workflows)
-  ind_deprecated: 'Industry templates are deprecated. Create concrete scenarios on the Workflows page instead — a new workflow appears directly on the wizard home and has its own page list, questions, skills and prompts.',
   // B13 knowledge base
   menu_knowledge: 'Knowledge Base',
   kb_new: 'New knowledge base',
@@ -615,15 +612,6 @@ export default {
   menucfg_hint: 'Rename items and reorder with the arrows (top to bottom = sidebar order). Sidebar and page titles update immediately after saving.',
   menucfg_hint2: 'Leave a name empty or keep the default to follow the UI language (e.g. "Dashboard"); only renamed items are pinned. Permission tree names follow these changes too.',
   menucfg_save: 'Save & apply',
-  tpl_site: 'Website / Landing page',
-  tpl_site_desc: 'A public face: introduce products, services and contacts',
-  tpl_content: 'Info site',
-  tpl_content_desc: 'Content-heavy sites: categories, lists and details',
-  tpl_form: 'Form site',
-  tpl_form_desc: 'Collect info: contacts, sign-ups, subscriptions',
-  tpl_fallback: 'Template',
-  tpl_pages_n: 'Pages ({n}):',
-  tpl_empty: 'No templates yet',
 
   stats_card_users: 'Registered users',
   stats_card_tasks: 'Total tasks',

@@ -15,7 +15,6 @@ export default {
   menu_invites: '邀请码',
   menu_models: '模型管理',
   menu_words: '敏感词库',
-  menu_templates: '模板库',
   menu_workflows: '工作流',
   menu_skills: 'Skill 仓库',
   menu_accounts: '中台账号管理',
@@ -60,7 +59,6 @@ export default {
   // ---- 顶栏副标题 ----
   sub_models: '配置平台使用的 AI 模型（对话生成 / PRD 生成用）。带 ⭐ 的是当前兜底模型；用户自带 Key（BYOK）时优先用用户的。',
   sub_words: '生成应用时会扫描这些词（你写的行业内容，自己往里加）。分类说明：拦截、警告、提示',
-  sub_templates: '用户端可生成的站点模板（当前只读展示，增删改后置）',
   sub_workflows: '五个工作模式共用的固定管线：改文案同步用户端卡片、点进节点配提示词与 Skill，保存即对下一次构建生效',
   sub_skills: 'Skill = markdown 领域知识片段，上传或粘贴后可在工作流节点挂载，生成时注入模型上下文',
   sub_mail: '注册验证码与任务通知的发信邮箱。保存即生效、无需重启；可直接点「发送测试邮件」验证是否通',
@@ -172,7 +170,6 @@ export default {
   wf_filter_locked: '已锁定',
   wf_search_ph: '搜索名称 / 标识 / 描述…',
   // 行业模板已废弃（2026-10-02：具体场景改由「工作流」承载）
-  ind_deprecated: '原「行业模板」已废弃。具体场景请在「工作流」页创建：新建的工作流会直接出现在用户端向导首屏，并拥有独立的页面清单、题目、Skill 与提示词。',
   // B13 知识库
   menu_knowledge: '知识库',
   kb_new: '新建知识库',
@@ -627,15 +624,6 @@ export default {
   menucfg_hint: '修改显示名称、用箭头调整顺序（自上而下即侧栏自上而下），保存后侧栏与各页面标题同步生效。',
   menucfg_hint2: '显示名留空或保持默认，即跟随界面语言显示默认名称（如「工作台」）；只有改过的名称才会固定下来。权限树中的菜单名也会跟随此处修改。',
   menucfg_save: '保存并生效',
-  tpl_site: '官网 / 落地页',
-  tpl_site_desc: '给人看的门面：介绍产品、服务、联系方式',
-  tpl_content: '信息展示站',
-  tpl_content_desc: '内容多的站点：分类、列表、详情',
-  tpl_form: '表单收集站',
-  tpl_form_desc: '填表收集：联系 / 报名 / 订阅',
-  tpl_fallback: '模板',
-  tpl_pages_n: '页面结构（{n} 页）：',
-  tpl_empty: '暂无模板',
 
   // ---- 工作台 ----
   stats_card_users: '注册用户',

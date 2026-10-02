@@ -5,7 +5,6 @@ import {
 } from '@mui/material';
 import AssignmentOutlinedIcon from '@mui/icons-material/AssignmentOutlined';
 import PeopleOutlineIcon from '@mui/icons-material/PeopleOutline';
-import FolderOpenOutlinedIcon from '@mui/icons-material/FolderOpenOutlined';
 import InsightsOutlinedIcon from '@mui/icons-material/InsightsOutlined';
 import SmartToyOutlinedIcon from '@mui/icons-material/SmartToyOutlined';
 import GppGoodOutlinedIcon from '@mui/icons-material/GppGoodOutlined';
@@ -36,7 +35,7 @@ import UsersPage from './pages/UsersPage';
 import StatsPage from './pages/StatsPage';
 import ModelsPage from './pages/ModelsPage';
 import WordsPage from './pages/WordsPage';
-import TemplatesPage from './pages/TemplatesPage';
+// 注（2026-10-02 移除）：TemplatesPage（模板库页）随脚手架机制一并移除
 import WorkflowsPage from './pages/WorkflowsPage';
 import SkillsPage from './pages/SkillsPage';
 import AccountsPage from './pages/AccountsPage';
@@ -50,7 +49,7 @@ import ErrorPage from '@shared/components/ErrorPage';
 const DRAWER_W = 220;
 
 // 可路由页面 key（与下方渲染分支一一对应）；未命中即 404 —— 保证"打不开"有反馈而非空白
-const PAGES = ['stats', 'tasks', 'users', 'invites', 'models', 'words', 'workflows', 'skills', 'knowledge', 'accounts', 'mail', 'brand', 'templates'];
+const PAGES = ['stats', 'tasks', 'users', 'invites', 'models', 'words', 'workflows', 'skills', 'knowledge', 'accounts', 'mail', 'brand'];
 
 // 会话校验最长等待：超过即认为后端不可达，给错误码而不是一直空白
 const AUTH_CHECK_TIMEOUT_MS = 8000;
@@ -60,7 +59,6 @@ const PAGE_SUBTITLES = {
   invites: 'sub_invites',
   models: 'sub_models',
   words: 'sub_words',
-  templates: 'sub_templates',
   workflows: 'sub_workflows',
   skills: 'sub_skills',
   mail: 'sub_mail',
@@ -74,7 +72,6 @@ const MENU_ICONS = {
   invites: <ConfirmationNumberOutlinedIcon />,
   models: <SmartToyOutlinedIcon />,
   words: <GppGoodOutlinedIcon />,
-  templates: <FolderOpenOutlinedIcon />,
   workflows: <AccountTreeOutlinedIcon />,
   skills: <MenuBookOutlinedIcon />,
   // B13：书架（资料集合）—— 与 Skill 的「手册」区分：Skill 是方法，知识库是素材
@@ -310,7 +307,6 @@ export default function App({ mode = 'light', onToggleMode }) {
             {page === 'invites' && <InvitesPage />}
             {page === 'models' && <ModelsPage />}
             {page === 'words' && <WordsPage />}
-            {page === 'templates' && <TemplatesPage />}
             {page === 'knowledge' && <KnowledgePage />}
             {page === 'workflows' && <WorkflowsPage />}
             {page === 'skills' && <SkillsPage />}

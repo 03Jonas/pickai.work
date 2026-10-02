@@ -61,7 +61,7 @@ export const api = {
   deleteWord(id) { return post(`/admin/words/${id}/delete`, {}); },
   importWords(rows, mode) { return post('/admin/words/import', { rows, mode }); },
   // ---- 模板库 ----
-  listTemplates() { return get('/admin/templates'); },
+  // 注（2026-10-02 移除）：原 listTemplates（模板库/脚手架总览）随脚手架机制移除
   // 注：行业模板体系已废弃（2026-10-02）—— 具体场景改由「工作流」承载，前端不再调用相关接口
   // B13 知识库（工作流可挂载的业务资料集；上传仅 .md）
   listKnowledge() { return get('/admin/knowledge'); },

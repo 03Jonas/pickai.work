@@ -7,7 +7,7 @@
  *   GET  /admin/users              用户列表
  *   POST /admin/users              中台代开账号 {username, password, nickname?, role?}
  *   POST /admin/users/:id/toggle   启用/停用 {status: active|disabled}
- *   GET  /admin/templates          模板库总览（scaffolds + 文案风格，只读）
+ *   （2026-10-02 移除：GET /admin/templates 模板库总览 —— 随脚手架机制移除）
  */
 
 const crypto = require('node:crypto');
@@ -25,11 +25,12 @@ const mailTpl = require('./mail-template.cjs');
 const { buildVersionMap } = require('./version.cjs'); // 版本号列表补算（与打包命名同口径，见 server/version.cjs）
 const artifacts = require('../engines/artifacts/index'); // v3 产出物注册表（中台勾选框数据源）
 
-const SCAFFOLDS_ROOT = path.join(__dirname, '../scaffolds');
+// 注（2026-10-02 移除）：原 SCAFFOLDS_ROOT（scaffolds/ 目录）已随脚手架机制移除。
 const UPLOADS_DIR = path.join(__dirname, 'data/uploads');
 
 /** 中台菜单白名单（与 console 前端 menus.js 对齐） */
-const CONSOLE_MENUS = ['stats', 'tasks', 'users', 'invites', 'accounts', 'models', 'words', 'templates', 'workflows', 'skills', 'knowledge', 'brand', 'mail'];
+// 注：2026-10-02 移除 'templates'（模板库页随脚手架机制一并移除）
+const CONSOLE_MENUS = ['stats', 'tasks', 'users', 'invites', 'accounts', 'models', 'words', 'workflows', 'skills', 'knowledge', 'brand', 'mail'];
 
 /** 品牌配置 key 白名单 */
 const BRAND_KEYS = [
@@ -159,22 +160,7 @@ async function retryTask(taskId) {
   return { ok: true, taskId: started.taskId, status: started.status };
 }
 
-/** 模板库总览：scaffolds 目录结构 + C2/C3 支持的风格 */
-function listTemplates() {
-  const dirs = [];
-  if (fs.existsSync(SCAFFOLDS_ROOT)) {
-    for (const name of fs.readdirSync(SCAFFOLDS_ROOT)) {
-      const dir = path.join(SCAFFOLDS_ROOT, name);
-      if (!fs.statSync(dir).isDirectory()) continue;
-      const pagesDir = path.join(dir, 'src/pages');
-      const pages = fs.existsSync(pagesDir)
-        ? fs.readdirSync(pagesDir).filter((f) => f.endsWith('.html'))
-        : [];
-      dirs.push({ key: name, pages });
-    }
-  }
-  return dirs;
-}
+// 注（2026-10-02 移除）：原「模板库总览」（扫描 scaffolds/ 目录）已随脚手架机制移除。
 
 // ---- 账号管理（中台登录账号，role=admin）----
 
@@ -1020,7 +1006,7 @@ function importKnowledgeMd(body) {
 
 module.exports = {
   requireAdmin, requireMenu, CONSOLE_MENUS, BRAND_KEYS, MAIL_KEYS, MAIL_PRESETS,
-  listTasks, taskDetail, retryTask, listTemplates,
+  listTasks, taskDetail, retryTask,
   listIndustryTemplates, saveIndustryTemplate, deleteIndustryTemplate,
   listConsoleAccounts, createConsoleAccount, updateConsoleAccount,
   workflowVisible,

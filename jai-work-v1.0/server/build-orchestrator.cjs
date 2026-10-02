@@ -835,7 +835,7 @@ async function buildStage(task) {
     answerJson: task.answerJson,
     caller,
     mode,
-    scaffoldMode: resolveBaseMode(mode), // 自定义模式取基础模式的脚手架做 few-shot 锚点
+    // 注（2026-10-02）：原 scaffoldMode（取基础模式脚手架做 few-shot 锚点）已随脚手架机制移除
     pages,
     attempt: task.attempt,
     errors: task.lastErrors || [],

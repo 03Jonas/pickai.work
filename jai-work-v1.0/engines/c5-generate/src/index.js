@@ -41,12 +41,12 @@ const ALLOWED_DEPS = { express: '4.19.2' };
 // 默认页面清单（编排器按模式传 pages 时以传入为准；此为兜底 = site 5 页）
 const SITE_PAGES = ['home.html', 'about.html', 'service.html', 'contact.html', 'activity.html'];
 
-// 模式 → few-shot 锚点脚手架目录（只作「合格样例」参考，模板结构知识由内置 skill 承载）
-const MODE_SCAFFOLD = { site: 'site', portal: 'content', tool: 'form', doc: 'content', chat: 'site' };
+// 注（2026-10-02 移除）：原「模式 → 脚手架 few-shot」机制已删除，scaffolds/ 目录一并移除。
+// 生成时的**代码规范与结构参考**改由挂载的 Skill（领域知识包）+ 知识库（参考资料）提供，
+// 不再受预设模板约束风格与目录结构 —— 需要补充规范时从这两个维度加即可。
 
-// few-shot 锚点：home.html 裁剪上限（控制 prompt 大小）
-const FEWSHOT_HTML_CHARS = 4000;
-const FEWSHOT_CSS_CHARS = 1200;
+// 逐页生成时，把「锚点首页 HTML」喂给后续页面的截断上限（控制 prompt 大小；与脚手架无关）
+const ANCHOR_HTML_CHARS = 4000;
 
 // 生成参数（方案 §2.2）
 const GEN_OPTS = { maxTokens: 8192, temperature: 0.7, timeout: 120000, json: true };
@@ -89,19 +89,6 @@ function credentialRule(cred) {
 }
 
 // ---- 工具 ----
-function readFewshot(mode) {
-  const dir = MODE_SCAFFOLD[mode] || 'site';
-  const pagesDir = path.join(__dirname, `../../../scaffolds/${dir}/src/pages`);
-  const out = { html: '', css: '' };
-  try {
-    out.html = fs.readFileSync(path.join(pagesDir, 'home.html'), 'utf8');
-  } catch { /* 脚手架缺失时无锚点，纯指令生成 */ }
-  try {
-    out.css = fs.readFileSync(path.join(pagesDir, 'assets/styles.css'), 'utf8');
-  } catch { /* 同上 */ }
-  return out;
-}
-
 function truncate(s, n) {
   if (!s || s.length <= n) return s || '';
   return s.slice(0, n) + '\n<!-- ……（示例截断，保持同等质量与结构） -->';
@@ -332,7 +319,7 @@ const NODE_RULES = [
   '   · 禁止 require child_process、禁止写文件、禁止 eval / new Function',
 ];
 
-function anchorPrompt(prd, answerJson, fewshot, targetPages, cred, runtime = 'static') {
+function anchorPrompt(prd, answerJson, targetPages, cred, runtime = 'static') {
   const isNode = runtime === 'node';
   const pageList = targetPages.join(' / ');
   const credLine = credentialRule(cred);
@@ -358,11 +345,8 @@ function anchorPrompt(prd, answerJson, fewshot, targetPages, cred, runtime = 'st
     '6. 内容要贴合业务描述，文案真实可信，不用占位废话',
     ...(credLine ? [`7. ${credLine}`] : []),
     '',
-    '## 合格示例（结构参考，禁止照抄内容）',
-    '--- 示例 home.html（截断）---',
-    truncate(fewshot.html, FEWSHOT_HTML_CHARS),
-    '--- 示例 styles.css（截断）---',
-    truncate(fewshot.css, FEWSHOT_CSS_CHARS),
+    // 结构参考由「领域知识包（Skill）」+「参考资料（知识库）」注入（见 withExtras），不再给预设模板样例
+    '8. 代码规范与页面结构以「领域知识包」为准；若提供了「参考资料」，据此填写真实业务内容，不要编造',
   ].join('\n');
 }
 
@@ -386,7 +370,7 @@ function pagePrompt(prd, answerJson, anchor, pageName, targetPages, cred) {
     credentialRule(cred) ? `5. ${credentialRule(cred)}` : '',
     '',
     '## 已生成的 home.html（设计锚点，保持风格一致）',
-    truncate(anchor.homeHtml, FEWSHOT_HTML_CHARS),
+    truncate(anchor.homeHtml, ANCHOR_HTML_CHARS),
     anchor.designNotes ? `## 设计说明\n${anchor.designNotes}` : '',
   ].filter(Boolean).join('\n');
 }
@@ -450,7 +434,7 @@ function withExtras(base, override, skillText, knowledgeText) {
  *        （产物涉及账号时强制使用；由编排器 makeCredentials() 生成，见本文件顶部说明）
  * @returns {Promise<{ok:true, files, summary, attemptsLog: string[]}|{ok:false, error, errors?, stage?}>}
  */
-async function generate({ prd, answerJson, caller, mode = 'site', scaffoldMode, attempt = 1, errors = [], prevFiles = [], pages, prompts = {}, skillTexts = {}, knowledgeTexts = {}, credentials = null, runtime = 'static' }) {
+async function generate({ prd, answerJson, caller, mode = 'site', attempt = 1, errors = [], prevFiles = [], pages, prompts = {}, skillTexts = {}, knowledgeTexts = {}, credentials = null, runtime = 'static' }) {
   const attemptsLog = [];
   if (!caller) return { ok: false, error: 'no_llm' };
 
@@ -475,12 +459,12 @@ async function generate({ prd, answerJson, caller, mode = 'site', scaffoldMode, 
   }
 
   // ---- 标准模式：锚点页 → 逐页 ----
-  // scaffoldMode：自定义（中台新建的细分）模式没有自己的脚手架，取基础模式的做 few-shot 锚点
-  const fewshot = readFewshot(scaffoldMode || mode);
+  // 注（2026-10-02）：此处原按模式取脚手架 few-shot 样例，现已移除 ——
+  // 结构与规范参考改由 Skill（领域知识包）+ 知识库（参考资料）通过 withExtras 注入。
 
   // 1) 锚点：styles.css + home.html
   const isNodeRuntime = runtime === 'node';
-  let raw = await caller(withExtras(anchorPrompt(prd, answerJson, fewshot, targetPages, credentials, runtime), prompts.generate, skillTexts.generate, knowledgeTexts.generate), GEN_OPTS);
+  let raw = await caller(withExtras(anchorPrompt(prd, answerJson, targetPages, credentials, runtime), prompts.generate, skillTexts.generate, knowledgeTexts.generate), GEN_OPTS);
   attemptsLog.push(isNodeRuntime ? '锚点生成（package.json + server.js + styles.css + home.html）' : '锚点生成（styles.css + home.html）');
   if (!raw) return { ok: false, error: 'LLM 锚点调用失败', stage: 'call' };
   let parsed = parseFileTree(raw);

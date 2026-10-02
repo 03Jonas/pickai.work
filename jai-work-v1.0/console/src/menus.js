@@ -22,7 +22,7 @@ export const MENUS = [
   { key: 'accounts', label: '中台账号管理', group: '系统管理' },
   { key: 'mail', label: '邮件服务', group: '系统管理' },
   { key: 'brand', label: '品牌管理', group: '系统管理' },
-  { key: 'templates', label: '模板库', group: '运营管理' },
+  // 注（2026-10-02 移除）：'templates' 模板库 —— 随脚手架机制移除
 ];
 
 /**

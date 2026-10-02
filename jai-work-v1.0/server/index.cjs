@@ -321,12 +321,7 @@ const server = http.createServer(async (req, res) => {
       // 用户列表只显示用户端用户（role=admin 是中台账号，归账号管理页管）
       return sendJson(res, { ok: true, users: db.listUsers().filter((u) => u.role !== 'admin').map(db.publicUser) });
     }
-    // GET /api/admin/templates 模板库（脚手架目录，只读）
-    if (p === '/admin/templates' && req.method === 'GET') {
-      const a = guard(req, res, 'admin');
-      if (!a.ok) return;
-      return sendJson(res, { ok: true, templates: admin.listTemplates() });
-    }
+    // 注（2026-10-02 移除）：原 GET /api/admin/templates（模板库总览）随脚手架机制移除
     // GET /api/admin/industry-templates 行业模板（B4：向导第 2 步「你要做什么」的选项，可增删改）
     if (p === '/admin/industry-templates' && req.method === 'GET') {
       const a = guard(req, res, 'menu:templates');
