@@ -50,6 +50,7 @@
 │   │                              #   c5-generate 支持 runtime：static（静态站）/ node（带后端，package.json + server.js）
 │   │                              #   生成规范与结构参考 = Skill（领域知识包）+ 知识库（参考资料），**无预设模板约束**（scaffolds/ 已删）
 │   │   └── sandbox/               #     ★ 统一沙箱接口：Docker 可用走容器，否则自动降级简式沙箱
+│   ├── tools/                     #   ★ 运维脚本：clear-test-data.cjs（清测试数据，自带备份/dry-run/不碰配置表）
 │   ├── start-jai-work.cjs         #   本地一键启动（同时拉起三端，Ctrl+C 全停）
 │   └── start-jai-work.bat
 ├── .gitignore
@@ -99,6 +100,11 @@ node QA/jai-work-v1.0/tests/c5-pipeline.test.js   # LLM 生成闭环
 
 # 清理沙箱残留进程（3001-3999）
 # 见 .tools/（待固化为脚本）
+
+# 清测试/演示数据（备份 + dry-run + 不碰配置表；执行后需重启 3101）
+node jai-work-v1.0/tools/clear-test-data.cjs --dry-run   # 先预览
+node jai-work-v1.0/tools/clear-test-data.cjs --yes       # 确认清空
+#   详见 docs/jai-work-v1.0/10-部署操作手册/10-部署操作手册.md §11.1
 
 # 生产部署（Ubuntu）：照 docs/jai-work-v1.0/10-部署操作手册/10-部署操作手册.md 走
 #   （配置文件实体在 .tools/deploy-ubuntu/：Nginx + systemd + certbot HTTPS）
