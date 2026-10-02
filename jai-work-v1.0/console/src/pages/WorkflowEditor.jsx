@@ -40,6 +40,7 @@ import { api } from '../api';
 import { useT } from '../i18n';
 import SkillPicker from '../components/SkillPicker';
 import AutoGrowTextField from '@shared/components/AutoGrowTextField';
+import { workflowStatusColor } from '../constants';
 
 // 节点定义：kind=llm 可配提示词+skill；params 指定该节点承载的参数区块；outputs=只读产物字段
 const NODES = [
@@ -72,8 +73,6 @@ const ZOOM_MAX = 1.4;
 const ZOOM_STEP = 0.1;
 const MONO = 'ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace';
 
-// v3 生命周期状态 → Chip 配色（与 WorkflowsPage 保持一致）
-const STATUS_COLOR = { active: 'success', draft: 'warning', disabled: 'default' };
 // 上传素材可选的文件类型（「输入方式 = 上传素材」时的 accept 多选）
 const ACCEPT_OPTIONS = ['.md', '.txt', '.docx', '.pdf', '.xlsx', '.xls', '.csv', '.pptx', '.png', '.jpg'];
 
@@ -354,7 +353,7 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
         <ChevronRightIcon sx={{ fontSize: 16, color: 'text.disabled' }} />
         <Typography sx={{ fontSize: 13, color: 'text.secondary', whiteSpace: 'nowrap' }}>{t('wf_breadcrumb')}</Typography>
         <Chip size="small" variant="outlined" label={t('wf_fixed_pipeline')} />
-        <Chip size="small" variant="outlined" color={STATUS_COLOR[config.status] || 'default'}
+        <Chip size="small" variant="outlined" color={workflowStatusColor(config.status)}
           label={t(`wf_status_${config.status || 'active'}`)} />
         <Button size="small" variant="text" startIcon={<SettingsOutlinedIcon />} onClick={() => setMetaOpen(true)}>
           {t('wf_settings')}

@@ -8,21 +8,20 @@ import React, { useEffect, useState } from 'react';
 import {
   Table, TableHead, TableBody, TableRow, TableCell,
   Chip, Button, TextField, Stack, IconButton, Tooltip, MenuItem, Checkbox,
-  Paper, List, ListItemButton, ListItemText, Typography, Box, Alert,
+  Typography, Box, Alert,
 } from '@mui/material';
 import ErrorAlert from '@shared/components/ErrorAlert';
 import AddIcon from '@mui/icons-material/Add';
 import BlockIcon from '@mui/icons-material/Block';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import KeyIcon from '@mui/icons-material/Key';
-import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
-import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import DriveFileMoveOutlinedIcon from '@mui/icons-material/DriveFileMoveOutlined';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import { api } from '../api';
 import PageToolbar from '../components/PageToolbar';
 import PagedList from '../components/PagedList';
 import FilterChips from '../components/FilterChips';
+import GroupSidebar from '../components/GroupSidebar';
 import FormDialog from '../components/FormDialog';
 import { useCrudList } from '@shared/hooks/useCrudList';
 import { useT } from '../i18n';
@@ -269,61 +268,27 @@ export default function UsersPage() {
       {/* 左右两栏：左分组树 / 右用户表 */}
       <Box sx={{ flex: 1, minHeight: 0, display: 'flex', gap: 2 }}>
         {/* 左栏：分组树 */}
-        <Paper variant="outlined" sx={{ width: 250, flexShrink: 0, p: 1.25, display: 'flex', flexDirection: 'column' }}>
-          <Button variant="contained" fullWidth startIcon={<AddIcon />}
-            onClick={() => { setGroupDialog({ id: null, name: '', parent_id: curGroup === GROUP_ALL ? '' : curGroup }); setGroupError(''); }}
-            sx={{ mb: 1 }}>
-            {t('ugroup_add')}
-          </Button>
-          <List dense disablePadding sx={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
-            {groupItems.map((g) => (
-              <ListItemButton
-                key={g.id}
-                selected={curGroup === g.id}
-                onClick={() => setCurGroup(g.id)}
-                sx={{ borderRadius: 1.5, mb: 0.25, pl: 1 + (g.depth || 0) * 2 }}
-              >
-                <ListItemText
-                  primary={g.virtual || g.system ? (
-                    <Stack direction="row" spacing={0.75} alignItems="center">
-                      <span>{g.virtual ? g.name : groupNameOf(g)}</span>
-                      {!g.virtual && (
-                        <Typography component="span" sx={{ fontSize: 10, color: 'text.disabled', border: '1px solid', borderColor: 'divider', borderRadius: 0.5, px: 0.5 }}>
-                          {t('ugroup_sys')}
-                        </Typography>
-                      )}
-                    </Stack>
-                  ) : g.name}
-                  sx={{ '& .MuiListItemText-primary': { fontSize: 13.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }}
-                />
-                {/* 右侧：计数常驻；编辑/删除仅当前选中分组显示（React 条件渲染，无 CSS 隐藏） */}
-                <Stack direction="row" spacing={0.25} alignItems="center" sx={{ flexShrink: 0 }}>
-                  <Typography sx={{ fontSize: 12, color: 'text.secondary', bgcolor: 'action.hover', borderRadius: 2, px: 1 }}>
-                    {g.count || 0}
-                  </Typography>
-                  {curGroup === g.id && !g.virtual && !g.system && (
-                    <>
-                      <Tooltip title={t('ugroup_rename')}>
-                        <IconButton size="small" onClick={(e) => {
-                          e.stopPropagation();
-                          setGroupDialog({ id: g.id, name: g.name, parent_id: g.parent_id || '' });
-                          setGroupError('');
-                        }}>
-                          <EditOutlinedIcon sx={{ fontSize: 16 }} />
-                        </IconButton>
-                      </Tooltip>
-                      <Tooltip title={t('ugroup_del')}>
-                        <IconButton size="small" color="error" onClick={(e) => { e.stopPropagation(); delGroup(g); }}>
-                          <DeleteOutlineIcon sx={{ fontSize: 16 }} />
-                        </IconButton>
-                      </Tooltip>
-                    </>
-                  )}
-                </Stack>
-              </ListItemButton>
-            ))}
-          </List>
-        </Paper>
+        <GroupSidebar
+          items={groupItems}
+          selected={curGroup}
+          onSelect={setCurGroup}
+          onAdd={() => { setGroupDialog({ id: null, name: '', parent_id: curGroup === GROUP_ALL ? '' : curGroup }); setGroupError(''); }}
+          addLabel={t('ugroup_add')}
+          onEdit={(g) => { setGroupDialog({ id: g.id, name: g.name, parent_id: g.parent_id || '' }); setGroupError(''); }}
+          editLabel={t('ugroup_rename')}
+          onDelete={delGroup}
+          delLabel={t('ugroup_del')}
+          renderName={(g) => g.virtual || g.system ? (
+            <Stack direction="row" spacing={0.75} alignItems="center">
+              <span>{g.virtual ? g.name : groupNameOf(g)}</span>
+              {!g.virtual && (
+                <Typography component="span" sx={{ fontSize: 10, color: 'text.disabled', border: '1px solid', borderColor: 'divider', borderRadius: 0.5, px: 0.5 }}>
+                  {t('ugroup_sys')}
+                </Typography>
+              )}
+            </Stack>
+          ) : g.name}
+        />
 
         {/* 右栏：当前分组用户表 */}
         <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>

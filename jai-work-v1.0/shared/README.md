@@ -14,7 +14,9 @@ shared/
 ├── i18n/         # createI18n 工厂 + 实例注册（供本层组件取 t）
 ├── theme/        # createAppTheme 主题工厂（两端只传调色板差异）
 ├── api/          # createApiClient 请求层工厂（token 管理 + 统一错误）
-├── components/   # 纯 UI 组件（FlagIcon / ErrorPage / ErrorBoundary / LangMenu / PushOverlay）
+├── components/   # 纯 UI 组件（FlagIcon / ErrorPage / ErrorBoundary / LangMenu / PushOverlay
+│                 #   + ErrorAlert / BusyButton / SendCodeButton / UserAvatar / AutoGrowTextField）
+├── constants/    # 跨端常量（taskStatus 任务状态模型 / artifactFormats 产物格式配色）
 └── hooks/        # 可复用 hooks（useBrand / usePushTransition / useImagePicker / useCrudList）
 ```
 

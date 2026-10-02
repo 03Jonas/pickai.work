@@ -12,17 +12,7 @@ import ReportProblemOutlinedIcon from '@mui/icons-material/ReportProblemOutlined
 import { api } from '../api';
 import PagedList from '../components/PagedList';
 import { useT } from '../i18n';
-
-const STATUS_COLOR = {
-  BUILDING: 'primary', TESTING: 'info', PACKAGING: 'warning',
-  READY_FOR_REVIEW: 'success', DELIVERED: 'success', FAILED: 'error',
-  STOPPED: 'default', DRAFTING: 'default', PRD_READY: 'default',
-};
-const statusColor = (s) => STATUS_COLOR[s] || 'default';
-// 状态 → i18n key。READY_FOR_REVIEW 的 key 是 st_review（不是机械推导出的 st_ready_for_review），
-// 少了这条映射就会在列表里直接显示未翻译的 key 名（09-30 中台任务总览「状态列英文」根因）。
-const STATUS_I18N = { READY_FOR_REVIEW: 'st_review' };
-const statusKey = (s) => STATUS_I18N[s] || `st_${String(s || 'unknown').toLowerCase()}`;
+import { statusKey, statusColor, RUNNING } from '@shared/constants/taskStatus';
 
 // 项目类型 → i18n key（后端存的是 site/portal/tool/doc/chat，原来是直接渲染英文 key）。
 // 中台新建的自定义模式没有对应词条 → 回退原样显示。
@@ -36,7 +26,6 @@ const TYPE_I18N = {
 
 // 状态筛选（纯前端过滤，任务量级小不走接口参数）；
 // 「进行中」= 开发中/测试中/打包中 三态归并（均为构建管线运行态，单独筛意义不大）
-const RUNNING_STATUSES = ['BUILDING', 'TESTING', 'PACKAGING'];
 const STATUS_FILTERS = [
   { key: 'ALL', label: 'tasks_filter_all' },
   { key: 'RUNNING', label: 'tasks_filter_running' },
@@ -85,7 +74,7 @@ export default function TasksPage({ initialFilterReq }) {
 
   // 状态筛选（前端过滤；RUNNING 为三运行态归并）
   const shown = filter === 'ALL' ? rows
-    : filter === 'RUNNING' ? rows.filter((t) => RUNNING_STATUSES.includes(t.status))
+    : filter === 'RUNNING' ? rows.filter((row) => RUNNING.has(row.status))
     : rows.filter((t) => t.status === filter);
 
   // 分页（先筛后分；数据收缩时防越界空页）

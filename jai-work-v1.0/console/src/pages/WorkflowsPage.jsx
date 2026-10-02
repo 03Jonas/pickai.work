@@ -27,6 +27,7 @@ import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import LockOpenOutlinedIcon from '@mui/icons-material/LockOpenOutlined';
 import SortOutlinedIcon from '@mui/icons-material/SortOutlined';
 import AutoGrowTextField from '@shared/components/AutoGrowTextField';
+import { workflowStatusColor } from '../constants';
 import { api } from '../api';
 import { useT } from '../i18n';
 import CrudPage from '../components/CrudPage';
@@ -93,9 +94,6 @@ export default function WorkflowsPage() {
       crud.setError(e.message);
     }
   };
-
-  // v3 生命周期状态 → Chip 配色（正常 / 草稿 / 已禁用）
-  const STATUS_COLOR = { active: 'success', draft: 'warning', disabled: 'default' };
 
   /** 可见范围文案：公开 / 按分组（N）/ 按用户（N）；存量 role 配置已归一化公开 */
   const audienceLabel = (a) => {
@@ -401,7 +399,7 @@ export default function WorkflowsPage() {
                 </TableCell>
                 <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>{globalIdx + 1}</TableCell>
                 <TableCell>
-                  <Chip size="small" variant="outlined" color={STATUS_COLOR[row.config?.status] || 'default'}
+                  <Chip size="small" variant="outlined" color={workflowStatusColor(row.config?.status)}
                     label={t(`wf_status_${row.config?.status || 'active'}`)} />
                 </TableCell>
                 <TableCell sx={{ whiteSpace: 'nowrap' }}>

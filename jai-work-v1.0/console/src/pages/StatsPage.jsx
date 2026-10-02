@@ -6,10 +6,7 @@ import {
 import ErrorAlert from '@shared/components/ErrorAlert';
 import { api } from '../api';
 import { useT } from '../i18n';
-
-// 状态 → i18n key（READY_FOR_REVIEW 对应 st_review，与默认推导不一致）
-const STATUS_I18N = { READY_FOR_REVIEW: 'st_review' };
-const statusKey = (s) => STATUS_I18N[s] || `st_${String(s || 'unknown').toLowerCase()}`;
+import { statusKey } from '@shared/constants/taskStatus';
 
 // 状态构成条的展示顺序（未出现的状态不占位，未列出的状态追加在后）
 const STATUS_ORDER = ['DELIVERED', 'READY_FOR_REVIEW', 'STOPPED', 'FAILED'];
