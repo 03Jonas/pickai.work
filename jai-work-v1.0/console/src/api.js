@@ -35,6 +35,13 @@ export const api = {
   createUser(payload) { return post('/admin/users', payload); },
   toggleUser(userId, status) { return post(`/admin/users/${userId}/toggle`, { status }); },
   resetPassword(userId, password) { return post(`/admin/users/${userId}/reset-password`, { password }); },
+  // 用户分组（15-用户分组与工作流授权；树形层级，未分组为系统组）
+  listUserGroups() { return get('/admin/user-groups'); },
+  createUserGroup(payload) { return post('/admin/user-groups', payload); },
+  updateUserGroup(id, payload) { return post(`/admin/user-groups/${id}`, payload); },
+  deleteUserGroup(id) { return post(`/admin/user-groups/${id}/delete`, {}); },
+  setUserGroup(userId, groupId) { return post(`/admin/users/${userId}/group`, { group_id: groupId }); },
+  batchSetUserGroup(userIds, groupId) { return post('/admin/users/batch-group', { user_ids: userIds, group_id: groupId }); },
   // ---- B1 邀请码 ----
   listInvites() { return get('/admin/invites'); },
   createInvites(payload) { return post('/admin/invites', payload); },
@@ -60,6 +67,11 @@ export const api = {
   updateWord(id, payload) { return post(`/admin/words/${id}`, payload); },
   deleteWord(id) { return post(`/admin/words/${id}/delete`, {}); },
   importWords(rows, mode) { return post('/admin/words/import', { rows, mode }); },
+  // 敏感词分组（2026-10-02 分类升级为分组实体）
+  listWordGroups() { return get('/admin/word-groups'); },
+  createWordGroup(name) { return post('/admin/word-groups', { name }); },
+  updateWordGroup(id, name) { return post(`/admin/word-groups/${id}`, { name }); },
+  deleteWordGroup(id) { return post(`/admin/word-groups/${id}/delete`, {}); },
   // ---- 已移除的接口 ----
   // 注（2026-10-02 移除）：原 listTemplates（模板库/脚手架总览）随脚手架机制移除
   // 注：行业模板体系已废弃（2026-10-02）—— 具体场景改由「工作流」承载，前端不再调用相关接口
@@ -83,8 +95,10 @@ export const api = {
   // ---- Skill 仓库（markdown 提示词片段，供工作流节点挂载）----
   listSkills() { return get('/admin/skills'); },
   listArtifacts() { return get('/admin/artifacts'); }, // v3 产出物形态清单（勾选框数据源）
-  draftWorkflow(prompt) { return post('/admin/workflows/draft', { prompt }); }, // v3 AI 生成工作流草稿
+  draftWorkflow(prompt, withSkills = true) { return post('/admin/workflows/draft', { prompt, withSkills }); }, // v3 AI 生成工作流草稿（withSkills：产出可自动创建的 Skill 清单）
+  optimizeWorkflow(mode, goals, note, withSkills = false) { return post('/admin/workflows/optimize', { mode, goals, note, withSkills }); }, // AI 优化现有工作流（只回草稿）
   saveSkill(payload) { return post('/admin/skills', payload); },
+  draftSkill(scene) { return post('/admin/skills/draft', { scene }); },
   deleteSkill(id) { return del(`/admin/skills/${encodeURIComponent(id)}`); },
   lockSkill(id) { return post(`/admin/skills/${encodeURIComponent(id)}/lock`, {}); },
   unlockSkill(id, payload) { return post(`/admin/skills/${encodeURIComponent(id)}/unlock`, payload); },

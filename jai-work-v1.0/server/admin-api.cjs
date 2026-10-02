@@ -44,6 +44,8 @@ const BRAND_KEYS = [
 const MAIL_KEYS = [
   'mail_enabled', 'mail_host', 'mail_port', 'mail_user', 'mail_pass',
   'mail_from', 'mail_from_name', 'mail_secure',
+  // 邮件品牌样式（2026-10-02）：站点访问地址（拼图片绝对链接）+ 顶部 Banner + 底部 Logo
+  'mail_site_url', 'mail_banner_url', 'mail_logo_mode', 'mail_logo_url',
 ];
 
 /** 常用邮箱服务商预设（中台「邮件服务」页下拉用） */
@@ -83,14 +85,27 @@ function listTasks() {
     session: t.sessionId ? db.loadSession(t.sessionId) : null,
   }));
   const versionOf = buildVersionMap(entries);
+  // 类型列 = **工作流模式**（中台「工作流」配置里的那个名字）；同一项目非首版 = 继续迭代
+  const firstOfProject = new Map(); // 「项目名+用户」→ 首版 taskId
+  for (const { t, session } of entries) {
+    const k = `${t.projectName || ''}|${session?.meta?.username || ''}`;
+    const cur = firstOfProject.get(k);
+    if (!cur || String(t.startedAt || t.createdAt || '') < String(cur.at || '')) {
+      firstOfProject.set(k, { taskId: t.taskId, at: t.startedAt || t.createdAt || '' });
+    }
+  }
   return entries
     .map(({ t, session }) => {
       const username = session?.meta?.username || null;
       const nickname = session?.meta?.nickname || '（未登录）';
+      const pk = `${t.projectName || ''}|${username || ''}`;
+      const isFirst = firstOfProject.get(pk)?.taskId === t.taskId;
       return {
         taskId: t.taskId,
         projectName: t.projectName || '未命名',
-        projectType: t.prd?.project?.type || null,
+        projectType: (!isFirst && firstOfProject.has(pk))
+          ? build.ITERATE_MODE
+          : (t.mode || t.answerJson?.meta?.type || t.prd?.project?.type || null),
         // 版本号：同名同用户每跑一次任务 +0.1（历史任务按序号补算）
         version: t.version || versionOf.get(t.taskId) || null,
         status: t.status,
@@ -120,7 +135,8 @@ function taskDetail(taskId) {
     taskId: t.taskId,
     sessionId: t.sessionId,
     projectName: t.projectName || '未命名',
-    projectType: t.prd?.project?.type || null,
+    // 类型 = 工作流模式（与列表同口径；该任务非首版时列表会按「继续迭代」呈现）
+    projectType: t.mode || t.answerJson?.meta?.type || t.prd?.project?.type || null,
     version,
     status: t.status,
     username: session?.meta?.username || null,
@@ -442,19 +458,73 @@ function createMode(body) {
     input: b.input,
     outputs: b.outputs,
     nodePrompts: b.nodePrompts,
+    // 可见范围：**新建时未指定 → 默认按分组勾「内测组」**（内测期策略：新工作流先只给内测用户跑，
+    // 确认没问题再在工作流设置里放宽；分组被删则回退公开，避免出现"谁也看不到"的死工作流）
+    audience: b.audience || defaultAudience(),
   });
+
+  // AI 草稿带 skills + 勾选「自动创建所需 skill」→ 建库 + 同名复用 + 按 mounts 挂到节点（单节点上限 10）
+  // 失败不阻断建工作流：明细随返回值给中台提示，管理员可到 Skill 仓库手动补建后自行挂载
+  const skills = { created: [], reused: [], mounted: [], failed: [] };
+  if (Array.isArray(b.skills)) {
+    for (const s of b.skills.slice(0, 6)) {
+      const nm = String((s && s.name) || '').trim().slice(0, 40);
+      if (!nm) continue;
+      try {
+        const exist = db.listSkills().find((x) => x.name === nm);
+        let id;
+        if (exist) {
+          id = exist.id;
+          skills.reused.push(nm);
+        } else {
+          const r = db.saveSkill({
+            name: nm,
+            description: String((s && s.description) || '').trim().slice(0, 200),
+            content: String((s && s.content) || '').slice(0, 20000),
+            enabled: true,
+          });
+          if (!r || !r.ok || !r.skill) {
+            skills.failed.push({ name: nm, error: (r && r.error) || '创建失败' });
+            continue;
+          }
+          id = r.skill.id;
+          skills.created.push(nm);
+        }
+        const mounts = (Array.isArray(s.mounts) && s.mounts.length ? s.mounts : ['generate'])
+          .filter((k) => build.NODE_KEYS.includes(k));
+        for (const k of mounts) {
+          const cur = Array.isArray(cfg.nodeSkills[k]) ? cfg.nodeSkills[k] : [];
+          if (cur.includes(id) || cur.length >= 10) continue;
+          cfg.nodeSkills[k] = [...cur, id];
+          skills.mounted.push({ node: k, name: nm });
+        }
+      } catch (e) {
+        skills.failed.push({ name: nm, error: e.message });
+      }
+    }
+  }
+
   db.saveWorkflow(key, cfg);
   const s = db.listWorkflows().find((w) => w.type === key);
   return {
-    ok: true, mode: key, builtin: false, baseMode,
+    ok: true, mode: key, builtin: false, baseMode, skills,
     meta: modeMeta(key), config: build.getWorkflowConfig(key), updatedAt: s?.updatedAt || null,
   };
 }
 
-/** 删除工作流（**「继续迭代」为系统工作流不可删**；其余全部可删——含系统预置 5 个，删除后不复活，可重建/AI 生成）；**已锁定的须先解锁** */
+/** 内测组分组名（系统分组，不可删改） */
+const INTERNAL_BETA_GROUP_NAME = '内测组';
+
+/** 新建工作流的默认可见范围：按分组勾内测组；分组不存在则回退公开 */
+function defaultAudience() {
+  const beta = db.listUserGroups().find((g) => g.name === INTERNAL_BETA_GROUP_NAME);
+  return beta ? { scope: 'group', groupIds: [beta.id], userIds: [] } : { scope: 'public', groupIds: [], userIds: [] };
+}
+
+/** 删除工作流（**「继续迭代」为系统内置工作流不可删**；「随便聊聊」可删——删后用户端头脑风暴入口消失，可重建；其余均可删）；**已锁定的须先解锁** */
 function deleteMode(mode) {
   const m = String(mode || '');
-  if (m === build.ITERATE_MODE) return { ok: false, status: 400, error: '「继续迭代」为系统工作流，不可删除' };
+  if (m === build.ITERATE_MODE) return { ok: false, status: 400, error: '「继续迭代」为系统内置工作流，不可删除' };
   const wf = db.loadWorkflow(m);
   if (!wf) return { ok: false, status: 404, error: `模式 ${m} 不存在` };
   if (wf.locked) return { ok: false, status: 400, error: '该工作流已锁定，请先解锁后再删除' };
@@ -606,16 +676,25 @@ function saveMode(mode, body) {
  * v3：按 **status + audience** 过滤（见 13-可配置工作流框架 §三）——
  *   · status !== 'active'（草稿 / 已禁用）→ 不下发
  *   · audience.scope = 'public' → 所有人可见
- *   · 'role' / 'user' → 需登录且匹配当前用户；未登录一律不下发
- * @param {object|null} user 当前登录用户（null = 未登录）
+ *   · 'group' / 'user' → 需登录且匹配当前用户；未登录一律不下发
+ *   15-用户分组与工作流授权：scope='role' 已废弃（归一化 public）；group 口径 =
+ *   授权向下穿透（勾父含子）+ 可见向上穿透（成员分组链含祖先）
+ * @param {object|null} user 当前登录用户（null = 未登录；db 行或 publicUser 形态均可）
  */
 /** 工作流对某用户是否可见（status + audience 口径，顶层与子级共用） */
 function workflowVisible(cfg, user) {
   if (cfg.status !== 'active') return false; // 草稿 / 已禁用
   const a = cfg.audience || { scope: 'public' };
   if (a.scope === 'public') return true;
+  if (a.scope === 'role') return true; // 存量配置归一化：role 已废弃，视同公开
   if (!user) return false; // 需身份但未登录
-  if (a.scope === 'role') return (a.roles || []).includes(user.role);
+  if (user.role === 'admin') return true; // 管理员看全部（中台账号不参与分组，仍可试跑全部工作流）
+  if (a.scope === 'group') {
+    const auth = db.expandGroupsWithDescendants(a.groupIds || []);          // 授权组及其全部后代
+    const mine = db.userGroupChain(user.groupId || user.group_id || null); // 所在组 + 全部祖先
+    for (const g of auth) if (mine.has(g)) return true;
+    return false;
+  }
   if (a.scope === 'user') return (a.userIds || []).includes(user.id);
   return false;
 }
@@ -641,11 +720,22 @@ function appTypesWithOverrides(user = null) {
 }
 
 /** 产出物注册表（中台「工作流 → 产出物形态」勾选框数据源；deferred 的暂缓项不下发） */function listArtifacts() {
-  return { ok: true, artifacts: artifacts.selectable().map((a) => ({ id: a.id, label: a.label, kind: a.kind })) };
+  return { ok: true, artifacts: artifacts.selectable().map((a) => ({ id: a.id, label: a.label, kind: a.kind, preview: a.preview })) };
 }
 
 /** 「AI 生成工作流」提示词：内联可选输入方式 / 产出物及适用场景 / 四节点职责（见设计文档 §7.7） */
-function buildDraftPrompt(scene) {
+function buildDraftPrompt(scene, withSkills) {
+  const skillSection = withSkills
+    ? [
+      '',
+      '## 所需 Skill（重点）',
+      '判断这个工作流在哪些 LLM 节点需要领域知识，然后为每个需要的节点产出一个 Skill：',
+      '- mounts 填该 Skill 要挂载的节点（可多选）：chat / prd / generate / fix',
+      '- content 是给 AI 的可执行指令（markdown，## 分节，300~1200 字）：角色定位 / 输出要求 / 领域规范 / 禁止事项',
+      '- Skill 是团队可复用的知识包：**同名即复用**（如已有「广告法合规」就别另起名字）',
+      '- 最多 3 个，每个节点最多挂 1 个；确实不需要知识包时给空数组',
+    ].join('\n')
+    : '';
   return [
     '你是 JAI-work 的业务中台助手。管理员会描述一个业务场景，请输出一份「工作流配置草稿」。',
     '',
@@ -664,6 +754,7 @@ function buildDraftPrompt(scene) {
     '- prd：怎么把对话固化成结论卡（结构、粒度、纪律）',
     '- generate：怎么做（输出协议 + 领域做法）',
     '- fix：怎么改（只改失败的，不回退已通过的）',
+    skillSection,
     '',
     '## 场景描述',
     scene,
@@ -673,7 +764,7 @@ function buildDraftPrompt(scene) {
     ' "input":{"kind":"qa|card|material","accept":[".xlsx"]},',
     ' "outputs":["xlsx"],',
     ' "nodePrompts":{"chat":"...","prd":"...","generate":"...","fix":"..."},',
-    ' "suggestedSkills":[{"name":"知识包名","content":"markdown 内容"}]}',
+    ' "suggestedSkills":[{"name":"知识包名","description":"一句话说明","mounts":["generate"],"content":"markdown 内容"}]}',
   ].join('\n');
 }
 
@@ -684,16 +775,17 @@ function buildDraftPrompt(scene) {
  * · 草稿默认 `status='draft'`，管理员改完再发布
  * @param {string} scene 管理员的场景描述
  */
-async function draftWorkflow(scene) {
+async function draftWorkflow(scene, body) {
   const text = String(scene || '').trim().slice(0, 2000);
   if (!text) return { ok: false, status: 400, error: '请先描述你想要的场景' };
+  const withSkills = body?.withSkills !== false; // 勾选「自动创建所需 skill」时产出带挂载节点的技能清单
 
   const caller = llm.makeCaller(null, { byokOnly: false }); // 平台兜底模型
   if (!caller) return { ok: false, status: 503, error: '平台未配置可用模型，无法生成草稿（请先在「模型管理」启用一个）' };
 
   let raw = '';
   try {
-    raw = await caller(buildDraftPrompt(text), { maxTokens: 4096, temperature: 0.3, json: true, timeout: 90000 });
+    raw = await caller(buildDraftPrompt(text, withSkills), { maxTokens: 4096, temperature: 0.3, json: true, timeout: 90000 });
   } catch (e) {
     return { ok: false, status: 502, error: `模型调用失败：${e.message}` };
   }
@@ -725,10 +817,16 @@ async function draftWorkflow(scene) {
     },
   });
 
+  // 建议 Skill：名称/说明/内容 + 挂载节点（白名单；缺省挂 generate）——创建时同名复用、不重复建
   const suggestedSkills = (Array.isArray(o.suggestedSkills) ? o.suggestedSkills : [])
     .filter((s) => s && typeof s.name === 'string' && typeof s.content === 'string')
     .slice(0, 3)
-    .map((s) => ({ name: s.name.trim().slice(0, 40), content: s.content.slice(0, 20000) }));
+    .map((s) => ({
+      name: s.name.trim().slice(0, 40),
+      description: String(s.description || '').trim().slice(0, 200),
+      content: s.content.slice(0, 20000),
+      mounts: (Array.isArray(s.mounts) ? s.mounts : []).filter((k) => build.NODE_KEYS.includes(k)),
+    }));
 
   return {
     ok: true,
@@ -745,9 +843,204 @@ async function draftWorkflow(scene) {
   };
 }
 
+
+/** AI 优化方向枚举（前端多选；顺序即展示顺序） */
+const WF_OPT_GOALS = {
+  prompt_pro: '提示词更专业（补纪律、输出格式约束、边界条件）',
+  prompt_lean: '提示词更简洁（去掉冗余，降低 token 成本）',
+  add_skills: '补挂当前缺失的领域知识包（Skill）',
+  outputs_fix: '修产出物形态与探测检查项（当前配置不合理时）',
+};
+
+/**
+ * AI 优化现有工作流的提示词：把**当前配置**喂给模型做增量优化（不是从零重写）。
+ * 纪律写在提示词里：未配置项才给全新提示词；给空串表示不改；每项改动必须附理由。
+ */
+function buildOptimizePrompt(mode, wf, goals, note, withSkills) {
+  const skillLabel = (ids) => (Array.isArray(ids) ? ids : [])
+    .map((id) => {
+      const sk = db.listSkills().find((x) => x.id === id);
+      return sk ? `${sk.name}（${String(sk.description || '').slice(0, 60)}）` : id;
+    })
+    .join('；') || '（无）';
+  const cur = build.NODE_KEYS.map((k) => `### ${k}\n${(wf.nodePrompts && wf.nodePrompts[k]) || '（未配置 → 用平台内置提示词）'}`).join('\n\n');
+  return [
+    '你是 JAI-work 的业务中台助手。管理员会给出一个工作流的**现有配置**，请在保留仍然成立的设定前提下优化它。',
+    '',
+    '## 工作流定位',
+    `${(wf.meta && wf.meta.name) || mode}：${(wf.meta && wf.meta.desc) || '（无描述）'}`,
+    '',
+    '## 现有配置',
+    `输入方式：${(wf.input && wf.input.kind) || 'qa'}${Array.isArray(wf.input && wf.input.accept) && wf.input.accept.length ? `（可上传 ${wf.input.accept.join('/')}）` : ''}`,
+    `产出物形态：${(Array.isArray(wf.outputs) && wf.outputs.join('/')) || 'html'}`,
+    `最大修复轮次：${wf.maxFixAttempts || 3}`,
+    `探测检查项：${JSON.stringify(wf.checks || {})}`,
+    '已挂载 Skill：',
+    ...build.NODE_KEYS.map((k) => `- ${k}：${skillLabel(wf.nodeSkills && wf.nodeSkills[k])}`),
+    '',
+    '## 现有节点提示词（**必须在这些内容基础上修改，不要从零重写**；标「未配置」的才给全新提示词）',
+    cur,
+    '',
+    '## 优化方向（管理员勾选，可能多个）',
+    (goals.length ? goals.map((g) => `- ${WF_OPT_GOALS[g] || g}`) : ['- （未指定，自行判断最值得改的地方）']).join('\n'),
+    note ? `\n管理员补充要求：${note}` : '',
+    '',
+    '## 输出（只输出 JSON，不要任何解释文字）',
+    '{"nodePrompts":{"chat":"...","prd":"...","generate":"...","fix":"..."},',
+    ' "outputs":["xlsx"],',
+    ' "maxFixAttempts":3,',
+    ' "checks":{"content":true,"placeholder":true,"assets":true},',
+    ' "changes":[{"field":"generate 提示词","why":"改动理由（一句中文）"}],',
+    ' "suggestedSkills":[{"name":"知识包名","description":"一句话说明","mounts":["generate"],"content":"markdown 内容"}]}',
+    '',
+    '## 纪律',
+    '- nodePrompts 必须四个键都给：**确定要改的给新全文；不需要改的给空字符串 ""（表示保持原样）**',
+    '- 只改真正影响效果的地方，不要为了显得改了而重写全部',
+    '- changes 说明每一处改动的理由，管理员要靠它判断你是否改对',
+    '- suggestedSkills 最多 2 个，只在确实缺知识包时给；**同名即复用**（已存在同名就别另起名字）；content 300~1200 字的 markdown 可执行指令',
+    withSkills
+      ? '- 管理员要求检查 Skill 缺口：**逐个节点判断是否缺少领域知识包，凡是缺的都必须给出 suggestedSkills**（不要因为"看起来够了"就跳过）'
+      : '- suggestedSkills 最多 2 个，只在确实缺知识包时给',
+  ].join('\n');
+}
+
+/**
+ * AI 优化工作流（2026-10-02）：读现状 → 按方向增量优化 → **只返回草稿**，
+ * 管理员在编辑器里预览（改动摘要 + 完整新文本）后自行应用。
+ * 归一化兜底：AI 幻觉的超长/非法值都被 normalizeWorkflowConfig 与长度截断挡住。
+ */
+async function optimizeWorkflow(mode, body) {
+  const m = String(mode || '');
+  if (!build.allModes().some((x) => x.mode === m)) return { ok: false, status: 400, error: '未知工作模式' };
+  const wf = build.getWorkflowConfig(m);
+  const goals = (Array.isArray(body && body.goals) ? body.goals : []).map(String).filter((g) => WF_OPT_GOALS[g]).slice(0, 4);
+  const note = String((body && body.note) || '').trim().slice(0, 500);
+  const withSkills = !!(body && body.withSkills); // 勾选「一并创建并挂载」→ 强制要求 AI 补齐 Skill 建议
+  if (!goals.length && !note) return { ok: false, status: 400, error: '请至少选择一个优化方向，或补充说明你希望怎么改' };
+
+  const caller = llm.makeCaller(null, { byokOnly: false }); // 平台兜底模型
+  if (!caller) return { ok: false, status: 503, error: '平台未配置可用模型，无法优化（请先到「模型管理」启用一个）' };
+
+  let raw = '';
+  try {
+    raw = await caller(buildOptimizePrompt(m, wf, goals, note, withSkills), { maxTokens: 8000, temperature: 0.3, json: true, timeout: 120000 });
+  } catch (e) {
+    return { ok: false, status: 502, error: `模型调用失败：${e.message}` };
+  }
+  const mt = String(raw || '').match(/\{[\s\S]*\}/);
+  if (!mt) return { ok: false, status: 502, error: '模型没有返回可解析的优化草稿，请重试' };
+  let o;
+  try { o = JSON.parse(mt[0]); } catch (e) { return { ok: false, status: 502, error: `草稿解析失败：${e.message}` }; }
+
+  // 提示词：空串 = 保持原样（AI 明确表示不改）；超长截断
+  const npIn = (o.nodePrompts && typeof o.nodePrompts === 'object') ? o.nodePrompts : {};
+  const nodePrompts = {};
+  for (const k of build.NODE_KEYS) {
+    const v = String(npIn[k] == null ? '' : npIn[k]).slice(0, 20000).trim();
+    nodePrompts[k] = v || ((wf.nodePrompts && wf.nodePrompts[k]) || '');
+  }
+  // 其余字段照旧走归一化（非法产出物/超范围修复轮次都被兜住）
+  const normalized = build.normalizeWorkflowConfig(m, {
+    v: build.CONFIG_VERSION,
+    baseMode: wf.baseMode,
+    nodePrompts,
+    outputs: Array.isArray(o.outputs) ? o.outputs : wf.outputs,
+    maxFixAttempts: o.maxFixAttempts,
+    checks: (o.checks && typeof o.checks === 'object') ? o.checks : wf.checks,
+    input: wf.input,
+    status: wf.status,
+  });
+
+  const all = db.listSkills();
+  const suggestedSkills = (Array.isArray(o.suggestedSkills) ? o.suggestedSkills : [])
+    .filter((x) => x && typeof x.name === 'string' && typeof x.content === 'string' && x.name.trim())
+    .slice(0, withSkills ? 3 : 2)
+    .map((x) => ({
+      name: x.name.trim().slice(0, 40),
+      description: String(x.description || '').trim().slice(0, 200),
+      content: String(x.content).slice(0, 20000),
+      mounts: (Array.isArray(x.mounts) && x.mounts.length ? x.mounts : ['generate']).filter((k) => build.NODE_KEYS.includes(k)),
+      exists: !!all.find((sk) => sk.name === x.name.trim()), // 同名已存在 → 应用时复用，不重复创建
+    }));
+
+  return {
+    ok: true,
+    model: (caller.config && caller.config.model) || '',
+    optimized: {
+      nodePrompts: normalized.nodePrompts,
+      outputs: normalized.outputs,
+      maxFixAttempts: normalized.maxFixAttempts,
+      checks: normalized.checks,
+    },
+    changes: (Array.isArray(o.changes) ? o.changes : []).slice(0, 8)
+      .map((c) => ({ field: String((c && c.field) || '').slice(0, 40), why: String((c && c.why) || '').slice(0, 200) }))
+      .filter((c) => c.field || c.why),
+    suggestedSkills,
+  };
+}
+
 /** Skill 仓库 */
 function listSkills() { return { ok: true, skills: db.listSkills() }; }
 function saveSkill(body) { return db.saveSkill(body || {}); }
+
+/** AI 生成 Skill 草稿提示词：场景 → 领域知识包（教 AI「怎么做」，可执行指令而非科普） */
+function buildSkillDraftPrompt(scene) {
+  return [
+    '你是 JAI-work 的业务中台助手。管理员会描述一个业务场景，请为它写一份「Skill 知识包」。',
+    '',
+    '## Skill 是什么',
+    '给 AI 的领域知识片段（markdown）：教 AI「怎么做」——领域规范、输出协议、纪律约束。',
+    '它会在生成时被整体注入模型上下文，所以要写成可执行的指令，不要写成科普文章。',
+    '',
+    '## 写作纪律',
+    '- 开头用 1-2 句话说明这个 Skill 的用途与适用场景',
+    '- 用 ## 分节组织（如：角色定位 / 输出要求 / 领域规范 / 禁止事项，按场景需要取舍）',
+    '- 指令要具体、可执行、可检查；避免空话套话',
+    '- 全文控制在 500~1500 字，不要超长',
+    '',
+    '## 场景描述',
+    scene,
+    '',
+    '## 输出（只输出 JSON，不要任何解释文字）',
+    '{"name":"Skill名称（10字内）","description":"一句话说明（30字内）","content":"markdown 全文"}',
+  ].join('\n');
+}
+
+/**
+ * AI 辅助生成 Skill 草稿（与 draftWorkflow 同款：平台兜底 Key，不消耗用户 BYOK）。
+ * 仅生成草稿填充表单，不直接落库——管理员核对修改后自行保存。
+ */
+async function draftSkill(scene) {
+  const text = String(scene || '').trim().slice(0, 2000);
+  if (!text) return { ok: false, status: 400, error: '请先描述你想要的场景' };
+
+  const caller = llm.makeCaller(null, { byokOnly: false }); // 平台兜底模型
+  if (!caller) return { ok: false, status: 503, error: '平台未配置可用模型，无法生成草稿（请先在「模型管理」启用一个）' };
+
+  let raw = '';
+  try {
+    raw = await caller(buildSkillDraftPrompt(text), { maxTokens: 4096, temperature: 0.3, json: true, timeout: 90000 });
+  } catch (e) {
+    return { ok: false, status: 502, error: `模型调用失败：${e.message}` };
+  }
+  const m = String(raw || '').match(/\{[\s\S]*\}/);
+  if (!m) return { ok: false, status: 502, error: '模型没有返回可解析的草稿，请重试或手填' };
+
+  let o;
+  try { o = JSON.parse(m[0]); } catch (e) {
+    return { ok: false, status: 502, error: `草稿解析失败：${e.message}` };
+  }
+
+  return {
+    ok: true,
+    model: caller.config?.model || '',
+    draft: {
+      name: String(o.name || '').trim().slice(0, 40) || '未命名 Skill',
+      description: String(o.description || '').trim().slice(0, 200),
+      content: String(o.content || '').trim().slice(0, 20000),
+    },
+  };
+}
 function deleteSkill(id) {
   if (!id) return { ok: false, status: 400, error: '缺少 id' };
   return db.deleteSkill(id); // 内置模板 Skill 由 db 层拒绝删除并给出原因
@@ -779,7 +1072,7 @@ function samplePrd(mode) {
 }
 
 /**
- * 工作流试跑（中台专用）：用平台兜底模型跑一次「站点生成」节点，即时验证提示词/skill 效果。
+ * 工作流试跑（中台专用）：用平台兜底模型跑一次「需求锁定」节点，即时验证提示词/skill 效果。
  * 不落库、不起沙箱、不写盘 —— 只回生成结果摘要，避免污染任务与产物目录。
  */
 async function testWorkflow(mode, body) {
@@ -1017,7 +1310,7 @@ module.exports = {
   getMenuConfig, saveMenuConfig,
   listModes, saveMode, createMode, deleteMode, moveMode, appTypesWithOverrides,
   setModeLocked, sendUnlockCode, verifyUnlockCredentials, requestEmailChange, confirmEmailChange,
-  listSkills, saveSkill, deleteSkill,
-  listArtifacts, draftWorkflow,
+  listSkills, saveSkill, deleteSkill, draftSkill,
+  listArtifacts, draftWorkflow, optimizeWorkflow,
   testWorkflow,
 };

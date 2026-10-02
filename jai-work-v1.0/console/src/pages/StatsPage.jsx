@@ -94,8 +94,10 @@ export default function StatsPage() {
   // 非活动态中性色（沿用本页既有取值）
   const track = theme.palette.mode === 'dark' ? '#33302A' : '#EEF0F6';
   const idle = 'action.disabledBackground';
-  // 失败态用主题的柔和玫瑰红（大面积色块下比正红耐看），非 errors 的 error.main
-  const rose = theme.palette.rose.main;
+  // 失败/成功取色均为工作台专用局部常量（不共用全局 success/error/rose）：
+  // 失败 #FF6633（源自 theme.rose 浅色值，rose 仅本页消费）；成功 #33CCCC（全局 success 是别的页面的成功态，不动）。
+  const rose = theme.palette.mode === 'dark' ? theme.palette.rose.main : '#FF6633';
+  const okGreen = '#33CCCC';
   const days = s.daily.slice(-14);
   // 14 根柱时每格仅约 26px，柱间距收窄给柱子让位（7 天时维持原间距）
   const barGap = days.length > 10 ? 0.5 : 1;
@@ -109,7 +111,7 @@ export default function StatsPage() {
     ...Object.keys(s.statusCount).filter((k) => !STATUS_ORDER.includes(k)),
   ].map((k) => ({ key: k, n: s.statusCount[k] }));
   const tone = (k) => {
-    if (k === 'DELIVERED') return 'success.main';
+    if (k === 'DELIVERED') return okGreen;
     if (k === 'FAILED') return rose;
     return idle;
   };

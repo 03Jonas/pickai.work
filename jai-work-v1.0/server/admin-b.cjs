@@ -162,10 +162,13 @@ function saveWord(body) {
   const level = WORD_LEVELS.includes(body.level) ? body.level : 'warn';
   if (!word) return { ok: false, status: 400, error: '敏感词必填' };
   if (db.findWordByText(word)) return { ok: false, status: 409, error: '该词已存在' };
+  // 分组：前端传 groupId；传 groupName（导入/预置）时按名取组、不存在自动建
+  const gid = body.groupId || db.ensureWordGroupByName(body.groupName || body.category);
   const w = db.saveWord({
     id: `w_${Date.now().toString(36)}${crypto.randomBytes(2).toString('hex')}`,
     level, word,
-    category: body.category ? String(body.category).trim() : '自定义',
+    category: body.category ? String(body.category).trim() : null,
+    group_id: gid,
     enabled: body.enabled === false ? 0 : 1,
     note: body.note ? String(body.note).trim() : null,
   });
@@ -184,7 +187,9 @@ function importWords(rows, mode = 'skip') {
       if (mode === 'overwrite') {
         db.updateWord(exist.id, {
           level,
-          category: r.category != null && String(r.category).trim() ? String(r.category).trim() : exist.category,
+          // 分组列非空时按组名解析（不存在自动建）；空 = 保留原分组
+          groupId: r.groupName != null && String(r.groupName).trim()
+            ? db.ensureWordGroupByName(r.groupName) : undefined,
           note: r.note != null && String(r.note).trim() ? String(r.note).trim() : exist.note,
         });
         result.updated++;
@@ -195,7 +200,8 @@ function importWords(rows, mode = 'skip') {
       db.saveWord({
         id: `w_${Date.now().toString(36)}${crypto.randomBytes(2).toString('hex')}`,
         level, word,
-        category: r.category ? String(r.category).trim() : '自定义',
+        category: r.groupName ? String(r.groupName).trim() : null,
+        group_id: db.ensureWordGroupByName(r.groupName),
         enabled: 1,
         note: r.note ? String(r.note).trim() : '批量导入',
       });

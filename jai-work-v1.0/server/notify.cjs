@@ -57,9 +57,7 @@ function buildMail(task, event) {
         `原因：${task.error || '未知错误'}`,
         code ? `错误码：${code}` : '',
         hint,
-        '你可以登录 JAI-work，在「我的应用」里查看详情并一键重试。',
-        '',
-        '—— JAI-work 自动编程平台',
+        // 「你可以登录…」引导语由邮件模板 task_failed 统一提供，此处不再重复
       ].filter((l) => l !== '').join('\n'),
     };
   }
@@ -74,10 +72,7 @@ function buildMail(task, event) {
       task.previewUrl ? `预览地址：${task.previewUrl}` : '',
       total ? `自检结果：${passed}/${total} 项通过` : '',
       task.packagePath ? `交付包：${task.packagePath}` : '',
-      '',
-      '下一步：登录 JAI-work，打开预览确认效果没问题后点「验收」，即可下载部署包。',
-      '',
-      '—— JAI-work 自动编程平台',
+      // 「下一步…」引导语与署名由邮件模板 task_done 统一提供，此处不再重复
     ].filter((l) => l !== '').join('\n'),
   };
 }

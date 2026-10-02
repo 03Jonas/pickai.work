@@ -90,6 +90,21 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_invite_used ON invite_codes(used_by);
   CREATE INDEX IF NOT EXISTS idx_words_level ON sensitive_words(level, enabled);
+  CREATE TABLE IF NOT EXISTS word_groups (
+    id         TEXT PRIMARY KEY,
+    name       TEXT NOT NULL UNIQUE,      -- 分组名（唯一；系统组「未分组」由 system 标记）
+    sort       INTEGER NOT NULL DEFAULT 10,
+    system     INTEGER NOT NULL DEFAULT 0, -- 1=系统兜底组（不可删/不可改名）
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS user_groups (
+    id         TEXT PRIMARY KEY,
+    name       TEXT NOT NULL UNIQUE,      -- 分组名（唯一；系统组「未分组」由 system 标记）
+    parent_id  TEXT,                      -- 空 = 顶级；子分组见 15-用户分组与工作流授权
+    sort       INTEGER NOT NULL DEFAULT 10,
+    system     INTEGER NOT NULL DEFAULT 0, -- 1=系统兜底组「未分组」（不可删/不可改名）
+    created_at TEXT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS brand_settings (
     key        TEXT PRIMARY KEY,
     value      TEXT,
@@ -179,9 +194,19 @@ for (const migration of [
   'ALTER TABLE users ADD COLUMN bg_opacity TEXT',
   'ALTER TABLE skills ADD COLUMN builtin INTEGER NOT NULL DEFAULT 0',
   'ALTER TABLE skills ADD COLUMN locked INTEGER NOT NULL DEFAULT 0',
+  // 敏感词分组（2026-10-02：原 category 自由文本升级为分组实体，词条挂 group_id）
+  'ALTER TABLE sensitive_words ADD COLUMN group_id TEXT',
+  'ALTER TABLE users ADD COLUMN group_id TEXT', // 用户分组（15-用户分组与工作流授权；空 = 未分组）
 ]) {
   try { db.exec(migration); } catch { /* 列已存在，跳过 */ }
 }
+
+// 数据迁移（2026-10-03）：用户端 AI 调用只走 BYOK（byokOnly，不消耗平台兜底 Key），
+// 未绑定 Key 的普通用户实际不可用。历史代开账号（byok_required=0 且无 Key）不会弹绑定门禁
+// → 统一补标为 1，登录后强制引导绑定。幂等；中台账号（admin）不参与。
+try {
+  db.exec("UPDATE users SET byok_required = 1 WHERE role = 'user' AND byok_required = 0 AND (api_key IS NULL OR api_key = '')");
+} catch { /* 忽略 */ }
 
 const upsertSession = db.prepare(`
   INSERT INTO sessions (id, data, updated_at) VALUES (?, ?, ?)
@@ -239,6 +264,18 @@ function loadTasksBySession(sessionId) {
   return out;
 }
 
+// 物理删除（用户端「我的项目」删除功能）：直接删行，不做软删标记
+const deleteTaskStmt = db.prepare('DELETE FROM tasks WHERE id = ?');
+const deleteSessionStmt = db.prepare('DELETE FROM sessions WHERE id = ?');
+function deleteTask(id) {
+  const r = deleteTaskStmt.run(String(id));
+  return r.changes > 0;
+}
+function deleteSession(id) {
+  const r = deleteSessionStmt.run(String(id));
+  return r.changes > 0;
+}
+
 /** 只查某 session 最新任务的 id（不 JSON.parse 大对象，供 getTaskBySession 用） */
 const latestTaskIdBySession = db.prepare('SELECT id FROM tasks WHERE session_id = ? ORDER BY updated_at DESC LIMIT 1');
 function firstTaskIdBySession(sessionId) {
@@ -272,8 +309,8 @@ function countTasksByName(projectName, username) {
 // ---- 用户（users 表）----
 const upsertUser = db.prepare(`
   INSERT INTO users (id, username, password_hash, nickname, role, status, created_at,
-                     byok_required, api_key, api_key_meta, menu_permissions, last_login_at, email, avatar, background, bg_opacity)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     byok_required, api_key, api_key_meta, menu_permissions, last_login_at, email, avatar, background, bg_opacity, group_id)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT(id) DO UPDATE SET password_hash = excluded.password_hash,
                                 nickname = excluded.nickname,
                                 role = excluded.role,
@@ -286,7 +323,8 @@ const upsertUser = db.prepare(`
                                 email = excluded.email,
                                 avatar = excluded.avatar,
                                 background = excluded.background,
-                                bg_opacity = excluded.bg_opacity
+                                bg_opacity = excluded.bg_opacity,
+                                group_id = excluded.group_id
 `);
 const getUserByUsername = db.prepare('SELECT * FROM users WHERE username = ?');
 const getUserByEmail = db.prepare('SELECT * FROM users WHERE email = ?');
@@ -303,7 +341,8 @@ function saveUser(user) {
   upsertUser.run(String(user.id), String(user.username), user.password_hash,
     user.nickname || null, user.role || 'user', user.status || 'active', user.created_at || now(),
     user.byok_required ? 1 : 0, user.api_key ? keyvault.encrypt(user.api_key) : null, meta, perms, user.last_login_at || null,
-    user.email || null, user.avatar || null, user.background || null, user.bg_opacity || null);
+    user.email || null, user.avatar || null, user.background || null, user.bg_opacity || null,
+    user.group_id || null);
 }
 
 // 读出的 api_key 为密文 → 解密后返回，对上层（publicUser / llm.cjs）透明
@@ -352,6 +391,7 @@ function publicUser(row) {
     apiKeyVerified: !!(row.api_key && meta && meta.verifiedAt),
     apiKeyMeta: meta ? { provider: meta.provider, model: meta.model, verifiedAt: meta.verifiedAt } : null,
     menuPermissions, // null = 不限制（全部菜单）；数组 = 仅可访问列出的菜单 key
+    groupId: row.group_id || null, // 用户分组（15-用户分组与工作流授权；空 = 未分组）
     lastLoginAt: row.last_login_at || null,
   };
 }
@@ -640,16 +680,20 @@ function publicModel(row) {
 
 // ---- 敏感词（sensitive_words）----
 const insWord = db.prepare(`
-  INSERT OR REPLACE INTO sensitive_words (id, level, word, category, enabled, note, created_at)
-  VALUES (?, ?, ?, ?, ?, ?, ?)`);
+  INSERT OR REPLACE INTO sensitive_words (id, level, word, category, group_id, enabled, note, created_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
 const getWord = db.prepare('SELECT * FROM sensitive_words WHERE id = ?');
 const allWords = db.prepare('SELECT * FROM sensitive_words ORDER BY level, created_at DESC');
-const updWord = db.prepare('UPDATE sensitive_words SET level = ?, category = ?, enabled = ?, note = ? WHERE id = ?');
+const updWord = db.prepare('UPDATE sensitive_words SET level = ?, category = ?, group_id = ?, enabled = ?, note = ? WHERE id = ?');
 const delWord = db.prepare('DELETE FROM sensitive_words WHERE id = ?');
 const wordByText = db.prepare('SELECT * FROM sensitive_words WHERE word = ?');
 
+// 系统兜底组「未分组」：不可删除/改名；词条 groupId 无效或为空时归入此组
+const UNCATEGORIZED_GROUP_ID = 'wg_uncategorized';
+
 function saveWord(w) {
   insWord.run(String(w.id), w.level || 'warn', String(w.word), w.category || null,
+    w.group_id || UNCATEGORIZED_GROUP_ID,
     w.enabled === false ? 0 : 1, w.note || null, w.created_at || now());
   return getWord.get(String(w.id));
 }
@@ -660,6 +704,7 @@ function updateWord(id, patch) {
   const row = getWord.get(String(id));
   if (!row) return null;
   updWord.run(patch.level || row.level, patch.category ?? row.category,
+    patch.groupId !== undefined ? (patch.groupId || UNCATEGORIZED_GROUP_ID) : (row.group_id || UNCATEGORIZED_GROUP_ID),
     patch.enabled === undefined ? row.enabled : (patch.enabled ? 1 : 0),
     patch.note ?? row.note, String(id));
   return getWord.get(String(id));
@@ -667,6 +712,214 @@ function updateWord(id, patch) {
 function deleteWord(id) { delWord.run(String(id)); return true; }
 function wordsByLevel(level) {
   return db.prepare('SELECT * FROM sensitive_words WHERE level = ? AND enabled = 1').all(String(level));
+}
+
+// ---- 敏感词分组（word_groups）----
+const insGroup = db.prepare('INSERT INTO word_groups (id, name, sort, system, created_at) VALUES (?, ?, ?, ?, ?)');
+const getGroup = db.prepare('SELECT * FROM word_groups WHERE id = ?');
+const getGroupByName = db.prepare('SELECT * FROM word_groups WHERE name = ?');
+const allGroups = db.prepare(`
+  SELECT g.*, (SELECT COUNT(*) FROM sensitive_words w WHERE w.group_id = g.id) AS count
+  FROM word_groups g ORDER BY g.system DESC, g.sort, g.created_at`);
+const updGroupName = db.prepare('UPDATE word_groups SET name = ? WHERE id = ?');
+const delGroup = db.prepare('DELETE FROM word_groups WHERE id = ?');
+const moveWordsToGroup = db.prepare('UPDATE sensitive_words SET group_id = ? WHERE group_id = ?');
+
+function listWordGroups() { return allGroups.all(); }
+function findWordGroupByName(name) { return getGroupByName.get(String(name)) || null; }
+function findWordGroupById(id) { return getGroup.get(String(id)) || null; }
+
+// 按名取组，不存在则自动建（导入 / 预置词库共用；重名返回 null 由调用方提示）
+function ensureWordGroupByName(name) {
+  const n = String(name || '').trim();
+  if (!n) return UNCATEGORIZED_GROUP_ID;
+  const exist = getGroupByName.get(n);
+  if (exist) return exist.id;
+  const id = `wg_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  insGroup.run(id, n, 10, 0, now());
+  return id;
+}
+
+function saveWordGroup(name) {
+  const n = String(name || '').trim();
+  if (!n) return { ok: false, status: 400, error: '分组名称必填' };
+  if (getGroupByName.get(n)) return { ok: false, status: 409, error: '已存在同名分组' };
+  const id = `wg_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  insGroup.run(id, n, 10, 0, now());
+  return { ok: true, group: getGroup.get(id) };
+}
+
+function updateWordGroup(id, patch) {
+  const row = getGroup.get(String(id));
+  if (!row) return { ok: false, status: 404, error: '分组不存在' };
+  if (row.system) return { ok: false, status: 400, error: '系统分组不可改名' };
+  const n = String(patch.name || '').trim();
+  if (!n) return { ok: false, status: 400, error: '分组名称必填' };
+  const dup = getGroupByName.get(n);
+  if (dup && dup.id !== String(id)) return { ok: false, status: 409, error: '已存在同名分组' };
+  updGroupName.run(n, String(id));
+  return { ok: true, group: getGroup.get(String(id)) };
+}
+
+// 删除分组：组内词条自动移入「未分组」（不删词条）；系统组禁删
+function deleteWordGroup(id) {
+  const row = getGroup.get(String(id));
+  if (!row) return { ok: false, status: 404, error: '分组不存在' };
+  if (row.system) return { ok: false, status: 400, error: '系统分组不可删除' };
+  const moved = db.prepare('SELECT COUNT(*) AS n FROM sensitive_words WHERE group_id = ?').get(String(id)).n;
+  moveWordsToGroup.run(UNCATEGORIZED_GROUP_ID, String(id));
+  delGroup.run(String(id));
+  return { ok: true, moved };
+}
+
+// 一次性迁移：category 自由文本 → 分组实体（幂等；只处理 group_id 为空的词条）
+function migrateWordGroups() {
+  if (!getGroup.get(UNCATEGORIZED_GROUP_ID)) {
+    insGroup.run(UNCATEGORIZED_GROUP_ID, '未分组', 0, 1, now());
+  }
+  const pending = db.prepare('SELECT id, category FROM sensitive_words WHERE group_id IS NULL').all();
+  for (const r of pending) {
+    db.prepare('UPDATE sensitive_words SET group_id = ? WHERE id = ?')
+      .run(ensureWordGroupByName(r.category), r.id);
+  }
+  if (pending.length) console.log(`[敏感词] 分组迁移完成：${pending.length} 条词条已按原分类归组`);
+}
+
+// ---- 用户分组（user_groups，15-用户分组与工作流授权）----
+// 参照敏感词分组（word_groups）惯例；多 parent_id 支持子分组，树在内存构建（全表几十行，不用递归 SQL）
+const UNGROUPED_USER_GROUP_ID = 'ug_uncategorized';
+// 内测组：系统内置分组（不可改名/删除/改层级排序）；同名已存在则升级为系统组（保留 id 与成员，不改 id 免断链）
+const INTERNAL_BETA_GROUP_ID = 'ug_internal_beta';
+const insUserGroup = db.prepare('INSERT INTO user_groups (id, name, parent_id, sort, system, created_at) VALUES (?, ?, ?, ?, ?, ?)');
+const getUserGroup = db.prepare('SELECT * FROM user_groups WHERE id = ?');
+const getUserGroupByName = db.prepare('SELECT * FROM user_groups WHERE name = ?');
+const allUserGroups = db.prepare(`
+  SELECT g.*, (SELECT COUNT(*) FROM users u WHERE u.group_id = g.id AND u.role != 'admin') AS count
+  FROM user_groups g ORDER BY g.system DESC, g.sort, g.created_at`);
+const updUserGroupRow = db.prepare('UPDATE user_groups SET name = ?, parent_id = ?, sort = ? WHERE id = ?');
+const delUserGroupRow = db.prepare('DELETE FROM user_groups WHERE id = ?');
+const moveUsersToGroup = db.prepare('UPDATE users SET group_id = ? WHERE group_id = ?');
+
+// 播种「未分组」系统组 + 老用户归组（幂等，仅首次）
+// ⚠️ 中台账号（role=admin）归「账号管理」管，不参与用户分组：迁移排除 + 每次启动强制清出（防历史脏数据回流）
+function migrateUserGroups() {
+  if (!getUserGroup.get(UNGROUPED_USER_GROUP_ID)) {
+    insUserGroup.run(UNGROUPED_USER_GROUP_ID, '未分组', null, 0, 1, now());
+  }
+  // 内测组（系统内置）：存量同名普通分组 → 原地升级为 system=1（id 不变，成员不丢）；不存在则播种
+  const beta = db.prepare("SELECT id, system FROM user_groups WHERE name = '内测组' ORDER BY created_at LIMIT 1").get();
+  if (beta) {
+    if (!beta.system) db.prepare('UPDATE user_groups SET system = 1 WHERE id = ?').run(beta.id);
+  } else if (!getUserGroup.get(INTERNAL_BETA_GROUP_ID)) {
+    insUserGroup.run(INTERNAL_BETA_GROUP_ID, '内测组', null, 10, 1, now());
+  }
+  const cleaned = db.prepare("UPDATE users SET group_id = NULL WHERE role = 'admin' AND group_id IS NOT NULL").run();
+  if (cleaned.changes) console.log(`[用户分组] 已将 ${cleaned.changes} 个中台账号移出用户分组（中台账号不参与分组）`);
+  const n = db.prepare("SELECT COUNT(*) AS n FROM users WHERE group_id IS NULL AND role != 'admin'").get().n;
+  if (n) {
+    db.prepare("UPDATE users SET group_id = ? WHERE group_id IS NULL AND role != 'admin'").run(UNGROUPED_USER_GROUP_ID);
+    console.log(`[用户分组] 迁移完成：${n} 个存量用户已归入「未分组」`);
+  }
+}
+
+function listUserGroups() { return allUserGroups.all(); }
+function findUserGroupById(id) { return getUserGroup.get(String(id)) || null; }
+
+/**
+ * 给定一组分组 id，返回「含全部后代」的 id 集合（授权向下穿透）。
+ * 15 方案规则一：勾父组 = 其所有子组成员全部可见。
+ */
+function expandGroupsWithDescendants(groupIds) {
+  const wanted = new Set((groupIds || []).map(String));
+  if (!wanted.size) return wanted;
+  const rows = db.prepare('SELECT id, parent_id FROM user_groups').all();
+  // 反向索引：parent -> [children]；自顶向下扩散（几十行，O(n·深度) 足够）
+  const childrenOf = new Map();
+  for (const r of rows) {
+    if (r.parent_id) {
+      if (!childrenOf.has(r.parent_id)) childrenOf.set(r.parent_id, []);
+      childrenOf.get(r.parent_id).push(r.id);
+    }
+  }
+  const queue = [...wanted];
+  while (queue.length) {
+    const cur = queue.shift();
+    for (const child of childrenOf.get(cur) || []) {
+      if (!wanted.has(child)) { wanted.add(child); queue.push(child); }
+    }
+  }
+  return wanted;
+}
+
+/**
+ * 给定用户 group_id，返回「所在组 + 全部祖先」链（可见向上穿透）。
+ * 15 方案规则二：挂在子组的成员，天然可见所有祖先组的工作流。断链（父组被意外删掉）按止于断点处理。
+ */
+function userGroupChain(groupId) {
+  const chain = new Set();
+  let cur = groupId ? String(groupId) : null;
+  let guard = 0;
+  while (cur && guard++ < 32) { // 层级上限保护，防脏数据成环
+    chain.add(cur);
+    const row = getUserGroup.get(cur);
+    cur = row ? row.parent_id : null;
+    if (chain.has(cur)) break;
+  }
+  return chain;
+}
+
+function saveUserGroup({ name, parent_id, sort }) {
+  const n = String(name || '').trim();
+  if (!n) return { ok: false, status: 400, error: '分组名称必填' };
+  if (getUserGroupByName.get(n)) return { ok: false, status: 409, error: '已存在同名分组' };
+  let parent = null;
+  if (parent_id) {
+    parent = getUserGroup.get(String(parent_id));
+    if (!parent) return { ok: false, status: 400, error: '上级分组不存在' };
+  }
+  const id = `ug_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  const s = Number.isFinite(Number(sort)) ? Number(sort) : 10;
+  insUserGroup.run(id, n, parent ? parent.id : null, s, 0, now());
+  return { ok: true, group: getUserGroup.get(id) };
+}
+
+function updateUserGroup(id, patch) {
+  const row = getUserGroup.get(String(id));
+  if (!row) return { ok: false, status: 404, error: '分组不存在' };
+  const n = String(patch.name || row.name).trim();
+  if (!n) return { ok: false, status: 400, error: '分组名称必填' };
+  const dup = getUserGroupByName.get(n);
+  if (dup && dup.id !== String(id)) return { ok: false, status: 409, error: '已存在同名分组' };
+  if (row.system) return { ok: false, status: 400, error: '系统分组不可修改' };
+  // 父级：显式传 parent_id 才动（不传保持原状）；不允许把自己挂到自己的后代上（成环）
+  let parent = row.parent_id;
+  if (patch.parent_id !== undefined) {
+    const pid = patch.parent_id ? String(patch.parent_id) : null;
+    if (pid === String(id)) return { ok: false, status: 400, error: '上级分组不能是自己' };
+    if (pid) {
+      const pRow = getUserGroup.get(pid);
+      if (!pRow) return { ok: false, status: 400, error: '上级分组不存在' };
+      const descendants = expandGroupsWithDescendants([id]);
+      if (descendants.has(pid)) return { ok: false, status: 400, error: '上级分组不能是自己的子分组' };
+    }
+    parent = pid;
+  }
+  const sort = patch.sort === undefined ? row.sort : (Number.isFinite(Number(patch.sort)) ? Number(patch.sort) : row.sort);
+  updUserGroupRow.run(n, parent, sort, String(id));
+  return { ok: true, group: getUserGroup.get(String(id)) };
+}
+
+// 删除分组：组内用户自动移入「未分组」（不删用户）；有子分组拒绝（先删/移子组）；系统组禁删
+function deleteUserGroup(id) {
+  const row = getUserGroup.get(String(id));
+  if (!row) return { ok: false, status: 404, error: '分组不存在' };
+  if (row.system) return { ok: false, status: 400, error: '系统分组不可删除' };
+  const hasChildren = db.prepare('SELECT COUNT(*) AS n FROM user_groups WHERE parent_id = ?').get(String(id)).n;
+  if (hasChildren) return { ok: false, status: 400, error: '该分组下还有子分组，请先处理子分组' };
+  const moved = db.prepare('SELECT COUNT(*) AS n FROM users WHERE group_id = ?').get(String(id)).n;
+  moveUsersToGroup.run(UNGROUPED_USER_GROUP_ID, String(id));
+  delUserGroupRow.run(String(id));
+  return { ok: true, moved };
 }
 
 // ---- 行业模板（B4）----
@@ -819,13 +1072,24 @@ function loadKnowledgeText(kbIds, budget = KB_BUDGET_CHARS) {
 // 播种内置模板 Skill（幂等；须在 upsertSkill 定义之后执行）
 seedBuiltinSkills();
 
+// 敏感词分组迁移（幂等；建「未分组」系统组 + category 文本 → 分组实体）
+migrateWordGroups();
+
+// 用户分组迁移（幂等；建「未分组」系统组 + 存量用户归组，见 15-用户分组与工作流授权）
+migrateUserGroups();
+
 module.exports = {
   saveSession, loadSession, saveTask, loadTask, loadTasks, loadTasksBySession, firstTaskIdBySession,
+  deleteTask, deleteSession,
   countTasksByName,
   saveUser, findUserByUsername, findUserByEmail, findUserById, listUsers, publicUser,
+  listUserGroups, findUserGroupById, saveUserGroup, updateUserGroup, deleteUserGroup,
+  expandGroupsWithDescendants, userGroupChain, UNGROUPED_USER_GROUP_ID,
   createInvite, listInvites, consumeInvite, consumeInvitePrecheck, deleteInvite,
   saveModel, findModel, listModels, setDefaultModel, deleteModel, defaultModel, publicModel,
   saveWord, findWordById, findWordByText, listWords, updateWord, deleteWord, wordsByLevel,
+  listWordGroups, findWordGroupById, findWordGroupByName, ensureWordGroupByName,
+  saveWordGroup, updateWordGroup, deleteWordGroup, UNCATEGORIZED_GROUP_ID,
   saveBrandSettings, getBrandSettings, saveMenuSettings, loadMenuSettings,
   saveMailSettings, getMailSettings,
   saveWorkflow, loadWorkflow, listWorkflows, deleteWorkflow, kvGet, kvSet,

@@ -10,6 +10,102 @@ const {
 } = require('./question-bank.cjs');
 const contentGuard = require('./content-guard.cjs'); // A23 输入侧检测（统一词库：中台敏感词库 + 内置兜底）
 const llm = require('./llm.cjs');
+const db = require('./db.cjs'); // AI 出题：加载工作流挂载的 Skill / 知识库文本（15/13 号方案）
+// C2 必填槽位（AI 出题的「填槽」目标——答案必须落到固定槽位，PRD 管线才认）
+const { REQUIRED_FIELDS, REQUIRED_BY_TYPE } = require('../engines/c2-prd/src/rules');
+
+// ---- AI 出题模式（input.kind='ai'）----
+// 题目由 LLM 按工作流挂载的 Skill（出题规范）+ 知识库（业务依据）动态生成，问法个性化；
+// 但每题必须对应一个 C2 必填槽位（F1-F4/U1-U5/T…），答案落回原槽位 → PRD 管线零改动。
+// 兜底：LLM 失败 / 无 Key → 静默回退模板题组（question-bank），会话永不卡死。
+function requiredSlots(type) {
+  const slots = [];
+  for (const [sec, ids] of Object.entries(REQUIRED_FIELDS)) {
+    if (sec === 'meta') continue;
+    for (const id of ids) slots.push({ id, section: sec });
+  }
+  for (const id of (REQUIRED_BY_TYPE[type] || [])) slots.push({ id, section: 'func' });
+  return slots;
+}
+function missingSlots(session) {
+  return requiredSlots(session.meta.type).filter(({ id, section }) => {
+    const v = (session.answers[section] || {})[id];
+    return !v || (!v.raw && !Array.isArray(v.value));
+  });
+}
+
+// AI 动态出题：根据已答上下文 + Skill/知识库，为下一个空槽生成一道题
+// 内部自动重试 1 次（LLM 偶发超时/格式漂移）；两次都失败才由调用方回退模板题组
+async function genAiQuestion(session, caller) {
+  const missing = missingSlots(session);
+  if (!missing.length || !caller) return null;
+  // 槽位参考：模板题的 text 作为「这个槽要弄清楚什么」的说明喂给 AI（模板原文不直接问用户）
+  const slotDesc = missing.map(({ id, section }) => {
+    const ref = QUESTION_MAP[id];
+    return `- ${id}（${section}）：${ref ? ref.text : id}`;
+  }).join('\n');
+  const raws = [];
+  const answeredDesc = [];
+  for (const sec of ['func', 'user', 'tech', 'brainstorm']) {
+    for (const [k, v] of Object.entries(session.answers[sec] || {})) {
+      if (v && (v.raw || (Array.isArray(v.value) && v.value.length))) {
+        raws.push(`${k}: ${Array.isArray(v.value) ? v.value.join('、') : ''}${v.raw ? ` ${v.raw}` : ''}`.trim());
+        if (/^[FUT]\d+$/.test(k)) answeredDesc.push(k);
+      }
+    }
+  }
+  // Skill（出题规范）+ 知识库（业务依据）：与构建节点同机制（llmNodeExtras 口径），超长截断防 prompt 爆炸
+  let skillText = '';
+  let knowledgeText = '';
+  try {
+    const ids1 = Array.isArray(session.meta.chatSkills) ? session.meta.chatSkills : [];
+    const ids2 = Array.isArray(session.meta.chatKnowledge) ? session.meta.chatKnowledge : [];
+    skillText = ids1.map((id) => db.loadSkill(id)).filter(Boolean).join('\n\n---\n\n').slice(0, 3000);
+    knowledgeText = db.loadKnowledgeText(ids2).join('\n\n').slice(0, 3000);
+  } catch { /* 加载失败 = 不注入，照常出题 */ }
+  const prompt = [
+    `用户${session.meta.nickname}正在 JAI-work 上做一个「${session.meta.type_name || session.meta.type}」类型的项目，项目名「${session.meta.project_name || '未命名'}」。`,
+    skillText ? `以下是这个工作流的出题规范（Skill），出题风格与重点必须遵循它：\n${skillText}` : '',
+    knowledgeText ? `以下是业务参考资料（知识库），出题要贴合这些业务：\n${knowledgeText}` : '',
+    '已收集到的信息：',
+    raws.join('\n') || '（还没有任何信息）',
+    answeredDesc.length ? `以下槽位已经问过并有了答案，绝对禁止再出：${answeredDesc.join('、')}` : '',
+    '',
+    '以下是还需要弄清楚的槽位（每条 = 编号 + 要弄清楚什么）：',
+    slotDesc,
+    '',
+    '请为其中「最能帮助明确需求」的一个槽位出下一道题。要求：',
+    '1. 只出 1 道题，slot 必须填上面列出的编号（如 F1）；',
+    '2. 问法要口语、亲切、贴合业务（结合 Skill 与知识库的内容个性化提问），不要照抄槽位说明；',
+    '3. type 填 "free"（自由回答）或 "single"（单选）；选 single 时必须给 options（3-6 个选项，每项不超过 20 字）；',
+    '4. 只输出 JSON，格式：{"slot":"F1","question":"题目内容","type":"free","options":[]}',
+  ].filter(Boolean).join('\n');
+  // 两次尝试：LLM 偶发超时/格式漂移/重复出已答槽位 → 重试一次，连续失败才回退模板
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const raw = await caller(prompt, { maxTokens: 400, temperature: attempt === 0 ? 0.7 : 0.9, timeout: 25000, json: true });
+      const obj = llm.parseJson(raw);
+      if (!obj || !/^[FUTB]\d+$/.test(String(obj.slot || ''))) continue;
+      const slot = String(obj.slot);
+      if (!missing.some((m) => m.id === slot)) continue; // 槽位不在待填清单（重复出已答槽）→ 重试
+      const text = String(obj.question || '').trim();
+      if (!text || text.length > 120) continue;
+      // AI 生成的题目文本也过敏感词（输出侧合规）
+      const hit = contentGuard.checkInput(text);
+      if (hit && hit.type === 'blocked') continue;
+      const qType = ['free', 'single', 'multi'].includes(obj.type) ? obj.type : 'free';
+      // 选项必须是 {key, label} 对象（与题库一致，前端按 o.key 选中、o.label 展示）
+      const options = qType === 'free' ? [] : (Array.isArray(obj.options) ? obj.options.map((o) => String(o).trim().slice(0, 30)).filter(Boolean).slice(0, 6).map((label, i) => ({ key: `opt${i + 1}`, label })) : []);
+      if (qType !== 'free' && options.length < 2) continue;
+      const section = slot.startsWith('F') ? 'func' : slot.startsWith('U') ? 'user' : slot.startsWith('T') ? 'tech' : 'brainstorm';
+      return {
+        id: `AIQ_${slot}`, section, label: 'AI 出题', text,
+        value: qType, options, optional: false, isExtra: true, aiSlot: slot,
+      };
+    } catch { continue; }
+  }
+  return null;
+}
 
 // ---- 会话创建 ----
 function createSession(meta) {
@@ -21,7 +117,10 @@ function createSession(meta) {
   const answers = base
     ? { func: { ...(base.func || {}) }, user: { ...(base.user || {}) }, tech: { ...(base.tech || {}) }, brainstorm: {} }
     : { func: {}, user: {}, tech: {}, brainstorm: {} };
-  const queue = buildQuestionQueue(rest.type, rest.baseMode);
+  // AI 出题模式（input.kind='ai'）：不预置模板队列，逐题由 LLM 按挂载的 Skill/知识库生成；
+  // 迭代模式有自己的 I 题组，不走 AI 出题
+  const aiMode = rest.inputKind === 'ai' && rest.type !== ITERATE_MODE;
+  const queue = aiMode ? [] : buildQuestionQueue(rest.type, rest.baseMode);
   // 继续迭代：用户在入口处已经「撰写 / 上传」了本轮需求（走 doc_text 通道带进来）→
   // 直接当作 I2（具体怎么改）的答案，并把 I2 从队列摘掉，不让他把同样的话说第二遍。
   if (rest.type === ITERATE_MODE && rest.doc_text && queue.includes('I2')) {
@@ -41,6 +140,11 @@ function createSession(meta) {
       type_name: rest.type_name || '',
       baseMode: rest.baseMode || null, // 自定义模式（中台新建）派生的基础模式；决定出题队列
       username: rest.username || null, // S1.4：登录用户归属（/api/my/tasks 按此过滤）
+      // AI 出题模式（input.kind='ai'）：三个字段必须进 meta 落库——
+      // 否则 /api/prd 的「按 Skill 生成需求书」读 session.meta.inputKind 拿不到 → 永远不触发
+      inputKind: rest.inputKind || null,
+      chatSkills: Array.isArray(rest.chatSkills) ? rest.chatSkills : [],
+      chatKnowledge: Array.isArray(rest.chatKnowledge) ? rest.chatKnowledge : [],
       // 安全 P0 · C-1：归属权威依据。由 /api/session 从登录 token 写入（忽略客户端传值），
       // 后续所有归属校验与 LLM Key 解析都以它为准，不再按客户端 username 反查。
       userId: rest.userId || null,
@@ -63,6 +167,9 @@ function createSession(meta) {
     done: false,
     aiAsked: false,      // AI 补充追问只问一次（P2：题库为主 + AI 追问）
     aiQuestion: null,    // AI 生成的追问题对象（undo 重出用）
+    aiMode,              // AI 出题模式（input.kind='ai'）：逐题 LLM 生成，失败回退模板题组
+    aiCount: 0,          // AI 已出题数（硬上限防死循环）
+    aiCache: {},         // AI 动态题缓存（id → 题对象；undo 重出用，不进 undo 快照）
     answerJson: null,
     history: [],         // 对话历史（前端渲染用）
   };
@@ -70,7 +177,8 @@ function createSession(meta) {
 
 // ---- 题目解析：题库 + AI 追问动态题（AI1 不在 QUESTION_MAP，存 session 上） ----
 function resolveQ(session, id) {
-  return QUESTION_MAP[id] || (id === 'AI1' ? session.aiQuestion : null);
+  return QUESTION_MAP[id] || (id === 'AI1' ? session.aiQuestion : null)
+    || (String(id).startsWith('AIQ_') ? (session.aiCache || {})[id] : null);
 }
 
 // ---- 取下一题（处理 extraQueue + askIf 跳过 + 自动引用） ----
@@ -123,7 +231,7 @@ function autoReference(session, id) {
 }
 
 function wrapQuestion(session, q, notices) {
-  const isExtra = q.id === 'R2' || q.id === 'COLOR' || q.id === 'AI1';
+  const isExtra = q.id === 'R2' || q.id === 'COLOR' || q.id === 'AI1' || String(q.id).startsWith('AIQ_');
   // 按模式取选项集；自定义模式取 baseMode 的，仍未配则回退 portal（避免选项为空）
   const options = q.optionsByType
     ? (q.optionsByType[session.meta.type] || q.optionsByType[session.meta.baseMode] || q.optionsByType.portal || [])
@@ -146,6 +254,18 @@ function wrapQuestion(session, q, notices) {
 }
 
 function progressOf(session) {
+  // AI 出题模式：total = 必填槽总数，done = 已填槽数（题目数动态，进度按槽位算）
+  if (session.aiMode) {
+    const total = requiredSlots(session.meta.type).length;
+    let done = 0;
+    for (const { id, section } of requiredSlots(session.meta.type)) {
+      const v = (session.answers[section] || {})[id];
+      if (v && (v.raw || Array.isArray(v.value))) done += 1;
+    }
+    const lastId = Object.keys(session.aiCache || {}).pop() || '';
+    const section = lastId.startsWith('AIQ_U') ? 'user' : lastId.startsWith('AIQ_T') ? 'tech' : 'func';
+    return { total, done, section };
+  }
   const total = session.queue.length;
   const doneCount = Math.min(session.idx, total);
   const prev = session.queue[session.idx - 1];
@@ -194,7 +314,7 @@ async function handleAnswer(session, payload, caller) {
   }
 
   // 回答前压栈（撤销上一步支持）；AI1 追问题按 extra 处理（undo 后原题重出）
-  const isExtra = ['R2', 'COLOR', 'CONFLICT1', 'AI1'].includes(questionId);
+  const isExtra = ['R2', 'COLOR', 'CONFLICT1', 'AI1'].includes(questionId) || String(questionId).startsWith('AIQ_');
   session.undoStack.push(JSON.stringify({
     answers: session.answers,
     defaults: session.defaults,
@@ -207,7 +327,28 @@ async function handleAnswer(session, payload, caller) {
 
   // 存入答案字典（R2/COLOR/CONFLICT1 为流程性字段，不落标准答案）
   if (!['R2', 'COLOR', 'CONFLICT1'].includes(questionId) && ['func', 'user', 'tech', 'brainstorm'].includes(q.section)) {
-    setAnswer(session, q, value, raw);
+    // AI 动态题（AIQ_F1 等）专用落库：labels/label 直接写**选项文案**（人话），不落 optN 这种 key
+    // —— 否则 PRD 文本与 LLM 都拿不到语义，出现「opt3」裸值；槽位 id 去前缀映射（AIQ_F1 → func.F1）
+    if (String(questionId).startsWith('AIQ_')) {
+      const slot = questionId.slice(4);
+      const opts = q.options || [];
+      const lab = (k) => opts.find((o) => o.key === k)?.label || k;
+      const sup = raw && raw.trim() ? `（补充：${raw.trim()}）` : '';
+      if (q.value === 'multi') {
+        const keys = Array.isArray(value) ? value : [];
+        const labels = keys.map(lab);
+        const text = `${labels.join('、')}${sup}`;
+        session.answers[q.section][slot] = { q: q.text || '', labels, value: keys, label: text, raw: text };
+      } else if (q.value === 'single') {
+        const label = lab(value);
+        const text = `${label}${sup}`;
+        session.answers[q.section][slot] = { q: q.text || '', label: text, value, raw: text };
+      } else {
+        session.answers[q.section][slot] = { q: q.text || '', label: 'custom', value: undefined, raw: raw || '' };
+      }
+    } else {
+      setAnswer(session, q, value, raw);
+    }
   }
 
   // ---- 副作用 ----
@@ -368,6 +509,26 @@ async function nextStep(session, notices, caller) {
     if (!q) return nextStep(session, notices, caller);
     return wrapQuestion(session, q, notices);
   }
+  // AI 出题模式（input.kind='ai'）：逐题由 LLM 按挂载的 Skill/知识库生成，答案落 C2 必填槽位；
+  // 槽位全满 → 收敛；AI 失败 → 返回 ai_error，由前端出「重新连接 AI」按钮重试（用户拒绝模板题兜底）
+  if (session.aiMode) {
+    const missing = missingSlots(session);
+    if (missing.length === 0 || session.aiCount >= requiredSlots(session.meta.type).length + 4) {
+      return finalize(session, notices, caller);
+    }
+    const q = await genAiQuestion(session, caller);
+    if (!q) {
+      return {
+        kind: 'ai_error',
+        notices,
+        text: 'AI 暂时没连上，刚才的进度都已保存。请点击「重新连接 AI」再试一次。',
+        progress: progressOf(session),
+      };
+    }
+    session.aiCount += 1;
+    session.aiCache[q.id] = q;
+    return wrapQuestion(session, q, notices);
+  }
   // 主队列推进（askIf 不满足 → 自动引用跳过）
   while (session.idx < session.queue.length) {
     const id = session.queue[session.idx];
@@ -448,10 +609,65 @@ async function genReceipt(session, caller, raw) {
 }
 
 // P3：收敛（组装 answerJson + 可选 AI 收尾语）
+// AI 出题模式的摘要视图：按挂载的 Skill（格式规范）+ 知识库，把已答内容组织成自定义分节
+// 失败 → null（前端回退固定格式：这个项目/给谁用/技术说明）
+async function genSummaryView(session, caller) {
+  const raws = [];
+  for (const sec of ['func', 'user', 'tech', 'brainstorm']) {
+    for (const [k, v] of Object.entries(session.answers[sec] || {})) {
+      if (v && (v.raw || (Array.isArray(v.value) && v.value.length))) {
+        raws.push(`${k}: ${Array.isArray(v.value) ? v.value.join('、') : ''}${v.raw ? ` ${v.raw}` : ''}`.trim());
+      }
+    }
+  }
+  let skillText = '';
+  let knowledgeText = '';
+  try {
+    const ids1 = Array.isArray(session.meta.chatSkills) ? session.meta.chatSkills : [];
+    const ids2 = Array.isArray(session.meta.chatKnowledge) ? session.meta.chatKnowledge : [];
+    skillText = ids1.map((id) => db.loadSkill(id)).filter(Boolean).join('\n\n---\n\n').slice(0, 3000);
+    knowledgeText = db.loadKnowledgeText(ids2).join('\n\n').slice(0, 3000);
+  } catch { /* 加载失败 = 不注入 */ }
+  const prompt = [
+    `用户${session.meta.nickname}刚和 JAI-work 聊完需求，项目「${session.meta.project_name || '未命名'}」（${session.meta.type_name || session.meta.type}）。`,
+    skillText ? `以下是这个工作流的格式规范（Skill），需求摘要的分节与呈现方式必须遵循它：\n${skillText}` : '',
+    knowledgeText ? `业务参考资料（知识库）：\n${knowledgeText}` : '',
+    '收集到的全部需求信息：',
+    raws.join('\n') || '（用户几乎没提供信息）',
+    '',
+    '请把这些信息整理成一份「需求确认摘要」。要求：',
+    '1. 按 Skill 的格式规范组织分节（没有格式规范时按业务逻辑自行分 3-5 节）；',
+    '2. 每节一个 title，节内 2-8 个条目（label = 条目名，value = 内容）；',
+    '3. value 只能来自上面收集到的信息，禁止编造；',
+    '4. 全部使用中文口语，label 不超过 8 字；',
+    '5. 只输出 JSON，格式：{"sections":[{"title":"分区标题","items":[{"label":"条目名","value":"内容"}]}]}',
+  ].filter(Boolean).join('\n');
+  const raw = await caller(prompt, { maxTokens: 800, temperature: 0.5, timeout: 30000, json: true });
+  const obj = llm.parseJson(raw);
+  if (!obj || !Array.isArray(obj.sections)) return null;
+  const sections = obj.sections
+    .filter((s) => s && typeof s.title === 'string' && s.title.trim() && Array.isArray(s.items) && s.items.length)
+    .slice(0, 6)
+    .map((s) => ({
+      title: String(s.title).trim().slice(0, 20),
+      items: s.items
+        .filter((it) => it && typeof it.label === 'string' && typeof it.value === 'string' && it.label.trim())
+        .slice(0, 8)
+        .map((it) => ({ label: it.label.trim().slice(0, 8), value: String(it.value).trim().slice(0, 120) })),
+    }))
+    .filter((s) => s.items.length >= 2);
+  return sections.length ? { sections } : null;
+}
+
 async function finalize(session, notices, caller) {
   session.done = true;
   session.answerJson = buildAnswerJson(session);
   let closing = null;
+  // AI 出题模式：摘要视图也按挂载的 Skill/知识库生成（失败 → 前端回退固定格式）
+  let summaryView = null;
+  if (session.aiMode && caller) {
+    try { summaryView = await genSummaryView(session, caller); } catch { summaryView = null; }
+  }
   if (caller) {
     try {
       const raws = [];
@@ -478,6 +694,7 @@ async function finalize(session, notices, caller) {
     kind: 'done',
     notices,
     answerJson: session.answerJson,
+    summaryView, // AI 出题模式：按 Skill 生成的自定义摘要结构（null = 前端回退固定格式）
     progress: progressOf(session),
     ...(closing ? { closing } : {}),
   };

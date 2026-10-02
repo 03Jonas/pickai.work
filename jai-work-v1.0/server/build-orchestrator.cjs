@@ -27,6 +27,7 @@ const testPlan = require('./test-plan.cjs'); // C9 验收测试计划（按 PRD 
 const { notifyTask } = require('./notify.cjs'); // A15 任务完成/失败通知（未配 SMTP 时静默跳过）
 const { formatVersion } = require('./version.cjs'); // 交付版本号唯一口径（与中台任务列表共用）
 const { ITERATE_MODE } = require('./question-bank.cjs'); // 迭代模式标识（中台「继续迭代」工作流）
+const CHAT_MODE = 'chat'; // 「随便聊聊」模式标识（用户端头脑风暴入口；系统内置不可删）
 const artifacts = require('../engines/artifacts/index'); // 产出物注册表（v3 可配置工作流框架）
 require('../engines/artifacts/builtin').install(); // 装配内置生成器 / 校验器（幂等，见 engines/artifacts/builtin.js）
 // html 的校验器依赖 server 层的 test-plan（引擎层不反向依赖 server）→ 在此补注册，
@@ -127,10 +128,10 @@ function sortOrderOf(mode, cfg) {
 }
 
 /**
- * 全部模式 = **workflows 表全部行**（系统预置 5 个在首启时播种入库，见 seedBuiltinWorkflows；
- * 中台可删除除「继续迭代」外的任何行），按 sortOrder 升序。
+ * 全部模式 = **workflows 表全部行**（系统内置仅「继续迭代」不可删；「随便聊聊」首启预置但**可删**，
+ * 删后用户端头脑风暴入口消失，可重建；其余行均可删——删除后不复活），按 sortOrder 升序。
  * 用户端向导卡片顺序与中台工作流列表顺序的**唯一权威源**。
- * @returns {Array<{mode:string, builtin:boolean, sortOrder:number}>}  builtin 现仅标记「继续迭代」系统工作流（不可删）
+ * @returns {Array<{mode:string, builtin:boolean, sortOrder:number}>}  builtin 标记系统内置工作流（不可删）
  */
 function allModes() {
   const list = db.listWorkflows()
@@ -141,14 +142,12 @@ function allModes() {
 
 /**
  * 播种系统预置工作流：**仅首次**（kv 标记 seed_workflows_v1）——
- * 5 个默认模式 + 「继续迭代」写入 workflows 表（成为可删数据行，iterate 除外）；
- * 之后中台删除不复活。已存在的行不动（保留管理员的修改）。
+ * 预置两个：「随便聊聊」（chat，用户端头脑风暴入口，**可删除**）+「继续迭代」（iterate，项目详情触发，**系统内置不可删**）；
+ * 其余模式不再预置（中台可自行新建/AI 生成，均可删除）。已存在的行不动（保留管理员的修改）。
  */
 function seedBuiltinWorkflows() {
   if (db.kvGet('seed_workflows_v1')) return;
-  for (const m of BUILTIN_MODES) {
-    if (!db.loadWorkflow(m)) db.saveWorkflow(m, defCfg(m));
-  }
+  if (!db.loadWorkflow(CHAT_MODE)) db.saveWorkflow(CHAT_MODE, defCfg(CHAT_MODE));
   if (!db.loadWorkflow(ITERATE_MODE)) {
     const cfg = defCfg('site');
     cfg.meta = { ...(cfg.meta || {}), name: '继续迭代', type_name: 'iterate', desc: '对已交付项目做增量修改：先理清本轮改什么，再产出下一版' };
@@ -216,9 +215,9 @@ function normalizeWorkflowConfig(mode, input) {
     nodeKnowledge: { chat: [], prd: [], generate: [], fix: [] },
     // ---- v3 新增：可配置工作流框架的配置面（见 docs/jai-work-v1.0/13-可配置工作流框架）----
     status: 'active',                                      // 生命周期：draft | active | disabled
-    audience: { scope: 'public', roles: [], userIds: [] }, // 可见范围：public | role | user
+    audience: { scope: 'public', groupIds: [], userIds: [] }, // 可见范围：public | group | user（15-用户分组与工作流授权；role 已废弃）
     input: {                                               // 配置面 1：输入方式
-      kind: 'qa', cardSkill: null,
+      kind: 'ai', cardSkill: null,
       accept: ['.md', '.docx', '.pdf', '.xlsx', '.csv'], multiple: false, hint: '',
     },
     outputs: [artifacts.DEFAULT_ID],                       // 配置面 4：产出物形态（多选，用户端选一种交付）
@@ -288,7 +287,9 @@ function normalizeWorkflowConfig(mode, input) {
   if (legacy && base === 'doc') cfg.input.kind = 'material';
   if (input.input && typeof input.input === 'object') {
     const ik = String(input.input.kind || '').trim();
-    if (['qa', 'card', 'material'].includes(ik)) cfg.input.kind = ik;
+    // 'qa'（系统出题）已废弃：归一化为 'ai'（AI 出题，AI 不可用时自动回退系统题组，体验只升不降）
+    if (ik === 'qa') { cfg.input.kind = 'ai'; }
+    if (['ai', 'card', 'material'].includes(ik)) cfg.input.kind = ik;
     if (typeof input.input.cardSkill === 'string' && input.input.cardSkill.trim()) {
       cfg.input.cardSkill = input.input.cardSkill.trim().slice(0, 64);
     }
@@ -307,14 +308,16 @@ function normalizeWorkflowConfig(mode, input) {
   // 生命周期
   const st = String(input.status || '');
   if (['draft', 'active', 'disabled'].includes(st)) cfg.status = st;
-  // 可见范围
+  // 可见范围（15-用户分组与工作流授权）：public | group（groupIds）| user（userIds）
+  // 存量 scope='role' 已废弃 → 归一化为 public（role 只有两值，实际无人配置过）
   if (input.audience && typeof input.audience === 'object') {
     const scope = String(input.audience.scope || '');
-    if (['public', 'role', 'user'].includes(scope)) {
+    if (scope === 'role') { cfg.audience.scope = 'public'; }
+    if (['public', 'group', 'user'].includes(scope)) {
       cfg.audience.scope = scope;
-      if (scope === 'role' && Array.isArray(input.audience.roles)) {
-        cfg.audience.roles = input.audience.roles
-          .filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim()).slice(0, 20);
+      if (scope === 'group' && Array.isArray(input.audience.groupIds)) {
+        cfg.audience.groupIds = input.audience.groupIds
+          .map((x) => String(x || '').trim()).filter(Boolean).slice(0, 200);
       }
       if (scope === 'user' && Array.isArray(input.audience.userIds)) {
         cfg.audience.userIds = input.audience.userIds.filter((x) => Number.isInteger(x)).slice(0, 200);
@@ -348,7 +351,7 @@ function pickArtifact(want, wf) {
 }
 
 /**
- * T11：运行时形态（'static' 静态站 / 'node' 带后端应用）。
+    // T11：运行时形态（static / node）——由工作流配置决定；继续迭代继承原项目（meta.inheritRuntime）
  * 来源：工作流配置的 `runtime`（归一化后可能落在顶层或 config 内），默认静态。
  */
 function pickRuntime(wf) {
@@ -449,7 +452,8 @@ async function startBuild({ sessionId, prd, answerJson, getSession, sessionUsern
   // 取 prd + answerJson（+ 登录用户名，LLM Key 解析用）
   let sessionUsername = ownerHint || null;
   let sessionUserId = ownerIdHint || null;
-  let sessionOutput = null; // v3：用户在向导选定的产出物（交付格式）
+  let sessionOutput = null; // v3：用户在向导选定的产出物（交付格式）；继续迭代时为原项目形态
+  let sessionInheritRuntime = null; // 继续迭代：继承原项目运行时（static / node）
   let sessionMaterial = null; // v3：用户上传的素材（输入方式 = 上传素材时）
   if (!prd && getSession) {
     const session = getSession(sessionId);
@@ -459,7 +463,8 @@ async function startBuild({ sessionId, prd, answerJson, getSession, sessionUsern
     answerJson = session.answerJson;
     sessionUsername = session.meta?.username || null;
     sessionUserId = session.meta?.userId || null; // C-2：归属权威依据（服务端写入）
-    sessionOutput = session.meta?.output || null; // v3：产出物形态（用户在起名页选的交付格式）
+    sessionOutput = session.meta?.output || null; // v3：产出物形态（向导选的交付格式 / 迭代继承的原项目形态）
+    sessionInheritRuntime = session.meta?.inheritRuntime || null; // 迭代继承的运行时
     sessionMaterial = session.meta?.doc_text
       ? { text: session.meta.doc_text, name: session.meta.doc_name || '' }
       : null;
@@ -501,11 +506,12 @@ async function startBuild({ sessionId, prd, answerJson, getSession, sessionUsern
     sessionUsername,
     userId: sessionUserId || null, // C-2：任务归属用户 id（鉴权与归属校验的权威依据）
     mode, // 工作模式（site/portal/tool/doc/chat/iterate）——工作流配置与 prompt/skill 生效键
-    // 产出物形态（v3）：用户选定 > 工作流 outputs[0] > html。决定生成器 / 校验器 / 交付形态
+    // 产出物形态（v3）：用户选定 > 工作流 outputs[0] > html。继续迭代时由 /api/session 注入原项目形态（meta.output）
     artifact: pickArtifact(sessionOutput, getWorkflowConfig(mode)),
     // T11：运行时形态（static 静态站 / node 带后端）——由工作流配置决定，默认静态
-    runtime: pickRuntime(getWorkflowConfig(mode)),
-    material: sessionMaterial, // v3：上传素材（文件类产出物的生成依据）
+    runtime: (sessionInheritRuntime === 'node' || sessionInheritRuntime === 'static')
+      ? sessionInheritRuntime
+      : pickRuntime(getWorkflowConfig(mode)),
     // 生成用的基础模式：迭代模式跟随原项目类型（决定页面清单与送 C2 的类型），其余同 mode
     baseMode: answerJson?.meta?.baseMode || null,
     // T6：LLM 生成闭环状态（attempt=生成轮次；buildSource='llm'|'template'；prevFiles=上轮文件树）
@@ -757,7 +763,7 @@ function materializeFiles(task, files) {
  * @param {object} art 产出物定义（artifacts.get(task.artifact)）
  * @param {{caller:Function, wf:object, max:number}} env
  */
-async function buildFileStage(task, art, { caller, wf, max }) {
+async function buildFileStage(task, art, { caller, wf, max, iterateCtx = '' }) {
   const gen = artifacts.getGenerator(art.generator);
   if (!gen) {
     const err = new Error(`未注册的产出物生成器：${art.generator}`);
@@ -773,7 +779,7 @@ async function buildFileStage(task, art, { caller, wf, max }) {
     answerJson: task.answerJson,
     caller,
     config: wf,
-    skillText: genX.skillText,
+    skillText: genX.skillText + (iterateCtx || ''),
     errors: task.lastErrors || [],
     attempt: task.attempt,
     prevFiles: task.prevFiles || [],
@@ -794,7 +800,7 @@ async function buildFileStage(task, art, { caller, wf, max }) {
   // 解析 / 校验类失败可修复（与 c5 的 stage 语义一致）→ 回炉重试
   if ((r.stage === 'validate' || r.stage === 'parse') && task.attempt < max) {
     task.attempt += 1;
-    return buildFileStage(task, art, { caller, wf, max });
+    return buildFileStage(task, art, { caller, wf, max, iterateCtx });
   }
   const err = new Error(`AI 生成失败（${r.stage || 'gen'}）：${r.error}`);
   err.code = 'GEN_FAILED';
@@ -806,6 +812,16 @@ async function buildStage(task) {
   // 产出物（v3）：任务创建时按工作流 outputs 快照；缺省 html（保持改造前行为不变）
   if (!task.artifact) task.artifact = artifacts.DEFAULT_ID;
   const wf = task.workflow || getWorkflowConfig(mode);
+  // 继续迭代（内容层）：交付格式已由 meta.output 继承（工程层）；这里把「原项目现状」注入生成上下文，
+  // 让模型知道原项目长什么样、本轮只改用户指定的部分，其余保持与原项目一致。
+  const iterateNote = mode === ITERATE_MODE ? String((task.answerJson && task.answerJson.meta && task.answerJson.meta.iterateNote) || '').trim() : '';
+  const iterateCtx = iterateNote
+    ? [
+      '',
+      '## 原项目现状（本轮交付格式与原项目一致；只修改用户本轮指定的部分，其余保持与原项目相同）',
+      iterateNote,
+    ].join('\n')
+    : '';
   const max = wf.maxFixAttempts || DEFAULT_MAX_ATTEMPTS;
   const caller = resolveLlmCaller(task);
 
@@ -818,7 +834,7 @@ async function buildStage(task) {
   // ---- v3 产出物分流：非 html 的产出物走注册表生成器（文件类，不起沙箱）----
   const art = artifacts.get(task.artifact);
   if (art.generator !== 'site') {
-    return buildFileStage(task, art, { caller, wf, max });
+    return buildFileStage(task, art, { caller, wf, max, iterateCtx });
   }
 
   // 节点级提示词覆盖 + skill 挂载（生成节点 / 修复节点分别取）
@@ -842,7 +858,7 @@ async function buildStage(task) {
     prevFiles: task.prevFiles || [],
     prompts: { generate: genX.override, fix: fixX.override },
     skillTexts: { generate: genX.skillText, fix: fixX.skillText },
-    knowledgeTexts: { generate: genX.knowledgeText, fix: fixX.knowledgeText }, // B13：知识库注入（在 Skill 之后）
+    knowledgeTexts: { generate: genX.knowledgeText + iterateCtx, fix: fixX.knowledgeText + iterateCtx }, // B13：知识库注入 + 继续迭代的原项目现状
     credentials: cred, // 产物涉及账号时强制使用（账号 admin / 密码 cred.password）
     runtime: task.runtime || 'static', // T11：带后端产物时生成 package.json + server.js
   });
@@ -1254,6 +1270,33 @@ function getTaskBySession(sessionId) {
   return id ? getTask(id) : null;
 }
 
+/**
+ * 物理删除项目（用户端「我的项目」删除功能）：
+ * 删运行时缓存 + tasks 行 + 交付包 zip 文件；会话仅在该 session 下再无其他任务（迭代版本）时一并删。
+ * 进行中（BUILDING/TESTING/PACKAGING）拒绝，须先停止 —— 运行态删行会留下失控的异步管线。
+ */
+function deleteProject(taskId) {
+  const task = getTaskRaw(taskId);
+  if (!task) return { ok: false, status: 404, error: '项目不存在' };
+  if (['BUILDING', 'TESTING', 'PACKAGING'].includes(task.status)) {
+    return { ok: false, status: 400, error: '项目正在构建中，请先停止后再删除' };
+  }
+  // 交付包文件：删除失败不阻断（文件可能已被清理），仅提示
+  let pkgWarn = false;
+  if (task.packagePath) {
+    try { if (fs.existsSync(task.packagePath)) fs.unlinkSync(task.packagePath); } catch { pkgWarn = true; }
+  }
+  tasks.delete(String(taskId));
+  db.deleteTask(taskId);
+  // 会话：同 session 下还有别的任务（迭代产生的多版本）则保留
+  let sessionDeleted = false;
+  if (task.sessionId && db.loadTasksBySession(task.sessionId).length === 0) {
+    db.deleteSession(task.sessionId);
+    sessionDeleted = true;
+  }
+  return { ok: true, sessionDeleted, pkgWarn };
+}
+
 function log(task, msg) {
   const line = `[${new Date().toISOString().slice(11, 19)}] ${msg}`;
   task.logs.push(line);
@@ -1293,8 +1336,22 @@ function execFileAsync(cmd, args, timeoutMs = 30000, opts = {}) {
 // READY_FOR_REVIEW 与中间态任务的服务进程已随重启消亡（预览不可靠）→
 // 停掉可能残留的沙箱子进程 + 标 FAILED，避免僵尸预览任务
 for (const t of db.loadTasks()) {
+  // 自愈：曾被「服务重启」误标失败、但产物已落盘的文件类任务（无沙箱预览）→ 恢复待验收
+  if (t.status === STATUS.FAILED && !t.previewUrl && String(t.error || '').includes('服务重启')) {
+    t.status = STATUS.READY_FOR_REVIEW;
+    t.error = null;
+    delete t.finishedAt;
+    db.saveTask(t);
+    tasks.set(t.taskId, t);
+    continue;
+  }
   const keep = t.status === 'DELIVERED' || t.status === 'FAILED' || t.status === 'STOPPED';
   if (keep) {
+    tasks.set(t.taskId, t);
+    continue;
+  }
+  // 文件类产物（md/docx/xlsx/zip 等，无 previewUrl）不依赖沙箱 → 重启不影响，原状态回填
+  if (!t.previewUrl) {
     tasks.set(t.taskId, t);
     continue;
   }
@@ -1311,5 +1368,12 @@ for (const t of db.loadTasks()) {
 // 播种系统预置工作流（仅首次；须在 db 与 defCfg/WORKFLOW_DEFAULTS 就绪后执行）
 seedBuiltinWorkflows();
 
-module.exports = { STATUS, STAGES, startBuild, stopBuild, acceptBuild, getTask, getTaskBySession, runPackage, computeVersion, sanitizeFileName, ITERATE_MODE, baseModeOf, tasks, WORKFLOW_MODES: BUILTIN_MODES, BUILTIN_MODES, WORKFLOW_DEFAULTS, NODE_KEYS, MODE_TO_C2_TYPE, MODE_PAGES, MODE_TEMPLATE_SKILL, CONFIG_VERSION, normalizeWorkflowConfig, getWorkflowConfig, llmNodeExtras, isBuiltinMode, isValidModeKey, normalizeModeKey, customModes, allModes, nextSortOrder, sortOrderOf, resolveBaseMode, modePages, c2TypeOf, pickRuntime,
+// qa 废弃迁移（幂等）：存量 kind='qa' 的工作流一次性升级为 'ai'（AI 出题 + 模板题组兜底）
+for (const w of db.listWorkflows()) {
+  if (w.config?.input?.kind === 'qa') {
+    db.saveWorkflow(w.type, { ...w.config, input: { ...w.config.input, kind: 'ai' } });
+  }
+}
+
+module.exports = { STATUS, STAGES, startBuild, stopBuild, acceptBuild, getTask, getTaskBySession, deleteProject, runPackage, computeVersion, sanitizeFileName, ITERATE_MODE, CHAT_MODE, baseModeOf, tasks, WORKFLOW_MODES: BUILTIN_MODES, BUILTIN_MODES, WORKFLOW_DEFAULTS, NODE_KEYS, MODE_TO_C2_TYPE, MODE_PAGES, MODE_TEMPLATE_SKILL, CONFIG_VERSION, normalizeWorkflowConfig, getWorkflowConfig, llmNodeExtras, isBuiltinMode, isValidModeKey, normalizeModeKey, customModes, allModes, nextSortOrder, sortOrderOf, resolveBaseMode, modePages, c2TypeOf, pickRuntime,
   __setLlmCallerResolver: (fn) => { llmCallerResolver = fn; } };

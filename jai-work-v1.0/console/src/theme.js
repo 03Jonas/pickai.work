@@ -18,9 +18,9 @@ function palette(dark) {
     text: { primary: dark ? '#F4F2EE' : '#1F2937', secondary: dark ? '#A8A29E' : '#6B7280' },
     success: { main: dark ? '#4ADE80' : '#15803D' }, // 绿（成功态；浅色配套浅绿 #DCFCE7）
     error: { main: dark ? '#F87171' : '#DC2626' },
-    // 柔和玫瑰红：仅用于数据可视化的「失败」占比（如工作台状态构成条、失败原因条），
-    // 高饱和正红在大面积色块上刺眼；错误提示/删除按钮等仍走 error。
-    rose: { main: dark ? '#F2A2B0' : '#E8798F' },
+    // 「失败」可视化专用色（工作台状态构成条、失败原因条）：
+    // 错误提示/删除按钮等仍走 error，不共用此色。
+    rose: { main: dark ? '#F2A2B0' : '#FF6633' },
     warning: { main: dark ? '#FBBF24' : '#D97706' },
     info: { main: dark ? '#60A5FA' : '#2563EB' },
     sidebar: {

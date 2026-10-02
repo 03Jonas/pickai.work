@@ -146,7 +146,8 @@ function ensureAdminEmail() {
  * 用户自助注册（邀请码制 + 邮箱验证码，S1.4-BYOK）。
  * 必填：用户名 / 邮箱 / 邮箱验证码 / 密码 / 邀请码。
  * 新注册用户 byok_required=1 —— 登录后必须绑定并验证自己的 API Key 才能使用；
- * admin 代开账号与存量用户不打标（byok_required 默认 0），不受影响。
+ * 中台代开账号同样打标（2026-10-03 修正：用户端 AI 只走 BYOK，无 Key 即不可用，
+ * 不打标会导致账号既不弹绑定门禁、又调不通模型）；仅中台账号（admin）不打标。
  * 顺序：预检邀请码 → 建用户 → 消费邀请码（竞态窗口极小，MVP 接受）。
  */
 function registerUser({ username, email, code, password, inviteCode }) {

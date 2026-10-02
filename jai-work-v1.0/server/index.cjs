@@ -113,6 +113,59 @@ function isAdminUser(user) {
  * 任务对外视图（C-2 裁剪）：剥离服务器绝对路径；演示账号口令仅任务所有者/管理员可见。
  * 防止批量枚举 taskId 拿到他人交付物的后台口令（审计 C-2）。
  */
+/**
+ * AI 需求理解总结 → { sections: [{ title, items: [{ label, value }] }] }。
+ * 分节与字段由 AI 按本次需求实际内容自适应决定（文档类不该出现「给谁用/技术说明/页面清单」），
+ * 不套固定模板；内容只取自 answerJson 用户原话（+ 可选的需求书骨架）。
+ * 失败/无 Key → 返回 null，由前端回退固定格式兜底。
+ */
+async function aiSummaryView(session, caller, skeletonText) {
+  if (!caller) { console.log('[summaryView] 跳过：无可用 Key（caller 为空）'); return null; }
+  try {
+    // 素材：用户按问题逐条给出的回答（带问题文本；存量无 q 时只给答案内容）
+    const lines = [];
+    for (const sec of ['func', 'user', 'tech', 'brainstorm']) {
+      for (const [k, v] of Object.entries(session.answerJson?.[sec] || {})) {
+        if (!v) continue;
+        const ans = v.raw
+          || (Array.isArray(v.labels) && v.labels.length ? v.labels.join('、') : '')
+          || (Array.isArray(v.value) && v.value.length ? v.value.join('、') : '')
+          || '';
+        if (!ans || ans === 'undefined' || /^custom$/i.test(String(v.label || ''))) continue;
+        lines.push(v.q ? `${v.q} → ${ans}` : `· ${ans}`);
+      }
+    }
+    const out = await caller([
+      `用户${session.answerJson?.meta?.nickname || ''}刚和你聊完一个需求，项目「${session.answerJson?.meta?.project_name || '未命名'}」。`,
+      '',
+      '【用户逐条表达的内容】（问题 → 用户回答；没有问题的行是用户自己说的话）',
+      lines.join('\n').slice(0, 3000),
+      '',
+      '【已确定的项目背景】（属于流程信息，不要写进总结正文）',
+      `类型：${session.answerJson?.meta?.type_name || session.meta?.type || '-'}；迭代自：${session.meta?.iterateOf ? '已有项目（本轮是改版）' : '全新项目'}`,
+      skeletonText ? `\n【已生成的需求书骨架（仅供你理解，格式固定）】\n${String(skeletonText).slice(0, 2000)}` : '',
+      '',
+      '请你**真正理解这个需求**后，写一段「需求理解总结」给用户看，让他一眼确认「你要做的是不是我以为的那个」。',
+      '写作要求（务必遵守）：',
+      '1. **写成连贯的整篇内容**，像一份需求复述：可以分 2-4 个小标题，但每节是用**自然语言段落**讲述，',
+      '   **禁止**使用「字段：值」「XX：YY」这种清单式罗列，也不要逐条复述我的回答。',
+      '2. **做归纳与判断，不要照抄**：把零散的回答串成一份说得通的需求，说清「这东西是干什么的、给谁用、核心要做什么、有什么约束/偏好」。',
+      '3. 不同项目自然不同：写文档类需求就不要提「页面/技术架构/服务器」之类；做网站或工具才谈这些。',
+      '4. 严格基于我说的内容推断，**不要编造**我没提过的功能。',
+      '5. 用第二人称「你」来称呼用户，400-600 字，段间空行；小标题用「## 标题」标注。',
+      '6. 只输出正文，不要任何解释、不要代码块包裹。',
+    ].join('\n'), { maxTokens: 1600, temperature: 0.5, timeout: 60000 });
+    const text = typeof out === 'string' ? out : (out?.text || '');
+    const clean = String(text).trim().replace(/^```[a-z]*\n?|\n?```$/g, '');
+    if (clean.length < 60) { console.log('[summaryView] AI 返回过短：', clean.slice(0, 100)); return null; }
+    console.log(`[summaryView] AI 生成成功：${clean.length} 字`);
+    return { text: clean };
+  } catch (e) {
+    console.log('[summaryView] AI 生成失败：', e?.message || String(e));
+    return null;
+  }
+}
+
 function taskView(task, user) {
   if (!task) return task;
   const out = { ...task };
@@ -374,6 +427,19 @@ const server = http.createServer(async (req, res) => {
       if (!a.ok) return;
       return sendJson(res, { ok: true, words: db.listWords() });
     }
+    // GET /api/admin/word-groups 分组列表（含组内词条计数）
+    if (p === '/admin/word-groups' && req.method === 'GET') {
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
+      return sendJson(res, { ok: true, groups: db.listWordGroups() });
+    }
+
+    // GET /api/admin/user-groups 用户分组列表（含成员计数，树形在前端构建）
+    if (p === '/admin/user-groups' && req.method === 'GET') {
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
+      return sendJson(res, { ok: true, groups: db.listUserGroups() });
+    }
 
     // ---- 账号管理（中台登录账号，menu=accounts）----
     // GET /api/admin/console-accounts 中台账号列表
@@ -440,7 +506,11 @@ const server = http.createServer(async (req, res) => {
           previewUrl: t.previewUrl || null,
           // C-2：不对外暴露服务器绝对路径（下载统一走 /api/build/:id/download）；packageName 供前端显示
           packageName: t.packageName || (t.packagePath ? path.basename(t.packagePath) : null),
+          // 继续迭代弹窗要判断「交付物是否跟随原项目格式」——需要 artifact（产出物 id）
+          artifact: t.artifact || null,
           version: t.version || versionOf.get(t.taskId) || null,
+          comments: Array.isArray(t.comments) ? t.comments : [],
+          note: t.note || null,
           error: t.error || null,
         }))
         .sort((x, y) => String(y.createdAt).localeCompare(String(x.createdAt) || ''));
@@ -591,6 +661,69 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, admin.listMailTemplates());
     }
 
+    // DELETE /api/my/tasks/:taskId 删除我的项目（物理删除：任务 + 会话 + 交付包文件，不可恢复）
+    // DELETE 路由必须挂在下方全局 405 守卫之前（项目硬规范）
+    const delMyTask = /^\/my\/tasks\/([^/]+)$/.exec(p);
+    if (delMyTask && req.method === 'DELETE') {
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
+      const task = build.getTask(delMyTask[1]);
+      if (!task) return sendJson(res, { error: '项目不存在' }, 404);
+      if (!ownsTask(task, a.user) && !isAdminUser(a.user)) {
+        return sendJson(res, { error: '无权删除该项目' }, 403);
+      }
+      const r = build.deleteProject(delMyTask[1]);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+
+    // GET /api/build/:id/preview-file?path=：文件类产物预览（md/txt/json → 文本；pdf → base64；其余 → binary 引导下载）
+    // C-2：需登录 + 归属校验；path 防穿越（必须位于该任务 workdir/src 下）
+    // ⚠️ 必须挂在下方 405 守卫之前（项目硬规范，GET 路由统一）
+    const pvfMatch = /^\/build\/([^/]+)\/preview-file$/.exec(p);
+    if (pvfMatch && req.method === 'GET') {
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
+      const task = build.getTask(pvfMatch[1]);
+      if (!task) return sendJson(res, { error: '任务不存在' }, 404);
+      if (!ownsTask(task, a.user) && !isAdminUser(a.user)) {
+        return sendJson(res, { error: '无权查看该任务' }, 403);
+      }
+      const rel = String(new URL(req.url, 'http://localhost').searchParams.get('path') || '').replace(/\\/g, '/');
+      const workdir = task.c3Result?.workdir;
+      if (!workdir || !rel || rel.includes('..') || rel.startsWith('/')) {
+        return sendJson(res, { error: '文件不存在' }, 404);
+      }
+      const srcDir = path.join(workdir, 'src');
+      const target = path.join(srcDir, ...rel.split('/'));
+      if (!target.startsWith(srcDir) || !fs.existsSync(target) || !fs.statSync(target).isFile()) {
+        return sendJson(res, { error: '文件不存在' }, 404);
+      }
+      const ext = path.extname(target).toLowerCase();
+      const TEXT_EXT = ['.md', '.txt', '.json', '.csv', '.log', '.yaml', '.yml', '.html', '.css', '.js'];
+      if (TEXT_EXT.includes(ext)) {
+        return sendJson(res, { ok: true, path: rel, kind: 'text', content: fs.readFileSync(target, 'utf8') });
+      }
+      if (ext === '.pdf') {
+        return sendJson(res, { ok: true, path: rel, kind: 'pdf', base64: fs.readFileSync(target).toString('base64') });
+      }
+      return sendJson(res, { ok: true, path: rel, kind: 'binary' });
+    }
+
+    // DELETE /api/build/:id/comment/:cid：删除一条版本评论（⚠️ 必须在 405 守卫前，项目硬规范）
+    const cmDel = /^\/build\/([^/]+)\/comment\/([^/]+)$/.exec(p);
+    if (cmDel && req.method === 'DELETE') {
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
+      const task = build.getTask(cmDel[1]);
+      if (!task) return sendJson(res, { error: '任务不存在' }, 404);
+      if (!ownsTask(task, a.user) && !isAdminUser(a.user)) {
+        return sendJson(res, { error: '无权操作该任务' }, 403);
+      }
+      task.comments = (Array.isArray(task.comments) ? task.comments : []).filter((c) => c.id !== cmDel[2]);
+      db.saveTask(task);
+      return sendJson(res, { ok: true, comments: task.comments });
+    }
+
     if (req.method !== 'POST') return sendJson(res, { error: `不支持的请求方法 ${req.method}` }, 405);
     const body = await readBody(req);
 
@@ -727,11 +860,18 @@ const server = http.createServer(async (req, res) => {
       const r = admin.createMode(body);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
-    // POST /api/admin/workflows/draft AI 生成工作流草稿 {prompt}（走平台兜底 Key；只返回草稿，不落库）
+    // POST /api/admin/workflows/draft AI 生成工作流草稿 {prompt, withSkills}（走平台兜底 Key；只返回草稿，不落库）
     if (p === '/admin/workflows/draft' && req.method === 'POST') {
       const a = guard(req, res, 'menu:workflows');
       if (!a.ok) return;
-      const r = await admin.draftWorkflow(body.prompt);
+      const r = await admin.draftWorkflow(body.prompt, body);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // POST /api/admin/workflows/optimize AI 优化现有工作流 {mode, goals[], note}（平台兜底 Key；只回草稿，不落库）
+    if (p === '/admin/workflows/optimize' && req.method === 'POST') {
+      const a = guard(req, res, 'menu:workflows');
+      if (!a.ok) return;
+      const r = await admin.optimizeWorkflow(body.mode, body);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
     // POST /api/admin/modes/:mode/move 排序 {dir:'up'|'down'}（直接决定用户端向导卡片顺序）
@@ -766,6 +906,13 @@ const server = http.createServer(async (req, res) => {
     }
 
     // ---- Skill 仓库（menu=skills）----
+    // POST /api/admin/skills/draft AI 生成 Skill 草稿 {scene}（平台兜底模型，只回草稿不落库）
+    if (p === '/admin/skills/draft' && req.method === 'POST') {
+      const a = guard(req, res, 'menu:skills');
+      if (!a.ok) return;
+      const r = await admin.draftSkill(body.scene);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
     // POST /api/admin/skills 新增/更新 skill {id?, name, description?, content, enabled?}
     if (p === '/admin/skills' && req.method === 'POST') {
       const a = guard(req, res, 'menu:skills');
@@ -876,6 +1023,14 @@ const server = http.createServer(async (req, res) => {
       if (!emailCode.EMAIL_RE.test(email)) return sendJson(res, { error: '请填写正确的邮箱地址（必填）' }, 400);
       if (db.findUserByUsername(username)) return sendJson(res, { error: '用户名已存在' }, 409);
       if (db.findUserByEmail(email)) return sendJson(res, { error: '该邮箱已被其他账号使用' }, 409);
+      // 所属分组（15-用户分组与工作流授权）：传了必须是存在的分组；不传默认未分组
+      // 中台账号（role=admin）归「账号管理」管，不参与用户分组，强制不带
+      let groupId = null;
+      if (body.role !== 'admin' && body.group_id) {
+        const g = db.findUserGroupById(body.group_id);
+        if (!g) return sendJson(res, { error: '所属分组不存在' }, 400);
+        groupId = g.id;
+      }
       const user = {
         id: `u_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
         username,
@@ -885,9 +1040,35 @@ const server = http.createServer(async (req, res) => {
         role: body.role === 'admin' ? 'admin' : 'user',
         status: 'active',
         created_at: new Date().toISOString(),
+        // 用户端 AI 调用只走 BYOK（byokOnly，不消耗平台兜底 Key），无 Key 即不可用
+        // → 普通用户强制绑定（登录后弹绑定门禁）；中台账号（admin）不登录用户端，无需绑定
+        byok_required: body.role === 'admin' ? 0 : 1,
+        group_id: groupId,
       };
       db.saveUser(user);
       return sendJson(res, { ok: true, user: db.publicUser(user) });
+    }
+    // POST /api/admin/users/batch-group 批量调整所属分组（{ user_ids: [], group_id }，空 = 移入未分组）
+    // 中台账号（role=admin）不参与分组，批量时自动跳过
+    if (p === '/admin/users/batch-group') {
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
+      const ids = Array.isArray(body.user_ids) ? body.user_ids.map(String).filter(Boolean) : [];
+      if (!ids.length) return sendJson(res, { error: '请先勾选要调整的用户' }, 400);
+      let groupId = db.UNGROUPED_USER_GROUP_ID;
+      if (body.group_id) {
+        const g = db.findUserGroupById(body.group_id);
+        if (!g) return sendJson(res, { error: '所属分组不存在' }, 400);
+        groupId = g.id;
+      }
+      let moved = 0;
+      for (const id of ids.slice(0, 500)) {
+        const target = db.findUserById(id);
+        if (!target || target.role === 'admin') continue; // 中台账号跳过
+        db.saveUser({ ...target, group_id: groupId });
+        moved++;
+      }
+      return sendJson(res, { ok: true, moved, group_id: groupId });
     }
     // POST /api/admin/users/:id/toggle 启停（仅 admin）
     const userToggle = /^\/admin\/users\/([^/]+)\/toggle$/.exec(p);
@@ -903,6 +1084,22 @@ const server = http.createServer(async (req, res) => {
       const next = body.status === 'disabled' ? 'disabled' : 'active';
       db.saveUser({ ...target, status: next });
       return sendJson(res, { ok: true, user: db.publicUser({ ...target, status: next }) });
+    }
+    // POST /api/admin/users/:id/group 调整所属分组（{ group_id }，空 = 移入未分组；调岗场景）
+    const userGroupSet = /^\/admin\/users\/([^/]+)\/group$/.exec(p);
+    if (userGroupSet) {
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
+      const target = db.findUserById(userGroupSet[1]);
+      if (!target) return sendJson(res, { error: '用户不存在' }, 404);
+      let groupId = db.UNGROUPED_USER_GROUP_ID;
+      if (body.group_id) {
+        const g = db.findUserGroupById(body.group_id);
+        if (!g) return sendJson(res, { error: '所属分组不存在' }, 400);
+        groupId = g.id;
+      }
+      db.saveUser({ ...target, group_id: groupId });
+      return sendJson(res, { ok: true, user: db.publicUser({ ...target, group_id: groupId }) });
     }
     // POST /api/admin/tasks/:id/retry 失败重试（仅 admin）
     const taskRetry = /^\/admin\/tasks\/([^/]+)\/retry$/.exec(p);
@@ -1045,6 +1242,53 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, { ok: true });
     }
 
+    // ---- 敏感词分组 ----
+    // POST /api/admin/word-groups 新建分组（{ name }）
+    if (p === '/admin/word-groups') {
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
+      const r = db.saveWordGroup(body.name);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // POST /api/admin/word-groups/:id 改名（{ name }；系统组拒绝）
+    const groupUpd = /^\/admin\/word-groups\/([^/]+)$/.exec(p);
+    if (groupUpd) {
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
+      const r = db.updateWordGroup(groupUpd[1], body);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // POST /api/admin/word-groups/:id/delete 删除（组内词条移入「未分组」；系统组拒绝）
+    const groupDel = /^\/admin\/word-groups\/([^/]+)\/delete$/.exec(p);
+    if (groupDel) {
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
+      const r = db.deleteWordGroup(groupDel[1]);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+
+    // POST /api/admin/user-groups 用户分组 CRUD（15-用户分组与工作流授权；guard 口径同 /admin/users）
+    if (p === '/admin/user-groups') {
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
+      const r = db.saveUserGroup(body);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    const userGroupUpd = /^\/admin\/user-groups\/([^/]+)$/.exec(p);
+    if (userGroupUpd) {
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
+      const r = db.updateUserGroup(userGroupUpd[1], body);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    const userGroupDel = /^\/admin\/user-groups\/([^/]+)\/delete$/.exec(p);
+    if (userGroupDel) {
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
+      const r = db.deleteUserGroup(userGroupDel[1]);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+
     // POST /api/wizard/parse-doc 上传文档解析（{ name, dataBase64 } → 抽取文本）
     if (p === '/wizard/parse-doc') {
       const a = guard(req, res, 'auth');
@@ -1069,6 +1313,16 @@ const server = http.createServer(async (req, res) => {
       const meta = { ...(body.meta || {}) };
       meta.userId = String(a.user.id);
       meta.username = a.user.username;
+      // AI 出题模式（input.kind='ai'）：注入工作流的出题配置——题目由挂载的 Skill/知识库驱动生成；
+      // 只传 ids（出题时按需加载内容），避免知识库全文随 session 反复落库膨胀
+      if (meta.type && meta.type !== build.ITERATE_MODE) {
+        // 前端「随便聊聊」卡的 type 是 brainstorm，对应的工作流 key 是 chat——查配置必须用工作流 key
+        const wfKey = meta.type === 'brainstorm' ? build.CHAT_MODE : meta.type;
+        const wfCfg = build.getWorkflowConfig(wfKey);
+        meta.inputKind = wfCfg?.input?.kind || 'ai';
+        meta.chatSkills = Array.isArray(wfCfg?.nodeSkills?.chat) ? wfCfg.nodeSkills.chat : [];
+        meta.chatKnowledge = Array.isArray(wfCfg?.nodeKnowledge?.chat) ? wfCfg.nodeKnowledge.chat : [];
+      }
       // 继续迭代：从原任务取上下文（原项目名 / 类型 / 答案基线 / 原项目摘要），
       // 让本轮只问「改什么」，且产物形态跟随原项目而不是固定 site
       if (meta.type === build.ITERATE_MODE) {
@@ -1079,15 +1333,28 @@ const server = http.createServer(async (req, res) => {
         }
         if (orig) {
           meta.project_name = meta.project_name || orig.projectName || '';
-          const origMode = orig.mode || orig.answerJson?.meta?.type || 'site';
+          // 「随便聊聊」的前端卡 key 是 brainstorm，其工作流 key 是 chat——两者都要归一到 chat
+          const rawMode = orig.mode || orig.answerJson?.meta?.type || 'site';
+          const origMode = rawMode === 'brainstorm' ? build.CHAT_MODE : rawMode;
           // 关键：迭代的 baseMode = 原项目类型（决定页面清单与送 C2 的类型）
           meta.baseMode = build.isBuiltinMode(origMode) ? origMode : build.resolveBaseMode(origMode);
-          // 答案基线：本轮只补「改什么」，原 func/user/tech 直接带过来，收敛出的仍是完整需求
-          meta.iterateBase = orig.answerJson
-            ? { func: orig.answerJson.func, user: orig.answerJson.user, tech: orig.answerJson.tech }
+          // 答案基线：本轮只补「改什么」，原 func/user/tech 直接带过来，收敛出的仍是完整需求。
+          // 多级回退：任务自带 answerJson → 原会话的 answerJson（部分任务不存 answerJson，
+          // 少了这一步基线会断裂 → C2 必填校验失败 → 需求书生成失败）
+          const origAj = orig.answerJson
+            || (orig.sessionId ? db.loadSession(orig.sessionId)?.answerJson : null)
+            || null;
+          meta.iterateBase = origAj
+            ? { func: origAj.func, user: origAj.user, tech: origAj.tech }
             : null;
           meta.iterateNote = summarizePrdForIterate(orig);
           meta.type_name = meta.type_name || orig.answerJson?.meta?.type_name || origMode;
+          // 交付物跟随原项目（2026-10-02）：原项目交付什么格式，本轮就交付什么；
+          // 运行时（静态站 / 带后端应用）同样继承。非法/暂缓形态由 pickArtifact 兜底回退。
+          const origArtifact = String(orig.artifact || '').trim();
+          if (origArtifact) meta.output = origArtifact;
+          if (orig.runtime === 'node' || orig.runtime === 'static') meta.inheritRuntime = orig.runtime;
+          meta.inheritArtifact = true;
         }
       }
       if (!meta.baseMode) meta.baseMode = build.resolveBaseMode(meta.type); // 自定义模式（中台新建）派生自哪个基础模式 → 决定出题
@@ -1106,6 +1373,11 @@ const server = http.createServer(async (req, res) => {
       if (!session) return sendJson(res, { error: '会话不存在或已过期，请重新开始' }, 404);
       if (!ownsSession(session, a.user)) return sendJson(res, { error: '无权操作该会话' }, 403);
       const result = await handleAnswer(session, body.answer || {}, callerFor(session.meta, 'chat'));
+      // 收敛即产出「AI 需求理解总结」：摘要页首次渲染就用 AI 自定义分节，不再是固定模板
+      if (result && result.kind === 'done') {
+        const sv = await aiSummaryView(session, callerFor(session.meta, 'chat'), '');
+        if (sv) result.summaryView = sv;
+      }
       db.saveSession(session);
       return sendJson(res, result);
     }
@@ -1154,6 +1426,103 @@ const server = http.createServer(async (req, res) => {
           }
         } catch { /* 润色失败不阻断 PRD 生成 */ }
       }
+      // AI 出题模式：需求书由 AI **真正总结**——按「对话」节点挂载的 Skill（格式规范）+ 知识库，
+      // 以用户原话为唯一内容来源重写全文（不是模板拼装）；optN 之类的选项编号替换为业务含义。
+      // 失败保留润色文本（AI 出题失败另有「重新连接 AI」交互兜底）。
+      // AI 真正做「需求理解总结」：**所有会话类型**（首轮 / 迭代 / 自定义工作流）都走这里——
+      // 摘要分节由 AI 按本次需求的实际内容自适应决定，不套固定模板（文档类项目不该出现「给谁用 / 技术说明」）。
+      if (result.ok) {
+        const aiCaller = callerFor(session.meta, 'chat');
+        if (!aiCaller) console.warn('[prd] 无可用 LLM caller（该用户未绑定 Key？）→ 跳过 AI 需求总结，回退规则版');
+        // 用户原话（最可靠的内容依据）：两处 AI 生成共用
+        const raws = [];
+        for (const sec of ['func', 'user', 'tech', 'brainstorm']) {
+          for (const [k, v] of Object.entries(session.answerJson?.[sec] || {})) {
+            if (v && (v.raw || (Array.isArray(v.value) && v.value.length))) {
+              raws.push(`${v.label || k}：${Array.isArray(v.value) ? v.value.join('、') : ''}`.trim());
+            }
+          }
+        }
+        if (aiCaller) {
+          // ① 需求摘要分节（结构化，供摘要页直接渲染）
+          try {
+            const out = await aiCaller([
+              `用户${session.answerJson?.meta?.nickname || ''}刚完成一轮需求梳理，项目「${session.answerJson?.meta?.project_name || '未命名'}」（类型：${session.answerJson?.meta?.type_name || session.meta?.type || '-'}）。`,
+              '',
+              '需求书骨架（格式固定，仅作查漏参考）：',
+              String(result.userFacingText || '').slice(0, 2500),
+              '',
+              '用户原话（最可靠依据）：',
+              raws.join('\n').slice(0, 3000),
+              '',
+              '请你**真正理解这个需求**后，为用户写一份「需求理解总结」，让用户一眼确认「你要做的是不是我以为的那个」。',
+              '硬要求：',
+              '1. **分节与字段由你按本次需求的实际内容决定**——不同项目完全不同：',
+              '   · 写文档类需求时，不要出现「给谁用 / 使用规模 / 技术说明 / 页面清单」这类网站字段；',
+              '   · 做网站/工具类需求时，才写目标用户、页面/功能、技术约束等；',
+              '   · 任何不适用的字段一律不写，不要为了凑结构硬塞。',
+              '2. 内容只能来自上面两段材料，禁止编造用户没说过的功能或需求。',
+              '3. 每个字段的值用用户自己的话或其忠实概括，简短具体。',
+              '4. 严格输出 JSON（不要任何解释文字、不要 Markdown 代码块）：',
+              '{"sections":[{"title":"分节标题","items":[{"label":"字段名","value":"字段值"}]}]}',
+              '   分节 2-5 个、每节字段 2-8 个，title 简短。',
+            ].join('\n'), { maxTokens: 1500, temperature: 0.4, timeout: 60000 });
+            const text = typeof out === 'string' ? out : (out?.text || '');
+            const m = String(text).match(/\{[\s\S]*\}/);
+            if (m) {
+              const data = JSON.parse(m[0]);
+              const sections = (Array.isArray(data.sections) ? data.sections : [])
+                .map((sec) => ({
+                  title: String(sec?.title || '').trim(),
+                  items: (Array.isArray(sec?.items) ? sec.items : [])
+                    .map((it) => ({ label: String(it?.label || '').trim(), value: String(it?.value ?? '').trim() }))
+                    .filter((it) => it.label && it.value),
+                }))
+                .filter((sec) => sec.title && sec.items.length);
+              if (sections.length) result.summaryView = { sections };
+            }
+          } catch (e) { console.warn('[prd] AI 需求总结失败，回退模板：', e && e.message); }
+        }
+      }
+      // ② 需求书正文重写（按挂载 Skill 的格式规范）
+      if (result.ok) {
+        const aiCaller2 = callerFor(session.meta, 'chat');
+        if (!aiCaller2) console.warn('[prd] 无可用 LLM caller → 跳过 AI 正文重写');
+        if (aiCaller2) {
+          try {
+            const raws2 = [];
+            for (const sec of ['func', 'user', 'tech', 'brainstorm']) {
+              for (const [k, v] of Object.entries(session.answerJson?.[sec] || {})) {
+                if (v && (v.raw || (Array.isArray(v.value) && v.value.length))) {
+                  raws2.push(`${v.label || k}：${Array.isArray(v.value) ? v.value.join('、') : ''}`.trim());
+                }
+              }
+            }
+            const fmt = await aiCaller2([
+              `用户${session.answerJson?.meta?.nickname || ''}刚和 AI 聊完需求，项目「${session.answerJson?.meta?.project_name || '未命名'}」。`,
+              '',
+              '下面是初步生成的需求书骨架（格式固定，可能不贴合业务，仅作查漏参考）：',
+              result.userFacingText,
+              '',
+              '收集到的用户原话（最可靠的内容依据）：',
+              raws2.join('\n').slice(0, 3000),
+              '',
+              '请按你在系统提示中收到的格式规范，把这份需求书**重写**为贴合业务的最终版需求书：',
+              '1. 分节结构与呈现方式遵循格式规范；没有规范时按业务逻辑自行组织分节；',
+              '2. 内容只能来自需求书骨架与用户原话，禁止编造任何功能；',
+              '3. 把 opt1/opt2 之类的选项编号替换为其对应的业务含义（从用户原话还原）；',
+              '4. 保留对用户有价值的提示（如验收方式、交付说明）；全文中文、直接输出正文，不要解释。',
+              '5. 输出格式：只允许用「一、二、…」或「1. 2.」分节 + 普通换行，禁止使用 ** 加粗、## 标题、--- 分隔线等 Markdown 符号。',
+            ].join('\n'), { maxTokens: 1200, temperature: 0.5, timeout: 45000 });
+            if (typeof fmt === 'string' && fmt.trim().length > 100) {
+              result.userFacingText = fmt.trim();
+              console.log('[prd] AI 正文重写生效，长度', result.userFacingText.length);
+            } else {
+              console.warn('[prd] AI 正文重写返回过短，保留骨架：', typeof fmt, fmt ? String(fmt).length : 0);
+            }
+          } catch (e) { console.warn('[prd] AI 正文重写失败，保留骨架：', e && e.message); }
+        }
+      }
       if (result.ok && body.edits && typeof body.edits.name === 'string' && body.edits.name.trim()) {
         const edited = c2.m7.applyEdits(result.prd, { name: body.edits.name.trim() });
         if (edited.ok) {
@@ -1165,6 +1534,26 @@ const server = http.createServer(async (req, res) => {
       db.saveSession(session);
       return sendJson(res, result);
     }
+
+    // POST /api/build/:id/comment：版本评论（多条追加，存 task JSON；显示=用户名+时间+内容）
+    const cmMatch = /^\/build\/([^/]+)\/comment$/.exec(p);
+    if (cmMatch && req.method === 'POST') {
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
+      const task = build.getTask(cmMatch[1]);
+      if (!task) return sendJson(res, { error: '任务不存在' }, 404);
+      if (!ownsTask(task, a.user) && !isAdminUser(a.user)) {
+        return sendJson(res, { error: '无权操作该任务' }, 403);
+      }
+      const text = String(body.text ?? '').trim().slice(0, 200);
+      if (!text) return sendJson(res, { error: '评论内容不能为空' }, 400);
+      task.comments = Array.isArray(task.comments) ? task.comments : [];
+      const c = { id: `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, user: a.user.nickname || a.user.username, avatar: a.user.avatarUrl || null, text, createdAt: new Date().toISOString() };
+      task.comments.push(c);
+      db.saveTask(task);
+      return sendJson(res, { ok: true, comment: c });
+    }
+
 
     // POST /api/prd/confirm
     if (p === '/prd/confirm') {

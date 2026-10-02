@@ -8,7 +8,7 @@ import React, { useRef, useState } from 'react';
 import {
   Table, TableHead, TableBody, TableRow, TableCell,
   Button, Chip, Alert, Dialog, DialogTitle, DialogContent, DialogActions,
-  TextField, IconButton, Tooltip, Stack, Typography, InputAdornment,
+  TextField, IconButton, Tooltip, Stack, Typography, InputAdornment, CircularProgress,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
@@ -19,6 +19,8 @@ import UploadOutlinedIcon from '@mui/icons-material/UploadOutlined';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import LockOpenOutlinedIcon from '@mui/icons-material/LockOpenOutlined';
+import AutoAwesomeOutlinedIcon from '@mui/icons-material/AutoAwesomeOutlined';
+import AutoGrowTextField from '../components/AutoGrowTextField';
 import { api } from '../api';
 import { useT } from '../i18n';
 import CrudPage from '../components/CrudPage';
@@ -48,6 +50,33 @@ export default function SkillsPage() {
   const [saving, setSaving] = useState(false);
   const [confirmDel, setConfirmDel] = useState(null);
   const fileRef = useRef(null);
+  // AI 生成草稿（仅新建；与「新建工作流」同款交互：描述场景 → 兜底模型生成 → 自动填表单）
+  const [aiScene, setAiScene] = useState('');
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiMsg, setAiMsg] = useState(null); // { type, text }
+
+  const openAdd = () => {
+    setEditing({ ...EMPTY });
+    setAiScene('');
+    setAiMsg(null);
+  };
+
+  const doAiDraft = async () => {
+    const scene = aiScene.trim();
+    if (!scene) return;
+    setAiBusy(true);
+    setAiMsg(null);
+    try {
+      const r = await api.draftSkill(scene);
+      if (!r.ok) { setAiMsg({ type: 'error', text: r.error || t('sk_ai_fail') }); return; }
+      setEditing((s) => ({ ...(s || EMPTY), name: r.draft.name, description: r.draft.description, content: r.draft.content }));
+      setAiMsg({ type: 'success', text: t('sk_ai_ok', { model: r.model || '-' }) });
+    } catch (e) {
+      setAiMsg({ type: 'error', text: e.message });
+    } finally {
+      setAiBusy(false);
+    }
+  };
 
   const save = async () => {
     setSaving(true);
@@ -115,7 +144,7 @@ export default function SkillsPage() {
       list={crud}
       primary={(
         <>
-          <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing({ ...EMPTY })}>
+          <Button variant="contained" startIcon={<AddIcon />} onClick={openAdd}>
             {t('sk_new')}
           </Button>
           <Button variant="outlined" startIcon={<UploadOutlinedIcon />} onClick={() => fileRef.current?.click()}>
@@ -137,14 +166,9 @@ export default function SkillsPage() {
       )}
       searchPlaceholder={t('sk_search_ph')}
       right={(
-        <>
-          <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
-            {t('sk_count', { n: crud.rows.length, on: crud.rows.filter((s) => s.enabled).length })}
-          </Typography>
-          <Tooltip title={t('btn_refresh')}>
-            <IconButton size="small" onClick={crud.load}><RefreshIcon fontSize="small" /></IconButton>
-          </Tooltip>
-        </>
+        <Tooltip title={t('btn_refresh')}>
+          <IconButton size="small" onClick={crud.load}><RefreshIcon fontSize="small" /></IconButton>
+        </Tooltip>
       )}
       dialogs={(
         <>
@@ -154,6 +178,22 @@ export default function SkillsPage() {
             <DialogContent>
               {editing && (
                 <Stack spacing={2} sx={{ mt: 1 }}>
+                  {/* AI 生成草稿（仅新建）：描述场景 → 平台兜底模型生成 → 自动填入下方表单 */}
+                  {!editing.id && (
+                    <>
+                      <Stack direction="row" spacing={1} alignItems="flex-start">
+                        <AutoGrowTextField label={t('sk_ai_scene')} size="small" minRows={2} maxRows={6} fullWidth
+                          value={aiScene} placeholder={t('sk_ai_scene_ph')}
+                          onChange={(e) => setAiScene(e.target.value)} />
+                        <Button variant="outlined" onClick={doAiDraft} disabled={aiBusy || !aiScene.trim()}
+                          startIcon={aiBusy ? <CircularProgress size={14} /> : <AutoAwesomeOutlinedIcon />}
+                          sx={{ mt: 0.5, whiteSpace: 'nowrap', flexShrink: 0 }}>
+                          {aiBusy ? t('sk_ai_generating') : t('sk_ai_btn')}
+                        </Button>
+                      </Stack>
+                      {aiMsg && <Alert severity={aiMsg.type} sx={{ py: 0.25 }}>{aiMsg.text}</Alert>}
+                    </>
+                  )}
                   <TextField label={t('sk_name')} size="small" value={editing.name} required
                     onChange={(e) => setEditing((s) => ({ ...s, name: e.target.value }))} />
                   <TextField label={t('sk_desc')} size="small" value={editing.description}

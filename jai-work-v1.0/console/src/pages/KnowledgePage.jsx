@@ -24,9 +24,11 @@ import RefreshIcon from '@mui/icons-material/Refresh';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import MenuBookOutlinedIcon from '@mui/icons-material/MenuBookOutlined';
 import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
+import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import { api } from '../api';
 import { useT } from '../i18n';
 import CrudPage from '../components/CrudPage';
+import FilterChips from '../components/FilterChips';
 import FormDialog from '../components/FormDialog';
 import { useCrudList } from '@shared/hooks/useCrudList';
 
@@ -118,21 +120,27 @@ function KnowledgeList({ onOpen }) {
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing({ ...EMPTY_KB })}>
             {t('kb_new')}
           </Button>
-          <Button variant="outlined" startIcon={<HelpOutlineIcon />} onClick={() => setSpecOpen(true)}>
+          <Button variant="text" size="small" startIcon={<HelpOutlineIcon />} onClick={() => setSpecOpen(true)}>
             {t('kb_spec_btn')}
           </Button>
         </>
       )}
+      filters={(
+        <FilterChips
+          options={[
+            { key: 'all', label: t('kb_filter_all') },
+            { key: 'enabled', label: t('st_active') },
+            { key: 'disabled', label: t('st_disabled') },
+          ]}
+          value={crud.filter}
+          onChange={crud.setFilter}
+        />
+      )}
       searchPlaceholder={t('kb_search_ph')}
       right={(
-        <>
-          <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
-            {t('kb_count', { n: crud.rows.length, on: crud.rows.filter((x) => x.enabled).length })}
-          </Typography>
-          <Tooltip title={t('btn_refresh')}>
-            <IconButton size="small" onClick={crud.load}><RefreshIcon fontSize="small" /></IconButton>
-          </Tooltip>
-        </>
+        <Tooltip title={t('btn_refresh')}>
+          <IconButton size="small" onClick={crud.load}><RefreshIcon fontSize="small" /></IconButton>
+        </Tooltip>
       )}
       dialogs={(
         <>
@@ -177,17 +185,50 @@ function KnowledgeList({ onOpen }) {
       <Table stickyHeader size="small">
         <TableHead>
           <TableRow>
+            <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('col_op')}</TableCell>
+            <TableCell sx={{ width: 56 }}>#</TableCell>
+            <TableCell>{t('col_status')}</TableCell>
             <TableCell>{t('kb_col_name')}</TableCell>
             <TableCell>{t('kb_col_desc')}</TableCell>
             <TableCell align="center">{t('kb_col_docs')}</TableCell>
             <TableCell>{t('kb_col_usage')}</TableCell>
-            <TableCell align="center">{t('col_status')}</TableCell>
-            <TableCell align="right">{t('col_op')}</TableCell>
           </TableRow>
         </TableHead>
         <TableBody>
-          {crud.pagedRows.map((row) => (
-            <TableRow key={row.id} hover>
+          {crud.total === 0 && !crud.loading && (
+            <TableRow><TableCell colSpan={7} align="center" sx={{ py: 5, color: 'text.secondary' }}>
+              {t('kb_empty_hint')}
+            </TableCell></TableRow>
+          )}
+          {crud.pagedRows.map((row, idx) => (
+            <TableRow key={row.id} hover sx={{ opacity: row.enabled ? 1 : 0.5 }}>
+              <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                <Tooltip title={t('kb_manage_docs')}>
+                  <IconButton size="small" color="primary" onClick={() => onOpen(row)}>
+                    <MenuBookOutlinedIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+                <Tooltip title={t('btn_edit')}>
+                  <IconButton size="small" onClick={() => setEditing({ ...row })}>
+                    <EditOutlinedIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+                <Tooltip title={row.enabled ? t('kb_disable') : t('kb_enable')}>
+                  <IconButton size="small" color={row.enabled ? 'warning' : 'success'} onClick={() => toggle(row)}>
+                    {row.enabled ? <BlockOutlinedIcon fontSize="small" /> : <PlayCircleOutlineIcon fontSize="small" />}
+                  </IconButton>
+                </Tooltip>
+                <Tooltip title={t('btn_del')}>
+                  <IconButton size="small" color="error" onClick={() => setConfirmDel(row)}>
+                    <DeleteOutlineIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+              </TableCell>
+              <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>{crud.page * crud.rowsPerPage + idx + 1}</TableCell>
+              <TableCell>
+                <Chip size="small" label={row.enabled ? t('st_active') : t('st_disabled')}
+                  color={row.enabled ? 'success' : 'default'} variant="outlined" onClick={() => toggle(row)} />
+              </TableCell>
               <TableCell sx={{ fontWeight: 600, maxWidth: 200, ...ellipsis }}>{row.name}</TableCell>
               <TableCell sx={{ maxWidth: 260, ...ellipsis, color: 'text.secondary' }}>
                 {row.description || '-'}
@@ -195,26 +236,6 @@ function KnowledgeList({ onOpen }) {
               <TableCell align="center">{row.docCount}</TableCell>
               <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
                 {row.usage?.length ? t('kb_usage_n', { n: row.usage.length }) : t('kb_usage_none')}
-              </TableCell>
-              <TableCell align="center">
-                <Chip size="small" label={row.enabled ? t('st_active') : t('kb_disabled')}
-                  color={row.enabled ? 'success' : 'default'} variant="outlined" />
-              </TableCell>
-              <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                <Button size="small" startIcon={<MenuBookOutlinedIcon />} onClick={() => onOpen(row)}>
-                  {t('kb_manage_docs')}
-                </Button>
-                <IconButton size="small" onClick={() => setEditing({ ...row })}>
-                  <EditOutlinedIcon fontSize="small" />
-                </IconButton>
-                <Tooltip title={row.enabled ? t('kb_disable') : t('kb_enable')}>
-                  <IconButton size="small" color={row.enabled ? 'warning' : 'success'} onClick={() => toggle(row)}>
-                    {row.enabled ? <BlockOutlinedIcon fontSize="small" /> : <PlayCircleOutlineIcon fontSize="small" />}
-                  </IconButton>
-                </Tooltip>
-                <IconButton size="small" color="error" onClick={() => setConfirmDel(row)}>
-                  <DeleteOutlineIcon fontSize="small" />
-                </IconButton>
               </TableCell>
             </TableRow>
           ))}
@@ -267,19 +288,11 @@ function KnowledgeDetail({ kb, onBack }) {
   return (
     <CrudPage
       list={crud}
-      banners={(
-        <Alert severity={kb.enabled ? 'info' : 'warning'} sx={{ mb: 2, flexShrink: 0 }}
-          icon={false}>
-          <Stack direction="row" alignItems="center" spacing={1}>
-            <Button size="small" startIcon={<ArrowBackIcon />} onClick={onBack}>{t('kb_back')}</Button>
-            <Typography sx={{ fontWeight: 700 }}>{kb.name}</Typography>
-            {!kb.enabled && <Chip size="small" label={t('kb_disabled_hint')} color="warning" />}
-            {kb.description && <Typography variant="body2" color="text.secondary">{kb.description}</Typography>}
-          </Stack>
-        </Alert>
-      )}
       primary={(
         <>
+          <Button variant="outlined" startIcon={<ArrowBackIcon />} onClick={onBack}>
+            {t('kb_back')}
+          </Button>
           <Button variant="contained" startIcon={<AddIcon />}
             onClick={() => setEditing({ ...EMPTY_DOC, kb_id: kb.id })}>
             {t('kb_doc_new')}
@@ -338,27 +351,38 @@ function KnowledgeDetail({ kb, onBack }) {
       <Table stickyHeader size="small">
         <TableHead>
           <TableRow>
+            <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('col_op')}</TableCell>
+            <TableCell sx={{ width: 56 }}>#</TableCell>
             <TableCell>{t('kb_doc_title')}</TableCell>
             <TableCell sx={{ width: 90 }} align="center">{t('kb_col_chars')}</TableCell>
             <TableCell>{t('kb_col_preview')}</TableCell>
-            <TableCell align="right">{t('col_op')}</TableCell>
           </TableRow>
         </TableHead>
         <TableBody>
-          {crud.pagedRows.map((row) => (
+          {crud.total === 0 && !crud.loading && (
+            <TableRow><TableCell colSpan={5} align="center" sx={{ py: 5, color: 'text.secondary' }}>
+              {t('kb_doc_empty')}
+            </TableCell></TableRow>
+          )}
+          {crud.pagedRows.map((row, idx) => (
             <TableRow key={row.id} hover>
+              <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                <Tooltip title={t('btn_edit')}>
+                  <IconButton size="small" onClick={() => setEditing({ ...row })}>
+                    <EditOutlinedIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+                <Tooltip title={t('btn_del')}>
+                  <IconButton size="small" color="error" onClick={() => setConfirmDel(row)}>
+                    <DeleteOutlineIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+              </TableCell>
+              <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>{crud.page * crud.rowsPerPage + idx + 1}</TableCell>
               <TableCell sx={{ fontWeight: 600, maxWidth: 220, ...ellipsis }}>{row.title}</TableCell>
               <TableCell align="center" sx={{ color: 'text.secondary' }}>{String(row.content || '').length}</TableCell>
               <TableCell sx={{ maxWidth: 420, ...ellipsis, color: 'text.secondary' }}>
                 {String(row.content || '').replace(/\s+/g, ' ')}
-              </TableCell>
-              <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                <IconButton size="small" onClick={() => setEditing({ ...row })}>
-                  <EditOutlinedIcon fontSize="small" />
-                </IconButton>
-                <IconButton size="small" color="error" onClick={() => setConfirmDel(row)}>
-                  <DeleteOutlineIcon fontSize="small" />
-                </IconButton>
               </TableCell>
             </TableRow>
           ))}
@@ -479,8 +503,22 @@ function MdImportDialog({ open, kb, onClose, onDone }) {
 
 // ---------------- md 制作规范弹窗 ----------------
 
+/** AI 整理提示词：用户复制到任意 AI 工具，把原始资料整理成可直接导入的 md（与解析规则一致） */
+const KB_AI_PROMPT = [
+  '请把我提供的资料整理成知识库条目，输出 Markdown，规则如下：',
+  '1. 每个条目用「## 条目标题」开头，标题概括该条知识点；',
+  '2. 每条只聚焦一个知识点，内容保持原文口径，不改写事实；',
+  '3. 单条正文不超过 2000 字，超长就拆成多条；',
+  '4. 条目内部的细节归类用「### 子标题」，子标题不会单独成条；',
+  '5. 只输出整理后的 Markdown 正文，不要解释、不要加分割线。',
+  '',
+  '资料如下：',
+  '（把你的原始资料粘贴在这里）',
+].join('\n');
+
 function MdSpecDialog({ open, onClose }) {
   const t = useT();
+  const [copied, setCopied] = useState(false);
   const download = () => {
     const blob = new Blob([MD_SPEC_SAMPLE], { type: 'text/markdown;charset=utf-8' });
     const a = document.createElement('a');
@@ -488,6 +526,13 @@ function MdSpecDialog({ open, onClose }) {
     a.download = 'knowledge-template.md';
     a.click();
     URL.revokeObjectURL(a.href);
+  };
+  const copyPrompt = async () => {
+    try {
+      await navigator.clipboard.writeText(KB_AI_PROMPT);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch { /* 剪贴板不可用（http 环境等）时静默 */ }
   };
   return (
     <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
@@ -506,12 +551,26 @@ function MdSpecDialog({ open, onClose }) {
           }}>
             {MD_SPEC_SAMPLE}
           </Box>
+          {/* AI 整理提示词：复制到任意 AI 工具，把原始资料整理成可导入的 md */}
+          <Typography variant="body2" sx={{ fontWeight: 600, mt: 1 }}>{t('kb_spec_ai_title')}</Typography>
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+            {t('kb_spec_ai_hint')}
+          </Typography>
+          <Box component="pre" sx={{
+            m: 0, p: 1.5, bgcolor: 'action.hover', borderRadius: 1,
+            fontSize: 12, lineHeight: 1.7, overflowX: 'auto', whiteSpace: 'pre-wrap',
+          }}>
+            {KB_AI_PROMPT}
+          </Box>
           <Typography variant="caption" color="text.secondary">{t('kb_spec_fallback')}</Typography>
         </Stack>
       </DialogContent>
       <DialogActions>
         <Button onClick={download} startIcon={<UploadOutlinedIcon sx={{ transform: 'rotate(180deg)' }} />}>
           {t('kb_spec_download')}
+        </Button>
+        <Button onClick={copyPrompt} startIcon={<ContentCopyIcon fontSize="small" />}>
+          {copied ? t('kb_spec_copied') : t('kb_spec_copy_ai')}
         </Button>
         <Button variant="contained" onClick={onClose}>{t('btn_close')}</Button>
       </DialogActions>

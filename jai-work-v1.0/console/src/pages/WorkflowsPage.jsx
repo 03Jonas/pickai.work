@@ -9,6 +9,7 @@ import {
   Typography, Table, TableHead, TableBody, TableRow, TableCell,
   Button, Stack, Chip, Alert, Tooltip, IconButton,
   Dialog, DialogTitle, DialogContent, DialogActions, TextField, CircularProgress,
+  Checkbox, FormControlLabel,
 } from '@mui/material';
 import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
@@ -25,6 +26,7 @@ import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import LockOpenOutlinedIcon from '@mui/icons-material/LockOpenOutlined';
 import SortOutlinedIcon from '@mui/icons-material/SortOutlined';
+import AutoGrowTextField from '../components/AutoGrowTextField';
 import { api } from '../api';
 import { useT } from '../i18n';
 import CrudPage from '../components/CrudPage';
@@ -64,6 +66,8 @@ export default function WorkflowsPage() {
   const [drafting, setDrafting] = useState(false);
   const [draftMsg, setDraftMsg] = useState(null);
   const [pendingDraft, setPendingDraft] = useState(null);
+  const [autoSkills, setAutoSkills] = useState(true);  // 自动创建所需 skill（AI 识别 + 同名复用 + 挂载节点）
+  const [createMsg, setCreateMsg] = useState(null);   // 创建结果提示（含技能创建/复用/失败明细）
   const [delTarget, setDelTarget] = useState(null);    // 删除确认的目标模式
   const [sortOpen, setSortOpen] = useState(false);     // 排序弹窗（正常+锁定的工作流）
   const [unlockTarget, setUnlockTarget] = useState(null); // 解锁双重验证的目标模式
@@ -93,10 +97,11 @@ export default function WorkflowsPage() {
   // v3 生命周期状态 → Chip 配色（正常 / 草稿 / 已禁用）
   const STATUS_COLOR = { active: 'success', draft: 'warning', disabled: 'default' };
 
-  /** 可见范围文案：公开 / 按角色（N）/ 按用户（N） */
+  /** 可见范围文案：公开 / 按分组（N）/ 按用户（N）；存量 role 配置已归一化公开 */
   const audienceLabel = (a) => {
     const scope = a?.scope || 'public';
-    if (scope === 'role') return t('wf_aud_role', { n: (a.roles || []).length });
+    if (scope === 'role') return t('wf_aud_public');
+    if (scope === 'group') return t('wf_aud_group', { n: (a.groupIds || []).length });
     if (scope === 'user') return t('wf_aud_user', { n: (a.userIds || []).length });
     return t('wf_aud_public');
   };
@@ -129,10 +134,15 @@ export default function WorkflowsPage() {
     setDrafting(true);
     setDraftMsg(null);
     try {
-      const r = await api.draftWorkflow(scene.trim());
+      const r = await api.draftWorkflow(scene.trim(), autoSkills);
       setDraft({ key: r.draft.key, name: r.draft.name, desc: r.draft.desc });
       setPendingDraft(r.draft);
-      setDraftMsg({ type: 'success', text: t('wf_ai_ok', { model: r.model || '-' }) });
+      const n = (r.draft.suggestedSkills || []).length;
+      setDraftMsg({
+        type: 'success',
+        text: t('wf_ai_ok', { model: r.model || '-' })
+          + (autoSkills && n ? t('wf_ai_skills_found', { n }) : ''),
+      });
     } catch (e) {
       setDraftMsg({ type: 'error', text: e.message });
     } finally {
@@ -142,12 +152,34 @@ export default function WorkflowsPage() {
 
   const doCreate = async () => {
     setSaving(true);
+    setCreateMsg(null);
     try {
-      // AI 草稿带入 input / outputs / nodePrompts；手填时这些缺省，由服务端归一化兜底
+      // AI 草稿带入 input / outputs / nodePrompts；勾选「自动创建所需 skill」时一并带上技能清单
       const payload = pendingDraft
-        ? { ...draft, input: pendingDraft.input, outputs: pendingDraft.outputs, nodePrompts: pendingDraft.nodePrompts }
+        ? {
+          ...draft,
+          input: pendingDraft.input,
+          outputs: pendingDraft.outputs,
+          nodePrompts: pendingDraft.nodePrompts,
+          ...(autoSkills && pendingDraft.suggestedSkills?.length ? { skills: pendingDraft.suggestedSkills } : {}),
+        }
         : draft;
-      await api.createMode(payload);
+      const r = await api.createMode(payload);
+      // 技能创建/复用/挂载结果提示（失败不阻断工作流创建）
+      if (payload.skills) {
+        const sk = r.skills || { created: [], reused: [], mounted: [], failed: [] };
+        setCreateMsg({
+          type: sk.failed.length ? 'warning' : 'success',
+          text: t('wf_ai_skills_done', { created: sk.created.length, reused: sk.reused.length, mounted: sk.mounted.length })
+            + (sk.failed.length
+              ? t('wf_ai_skills_failed', { names: sk.failed.map((x) => `${x.name}（${x.error}）`).join('、') })
+              : ''),
+        });
+      }
+      // 新建工作流默认只对内测组可见（内测期策略），提示一句免得以为没生效
+      if (r.config && r.config.audience && r.config.audience.scope === 'group' && (r.config.audience.groupIds || []).length) {
+        setCreateMsg({ type: 'info', text: t('wf_new_default_audience') });
+      }
       setCreateOpen(false);
       setDraft(EMPTY_DRAFT);
       setScene('');
@@ -191,9 +223,14 @@ export default function WorkflowsPage() {
   return (
     <CrudPage
       list={crud}
+      banners={createMsg ? (
+        <Alert severity={createMsg.type} sx={{ mb: 2, flexShrink: 0 }} onClose={() => setCreateMsg(null)}>
+          {createMsg.text}
+        </Alert>
+      ) : null}
       primary={(
         <Stack direction="row" spacing={1} alignItems="center">
-          <Button variant="contained" startIcon={<AddIcon />} onClick={() => { setDraft(EMPTY_DRAFT); setCreateOpen(true); }}>
+          <Button variant="contained" startIcon={<AddIcon />} onClick={() => { setDraft(EMPTY_DRAFT); setCreateMsg(null); setCreateOpen(true); }}>
             {t('wf_new')}
           </Button>
           <Button variant="outlined" startIcon={<SortOutlinedIcon />} onClick={() => setSortOpen(true)}>
@@ -229,7 +266,7 @@ export default function WorkflowsPage() {
               <Stack spacing={2} sx={{ mt: 1 }}>
                 {/* v3：AI 生成草稿 —— 描述场景 → 生成 → 自动填入下方表单 */}
                 <Stack direction="row" spacing={1} alignItems="flex-start">
-                  <TextField label={t('wf_ai_scene')} size="small" multiline minRows={2} fullWidth
+                  <AutoGrowTextField label={t('wf_ai_scene')} size="small" minRows={2} maxRows={6} fullWidth
                     value={scene} placeholder={t('wf_ai_scene_ph')}
                     onChange={(e) => setScene(e.target.value)} />
                   <Button variant="outlined" onClick={doDraft} disabled={drafting || !scene.trim()}
@@ -239,6 +276,13 @@ export default function WorkflowsPage() {
                   </Button>
                 </Stack>
                 {draftMsg && <Alert severity={draftMsg.type} sx={{ py: 0.25 }}>{draftMsg.text}</Alert>}
+                {/* 自动创建所需 skill：AI 识别各节点所需知识包 → 同名复用/新建 → 自动挂载到对应节点 */}
+                <FormControlLabel sx={{ ml: 0, mt: -0.5 }}
+                  control={<Checkbox size="small" checked={autoSkills} onChange={(e) => setAutoSkills(e.target.checked)} />}
+                  label={<Typography sx={{ fontSize: 13.5 }}>{t('wf_ai_autoskills')}</Typography>} />
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: -1, mb: 0.5 }}>
+                  {t('wf_ai_autoskills_hint')}
+                </Typography>
                 {/* 模式标识由系统自动生成（wf-xxx），不再让用户填 —— 避免为命名格式纠结 */}
                 <TextField label={t('wf_new_name')} size="small" required value={draft.name}
                   onChange={(e) => setDraft((s) => ({ ...s, name: e.target.value }))} />
@@ -365,9 +409,6 @@ export default function WorkflowsPage() {
                 </TableCell>
                 <TableCell sx={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
                   {row.meta.name}
-                  <Typography variant="caption" sx={{ display: 'block', color: 'text.secondary', fontWeight: 400 }}>
-                    {row.mode}
-                  </Typography>
                 </TableCell>
                 <TableCell sx={{ fontSize: 12.5, color: 'text.secondary', ...ellipsis }}>
                   <Tooltip title={row.meta.desc || ''}><span>{row.meta.desc}</span></Tooltip>

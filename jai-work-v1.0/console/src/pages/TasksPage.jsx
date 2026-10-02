@@ -55,6 +55,15 @@ export default function TasksPage({ initialFilterReq }) {
   const [monitor, setMonitor] = useState(null); // B5 执行器监控
   const [failedOpen, setFailedOpen] = useState(false);
   const [filter, setFilter] = useState('ALL');  // 状态筛选
+  const [wfNames, setWfNames] = useState({});  // 模式 key → 工作流模式名称（类型列显示用，2026-10-02）
+
+  // 类型列显示工作流的**模式名称**（中台「改文案」同步的那个，含自定义工作流名）；
+  // 接口返回结构是 modes[].mode + modes[].meta.name；拉取失败（如无工作流菜单权限）→ 回退内置三语映射
+  useEffect(() => {
+    api.listModes()
+      .then((d) => setWfNames(Object.fromEntries((d.modes || []).map((m) => [m.mode, m.meta?.name || m.mode]))))
+      .catch(() => {});
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -113,8 +122,14 @@ export default function TasksPage({ initialFilterReq }) {
     }
   };
 
-  // 项目类型展示：内置 5 类走三语映射；自定义模式回退原值；空值显示 -
-  const typeText = (v) => (v ? (TYPE_I18N[v] ? t(TYPE_I18N[v]) : v) : '-');
+  // 项目类型展示：优先取工作流模式名称（meta.name，跟随中台改文案）；
+  // 模式不存在（工作流已删）→ 回退内置三语映射并追加「(删除)」标记；空值显示 -
+  const typeText = (v) => {
+    if (!v) return '-';
+    if (wfNames[v]) return wfNames[v];
+    const base = TYPE_I18N[v] ? t(TYPE_I18N[v]) : v;
+    return `${base}${t('tasks_type_deleted')}`;
+  };
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>

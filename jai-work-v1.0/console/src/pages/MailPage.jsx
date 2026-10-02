@@ -6,10 +6,10 @@
 import React, { useEffect, useState } from 'react';
 import {
   Box, Paper, Typography, TextField, Button, Alert, Stack, CircularProgress,
-  MenuItem, FormControlLabel, Switch, Chip, Divider,
+  MenuItem, FormControlLabel, Switch, Chip, Radio,
 } from '@mui/material';
 import SendOutlinedIcon from '@mui/icons-material/SendOutlined';
-import EmailOutlinedIcon from '@mui/icons-material/EmailOutlined';
+import UploadOutlinedIcon from '@mui/icons-material/UploadOutlined';
 import { api } from '../api';
 import FormDialog from '../components/FormDialog';
 import { useT } from '../i18n';
@@ -19,6 +19,20 @@ const EMPTY = {
   mail_enabled: '1',
   mail_host: '', mail_port: '465', mail_secure: '1',
   mail_user: '', mail_pass: '', mail_from: '', mail_from_name: 'JAI-work',
+  mail_site_url: '', mail_banner_url: '', mail_logo_mode: 'brand', mail_logo_url: '',
+};
+
+/** 品牌样式上传限制（邮件客户端对大图/罕见格式兼容差，收紧门槛） */
+const BANNER_MAX = 300 * 1024;   // Banner ≤300KB
+const LOGO_MAX = 200 * 1024;     // Logo ≤200KB
+const pickImage = (file, maxKb, onOk, onErr) => {
+  if (!file) return;
+  if (!/image\/(png|jpe?g)/i.test(file.type)) { onErr('仅支持 PNG / JPG 格式'); return; }
+  if (file.size > maxKb * 1024) { onErr(`图片不能超过 ${maxKb}KB，请压缩后再上传`); return; }
+  const reader = new FileReader();
+  reader.onload = () => onOk(String(reader.result || ''));
+  reader.onerror = () => onErr('读取文件失败');
+  reader.readAsDataURL(file);
 };
 
 /** 邮件模板（2026-10-02 由「模板库」页迁来）：验证码 / 任务完成 / 任务失败三封的发信主题与正文 */
@@ -45,6 +59,34 @@ export default function MailPage() {
   const [mailEdit, setMailEdit] = useState(null);   // {key, subject, body}
   const [mailError, setMailError] = useState('');
   const [mailSaving, setMailSaving] = useState(false);
+  // 邮件品牌样式（Banner/Logo/站点地址；存 mail_settings，保存即对下一次发信生效）
+  const [styleSaving, setStyleSaving] = useState(false);
+  const [styleMsg, setStyleMsg] = useState(null);   // { severity, text }
+
+  /** 上传样式图（复用品牌图片上传接口 → /api/uploads/xxx 公开 URL） */
+  const uploadStyleImage = async (dataUrl, key) => {
+    try {
+      const r = await api.uploadBrandImage(dataUrl);
+      if (!r.ok) { setStyleMsg({ severity: 'error', text: r.error || t('mail_style_upload_fail') }); return; }
+      set(`mail_${key}`, r.url);
+    } catch (e) {
+      setStyleMsg({ severity: 'error', text: e.message });
+    }
+  };
+
+  /** 保存品牌样式（同走 /admin/mail 白名单保存） */
+  const saveBrandStyle = async () => {
+    setStyleSaving(true);
+    setStyleMsg(null);
+    try {
+      await api.saveMail(form);
+      setStyleMsg({ severity: 'success', text: t('mail_style_saved') });
+    } catch (e) {
+      setStyleMsg({ severity: 'error', text: e.message });
+    } finally {
+      setStyleSaving(false);
+    }
+  };
 
   const loadMailTemplates = () => {
     api.listMailTemplates()
@@ -158,7 +200,8 @@ export default function MailPage() {
   })();
 
   return (
-    <Box>
+    // 根节点内部滚动（与 StatsPage 同款）：主区 overflow:hidden 整页不滚，内容超屏必须由页面自己滚
+    <Box sx={{ height: '100%', overflowY: 'auto' }}>
       <Alert severity={statusAlert.severity} sx={{ mb: 2 }}>{statusAlert.text}</Alert>
       {notice && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setNotice('')}>{notice}</Alert>}
       {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>{error}</Alert>}
@@ -244,43 +287,118 @@ export default function MailPage() {
         {testMsg && <Alert severity={testMsg.severity} sx={{ mt: 2 }}>{testMsg.text}</Alert>}
       </Paper>
 
-      {/* 邮件模板（2026-10-02 由「模板库」页迁来）：验证码 / 任务通知的发信主题与正文 */}
-      <Divider sx={{ my: 3 }} />
-      <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.5 }}>
-        <EmailOutlinedIcon color="primary" />
-        <Typography sx={{ fontWeight: 800, fontSize: 15 }}>{t('mt_section')}</Typography>
-      </Stack>
-      <Stack spacing={1.5}>
-        {mailTemplates.map((tpl) => (
-          <Paper key={tpl.key} variant="outlined" sx={{ p: 2 }}>
-            <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
-              <Box sx={{ minWidth: 0 }}>
-                <Stack direction="row" spacing={1} alignItems="center">
-                  <Typography sx={{ fontWeight: 600 }}>{t(MT_NAME[tpl.key])}</Typography>
-                  {tpl.customized && (
-                    <Chip size="small" label={t('mt_customized')} color="warning" variant="outlined" />
-                  )}
-                </Stack>
-                <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                  {t(MT_DESC[tpl.key])}
-                </Typography>
-                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 520 }}>
-                  {t('mt_subject_label')}：{tpl.subject}
-                </Typography>
-              </Box>
-              <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
-                {tpl.customized && (
-                  <Button size="small" onClick={() => resetMailTemplate(tpl.key)}>{t('mt_reset')}</Button>
-                )}
-                <Button size="small" variant="contained"
-                  onClick={() => setMailEdit({ key: tpl.key, subject: tpl.subject, body: tpl.body })}>
-                  {t('mt_edit')}
-                </Button>
-              </Stack>
+      {/* 邮件品牌样式（2026-10-02）：Banner + 底部 Logo + 站点地址，保存即对下一次发信生效 */}
+      <Paper variant="outlined" sx={{ p: 2.5, mt: 2 }}>
+        <Typography sx={{ fontWeight: 800, fontSize: 15 }}>{t('mail_style_title')}</Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{t('mail_style_desc')}</Typography>
+        {styleMsg && <Alert severity={styleMsg.severity} sx={{ mb: 2 }} onClose={() => setStyleMsg(null)}>{styleMsg.text}</Alert>}
+
+        <TextField size="small" fullWidth sx={{ mb: 2 }} label={t('mail_style_site')}
+          placeholder="https://your-domain.com" value={form.mail_site_url || ''}
+          onChange={(e) => set('mail_site_url', e.target.value)}
+          helperText={t('mail_style_site_hint')} />
+
+        {/* 顶部 Banner */}
+        <Typography sx={{ fontWeight: 700, fontSize: 13.5, mb: 1 }}>{t('mail_style_banner')}</Typography>
+        {form.mail_banner_url ? (
+          <Box component="img" src={form.mail_banner_url} alt="banner"
+            sx={{ display: 'block', width: '100%', maxWidth: 400, mb: 1, borderRadius: 1, border: '1px solid', borderColor: 'divider' }} />
+        ) : (
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
+            {t('mail_style_banner_none')}
+          </Typography>
+        )}
+        <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }}>
+          <Button size="small" variant="outlined" component="label" startIcon={<UploadOutlinedIcon />}>
+            {form.mail_banner_url ? t('mail_style_replace') : t('mail_style_upload')}
+            <input type="file" accept=".png,.jpg,.jpeg" hidden
+              onChange={(e) => {
+                pickImage(e.target.files?.[0], 300, (d) => uploadStyleImage(d, 'banner_url'),
+                  (m) => setStyleMsg({ severity: 'error', text: m }));
+                e.target.value = '';
+              }} />
+          </Button>
+          {form.mail_banner_url && (
+            <Button size="small" color="error" onClick={() => set('mail_banner_url', '')}>{t('mail_style_remove')}</Button>
+          )}
+        </Stack>
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 2 }}>
+          {t('mail_style_banner_hint')}
+        </Typography>
+
+        {/* 底部 Logo */}
+        <Typography sx={{ fontWeight: 700, fontSize: 13.5, mb: 1 }}>{t('mail_style_logo')}</Typography>
+        <FormControlLabel control={<Radio size="small" checked={form.mail_logo_mode !== 'custom'}
+          onChange={() => set('mail_logo_mode', 'brand')} />}
+          label={<Typography variant="body2">{t('mail_style_logo_brand')}</Typography>} />
+        <FormControlLabel control={<Radio size="small" checked={form.mail_logo_mode === 'custom'}
+          onChange={() => set('mail_logo_mode', 'custom')} />}
+          label={<Typography variant="body2">{t('mail_style_logo_custom')}</Typography>} />
+        {form.mail_logo_mode === 'custom' && (
+          <Box sx={{ mt: 1 }}>
+            {form.mail_logo_url && (
+              <Box component="img" src={form.mail_logo_url} alt="logo"
+                sx={{ display: 'block', height: 44, mb: 1, borderRadius: 1, border: '1px solid', borderColor: 'divider', p: 0.5 }} />
+            )}
+            <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }}>
+              <Button size="small" variant="outlined" component="label" startIcon={<UploadOutlinedIcon />}>
+                {form.mail_logo_url ? t('mail_style_replace') : t('mail_style_upload')}
+                <input type="file" accept=".png,.jpg,.jpeg" hidden
+                  onChange={(e) => {
+                    pickImage(e.target.files?.[0], 200, (d) => uploadStyleImage(d, 'logo_url'),
+                      (m) => setStyleMsg({ severity: 'error', text: m }));
+                    e.target.value = '';
+                  }} />
+              </Button>
+              {form.mail_logo_url && (
+                <Button size="small" color="error" onClick={() => set('mail_logo_url', '')}>{t('mail_style_remove')}</Button>
+              )}
             </Stack>
-          </Paper>
+          </Box>
+        )}
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 2 }}>
+          {t('mail_style_logo_hint')}
+        </Typography>
+
+        <Button variant="contained" onClick={saveBrandStyle} disabled={styleSaving}>
+          {styleSaving ? <CircularProgress size={18} color="inherit" /> : t('mail_style_save')}
+        </Button>
+      </Paper>
+
+      {/* 邮件模板（2026-10-02 由「模板库」页迁来）：验证码 / 任务通知的发信主题与正文。
+          与上方三块同款大卡片风格：单个 Paper，模板行以分隔线区分 */}
+      <Paper variant="outlined" sx={{ p: 2.5, mt: 2 }}>
+        <Typography sx={{ fontWeight: 800, fontSize: 15 }}>{t('mt_section')}</Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>{t('mt_section_desc')}</Typography>
+        {mailTemplates.map((tpl, i) => (
+          <Stack key={tpl.key} direction="row" alignItems="center" justifyContent="space-between" spacing={1}
+            sx={{ py: 2, borderTop: i ? '1px solid' : 'none', borderColor: 'divider' }}>
+            <Box sx={{ minWidth: 0 }}>
+              <Stack direction="row" spacing={1} alignItems="center">
+                <Typography sx={{ fontWeight: 600 }}>{t(MT_NAME[tpl.key])}</Typography>
+                {tpl.customized && (
+                  <Chip size="small" label={t('mt_customized')} color="warning" variant="outlined" />
+                )}
+              </Stack>
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                {t(MT_DESC[tpl.key])}
+              </Typography>
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 520 }}>
+                {t('mt_subject_label')}：{tpl.subject}
+              </Typography>
+            </Box>
+            <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
+              {tpl.customized && (
+                <Button size="small" onClick={() => resetMailTemplate(tpl.key)}>{t('mt_reset')}</Button>
+              )}
+              <Button size="small" variant="contained"
+                onClick={() => setMailEdit({ key: tpl.key, subject: tpl.subject, body: tpl.body })}>
+                {t('mt_edit')}
+              </Button>
+            </Stack>
+          </Stack>
         ))}
-      </Stack>
+      </Paper>
 
       {/* 邮件模板编辑弹窗 */}
       <FormDialog

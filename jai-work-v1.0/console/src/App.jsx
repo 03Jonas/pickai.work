@@ -55,6 +55,7 @@ const PAGES = ['stats', 'tasks', 'users', 'invites', 'models', 'words', 'workflo
 const AUTH_CHECK_TIMEOUT_MS = 8000;
 
 // 各页面顶栏副标题定制（值为 i18n key；未配置的页面用 default_sub）
+// users/knowledge/accounts 副标题带平台合计数（登录后拉取，见 subCounts）
 const PAGE_SUBTITLES = {
   invites: 'sub_invites',
   models: 'sub_models',
@@ -62,6 +63,10 @@ const PAGE_SUBTITLES = {
   workflows: 'sub_workflows',
   skills: 'sub_skills',
   mail: 'sub_mail',
+  users: 'sub_users',
+  knowledge: 'sub_knowledge',
+  accounts: 'sub_accounts',
+  brand: 'sub_brand',
 };
 
 // 菜单图标映射（定义与分组见 menus.js，与 server CONSOLE_MENUS 白名单对齐）
@@ -134,6 +139,17 @@ export default function App({ mode = 'light', onToggleMode }) {
     load();
     const t = setInterval(load, 30000);
     return () => clearInterval(t);
+  }, [authed]);
+
+  // 页面副标题的合计数（用户账号 / 知识库条目 / 中台管理员账号）：登录后拉一次，失败留空走兜底文案
+  const [subCounts, setSubCounts] = useState({});
+  useEffect(() => {
+    if (!authed) return;
+    api.listUsers().then((d) => setSubCounts((s) => ({ ...s, users: (d.users || []).length }))).catch(() => {});
+    api.listKnowledge().then((d) => setSubCounts((s) => ({
+      ...s, kbDocs: (d.bases || []).reduce((n, b) => n + (b.docCount || 0), 0),
+    }))).catch(() => {});
+    api.listAccounts().then((d) => setSubCounts((s) => ({ ...s, accounts: (d.accounts || []).length }))).catch(() => {});
   }, [authed]);
 
   // 生效菜单 = 默认定义 + 菜单配置（名称/顺序），再按账号权限过滤
@@ -293,8 +309,18 @@ export default function App({ mode = 'light', onToggleMode }) {
           <Typography variant="h5" sx={{ fontWeight: 800, color: 'text.primary' }}>
             {menus.find((m) => m.key === page)?.label || 'JAI 业务中台'}
           </Typography>
+          {/* 副标题：定制页带平台合计（users/knowledge/accounts），拉取失败时 i18n 兜底 */}
           <Typography variant="body2" color="text.secondary" sx={{ maxWidth: 760 }}>
-            {PAGE_SUBTITLES[page] ? t(PAGE_SUBTITLES[page]) : t('default_sub', { n: tasks.length })}
+            {(() => {
+              const key = PAGE_SUBTITLES[page];
+              if (!key) return t('default_sub', { n: tasks.length });
+              const params = {
+                users: subCounts.users,
+                knowledge: subCounts.kbDocs,
+                accounts: subCounts.accounts,
+              }[page];
+              return params != null ? t(key, { n: params }) : t(key);
+            })()}
           </Typography>
         </Box>
 

@@ -38,6 +38,7 @@ import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
 import { api } from '../api';
 import { useT } from '../i18n';
 import SkillPicker from '../components/SkillPicker';
+import AutoGrowTextField from '../components/AutoGrowTextField';
 
 // 节点定义：kind=llm 可配提示词+skill；params 指定该节点承载的参数区块；outputs=只读产物字段
 const NODES = [
@@ -51,6 +52,15 @@ const NODES = [
 ];
 
 const LLM_NODE_KEYS = NODES.filter((n) => n.kind === 'llm').map((n) => n.key);
+const OPT_GOALS = [
+  { key: 'prompt_pro', labelKey: 'wf_opt_goal_pro' },
+  { key: 'prompt_lean', labelKey: 'wf_opt_goal_lean' },
+  { key: 'add_skills', labelKey: 'wf_opt_goal_skills' },
+  { key: 'outputs_fix', labelKey: 'wf_opt_goal_outputs' },
+];
+const OPT_GOAL_NODE_LABEL = { chat: 'wf_node_chat', prd: 'wf_node_prd', generate: 'wf_node_generate', fix: 'wf_node_fix' };
+// 「未分组」系统组的固定 id：只有它显示专有文案，其他系统分组（如内测组）显示真实名称
+const GROUP_NONE = 'ug_uncategorized';
 const CHECK_KEYS = ['content', 'placeholder', 'assets'];
 // 单节点可挂载 Skill 数上限 —— 与后端 build-orchestrator 的 nodeSkills[k].slice(0, 10) 对齐
 const MAX_NODE_SKILLS = 10;
@@ -84,6 +94,7 @@ function Group({ title, hint, children }) {
       </Stack>
       {hint && <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1, lineHeight: 1.5 }}>{hint}</Typography>}
       {children}
+
     </Box>
   );
 }
@@ -136,6 +147,27 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
   // ---- v3 配置面：输入方式 / 产出物形态 / 元数据 ----
   const patchInput = (p) => commit({ ...config, input: { ...config.input, ...p } }, true);
   const patchAudience = (p) => commit({ ...config, audience: { ...config.audience, ...p } }, true);
+  // 用户分组（15-用户分组与工作流授权）：可见范围「按分组」勾选数据源
+  const [userGroups, setUserGroups] = useState([]);
+  useEffect(() => {
+    api.listUserGroups().then((d) => setUserGroups(d.groups || [])).catch(() => {});
+  }, []);
+  // 平铺分组行 → 按层级排序（父在前子缩进；与 UsersPage 同构，几十行内存排序足够）
+  const sortedUserGroups = useMemo(() => {
+    const childrenOf = (pid) => userGroups
+      .filter((g) => (g.parent_id || null) === pid)
+      .sort((a, b) => (a.sort - b.sort) || String(a.created_at).localeCompare(String(b.created_at)));
+    const out = [];
+    const walk = (pid, depth) => {
+      for (const g of childrenOf(pid)) { out.push({ ...g, depth }); walk(g.id, depth + 1); }
+    };
+    walk(null, 0);
+    return out;
+  }, [userGroups]);
+  const toggleAudienceGroup = (id) => {
+    const cur = config.audience?.groupIds || [];
+    patchAudience({ groupIds: cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id] });
+  };
   const toggleAccept = (ext) => {
     const cur = config.input?.accept || [];
     patchInput({ accept: cur.includes(ext) ? cur.filter((x) => x !== ext) : [...cur, ext] });
@@ -195,18 +227,78 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
     }
   };
 
-  const resetAll = async () => {
-    if (!window.confirm(t('wf_reset_all_confirm', { name: meta?.name || mode }))) return;
-    setBusy(true); setMsg(null);
+  // ---- AI 优化当前工作流（2026-10-02）：读现状 → 生成草稿 → 预览 → 管理员确认应用 ----
+  const [optOpen, setOptOpen] = useState(false);
+  const [optGoals, setOptGoals] = useState([]);
+  const [optNote, setOptNote] = useState('');
+  const [optWithSkills, setOptWithSkills] = useState(false); // 一并创建并挂载建议 Skill（默认不勾）
+  const [optBusy, setOptBusy] = useState(false);
+  const [optResult, setOptResult] = useState(null);
+  const [optErr, setOptErr] = useState('');
+
+  const runOptimize = async () => {
+    if (!optGoals.length && !optNote.trim()) { setOptErr(t('wf_opt_need_goal')); return; }
+    setOptBusy(true); setOptErr(''); setOptResult(null);
     try {
-      const r = await api.saveMode(mode, { config: {} }); // 空配置 → 服务端回退内置默认
-      applyConfig(r.config);
-      setMsg({ type: 'success', text: t('wf_reset_ok') });
-      if (onSaved) onSaved(r);
+      const r = await api.optimizeWorkflow(mode, optGoals, optNote.trim(), optWithSkills);
+      if (!r.ok) { setOptErr(r.error || t('wf_opt_fail')); return; }
+      setOptResult(r);
     } catch (e) {
-      setMsg({ type: 'error', text: e.message });
+      setOptErr(e.message);
     } finally {
-      setBusy(false);
+      setOptBusy(false);
+    }
+  };
+
+  /** 应用优化结果：写配置（进撤销栈）→ 保存；建议 Skill 按勾选决定是否创建/复用并挂载 */
+  const applyOptimize = async () => {
+    const r = optResult;
+    if (!r) return;
+    setOptBusy(true); setOptErr('');
+    try {
+      const nextSkills = { ...(config.nodeSkills || {}) };
+      let created = 0; let reused = 0;
+      if (optWithSkills) {
+        for (const s of (r.suggestedSkills || [])) {
+          let id = (skills.find((x) => x.name === s.name) || {}).id;
+          if (id) reused += 1;
+          else {
+            const rr = await api.saveSkill({ name: s.name, description: s.description, content: s.content });
+            id = rr.skill && rr.skill.id;
+            if (id) created += 1;
+          }
+          if (!id) continue;
+          for (const k of (s.mounts || [])) {
+            const cur2 = Array.isArray(nextSkills[k]) ? nextSkills[k] : [];
+            if (!cur2.includes(id) && cur2.length < 10) nextSkills[k] = [...cur2, id];
+          }
+        }
+      }
+      const next = {
+        ...config,
+        nodePrompts: r.optimized.nodePrompts,
+        outputs: r.optimized.outputs,
+        maxFixAttempts: r.optimized.maxFixAttempts,
+        checks: r.optimized.checks,
+        nodeSkills: nextSkills,
+      };
+      const saved = await api.saveMode(mode, { config: next });
+      applyConfig(saved.config);
+      // 新建的 Skill 已落库，但本地 skills 列表是页面挂载时拉的旧快照 → 不刷新会让 SkillPicker
+      // 把刚挂上的新 id 判为「已失效」（重新进页面才恢复）。这里补一次拉取。
+      if (created > 0) {
+        try { const d = await api.listSkills(); setSkills(d.skills || []); } catch { /* 拉取失败不阻断保存结果 */ }
+      }
+      setOptOpen(false);
+      setMsg({
+        type: 'success',
+        text: t('wf_opt_applied') + (optWithSkills ? t('wf_opt_applied_skills', { created, reused }) : ''),
+      });
+      if (onSaved) onSaved(saved);
+    } catch (e) {
+      setOptErr(e.message);
+    } finally {
+      setOptBusy(false);
     }
   };
 
@@ -266,11 +358,11 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
         <Button size="small" variant="text" startIcon={<SettingsOutlinedIcon />} onClick={() => setMetaOpen(true)}>
           {t('wf_settings')}
         </Button>
+        <Button size="small" variant="text" startIcon={<AutoAwesomeOutlinedIcon />} onClick={() => { setOptGoals([]); setOptNote(''); setOptResult(null); setOptErr(''); setOptOpen(true); }}>
+          {t('wf_opt_btn')}
+        </Button>
         {dirty && <Chip size="small" color="warning" variant="outlined" label={t('wf_unsaved')} />}
         <Box sx={{ flex: 1, minWidth: 8 }} />
-        <Button size="small" variant="outlined" startIcon={<RestartAltOutlinedIcon />} onClick={resetAll} disabled={busy}>
-          {t('wf_reset_all')}
-        </Button>
         <Button size="small" variant="outlined"
           startIcon={checkBusy ? <CircularProgress size={14} /> : <TaskAltOutlinedIcon />} onClick={runCheck} disabled={checkBusy}>
           {checkBusy ? t('wf_checking') : t('wf_ui_check')}
@@ -488,13 +580,18 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
                 {(cur.params || []).includes('input') && (
                   <Group title={t('wf_input_mode')} hint={t('wf_input_mode_hint')}>
                     <Stack spacing={0.5}>
-                      {['qa', 'card', 'material'].map((k) => (
+                      {['ai', 'card', 'material'].map((k) => (
                         <FormControlLabel key={k} sx={{ display: 'flex', ml: 0, mt: -0.5 }}
                           control={<Radio size="small" checked={config.input?.kind === k}
                             onChange={() => patchInput({ kind: k })} />}
                           label={<Typography sx={{ fontSize: 13.5 }}>{t(`wf_input_${k}`)}</Typography>} />
                       ))}
                     </Stack>
+                    {config.input?.kind === 'ai' && (
+                      <Typography sx={{ fontSize: 12, color: 'text.secondary', mt: 1, lineHeight: 1.6 }}>
+                        {t('wf_input_ai_hint')}
+                      </Typography>
+                    )}
                     {config.input?.kind === 'card' && (
                       <Box sx={{ mt: 1.5 }}>
                         <Typography sx={{ fontSize: 12, color: 'text.secondary', mb: 0.5 }}>{t('wf_input_card_skill')}</Typography>
@@ -547,16 +644,25 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
                   </Group>
                 )}
 
-                {/* 探测检查项 */}
+                {/* 探测检查项：仅网页类产物（沙箱预览）支持网页抓取检查；
+                    Word/Excel 等文档类产物构建时按类型自动执行专属校验，无需配置 */}
                 {(cur.params || []).includes('checks') && (
-                  <Group title={t('wf_checks')} hint={t('wf_checks_hint')}>
-                    {CHECK_KEYS.map((k) => (
-                      <FormControlLabel key={k} sx={{ display: 'flex', ml: 0, mt: -0.5 }}
-                        control={<Checkbox size="small" checked={!!config.checks?.[k]} onChange={(e) => patchCheck(k, e.target.checked)} />}
-                        label={<Typography sx={{ fontSize: 13.5 }}>{t(`wf_check_${k}`)}</Typography>} />
-                    ))}
-                    <Typography variant="caption" color="text.secondary">{t('wf_check_200_always')}</Typography>
-                  </Group>
+                  (config.outputs || []).some((id) => (artifactOptions.find((a) => a.id === id) || {}).preview === 'sandbox') ? (
+                    <Group title={t('wf_checks')} hint={t('wf_checks_hint')}>
+                      {CHECK_KEYS.map((k) => (
+                        <FormControlLabel key={k} sx={{ display: 'flex', ml: 0, mt: -0.5 }}
+                          control={<Checkbox size="small" checked={!!config.checks?.[k]} onChange={(e) => patchCheck(k, e.target.checked)} />}
+                          label={<Typography sx={{ fontSize: 13.5 }}>{t(`wf_check_${k}`)}</Typography>} />
+                      ))}
+                      <Typography variant="caption" color="text.secondary">{t('wf_check_200_always')}</Typography>
+                    </Group>
+                  ) : (
+                    <Group title={t('wf_checks')} hint={t('wf_checks_hint')}>
+                      <Typography sx={{ fontSize: 13, lineHeight: 1.7, color: 'text.secondary' }}>
+                        {t('wf_checks_by_kind')}
+                      </Typography>
+                    </Group>
+                  )
                 )}
 
                 {/* 修复策略 */}
@@ -696,18 +802,41 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
                 {t('wf_audience_hint')}
               </Typography>
               <Stack direction="row" spacing={1}>
-                {['public', 'role', 'user'].map((k) => (
+                {['public', 'group', 'user'].map((k) => (
                   <Chip key={k} label={t(`wf_scope_${k}`)} clickable
                     color={config.audience?.scope === k ? 'primary' : 'default'}
                     variant={config.audience?.scope === k ? 'filled' : 'outlined'}
                     onClick={() => patchAudience({ scope: k })} />
                 ))}
               </Stack>
-              {config.audience?.scope === 'role' && (
-                <TextField sx={{ mt: 1.5 }} size="small" fullWidth label={t('wf_aud_roles')}
-                  value={(config.audience.roles || []).join(',')}
-                  onChange={(e) => patchAudience({ roles: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })}
-                  helperText={t('wf_aud_roles_hint')} />
+              {config.audience?.scope === 'group' && (
+                <Box sx={{ mt: 1.5, border: '1px solid', borderColor: 'divider', borderRadius: 1.5, p: 1, maxHeight: 220, overflowY: 'auto' }}>
+                  {sortedUserGroups.length === 0 && (
+                    <Typography variant="caption" color="text.secondary">{t('ugroup_none')}</Typography>
+                  )}
+                  {sortedUserGroups.map((g) => (
+                    <FormControlLabel
+                      key={g.id}
+                      sx={{ display: 'flex', ml: (g.depth || 0) * 3, py: 0 }}
+                      control={(
+                        <Checkbox size="small" sx={{ py: 0.25 }}
+                          checked={(config.audience?.groupIds || []).includes(g.id)}
+                          onChange={() => toggleAudienceGroup(g.id)} />
+                      )}
+                      label={(
+                        <Typography sx={{ fontSize: 13 }}>
+                          {g.id === GROUP_NONE ? t('ugroup_none') : g.name}
+                          <Typography component="span" sx={{ fontSize: 11, color: 'text.secondary', ml: 1 }}>
+                            {t('ugroup_count', { n: g.count || 0 })}
+                          </Typography>
+                        </Typography>
+                      )}
+                    />
+                  ))}
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+                    {t('wf_aud_groups_hint')}
+                  </Typography>
+                </Box>
               )}
               {config.audience?.scope === 'user' && (
                 <TextField sx={{ mt: 1.5 }} size="small" fullWidth label={t('wf_aud_users')}
@@ -727,6 +856,100 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
           <Button variant="contained" onClick={save} disabled={busy}>{t('save')}</Button>
         </DialogActions>
       </Dialog>
+      {/* ---- AI 优化当前工作流 ---- */}
+      <Dialog open={optOpen} onClose={() => !optBusy && setOptOpen(false)} maxWidth="md" fullWidth>
+        <DialogTitle sx={{ fontWeight: 700 }}>{t('wf_opt_title')}</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ mt: 1 }}>
+            <Typography variant="body2" color="text.secondary">{t('wf_opt_desc')}</Typography>
+            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+              {OPT_GOALS.map((g) => (
+                <Chip
+                  key={g.key}
+                  label={t(g.labelKey)}
+                  clickable
+                  onClick={() => setOptGoals((xs) => (xs.includes(g.key) ? xs.filter((y) => y !== g.key) : [...xs, g.key]))}
+                  color={optGoals.includes(g.key) ? 'primary' : 'default'}
+                  variant={optGoals.includes(g.key) ? 'filled' : 'outlined'}
+                  size="small"
+                />
+              ))}
+            </Stack>
+            <FormControlLabel
+              control={<Checkbox size="small" checked={optWithSkills} onChange={(e) => setOptWithSkills(e.target.checked)} />}
+              label={<Typography sx={{ fontSize: 13.5 }}>{t('wf_opt_with_skills')}</Typography>}
+            />
+            <AutoGrowTextField
+              label={t('wf_opt_note')}
+              size="small"
+              minRows={2}
+              maxRows={6}
+              fullWidth
+              value={optNote}
+              placeholder={t('wf_opt_note_ph')}
+              onChange={(e) => setOptNote(e.target.value)}
+            />
+            {optErr && <Alert severity="error" sx={{ py: 0.5 }}>{optErr}</Alert>}
+
+            {optResult && (
+              <Box sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 1.5, p: 2 }}>
+                <Typography sx={{ fontWeight: 700, fontSize: 13.5, mb: 1 }}>{t('wf_opt_changes')}</Typography>
+                {(optResult.changes || []).length ? (
+                  <Stack spacing={0.5} sx={{ mb: 1.5 }}>
+                    {optResult.changes.map((c, i) => (
+                      <Typography key={i} variant="body2" sx={{ lineHeight: 1.7 }}>
+                        · <b>{c.field}</b>：{c.why}
+                      </Typography>
+                    ))}
+                  </Stack>
+                ) : (
+                  <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>{t('wf_opt_no_change')}</Typography>
+                )}
+                <Typography sx={{ fontWeight: 700, fontSize: 13.5, mb: 1 }}>{t('wf_opt_new_text')}</Typography>
+                {NODES.filter((n) => n.kind === 'llm').map((n) => {
+                  const v = (optResult.optimized.nodePrompts || {})[n.key] || '';
+                  if (!v.trim()) return null;
+                  return (
+                    <Box key={n.key} sx={{ mb: 1.5 }}>
+                      <Typography sx={{ fontSize: 12, color: 'text.secondary', mb: 0.5 }}>{t(n.labelKey)}</Typography>
+                      <Box component="pre" sx={{
+                        m: 0, p: 1.25, maxHeight: 220, overflow: 'auto', whiteSpace: 'pre-wrap', fontSize: 12,
+                        lineHeight: 1.7, bgcolor: 'action.hover', borderRadius: 1, fontFamily: MONO,
+                      }}>
+                        {v}
+                      </Box>
+                    </Box>
+                  );
+                })}
+                {!!(optResult.suggestedSkills || []).length && (
+                  <>
+                    <Typography sx={{ fontWeight: 700, fontSize: 13.5, mb: 1 }}>{t('wf_opt_skills_title')}</Typography>
+                    {optResult.suggestedSkills.map((s, i) => (
+                      <Typography key={i} variant="body2" sx={{ lineHeight: 1.7 }}>
+                        · {s.name}（{t('wf_opt_skill_mounts')}: {(s.mounts || []).map((k) => t(OPT_GOAL_NODE_LABEL[k] || k)).join('、')}）
+                        {s.exists ? t('wf_opt_skill_exists') : ''}
+                      </Typography>
+                    ))}
+                  </>
+                )}
+              </Box>
+            )}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setOptOpen(false)} disabled={optBusy}>{t('btn_cancel')}</Button>
+          {optResult ? (
+            <Button variant="contained" onClick={applyOptimize} disabled={optBusy} startIcon={optBusy ? <CircularProgress size={14} color="inherit" /> : null}>
+              {t('wf_opt_apply')}
+            </Button>
+          ) : (
+            <Button variant="contained" onClick={runOptimize} disabled={optBusy} startIcon={optBusy ? <CircularProgress size={14} color="inherit" /> : <AutoAwesomeOutlinedIcon />}>
+              {optBusy ? t('wf_opt_generating') : t('wf_opt_generate')}
+            </Button>
+          )}
+        </DialogActions>
+      </Dialog>
+
     </Box>
   );
 }
