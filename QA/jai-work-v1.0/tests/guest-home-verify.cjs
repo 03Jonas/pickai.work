@@ -1,16 +1,30 @@
 #!/usr/bin/env node
 /**
- * 一次性 UI 验证：用户端「游客模式」首页渲染 + 登录页注册按钮配色（Edge + CDP，零依赖）。
- * 覆盖两个回归点：
- *   1) 游客进入首页不再触发 ERR-RENDER —— 根因是 HomePage 把 Error 对象塞进 state，
+ * 回归验证：用户端「游客模式」工作台渲染 + 登录页注册按钮配色（Edge + CDP，零依赖）。
+ *
+ * 覆盖四个回归点：
+ *   1) 游客进入工作台不再触发 ERR-RENDER —— 根因是旧 HomePage 把 Error 对象塞进 state，
  *      React 渲染对象抛 "Objects are not valid as a React child"（渲染期才崩，build 查不出）。
- *   2) 登录页「注册并登录」按钮 = 青绿 #33CCCC（浅色主题，与登录按钮同色）。
- * 前置：用户端 dev server 在跑（默认 http://localhost:5175/）。
+ *   2) 工作台双标签「新工作 / 我的项目」正常切换（T16 改版新增；替代旧首页「创建项目」卡入口）。
+ *   3) 游客在向导点应用类型卡 → 弹登录框（浏览不打断、开始才提醒登录）。
+ *   4) 登录页「注册并登录」按钮 = 青绿 #33CCCC（浅色主题，与登录按钮同色）。
+ *
+ * 2026-10-03 同步：工作台改版（T16）后首页「创建项目」卡已移除，入口改为顶部双标签；
+ *   游客进入后直接落在向导第 1 步（标题「今天想做点什么？」）。旧断言（找 h6「创建项目」卡）作废，据此重写。
+ *
+ * 前置：用户端 dev server(5175) + 后端(3101) 在跑。
+ * 数据：游客可见卡片依赖「存在 public+active 的工作流」。脚本优先复用真实公开工作流；
+ *       若一个都没有（如全新/已清库），按硬规范「取不到真实样本用自包含样本兜底」临时播种一个，
+ *       结束后按快照还原（helpers/db-snapshot.cjs），不碰任何他人配置。
  */
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+
+const ROOT = path.join(__dirname, '../../../jai-work-v1.0');
+const db = require(path.join(ROOT, 'server/db.cjs'));
+const snap = require('./helpers/db-snapshot.cjs');
 
 const EDGE_CANDIDATES = [
   process.env.EDGE_PATH,
@@ -21,6 +35,9 @@ const EDGE = EDGE_CANDIDATES.find((p) => fs.existsSync(p));
 const APP_URL = process.env.APP_URL || 'http://localhost:5175/';
 const PORT = Number(process.env.CDP_PORT || 9226);
 
+const ITERATE_MODE = 'iterate';       // build-orchestrator.ITERATE_MODE（服务端 /api/meta 会剔除）
+const TEMP_MODE = 'qa-guest-probe';   // 自包含样本：仅当库中无任何公开工作流时临时播种
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let passed = 0;
 let failed = 0;
@@ -29,8 +46,46 @@ const check = (name, cond, extra = '') => {
   else { failed += 1; console.log(`  ❌ ${name}${extra ? ` — ${extra}` : ''}`); }
 };
 
+/** 复刻服务端 /api/meta 的可见性口径（admin-api.workflowVisible）：active + audience.public/role，剔除 iterate */
+function publicWorkflowCount() {
+  return db.listWorkflows().filter((w) => {
+    if (w.type === ITERATE_MODE) return false;
+    const c = w.config || {};
+    if (c.status !== 'active') return false;
+    const scope = (c.audience && c.audience.scope) || 'public';
+    return scope === 'public' || scope === 'role';
+  }).length;
+}
+
+// 播种（若需要）——快照必须在写库之前
+let wfSnap = null;
+{
+  const n = publicWorkflowCount();
+  if (n === 0) {
+    wfSnap = snap.snapshot(db.db, 'workflows');
+    db.saveWorkflow(TEMP_MODE, {
+      baseMode: 'site',
+      status: 'active',
+      audience: { scope: 'public', groupIds: [], userIds: [] },
+      outputs: ['html'],
+      input: { kind: 'ai' },
+      meta: { name: 'QA 临时工作流', type_name: 'qa-temp', desc: '游客可见性验证用（脚本结束自动还原）' },
+      sortOrder: 9999,
+    });
+    console.log(`ℹ️  库中无公开工作流 → 临时播种「${TEMP_MODE}」（结束后还原 workflows 表）`);
+  } else {
+    console.log(`ℹ️  复用库中已有的公开工作流（${n} 个）`);
+  }
+}
+
+const cleanup = () => {
+  if (!wfSnap) return;
+  try { snap.restore(db.db, 'workflows', wfSnap); console.log('ℹ️  已还原 workflows 表'); }
+  catch (e) { console.error('⚠️  还原 workflows 失败：', e.message); }
+};
+
 (async () => {
-  if (!EDGE) { console.error('未找到 Edge，可设 EDGE_PATH 环境变量'); process.exit(2); }
+  if (!EDGE) { console.error('未找到 Edge，可设 EDGE_PATH 环境变量'); cleanup(); process.exit(2); }
 
   const edge = spawn(EDGE, [
     '--headless=new', `--remote-debugging-port=${PORT}`,
@@ -68,7 +123,7 @@ const check = (name, cond, extra = '') => {
   await send('Page.enable');
   const js = async (expression) => (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result?.value;
 
-  const done = (code) => { try { edge.kill(); } catch { /* ignore */ } process.exit(code); };
+  const done = (code) => { try { edge.kill(); } catch { /* ignore */ } cleanup(); process.exit(code); };
 
   console.log('\n— 1. 未登录 → 登录页 —');
   await send('Page.navigate', { url: APP_URL });
@@ -83,7 +138,7 @@ const check = (name, cond, extra = '') => {
   })()`);
   check('未登录展示登录页（含「游客模式进入」入口）', guestBtn !== 'NO_BTN', String(guestBtn));
 
-  console.log('\n— 2. 游客模式进入首页（崩溃回归点）—');
+  console.log('\n— 2. 游客模式进入工作台（崩溃回归点）—');
   sink.length = 0;
   const clickOk = await js(`(() => {
     const b = [...document.querySelectorAll('button')].find((x) => x.textContent.includes('游客模式进入'));
@@ -93,47 +148,54 @@ const check = (name, cond, extra = '') => {
   await sleep(3000);
 
   const errPage = await js(`(() => { const el = document.querySelector('[data-jai-errorpage]'); return el ? el.getAttribute('data-jai-errorpage') : null; })()`);
-  check('游客首页无 500 兜底页（ERR-RENDER）', errPage === null, `兜底页 code=${errPage}`);
+  check('游客工作台无 500 兜底页（ERR-RENDER）', errPage === null, `兜底页 code=${errPage}`);
   const errText = await js(`document.body.innerText.includes('页面渲染出错')`);
   check('页面无「页面渲染出错」文案', errText === false);
   const objError = await js(`document.body.innerText.includes('[object Error]')`);
   check('页面无「[object Error]」残留文本', objError === false);
 
-  const titleOk = await js(`document.body.innerText.includes('我的项目')`);
-  check('首页标题「我的项目」正常渲染', titleOk === true);
-  const createOk = await js(`document.body.innerText.includes('创建项目')`);
-  check('首张卡片「创建项目」正常渲染', createOk === true);
-  check('游客首页无未捕获运行时异常', sink.length === 0, sink.join(' | '));
+  const tabsOk = await js(`(() => {
+    const txt = document.body.innerText;
+    return txt.includes('新工作') && txt.includes('我的项目');
+  })()`);
+  check('工作台双标签「新工作 / 我的项目」正常渲染', tabsOk === true);
+  const titleOk = await js(`document.body.innerText.includes('今天想做点什么')`);
+  check('向导第 1 步标题「今天想做点什么？」正常渲染', titleOk === true);
+  check('游客工作台无未捕获运行时异常', sink.length === 0, sink.join(' | '));
   const bodyLen = await js(`document.body.innerText.length`);
   check('页面文本量正常（非空白页）', bodyLen > 40, `innerText 长度 ${bodyLen}`);
 
-  console.log('\n— 2b. 游客点「创建项目」→ 进向导（先看到有什么功能，不拦）—');
-  const createClick = await js(`(() => {
-    const el = [...document.querySelectorAll('h6')].find((x) => x.textContent.trim() === '创建项目');
-    if (!el) return 'NO_CARD'; el.click(); return 'ok';
-  })()`);
-  check('找到「创建项目」卡片并可点击', createClick === 'ok', String(createClick));
-  await sleep(2500);
-  const wizardOn = await js(`document.body.innerText.includes('今天想做点什么')`);
-  check('游客进入向导页第 1 步（看到「今天想做点什么？」）', wizardOn === true);
-  const typeCards = await js(`(() => {
-    const h5 = [...document.querySelectorAll('h5')].find((x) => x.textContent.includes('今天想做点什么'));
-    if (!h5) return -1;
-    const grid = h5.parentElement.nextElementSibling;
-    return grid ? grid.children.length : -2;
-  })()`);
-  check('向导页展示应用类型卡片（≥3 张，游客可见）', Number(typeCards) >= 3, `卡片数 ${typeCards}`);
-  const dialogBefore = await js(`document.querySelectorAll('.MuiDialog-root').length`);
-  check('此时未弹登录框（只是浏览，不打断）', Number(dialogBefore) === 0, `弹窗数 ${dialogBefore}`);
-
-  console.log('\n— 2c. 游客在向导里点功能卡 → 才提醒登录 —');
+  console.log('\n— 2b. 工作台双标签切换（替代旧首页「创建项目」卡入口）—');
   sink.length = 0;
+  const toProjects = await js(`(() => {
+    const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === '我的项目');
+    if (!b) return 'NO_TAB'; b.click(); return 'ok';
+  })()`);
+  check('切到「我的项目」标签', toProjects === 'ok', String(toProjects));
+  await sleep(1500);
+  const listTitle = await js(`document.body.innerText.includes('继续优化你的项目')`);
+  check('「我的项目」标签展示项目列表标题', listTitle === true);
+  const s1Gone = await js(`document.body.innerText.includes('今天想做点什么')`);
+  check('「我的项目」标签下向导第 1 步标题已隐藏', s1Gone === false);
+
+  const toNew = await js(`(() => {
+    const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === '新工作');
+    if (!b) return 'NO_TAB'; b.click(); return 'ok';
+  })()`);
+  check('切回「新工作」标签', toNew === 'ok', String(toNew));
+  await sleep(1500);
+  const s1Back = await js(`document.body.innerText.includes('今天想做点什么')`);
+  check('切回后向导第 1 步标题恢复显示', s1Back === true);
+  check('标签切换过程无未捕获运行时异常', sink.length === 0, sink.join(' | '));
+
+  console.log('\n— 2c. 游客点应用类型卡 → 弹登录框 —');
+  sink.length = 0;
+  const cardCount = await js(`document.querySelectorAll('.folder-big').length`);
+  check('向导第 1 步展示应用类型卡片（游客可见，≥1 张）', Number(cardCount) >= 1, `卡片数 ${cardCount}`);
   const pickClick = await js(`(() => {
-    const h5 = [...document.querySelectorAll('h5')].find((x) => x.textContent.includes('今天想做点什么'));
-    if (!h5) return 'NO_TITLE';
-    const grid = h5.parentElement.nextElementSibling;
-    const card = grid && grid.firstElementChild;
-    if (!card) return 'NO_CARD'; card.click(); return 'ok';
+    const svg = document.querySelector('.folder-big');
+    if (!svg) return 'NO_CARD';
+    (svg.parentElement || svg).click(); return 'ok';
   })()`);
   check('点击第一张应用类型卡片', pickClick === 'ok', String(pickClick));
   await sleep(1200);
@@ -185,4 +247,4 @@ const check = (name, cond, extra = '') => {
 
   console.log(`\n结果：${passed} 通过 / ${failed} 失败\n`);
   done(failed === 0 ? 0 : 1);
-})().catch((e) => { console.error('脚本异常：', e.message); process.exit(2); });
+})().catch((e) => { console.error('脚本异常：', e.message); cleanup(); process.exit(2); });
