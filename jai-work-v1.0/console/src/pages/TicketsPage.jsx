@@ -180,7 +180,7 @@ export default function TicketsPage({ user }) {
             <Paper
               elevation={0}
               sx={{
-                ...CARD_SX, width: 116, flexShrink: 0, alignSelf: 'flex-start',
+                ...CARD_SX, width: 116, flexShrink: 0,
                 p: 0.75, display: 'flex', flexDirection: 'column', gap: 0.25,
               }}
             >
@@ -201,8 +201,6 @@ export default function TicketsPage({ user }) {
                       bgcolor: (th) => (on
                         ? alpha(th.palette.primary.main, th.palette.mode === 'dark' ? 0.22 : 0.1)
                         : 'transparent'),
-                      borderLeft: '3px solid',
-                      borderLeftColor: on ? 'primary.main' : 'transparent',
                       color: on ? 'primary.main' : 'text.secondary',
                       fontWeight: on ? 600 : 400,
                       '&:hover': {
