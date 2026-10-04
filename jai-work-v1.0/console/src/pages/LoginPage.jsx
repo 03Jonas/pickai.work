@@ -237,18 +237,18 @@ export default function LoginPage({ onLogin, brand, mode = 'light', onToggleMode
           {loginMode === 'pwd' ? (
             <>
               <TextField
-                label={t('username')} fullWidth size="small" sx={{ mb: 2 }}
+                label={t('username')} fullWidth size="small" sx={{ mb: 2 }} autoComplete="username"
                 value={username} onChange={(e) => setUsername(e.target.value)}
                 autoFocus required
               />
               <TextField
-                label={t('password')} type="password" fullWidth size="small" sx={{ mb: 2 }}
+                label={t('password')} type="password" fullWidth size="small" sx={{ mb: 2 }} autoComplete="current-password"
                 value={password} onChange={(e) => setPassword(e.target.value)}
                 required
               />
               <Stack direction="row" spacing={1.5} alignItems="center" sx={{ mb: 3 }}>
                 <TextField
-                  label={t('captcha')} fullWidth size="small" required
+                  label={t('captcha')} fullWidth size="small" required autoComplete="off"
                   placeholder={t('captcha_ph')}
                   value={captchaInput} onChange={(e) => setCaptchaInput(e.target.value)}
                   inputProps={{ maxLength: 4, autoCapitalize: 'characters' }}
@@ -270,7 +270,7 @@ export default function LoginPage({ onLogin, brand, mode = 'light', onToggleMode
             </>
           ) : (
             <>
-              <TextField label={t('email')} type="email" fullWidth size="small" sx={{ mb: 2 }} required
+              <TextField label={t('email')} type="email" fullWidth size="small" sx={{ mb: 2 }} required autoComplete="email"
                 value={lcEmail} onChange={(e) => setLcEmail(e.target.value)}
                 InputProps={{
                   endAdornment: (
@@ -280,7 +280,7 @@ export default function LoginPage({ onLogin, brand, mode = 'light', onToggleMode
                     </InputAdornment>
                   ),
                 }} />
-              <TextField label={t('email_code')} size="small" fullWidth sx={{ mb: 3 }} required
+              <TextField label={t('email_code')} size="small" fullWidth sx={{ mb: 3 }} required autoComplete="one-time-code"
                 value={lcCode} onChange={(e) => setLcCode(e.target.value)}
                 inputProps={{ inputMode: 'numeric', maxLength: 6 }} />
             </>
@@ -301,14 +301,14 @@ export default function LoginPage({ onLogin, brand, mode = 'light', onToggleMode
 
       {/* 忘记密码弹窗：邮箱 + 验证码 + 新密码（成功后回登录态，不自动登录） */}
       <Dialog open={forgotOpen} onClose={fgLoading ? undefined : () => setForgotOpen(false)} maxWidth="xs" fullWidth>
-        <Box component="form" onSubmit={submitForgot}>
+        <Box component="form" onSubmit={submitForgot} autoComplete="off">
           <DialogContent sx={{ pt: 3 }}>
             <Typography variant="h6" sx={{ fontWeight: 700, mb: 0.5 }}>{t('forgot_title')}</Typography>
             <Typography variant="caption" color="text.secondary">{t('forgot_hint')}</Typography>
             <Box sx={{ mt: 2 }}>
               {fgHint && <Alert severity={fgHint.severity} sx={{ mb: 2 }}>{fgHint.text}</Alert>}
               {fgErr && <ErrorAlert error={fgErr} />}
-              <TextField label={t('email')} type="email" size="small" fullWidth sx={{ mb: 2 }} required
+              <TextField label={t('email')} type="email" size="small" fullWidth sx={{ mb: 2 }} required autoComplete="off"
                 value={fgEmail} onChange={(e) => setFgEmail(e.target.value)}
                 InputProps={{
                   endAdornment: (
@@ -318,13 +318,13 @@ export default function LoginPage({ onLogin, brand, mode = 'light', onToggleMode
                     </InputAdornment>
                   ),
                 }} />
-              <TextField label={t('email_code')} size="small" fullWidth sx={{ mb: 2 }} required
+              <TextField label={t('email_code')} size="small" fullWidth sx={{ mb: 2 }} required autoComplete="one-time-code"
                 value={fgCode} onChange={(e) => setFgCode(e.target.value)}
                 inputProps={{ inputMode: 'numeric', maxLength: 6 }} />
-              <TextField label={t('forgot_new_pwd')} type="password" size="small" fullWidth sx={{ mb: 2 }} required
+              <TextField label={t('forgot_new_pwd')} type="password" size="small" fullWidth sx={{ mb: 2 }} required autoComplete="new-password"
                 helperText={t('forgot_pwd_rule')}
                 value={fgPwd} onChange={(e) => setFgPwd(e.target.value)} />
-              <TextField label={t('forgot_new_pwd2')} type="password" size="small" fullWidth required
+              <TextField label={t('forgot_new_pwd2')} type="password" size="small" fullWidth required autoComplete="new-password"
                 value={fgPwd2} onChange={(e) => setFgPwd2(e.target.value)} />
             </Box>
           </DialogContent>
