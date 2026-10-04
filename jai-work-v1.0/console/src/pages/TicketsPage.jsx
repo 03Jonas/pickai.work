@@ -24,6 +24,7 @@ import { alpha } from '@mui/material/styles';
 import { useT } from '../i18n';
 import ChatBubbleOutlineRoundedIcon from '@mui/icons-material/ChatBubbleOutlineRounded';
 import AutoReplyDialog from '../components/AutoReplyDialog';
+import CloseOutlinedIcon from '@mui/icons-material/CloseOutlined';
 import AttachmentPicker from '@shared/components/AttachmentPicker';
 import AttachmentList from '@shared/components/AttachmentList';
 
@@ -353,7 +354,7 @@ export default function TicketsPage({ user }) {
                       </Stack>
                       {/* 下方操作行：左 = 附件（最多 3 个、单个 ≤3MB，可只发文件不写文字）；右 = 关闭工单
                           （2026-10-04 关闭按钮由回复行挪到这里，避免挤压输入框） */}
-                      <Box sx={{ mt: 0.75, display: 'flex', alignItems: 'center', gap: 1 }}>
+                      <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap" sx={{ mt: 0.75 }}>
                         <AttachmentPicker
                           dense
                           value={att}
@@ -362,7 +363,6 @@ export default function TicketsPage({ user }) {
                           max={ATT_MAX_COUNT}
                           maxMB={ATT_MAX_MB}
                           disabled={busy}
-                          sx={{ flex: 1, minWidth: 0 }}
                           labels={{
                             add: t('tk_att_add'),
                             uploading: t('tk_att_uploading'),
@@ -373,13 +373,14 @@ export default function TicketsPage({ user }) {
                         />
                         <Button
                           variant="outlined" color="error" size="small"
-                          sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+                          startIcon={<CloseOutlinedIcon fontSize="small" />}
+                          sx={{ whiteSpace: 'nowrap' }}
                           disabled={busy}
                           onClick={() => setConfirmClose(true)}
                         >
                           {t('tk_close')}
                         </Button>
-                      </Box>
+                      </Stack>
                     </Box>
                   )}
                 </Box>
