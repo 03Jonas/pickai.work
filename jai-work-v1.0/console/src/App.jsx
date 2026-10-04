@@ -370,7 +370,7 @@ export default function App({ mode = 'light', onToggleMode }) {
             {page === 'users' && <UsersPage />}
             {page === 'tickets' && <TicketsPage user={user}
               onPrefs={(patch) => setUser((u) => (u ? { ...u, prefs: { ...(u.prefs || {}), ...patch } } : u))} />}
-            {page === 'announcements' && <AnnouncementsPage user={user} />}
+            {page === 'announcements' && <AnnouncementsPage />}
             {page === 'invites' && <InvitesPage />}
             {page === 'models' && <ModelsPage />}
             {page === 'words' && <WordsPage />}
