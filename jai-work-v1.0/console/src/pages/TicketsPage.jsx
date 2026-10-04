@@ -287,6 +287,14 @@ export default function TicketsPage({ user }) {
                       time={fmtDateTime(c.created_at)}
                       avatar={c.avatarUrl}
                     >
+                      {/* 自动回复标记：与人工回复区分，避免处理时误判 */}
+                      {!!c.auto && (
+                        <Chip
+                          size="small" color="warning" variant="outlined"
+                          label={t('tk_ar_badge')}
+                          sx={{ height: 18, fontSize: 11, mb: 0.5 }}
+                        />
+                      )}
                       <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{c.content}</Typography>
                     </Bubble>
                   ))}

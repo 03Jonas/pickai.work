@@ -57,6 +57,7 @@ export default {
   tk_set_email_desc: 'A digest of pending tickets is sent to this address daily at 9:00 / 21:00 (requires SMTP configured on the Mail page)',
   tk_set_more_hint: 'New ticket settings will appear here',
   tk_ar_title: 'Auto-reply',
+  tk_ar_badge: 'Auto',
   tk_ar_saved: 'Auto-reply settings saved',
   tk_ar_section: 'Auto-reply (account: {username})',
   tk_ar_enabled: 'Enable auto-reply',

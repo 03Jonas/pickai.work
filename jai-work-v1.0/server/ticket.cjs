@@ -190,7 +190,8 @@ function runAutoreply(ticket) {
     if (db.kvGet(key) === today) return { ok: false, skipped: 'already-daily' };
     db.kvSet(key, today);
   }
-  const r = addComment(adminUser, ticket.id, { content: cfg.content }, true);
+  // keepStatus：自动回复不改状态（保持 pending，人工不会因「已回复」而遗漏）；auto：中台打「自动回复」标
+  const r = addComment(adminUser, ticket.id, { content: cfg.content }, { asAdmin: true, keepStatus: true, auto: true });
   if (!r.ok) return { ok: false, skipped: 'comment-failed', error: r.error };
   return { ok: true, commentId: r.comment && r.comment.id, by: adminUser.id };
 }
@@ -412,9 +413,14 @@ function updateTicketStatus(adminUser, id, body = {}) {
  * @param {object} user 当前登录用户（服务端解析，不信任客户端）
  * @param {string} ticketId
  * @param {object} body { content }
- * @param {boolean} asAdmin 以中台身份发言（决定 author_role；用户端会校验归属）
+ * @param {boolean|object} opts asAdmin 以中台身份发言；可传对象扩展：
+ *        { asAdmin, keepStatus, auto }——keepStatus 不改状态（自动回复用：保持待处理，人工不遗漏）；
+ *        auto 标记该条为自动回复（中台对话打标）。
+ *        兼容旧调用：布尔值等价于 { asAdmin: bool }。
  */
-function addComment(user, ticketId, body = {}, asAdmin = false) {
+function addComment(user, ticketId, body = {}, opts = {}) {
+  if (opts === true || opts === false) opts = { asAdmin: opts };
+  const asAdmin = !!opts.asAdmin;
   if (!user || !user.id) return { ok: false, status: 401, error: '未登录' };
   const t = db.getTicket(ticketId);
   if (!t) return { ok: false, status: 404, error: '工单不存在' };
@@ -438,11 +444,12 @@ function addComment(user, ticketId, body = {}, asAdmin = false) {
     author_role: asAdmin ? 'admin' : 'user',
     author_name: user.nickname || user.username || null,
     content,
+    auto: opts.auto ? 1 : 0,
     created_at: nowIso(),
   };
   db.saveTicketComment(comment);
   // 中台回复后：待处理 → 已回复（自动流转；已关闭的工单保持关闭）
-  const nextStatus = (asAdmin && t.status === 'pending') ? 'replied' : t.status;
+  const nextStatus = (asAdmin && !opts.keepStatus && t.status === 'pending') ? 'replied' : t.status;
   db.saveTicket({ ...t, status: nextStatus, updated_at: nowIso() });
   return { ok: true, comment };
 }

@@ -206,6 +206,7 @@ db.exec(`
     author_role TEXT NOT NULL,             -- user 提交者 / admin 中台
     author_name TEXT,
     content     TEXT NOT NULL,
+    auto        INTEGER NOT NULL DEFAULT 0,  -- 1 = 自动回复（非人工），中台对话中打标
     created_at  TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_ticket_comments ON ticket_comments(ticket_id, created_at);
@@ -221,6 +222,7 @@ for (const migration of [
   'ALTER TABLE users ADD COLUMN last_login_at TEXT',
   'ALTER TABLE users ADD COLUMN email TEXT',
   'ALTER TABLE users ADD COLUMN avatar TEXT',
+  'ALTER TABLE ticket_comments ADD COLUMN auto INTEGER NOT NULL DEFAULT 0',
   'ALTER TABLE users ADD COLUMN background TEXT',
   'ALTER TABLE users ADD COLUMN bg_opacity TEXT',
   'ALTER TABLE skills ADD COLUMN builtin INTEGER NOT NULL DEFAULT 0',
@@ -1197,8 +1199,8 @@ function countTicketsByUserSince(userId, sinceIso) {
 
 // ---- 工单评论（ticket_comments）：用户与中台的往来沟通 ----
 const upsertTicketComment = db.prepare(`
-  INSERT INTO ticket_comments (id, ticket_id, author_id, author_role, author_name, content, created_at)
-  VALUES (?, ?, ?, ?, ?, ?, ?)
+  INSERT INTO ticket_comments (id, ticket_id, author_id, author_role, author_name, content, auto, created_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT(id) DO UPDATE SET content = excluded.content
 `);
 const commentsByTicketStmt = db.prepare('SELECT * FROM ticket_comments WHERE ticket_id = ? ORDER BY created_at ASC');
@@ -1209,7 +1211,7 @@ function saveTicketComment(c) {
   if (!c || !c.id || !c.ticket_id) return;
   upsertTicketComment.run(
     String(c.id), String(c.ticket_id), String(c.author_id), String(c.author_role || 'user'),
-    c.author_name || null, String(c.content), c.created_at || now(),
+    c.author_name || null, String(c.content), c.auto ? 1 : 0, c.created_at || now(),
   );
 }
 function listTicketComments(ticketId) { return commentsByTicketStmt.all(String(ticketId)); }

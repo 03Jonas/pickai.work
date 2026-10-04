@@ -58,6 +58,7 @@ export default {
   tk_set_email_desc: '每天 9:00 / 21:00 将待处理工单清单汇总发送到该邮箱（需在「邮件服务」页配置好 SMTP）',
   tk_set_more_hint: '后续新增的工单配置项会显示在这里',
   tk_ar_title: '自动回复',
+  tk_ar_badge: '自动回复',
   tk_ar_saved: '自动回复设置已保存',
   tk_ar_section: '自动回复（账号：{username}）',
   tk_ar_enabled: '启用自动回复',

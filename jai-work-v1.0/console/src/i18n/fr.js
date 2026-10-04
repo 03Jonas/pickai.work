@@ -58,6 +58,7 @@ export default {
   tk_set_email_desc: 'Un récapitulatif des tickets en attente est envoyé chaque jour à 9h00 / 21h00 (SMTP requis sur la page Mail)',
   tk_set_more_hint: 'Les nouveaux réglages de tickets apparaîtront ici',
   tk_ar_title: 'Réponse automatique',
+  tk_ar_badge: 'Auto',
   tk_ar_saved: 'Paramètres de réponse automatique enregistrés',
   tk_ar_section: 'Réponse auto (compte : {username})',
   tk_ar_enabled: 'Activer la réponse automatique',
