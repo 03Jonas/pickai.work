@@ -58,6 +58,10 @@ const readWtTab = () => {
   try { return localStorage.getItem(WT_TAB_KEY) === 'projects' ? 'projects' : 'new'; } catch { return 'new'; }
 };
 
+// 显示向导步骤条的页面（流程内）：wizard 首屏 + 对话/需求书/摘要/构建；
+// 独立二级页（project 项目详情 / tickets 我的工单 / messages 消息中心）不显示
+const STEPPER_PHASES = ['wizard', 'chat', 'prd', 'summary', 'build'];
+
 /** 自定义步骤圆点：当前=主色渐变+光晕；已完成=主色+对勾；未到=浅灰圆 */
 function WizardStepIcon({ active, completed, icon }) {
   const theme = useTheme();
@@ -569,7 +573,8 @@ export default function App({ mode = 'light', onToggleMode }) {
       </AppBar>
 
       <Container maxWidth="lg" sx={{ py: { xs: 2, md: 3 } }}>
-        {phase !== 'project' && phase !== 'tickets' && <WizardStepper activeStep={activeStep} />}
+        {/* 步骤条只在「向导流程内」显示（白名单，避免新增独立页时误显示） */}
+        {STEPPER_PHASES.includes(phase) && <WizardStepper activeStep={activeStep} />}
 
         {phase === 'tickets' && <TicketsPage onBack={() => setPhase('wizard')} onFeedback={() => setFbOpen(true)} brand={brand} user={user} />}
         {phase === 'messages' && <MessagesPage onBack={() => setPhase('wizard')} onGoTickets={() => setPhase('tickets')} />}
