@@ -26,6 +26,7 @@ import FormDialog from '../components/FormDialog';
 import { useCrudList } from '@shared/hooks/useCrudList';
 import { useT } from '../i18n';
 import { fmtDateTime } from '@shared/utils/format';
+import { useConfirm } from '@shared/components/ConfirmDialog';
 
 // 系统兜底组（与 server/db.cjs UNGROUPED_USER_GROUP_ID 对应）
 const GROUP_ALL = 'all';
@@ -117,7 +118,7 @@ export default function UsersPage() {
     const msg = n > 0
       ? t('ugroup_del_confirm', { name: groupNameOf(g), n })
       : t('ugroup_del_confirm_empty', { name: groupNameOf(g) });
-    if (!window.confirm(msg)) return;
+    if (!(await confirm(msg))) return;
     try {
       await api.deleteUserGroup(g.id);
       if (curGroup === g.id) setCurGroup(GROUP_ALL); else loadGroups();

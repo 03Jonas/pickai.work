@@ -17,6 +17,7 @@ import FormDialog from '../components/FormDialog';
 import { useCrudList } from '@shared/hooks/useCrudList';
 import { useT } from '../i18n';
 import { fmtDateTime } from '@shared/utils/format';
+import { useConfirm } from '@shared/components/ConfirmDialog';
 
 const STATUS_FILTERS = [
   { key: 'all', label: 'invites_filter_all' },
@@ -72,8 +73,10 @@ export default function InvitesPage() {
     }
   };
 
+  const [confirmDialog, confirm] = useConfirm();
+
   const del = async (code) => {
-    if (!window.confirm(t('invites_del_confirm', { code }))) return;
+    if (!(await confirm(t('invites_del_confirm', { code })))) return;
     try {
       await api.deleteInvite(code);
       list.load();
@@ -83,7 +86,9 @@ export default function InvitesPage() {
   };
 
   return (
-    <CrudPage
+    <>
+      {confirmDialog}
+      <CrudPage
       list={list}
       banners={notice
         ? <Alert severity="success" sx={{ mb: 2, flexShrink: 0 }} onClose={() => setNotice('')}>{notice}</Alert>
@@ -170,5 +175,6 @@ export default function InvitesPage() {
         </TableBody>
       </Table>
     </CrudPage>
+    </>
   );
 }

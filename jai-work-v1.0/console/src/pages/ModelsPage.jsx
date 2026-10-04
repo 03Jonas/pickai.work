@@ -15,6 +15,7 @@ import CrudPage from '../components/CrudPage';
 import FormDialog from '../components/FormDialog';
 import { useCrudList } from '@shared/hooks/useCrudList';
 import { useT } from '../i18n';
+import { useConfirm } from '@shared/components/ConfirmDialog';
 
 export default function ModelsPage() {
   const t = useT();
@@ -77,8 +78,10 @@ export default function ModelsPage() {
     } catch (err) { alert(err.message); }
   };
 
+  const [confirmDialog, confirm] = useConfirm();
+
   const del = async (m) => {
-    if (!window.confirm(t('models_del_confirm', { model: `${m.provider}/${m.model}` }))) return;
+    if (!(await confirm(t('models_del_confirm', { model: `${m.provider}/${m.model}` })))) return;
     try {
       await api.deleteModel(m.id);
       list.load();
@@ -86,7 +89,9 @@ export default function ModelsPage() {
   };
 
   return (
-    <CrudPage
+    <>
+      {confirmDialog}
+      <CrudPage
       list={list}
       primary={(
         <Button variant="contained" startIcon={<AddIcon />} onClick={openAdd}>{t('models_btn_add')}</Button>
@@ -172,5 +177,6 @@ export default function ModelsPage() {
         </TableBody>
       </Table>
     </CrudPage>
+    </>
   );
 }

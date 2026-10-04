@@ -26,6 +26,7 @@ import GroupSidebar from '../components/GroupSidebar';
 import FormDialog from '../components/FormDialog';
 import { useCrudList } from '@shared/hooks/useCrudList';
 import { useT } from '../i18n';
+import { useConfirm } from '@shared/components/ConfirmDialog';
 
 const LEVEL_META = {
   block: { labelKey: 'words_level_block', color: 'error', icon: <BlockIcon fontSize="small" /> },
@@ -106,7 +107,7 @@ export default function WordsPage() {
     const msg = n > 0
       ? t('words_group_del_confirm', { name: groupNameOf(g), n })
       : t('words_group_del_confirm_empty', { name: groupNameOf(g) });
-    if (!window.confirm(msg)) return;
+    if (!(await confirm(msg))) return;
     try {
       await api.deleteWordGroup(g.id);
       if (curGroup === g.id) setCurGroup(GROUP_ALL); else loadGroups();
@@ -164,8 +165,10 @@ export default function WordsPage() {
     } catch (err) { crud.setError(err.message); }
   };
 
+  const [confirmDialog, confirm] = useConfirm();
+
   const del = async (row) => {
-    if (!window.confirm(t('words_del_confirm', { word: row.word }))) return;
+    if (!(await confirm(t('words_del_confirm', { word: row.word })))) return;
     try {
       await api.deleteWord(row.id);
       crud.load();

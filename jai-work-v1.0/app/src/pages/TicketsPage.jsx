@@ -22,6 +22,7 @@ import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
 import UserAvatar from '@shared/components/UserAvatar';
 import { useT } from '../i18n';
 import { api } from '../api';
+import ChatBubble from '@shared/components/ChatBubble';
 
 const TYPES = ['bug', 'workflow', 'suggestion', 'other'];
 const FILTERS = ['all', ...TYPES];
@@ -233,7 +234,7 @@ export default function TicketsPage({ onBack, brand, user }) {
                 {/* 对话流（内部滚动） */}
                 <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', pr: 0.5 }}>
                   {/* ① 工单正文 = 用户的第一条消息 */}
-                  <Bubble side="user" name={t('fb_me')} time={fmtDateTime(active.created_at)} brand={brand} user={user}>
+                  <ChatBubble side="user" name={t('fb_me')} time={fmtDateTime(active.created_at)} brand={brand} user={user}>
                     <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{active.content}</Typography>
                     {(active.attachments || []).length > 0 && (
                       <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 1 }}>
@@ -248,18 +249,18 @@ export default function TicketsPage({ onBack, brand, user }) {
                         ))}
                       </Stack>
                     )}
-                  </Bubble>
+                  </ChatBubble>
 
                   {/* ② 管理员处理备注（若有） */}
                   {active.admin_note && (
-                    <Bubble side="admin" name={active.handler || t('fb_admin')} time={fmtDateTime(active.handled_at || active.updated_at)} brand={brand} user={user}>
+                    <ChatBubble side="admin" name={active.handler || t('fb_admin')} time={fmtDateTime(active.handled_at || active.updated_at)} brand={brand} user={user}>
                       <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{active.admin_note}</Typography>
-                    </Bubble>
+                    </ChatBubble>
                   )}
 
                   {/* ③ 评论往来（按角色分左右；管理员头像 = 作者真实头像，无则平台 logo） */}
                   {(active.comments || []).map((c) => (
-                    <Bubble
+                    <ChatBubble
                       key={c.id}
                       side={c.author_role === 'admin' ? 'admin' : 'user'}
                       name={c.author_name || (c.author_role === 'admin' ? t('fb_admin') : t('fb_me'))}
@@ -268,7 +269,7 @@ export default function TicketsPage({ onBack, brand, user }) {
                       brand={brand} user={user}
                     >
                       <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{c.content}</Typography>
-                    </Bubble>
+                    </ChatBubble>
                   ))}
 
                   {(active.comments || []).length === 0 && !active.admin_note && (
@@ -356,61 +357,3 @@ function TypeTag({ label }) {
  *   用户侧靠右：浅色 #FEF3C7 / 深色 #2E343D（浅黄气泡）
  *   AI（管理员）侧靠左：浅色 #F5F6F7 / 深色 #232830（浅灰气泡）
  */
-function Bubble({ side, name, time, children, brand, user, avatar }) {
-  const mine = side === 'user';
-  return (
-    <Box
-      sx={{
-        display: 'flex',
-        flexDirection: mine ? 'row-reverse' : 'row',
-        alignItems: 'flex-start',
-        gap: 1,
-        mb: 1.5,
-      }}
-    >
-      {/* 头像：与「AI 理清需求」一致 —— 用户侧用个人头像；管理员侧优先用作者真实头像，无则平台 logo */}
-      {mine ? (
-        <UserAvatar
-          user={user} size={32} fontSize={13}
-          name={user?.nickname || user?.username || '友'}
-          sx={{ fontWeight: 400, flexShrink: 0 }}
-        />
-      ) : avatar ? (
-        <UserAvatar src={avatar} name={name} size={32} fontSize={13} sx={{ flexShrink: 0 }} />
-      ) : (
-        <Box
-          component="img" src={(brand && brand.app_logo) || '/api/uploads/logo.png'} alt=""
-          sx={{
-            width: 32, height: 32, flexShrink: 0, objectFit: 'contain',
-            boxSizing: 'border-box', p: '3px',
-            borderRadius: '50%', bgcolor: 'background.paper',
-            border: '1px solid', borderColor: 'divider',
-          }}
-        />
-      )}
-
-      <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: mine ? 'flex-end' : 'flex-start', minWidth: 0, flex: 1 }}>
-        <Typography variant="caption" color="text.disabled" sx={{ mb: 0.25, px: 0.5 }}>
-          {name}{time ? ` · ${time}` : ''}
-        </Typography>
-        <Box
-          sx={(th) => ({
-            maxWidth: '86%',
-            px: 1.5, py: 1,
-            borderRadius: mine ? '14px 14px 4px 14px' : '14px 14px 14px 4px',
-            ...(mine
-              ? (th.palette.mode === 'dark'
-                ? { bgcolor: '#2E343D', color: '#E5E7EB' }
-                : { bgcolor: '#FEF3C7', color: '#1F2937' })
-              : (th.palette.mode === 'dark'
-                ? { bgcolor: '#232830', color: '#D1D5DB' }
-                : { bgcolor: '#F5F6F7', color: '#1F2937' })),
-            wordBreak: 'break-word',
-          })}
-        >
-          {children}
-        </Box>
-      </Box>
-    </Box>
-  );
-}

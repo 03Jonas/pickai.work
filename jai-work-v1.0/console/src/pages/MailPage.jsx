@@ -14,6 +14,7 @@ import UploadOutlinedIcon from '@mui/icons-material/UploadOutlined';
 import { api } from '../api';
 import FormDialog from '../components/FormDialog';
 import { useT } from '../i18n';
+import { useConfirm } from '@shared/components/ConfirmDialog';
 
 /** 表单初值（mail_* 键与服务端 MAIL_KEYS 白名单一一对应） */
 const EMPTY = {
@@ -111,8 +112,10 @@ export default function MailPage() {
     }
   };
 
+  const [confirmDialog, confirm] = useConfirm();
+
   const resetMailTemplate = async (key) => {
-    if (!window.confirm(t('mt_reset_confirm'))) return;
+    if (!(await confirm(t('mt_reset_confirm')))) return;
     try {
       const r = await api.resetMailTemplate(key);
       setMailTemplates(r.templates || []);
