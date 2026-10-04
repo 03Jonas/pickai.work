@@ -7,8 +7,8 @@
  */
 import React, { useEffect, useState } from 'react';
 import {
-  Dialog, DialogTitle, DialogContent, DialogActions,
-  Stack, FormControlLabel, Switch, Typography, Alert, CircularProgress, Divider, TextField,
+  Box, Dialog, DialogTitle, DialogContent, DialogActions,
+  Stack, FormControlLabel, Switch, Typography, Alert, CircularProgress, Divider, TextField, Button,
 } from '@mui/material';
 import { api } from '../api';
 import { useT } from '../i18n';
