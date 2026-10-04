@@ -24,6 +24,7 @@ import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import LanguageOutlinedIcon from '@mui/icons-material/LanguageOutlined';
 import { api, getStoredUser, clearAuth } from './api';
 import { buildMenus, visibleMenus } from './menus';
+import { useEventStream } from '@shared/hooks/useEventStream';
 import { LANGS, useT, getLang } from './i18n';
 import LangMenu from '@shared/components/LangMenu';
 import PushOverlay from '@shared/components/PushOverlay';
@@ -156,17 +157,28 @@ export default function App({ mode = 'light', onToggleMode }) {
     api.listAccounts().then((d) => setSubCounts((s) => ({ ...s, accounts: (d.accounts || []).length }))).catch(() => {});
   }, [authed]);
 
-  // 工单待处理数（左侧菜单「工单管理（N）」提醒）：60s 轮询；无权限/失败静默归零
+  // 工单待处理数（左侧菜单「工单管理（N）」提醒）：SSE 实时 + 60s 兜底轮询；无权限/失败静默归零
   const [ticketPending, setTicketPending] = useState(0);
+  const pullTicketPending = () => api.ticketPendingCount()
+    .then((d) => setTicketPending(d.count || 0))
+    .catch(() => setTicketPending(0));
   useEffect(() => {
     if (!authed) { setTicketPending(0); return undefined; }
-    const load = () => api.ticketPendingCount()
-      .then((d) => setTicketPending(d.count || 0))
-      .catch(() => setTicketPending(0));
-    load();
-    const timer = setInterval(load, 60 * 1000);
+    pullTicketPending();
+    const timer = setInterval(() => { if (!document.hidden) pullTicketPending(); }, 60 * 1000);
     return () => clearInterval(timer);
-  }, [authed]);
+  }, [authed]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // SSE：工单事件实时到达时刷新数字提醒，并广播给工单页（页面自行监听刷新）
+  useEventStream({
+    getToken: api.getToken,
+    enabled: authed,
+    onEvent: (data) => {
+      if (!data || data.type !== 'ticket') return;
+      pullTicketPending();
+      window.dispatchEvent(new CustomEvent('jai:ticket', { detail: data }));
+    },
+  });
 
   // 生效菜单 = 默认定义 + 菜单配置（名称/顺序），再按账号权限过滤
   // 传 t：未自定义名称的项显示当前语言的默认名（i18n menu_<key>）

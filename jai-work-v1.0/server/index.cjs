@@ -35,6 +35,7 @@ const emailCode = require('./email-code.cjs');
 const captcha = require('./captcha.cjs');
 const contentGuard = require('./content-guard.cjs'); // 统一敏感词库：中台改词后清缓存即时生效
 const ticket = require('./ticket.cjs'); // 工单模块（提交 / 状态流转）
+const sse = require('./sse.cjs'); // SSE 推送（工单事件实时下发；零依赖）
 const { guard, rateLimit } = require('./guard.cjs'); // 鉴权/限流守卫：收编 53 处鉴权样板（限流桶内部驱动 rate-limit.cjs）
 const { sendJson, readBody, errorResponse } = require('./http-kit.cjs'); // HTTP 基础件：请求体限长 + 统一错误响应
 const harden = require('./harden.cjs'); // 安全 P0 · H-7：数据目录权限收紧（Linux）
@@ -324,6 +325,20 @@ const server = http.createServer(async (req, res) => {
       const a = guard(req, res, 'auth');
       if (!a.ok) return;
       return sendJson(res, { ok: true, user: db.publicUser(a.user) });
+    }
+
+    // GET /api/events SSE 推送（工单新消息/新工单/状态变化）
+    // ⚠️ EventSource 不能自定义请求头 → token 走 query（?token=xxx），仅本端点如此
+    // ⚠️ 必须写在 405 守卫之前（GET 前置硬规范）
+    if (p === '/events' && req.method === 'GET') {
+      if (!sse.enabled()) return sendJson(res, { error: 'SSE 已关闭' }, 501);
+      if (!req.headers.authorization) {
+        const tk = new URL(req.url, 'http://localhost').searchParams.get('token') || '';
+        if (tk) req.headers.authorization = `Bearer ${tk}`;
+      }
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
+      return sse.handle(req, res, a.user);
     }
 
     // POST /api/me/avatar 更换头像（登录；body: { dataUrl } base64 图片 ≤2MB → 落 uploads + users.avatar）

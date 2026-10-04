@@ -14,6 +14,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const db = require('./db.cjs');
+const sse = require('./sse.cjs'); // SSE 推送（传输层；失败静默不影响业务）
 const llm = require('./llm.cjs');
 const contentGuard = require('./content-guard.cjs');
 // 工单「自动处理」复用中台「AI 生成工作流」能力（草稿 → 落库）。
@@ -385,6 +386,8 @@ function submitTicket(user, body = {}) {
   setImmediate(() => {
     try { runAutoreply(ticket); } catch (e) { console.warn(`[ticket] 自动回复失败：${e.message}`); }
   });
+  // SSE：通知中台有新工单（前端据此即时刷新列表/数字提醒）
+  try { sse.toAdmins({ type: 'ticket', action: 'created', ticketId: ticket.id }); } catch { /* 推送失败不影响提交 */ }
   return { ok: true, ticket };
 }
 
@@ -405,6 +408,8 @@ function updateTicketStatus(adminUser, id, body = {}) {
     handled_at: status === 'pending' ? null : (t.handled_at || ts),
     updated_at: ts,
   });
+  // SSE：状态变化通知提交者（中台改状态后用户端即时刷新）
+  try { sse.toUsers([t.user_id], { type: 'ticket', action: 'status', ticketId: id, status }); } catch { /* 忽略 */ }
   return { ok: true, ticket: db.getTicket(id) };
 }
 
@@ -449,6 +454,11 @@ function addComment(user, ticketId, body = {}, opts = {}) {
   // 中台回复后：待处理 → 已回复（自动流转；已关闭的工单保持关闭）
   const nextStatus = (asAdmin && !opts.keepStatus && t.status === 'pending') ? 'replied' : t.status;
   db.saveTicket({ ...t, status: nextStatus, updated_at: nowIso() });
+  // SSE：通知对方（用户发言 → 全体管理员；管理员发言 → 该工单提交者）
+  try {
+    if (asAdmin) sse.toUsers([t.user_id], { type: 'ticket', action: 'comment', ticketId: t.id });
+    else sse.toAdmins({ type: 'ticket', action: 'comment', ticketId: t.id });
+  } catch { /* 推送失败不影响评论落库 */ }
   return { ok: true, comment };
 }
 

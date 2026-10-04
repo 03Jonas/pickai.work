@@ -26,6 +26,7 @@ import UserAvatar from '@shared/components/UserAvatar';
 import PushOverlay from '@shared/components/PushOverlay';
 import { useBrand } from '@shared/hooks/useBrand';
 import { usePushTransition, pushTransform } from '@shared/hooks/usePushTransition';
+import { useEventStream } from '@shared/hooks/useEventStream';
 import ByokDialog from './components/ByokDialog';
 import ProfileDialog from './components/ProfileDialog';
 import BackgroundDialog from './components/BackgroundDialog';
@@ -240,17 +241,27 @@ export default function App({ mode = 'light', onToggleMode }) {
 
   // 我的工单：是否有未读的管理员回复（顶栏「我的工单」图标变橙）。
   // 依赖 phase —— 进过工单页（会标记已读）再回来时重新拉，橙点随即消失。
+  const pullTicketUnread = () => api.myTickets()
+    .then((r) => setTicketUnread((r.tickets || []).some((x) => x.unread)))
+    .catch(() => { /* 失败不打扰，保持现状 */ });
   useEffect(() => {
     if (!user || guest) return undefined;
-    let alive = true;
-    const pull = () => api.myTickets()
-      .then((r) => { if (alive) setTicketUnread((r.tickets || []).some((x) => x.unread)); })
-      .catch(() => { /* 失败不打扰，保持现状 */ });
-    pull();
-    // 30s 轮询：其他页面也能及时看到「有新回复」橙点（页面隐藏时暂停）
-    const timer = setInterval(() => { if (!document.hidden) pull(); }, 30000);
-    return () => { alive = false; clearInterval(timer); };
-  }, [user, guest, phase]);
+    pullTicketUnread();
+    // SSE 已实时推送，这里 60s 兜底轮询（页面隐藏时暂停）
+    const timer = setInterval(() => { if (!document.hidden) pullTicketUnread(); }, 60000);
+    return () => clearInterval(timer);
+  }, [user, guest, phase]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // SSE：工单事件实时到达 → 刷新未读橙点 + 广播给工单页
+  useEventStream({
+    getToken: api.getToken,
+    enabled: !!user && !guest,
+    onEvent: (data) => {
+      if (!data || data.type !== 'ticket') return;
+      pullTicketUnread();
+      window.dispatchEvent(new CustomEvent('jai:ticket', { detail: data }));
+    },
+  });
 
   // 清空「一轮流程」的中间产物（开始新一轮 / 重新开始 / 退出登录时调用）
   // ⚠️ confirmInfo 必须清：它是 PrdPage 判定「已锁定」的唯一依据，

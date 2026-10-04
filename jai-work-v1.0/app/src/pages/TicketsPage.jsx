@@ -64,11 +64,13 @@ export default function TicketsPage({ onBack, brand, user }) {
     }
   };
 
-  // 首载 + 自动轮询（15s；页面隐藏时暂停）：新回复/状态变化自动刷新，无需手动刷新
+  // 首载 + SSE 实时刷新（App 层订阅推送后广播 'jai:ticket'）+ 60s 兜底轮询
   useEffect(() => {
     load();
-    const timer = setInterval(() => { if (!document.hidden) load(true); }, 15000);
-    return () => clearInterval(timer);
+    const onEvt = () => load(true);
+    window.addEventListener('jai:ticket', onEvt);
+    const timer = setInterval(() => { if (!document.hidden) load(true); }, 60000);
+    return () => { window.removeEventListener('jai:ticket', onEvt); clearInterval(timer); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const send = async () => {
