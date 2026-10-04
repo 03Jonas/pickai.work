@@ -207,6 +207,7 @@ db.exec(`
     author_name TEXT,
     content     TEXT NOT NULL,
     auto        INTEGER NOT NULL DEFAULT 0,  -- 停用（2026-10-04 曾试作自动回复标记，已取消；列保留避免 DDL 回滚）
+    attachments TEXT,                        -- 回复附件（JSON 数组 [{name,url,size}]；2026-10-04 沟通支持发文件）
     created_at  TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_ticket_comments ON ticket_comments(ticket_id, created_at);
@@ -254,6 +255,7 @@ for (const migration of [
   'ALTER TABLE users ADD COLUMN group_id TEXT', // 用户分组（15-用户分组与工作流授权；空 = 未分组）
   'ALTER TABLE tickets ADD COLUMN attachments TEXT', // 工单附件（JSON 数组 [{name,url,size}]）
   'ALTER TABLE tickets ADD COLUMN user_read_at TEXT', // 用户上次查看时间（算「有新回复」用）
+  'ALTER TABLE ticket_comments ADD COLUMN attachments TEXT', // 工单回复附件（JSON 数组；2026-10-04）
 ]) {
   try { db.exec(migration); } catch { /* 列已存在，跳过 */ }
 }
@@ -1221,9 +1223,9 @@ function countTicketsByUserSince(userId, sinceIso) {
 
 // ---- 工单评论（ticket_comments）：用户与中台的往来沟通 ----
 const upsertTicketComment = db.prepare(`
-  INSERT INTO ticket_comments (id, ticket_id, author_id, author_role, author_name, content, auto, created_at)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-  ON CONFLICT(id) DO UPDATE SET content = excluded.content
+  INSERT INTO ticket_comments (id, ticket_id, author_id, author_role, author_name, content, auto, attachments, created_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  ON CONFLICT(id) DO UPDATE SET content = excluded.content, attachments = excluded.attachments
 `);
 const commentsByTicketStmt = db.prepare('SELECT * FROM ticket_comments WHERE ticket_id = ? ORDER BY created_at ASC');
 const cntCommentsByTicketStmt = db.prepare('SELECT COUNT(*) AS n FROM ticket_comments WHERE ticket_id = ?');
@@ -1233,13 +1235,25 @@ function saveTicketComment(c) {
   if (!c || !c.id || !c.ticket_id) return;
   upsertTicketComment.run(
     String(c.id), String(c.ticket_id), String(c.author_id), String(c.author_role || 'user'),
-    c.author_name || null, String(c.content), 0, c.created_at || now(),
+    c.author_name || null, String(c.content), 0,
+    Array.isArray(c.attachments) && c.attachments.length ? JSON.stringify(c.attachments) : null,
+    c.created_at || now(),
   );
 }
-function listTicketComments(ticketId) { return commentsByTicketStmt.all(String(ticketId)); }
+/** 评论附件的 JSON 字符串 → 数组（对上层透明；与 decTicket 同款） */
+function decComment(row) {
+  if (!row) return row;
+  if (typeof row.attachments === 'string') {
+    try { row.attachments = JSON.parse(row.attachments) || []; } catch { row.attachments = []; }
+  } else if (!Array.isArray(row.attachments)) {
+    row.attachments = [];
+  }
+  return row;
+}
+function listTicketComments(ticketId) { return commentsByTicketStmt.all(String(ticketId)).map(decComment); }
 function countTicketComments(ticketId) { return cntCommentsByTicketStmt.get(String(ticketId)).n; }
 /** 全量评论（列表页一次性取回再分组，避免逐条查询） */
-function listAllTicketComments() { return allCommentsStmt.all(); }
+function listAllTicketComments() { return allCommentsStmt.all().map(decComment); }
 
 // ---- 公告（announcements / announcement_reads）----
 const insAnnouncement = db.prepare(`

@@ -909,4 +909,9 @@ export default {
   rte_image: 'Masukkan imej',
   rte_clear: 'Kosongkan format',
   rte_link_ph: 'Masukkan URL',
+  tk_att_add: 'Tambah lampiran',
+  tk_att_uploading: 'Memuat naik…',
+  tk_att_max: 'Sehingga {n} lampiran',
+  tk_att_big: '"{name}" melebihi {n}MB, dilangkau',
+  tk_att_fail: 'Muat naik lampiran gagal',
 };

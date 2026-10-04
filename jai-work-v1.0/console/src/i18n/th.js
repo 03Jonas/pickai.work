@@ -893,4 +893,9 @@ export default {
   rte_image: 'แทรกรูป',
   rte_clear: 'ล้างรูปแบบ',
   rte_link_ph: 'ป้อน URL',
+  tk_att_add: 'เพิ่มไฟล์แนบ',
+  tk_att_uploading: 'กำลังอัปโหลด…',
+  tk_att_max: 'ไม่เกิน {n} ไฟล์แนบ',
+  tk_att_big: '"{name}" เกิน {n}MB ข้ามไป',
+  tk_att_fail: 'อัปโหลดไฟล์แนบล้มเหลว',
 };

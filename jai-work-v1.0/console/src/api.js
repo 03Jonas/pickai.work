@@ -66,7 +66,10 @@ export const api = {
   // ---- 工单（tickets）----
   listTickets() { return get('/admin/tickets'); },
   updateTicketStatus(id, payload) { return post(`/admin/tickets/${encodeURIComponent(id)}/status`, payload); },
-  addTicketComment(id, content) { return post(`/admin/tickets/${encodeURIComponent(id)}/comment`, { content }); },
+  // 中台回复（可带附件 attachments: [{name,url,size}]）
+  addTicketComment(id, content, attachments) { return post(`/admin/tickets/${encodeURIComponent(id)}/comment`, { content, attachments }); },
+  // 上传工单附件（中台复用统一上传通道；{ name, dataUrl } → { ok, file }）
+  uploadTicketFile(name, dataUrl) { return post('/tickets/upload', { name, dataUrl }); },
   // 公告（中台：富文本 + 定向推送 + 撤回）
   listAnnouncements() { return get('/admin/announcements'); },
   saveAnnouncement(payload) { return post('/admin/announcements', payload); },

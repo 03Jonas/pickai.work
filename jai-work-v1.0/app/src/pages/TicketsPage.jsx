@@ -20,12 +20,13 @@ import {
 } from '@mui/material';
 import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded';
 import FeedbackOutlinedIcon from '@mui/icons-material/FeedbackOutlined';
-import AttachFileRoundedIcon from '@mui/icons-material/AttachFileRounded';
 import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
 import UserAvatar from '@shared/components/UserAvatar';
 import { useT } from '../i18n';
 import { api } from '../api';
 import ChatBubble from '@shared/components/ChatBubble';
+import AttachmentPicker from '@shared/components/AttachmentPicker';
+import AttachmentList from '@shared/components/AttachmentList';
 import PageToolbar from '@shared/components/PageToolbar';
 import FilterChips from '@shared/components/FilterChips';
 import RefreshIcon from '@mui/icons-material/Refresh';
@@ -35,6 +36,10 @@ const FILTERS = ['all', ...TYPES];
 // 左侧列表按状态分组展示（顺序固定：待处理 → 已回复 → 关闭）
 const STATUS_ORDER = ['pending', 'replied', 'closed'];
 const STATUS_COLOR = { pending: 'warning', replied: 'info', closed: 'default' };
+
+// 附件上限（与后端 ticket.cjs 的 ATT_MAX_COUNT / ATT_MAX_BYTES 保持一致）
+const ATT_MAX_COUNT = 3;
+const ATT_MAX_MB = 3;
 
 const CARD_SX = {
   // 圆角必须写明确 px：MUI sx 里的裸数字会乘 theme.shape.borderRadius（12），写 2 会变成 24px
@@ -53,6 +58,7 @@ export default function TicketsPage({ onBack, onFeedback, brand, user }) {
   const [collapsed, setCollapsed] = useState(() => new Set()); // 已折叠的分组（状态 key）
   const [activeId, setActiveId] = useState(null);
   const [draft, setDraft] = useState('');
+  const [att, setAtt] = useState([]); // 本次回复待发送的附件
   const [sending, setSending] = useState(false);
   const [err, setErr] = useState('');
 
@@ -80,12 +86,15 @@ export default function TicketsPage({ onBack, onFeedback, brand, user }) {
     return () => { window.removeEventListener('jai:ticket', onEvt); clearInterval(timer); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // 换工单时清空待发附件（防误发到别的工单）
+  useEffect(() => { setAtt([]); }, [activeId]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const send = async () => {
-    if (!draft.trim() || !active) return;
+    if ((!draft.trim() && !att.length) || !active) return;
     setSending(true); setErr('');
     try {
-      await api.addTicketComment(active.id, draft.trim());
-      setDraft('');
+      await api.addTicketComment(active.id, draft.trim(), att);
+      setDraft(''); setAtt([]);
       await load();
     } catch (e) {
       setErr(e.message);
@@ -269,19 +278,7 @@ export default function TicketsPage({ onBack, onFeedback, brand, user }) {
                     brand={brand} user={user}
                   >
                     <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{active.content}</Typography>
-                    {(active.attachments || []).length > 0 && (
-                      <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 1 }}>
-                        {(active.attachments || []).map((a) => (
-                          <Chip
-                            key={a.url} size="small" clickable
-                            component="a" href={a.url} target="_blank" rel="noreferrer"
-                            icon={<AttachFileRoundedIcon fontSize="small" />}
-                            label={a.name}
-                            sx={{ '& .MuiChip-icon': { color: 'text.secondary' } }}
-                          />
-                        ))}
-                      </Stack>
-                    )}
+                    <AttachmentList items={active.attachments} />
                   </ChatBubble>
 
                   {/* ② 管理员处理备注（若有） */}
@@ -301,7 +298,10 @@ export default function TicketsPage({ onBack, onFeedback, brand, user }) {
                       avatar={c.avatarUrl}
                       brand={brand} user={user}
                     >
-                      <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{c.content}</Typography>
+                      {!!c.content && (
+                        <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{c.content}</Typography>
+                      )}
+                      <AttachmentList items={c.attachments} />
                     </ChatBubble>
                   ))}
 
@@ -317,21 +317,41 @@ export default function TicketsPage({ onBack, onFeedback, brand, user }) {
                   {active.status === 'closed' ? (
                     <Alert severity="info">{t('fb_closed_hint')}</Alert>
                   ) : (
-                    <Stack direction="row" spacing={1} alignItems="flex-start">
-                      <TextField
-                        size="small" fullWidth multiline maxRows={5}
-                        placeholder={t('fb_reply_ph')}
-                        value={draft} onChange={(e) => setDraft(e.target.value)}
-                        inputProps={{ maxLength: 2000 }}
+                    <Box>
+                      <Stack direction="row" spacing={1} alignItems="flex-start">
+                        <TextField
+                          size="small" fullWidth multiline maxRows={5}
+                          placeholder={t('fb_reply_ph')}
+                          value={draft} onChange={(e) => setDraft(e.target.value)}
+                          inputProps={{ maxLength: 2000 }}
+                        />
+                        <Button
+                          variant="contained" sx={{ whiteSpace: 'nowrap' }}
+                          disabled={sending || (!draft.trim() && !att.length)}
+                          onClick={send}
+                        >
+                          {sending ? <CircularProgress size={16} color="inherit" /> : t('fb_reply_send')}
+                        </Button>
+                      </Stack>
+                      {/* 沟通支持发文件（2026-10-04）：最多 3 个、单个 ≤3MB；可只发文件不写文字 */}
+                      <AttachmentPicker
+                        dense
+                        value={att}
+                        onChange={setAtt}
+                        upload={(name, dataUrl) => api.uploadTicketFile(name, dataUrl)}
+                        max={ATT_MAX_COUNT}
+                        maxMB={ATT_MAX_MB}
+                        disabled={sending}
+                        sx={{ mt: 0.75 }}
+                        labels={{
+                          add: t('fb_att_add'),
+                          uploading: t('fb_att_uploading'),
+                          max: t('fb_att_max', { n: ATT_MAX_COUNT }),
+                          big: (name) => t('fb_att_big', { name, n: ATT_MAX_MB }),
+                          fail: t('fb_att_fail'),
+                        }}
                       />
-                      <Button
-                        variant="contained" sx={{ whiteSpace: 'nowrap' }}
-                        disabled={sending || !draft.trim()}
-                        onClick={send}
-                      >
-                        {sending ? <CircularProgress size={16} color="inherit" /> : t('fb_reply_send')}
-                      </Button>
-                    </Stack>
+                    </Box>
                   )}
                 </Box>
               </>

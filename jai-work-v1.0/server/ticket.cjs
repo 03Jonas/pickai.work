@@ -434,7 +434,9 @@ function addComment(user, ticketId, body = {}, opts = {}) {
     return { ok: false, status: 403, error: '该工单已关闭，无法再发送消息' };
   }
   const content = String(body.content || '').trim();
-  if (!content) return { ok: false, status: 400, error: '请填写回复内容' };
+  const attachments = normalizeAttachments(body.attachments); // 沟通支持发文件（与提工单同一套校验）
+  // 文字与附件至少要有一个（允许「只发文件」）
+  if (!content && !attachments.length) return { ok: false, status: 400, error: '请填写回复内容或添加附件' };
   if (content.length > 2000) return { ok: false, status: 400, error: '回复最多 2000 字' };
   try {
     const { level } = contentGuard.scanText(content);
@@ -448,6 +450,7 @@ function addComment(user, ticketId, body = {}, opts = {}) {
     author_role: asAdmin ? 'admin' : 'user',
     author_name: user.nickname || user.username || null,
     content,
+    attachments,
     created_at: nowIso(),
   };
   db.saveTicketComment(comment);

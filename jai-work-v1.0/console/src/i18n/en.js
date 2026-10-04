@@ -893,4 +893,9 @@ export default {
   rte_image: 'Insert image',
   rte_clear: 'Clear formatting',
   rte_link_ph: 'Enter URL',
+  tk_att_add: 'Add attachment',
+  tk_att_uploading: 'Uploading…',
+  tk_att_max: 'Up to {n} attachments',
+  tk_att_big: '"{name}" exceeds {n}MB, skipped',
+  tk_att_fail: 'Attachment upload failed',
 };

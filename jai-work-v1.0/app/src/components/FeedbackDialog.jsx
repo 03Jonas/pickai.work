@@ -10,13 +10,13 @@
  *
  * 布局说明：弹窗高度由内容决定（不再 minHeight + flex:1 拉伸，避免底部留大片空白）。
  */
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import {
   Dialog, DialogTitle, DialogContent, DialogActions, Button, Stack, TextField,
   Typography, Alert, CircularProgress, Chip, Box,
 } from '@mui/material';
-import AttachFileRoundedIcon from '@mui/icons-material/AttachFileRounded';
 import AutoFixHighRoundedIcon from '@mui/icons-material/AutoFixHighRounded';
+import AttachmentPicker from '@shared/components/AttachmentPicker';
 import { useT } from '../i18n';
 import { api } from '../api';
 
@@ -25,59 +25,18 @@ const TYPES = ['bug', 'workflow', 'suggestion', 'other'];
 const CONTENT_MAX = 4000;
 const ATT_MAX_COUNT = 3;
 const ATT_MAX_MB = 3;
-const ATT_ACCEPT = '.png,.jpg,.jpeg,.gif,.webp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.md,.csv,.zip';
-
-const readAsDataUrl = (file) => new Promise((resolve, reject) => {
-  const r = new FileReader();
-  r.onload = () => resolve(String(r.result || ''));
-  r.onerror = () => reject(new Error('read failed'));
-  r.readAsDataURL(file);
-});
-
-const humanSize = (n) => (n >= 1024 * 1024
-  ? `${(n / 1024 / 1024).toFixed(1)} MB`
-  : `${Math.max(1, Math.round(n / 1024))} KB`);
 
 export default function FeedbackDialog({ open, onClose }) {
   const t = useT();
   const [type, setType] = useState('suggestion');
   const [content, setContent] = useState('');
   const [files, setFiles] = useState([]);
-  const [uploading, setUploading] = useState(false);
   const [polishing, setPolishing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(null); // { type: 'success' | 'error', text }
   const [done, setDone] = useState(false); // 提交成功弹窗（只有「好的」按钮）
-  const fileRef = useRef(null);
 
   const reset = () => { setContent(''); setFiles([]); setMsg(null); };
-
-  const pick = async (e) => {
-    const picked = Array.from(e.target.files || []);
-    e.target.value = ''; // 允许再次选择同一个文件
-    if (!picked.length) return;
-    if (files.length + picked.length > ATT_MAX_COUNT) {
-      setMsg({ type: 'error', text: t('fb_att_max', { n: ATT_MAX_COUNT }) });
-      return;
-    }
-    setUploading(true); setMsg(null);
-    try {
-      for (const f of picked) {
-        if (f.size > ATT_MAX_MB * 1024 * 1024) {
-          setMsg({ type: 'error', text: t('fb_att_big', { name: f.name, n: ATT_MAX_MB }) });
-          continue;
-        }
-        const dataUrl = await readAsDataUrl(f);
-        const r = await api.uploadTicketFile(f.name, dataUrl);
-        if (r.ok) setFiles((prev) => [...prev, r.file]);
-        else setMsg({ type: 'error', text: r.error || t('fb_att_fail') });
-      }
-    } catch {
-      setMsg({ type: 'error', text: t('fb_att_fail') });
-    } finally {
-      setUploading(false);
-    }
-  };
 
   /** AI 润色：用提交者自己的 BYOK Key（无 Key 由服务端明确报错） */
   const polish = async () => {
@@ -165,36 +124,25 @@ export default function FeedbackDialog({ open, onClose }) {
           </Button>
         </Stack>
 
-        <Box>
-          <input ref={fileRef} type="file" multiple hidden accept={ATT_ACCEPT} onChange={pick} />
-          <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
-            <Button
-              size="small" startIcon={<AttachFileRoundedIcon />}
-              disabled={uploading || files.length >= ATT_MAX_COUNT}
-              onClick={() => fileRef.current && fileRef.current.click()}
-            >
-              {uploading ? t('fb_att_uploading') : t('fb_att_add')}
-            </Button>
-            <Typography variant="caption" color="text.disabled">
-              {t('fb_att_hint', { n: ATT_MAX_COUNT, mb: ATT_MAX_MB })}
-            </Typography>
-          </Stack>
-          {files.length > 0 && (
-            <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mt: 1 }}>
-              {files.map((f) => (
-                <Chip
-                  key={f.url} size="small" variant="outlined"
-                  label={`${f.name} · ${humanSize(f.size)}`}
-                  onDelete={() => setFiles((prev) => prev.filter((x) => x.url !== f.url))}
-                />
-              ))}
-            </Stack>
-          )}
-        </Box>
+        <AttachmentPicker
+          value={files}
+          onChange={setFiles}
+          upload={(name, dataUrl) => api.uploadTicketFile(name, dataUrl)}
+          max={ATT_MAX_COUNT}
+          maxMB={ATT_MAX_MB}
+          labels={{
+            add: t('fb_att_add'),
+            uploading: t('fb_att_uploading'),
+            hint: t('fb_att_hint', { n: ATT_MAX_COUNT, mb: ATT_MAX_MB }),
+            max: t('fb_att_max', { n: ATT_MAX_COUNT }),
+            big: (name) => t('fb_att_big', { name, n: ATT_MAX_MB }),
+            fail: t('fb_att_fail'),
+          }}
+        />
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2 }}>
         <Button onClick={handleClose}>{t('fb_close')}</Button>
-        <Button variant="contained" disabled={busy || uploading || polishing} onClick={submit}>
+        <Button variant="contained" disabled={busy || polishing} onClick={submit}>
           {busy ? <CircularProgress size={18} color="inherit" /> : t('fb_submit')}
         </Button>
       </DialogActions>

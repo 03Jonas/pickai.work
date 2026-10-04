@@ -909,4 +909,9 @@ export default {
   rte_image: 'Insérer une image',
   rte_clear: 'Effacer la mise en forme',
   rte_link_ph: 'Saisir l\'URL',
+  tk_att_add: 'Ajouter une pièce jointe',
+  tk_att_uploading: 'Téléversement…',
+  tk_att_max: 'Jusqu\'à {n} pièces jointes',
+  tk_att_big: '« {name} » dépasse {n}Mo, ignoré',
+  tk_att_fail: 'Échec du téléversement de la pièce jointe',
 };

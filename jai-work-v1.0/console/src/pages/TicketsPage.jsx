@@ -17,7 +17,6 @@ import {
 } from '@mui/material';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
-import AttachFileRoundedIcon from '@mui/icons-material/AttachFileRounded';
 import { api } from '../api';
 import PageToolbar from '@shared/components/PageToolbar';
 import FilterChips from '@shared/components/FilterChips';
@@ -25,11 +24,17 @@ import ErrorAlert from '@shared/components/ErrorAlert';
 import { useT } from '../i18n';
 import ChatBubbleOutlineRoundedIcon from '@mui/icons-material/ChatBubbleOutlineRounded';
 import AutoReplyDialog from '../components/AutoReplyDialog';
+import AttachmentPicker from '@shared/components/AttachmentPicker';
+import AttachmentList from '@shared/components/AttachmentList';
 
 const TYPES = ['bug', 'workflow', 'suggestion', 'other'];
 const STATUS_ORDER = ['pending', 'replied', 'closed'];
 const STATUS_COLOR = { pending: 'warning', replied: 'info', closed: 'default' };
 const fmt = (s) => String(s || '').slice(0, 16).replace('T', ' ');
+
+// 附件上限（与后端 ticket.cjs 的 ATT_MAX_COUNT / ATT_MAX_BYTES 保持一致）
+const ATT_MAX_COUNT = 3;
+const ATT_MAX_MB = 3;
 
 const CARD_SX = {
   borderRadius: '14px',
@@ -49,6 +54,7 @@ export default function TicketsPage({ user }) {
   const [collapsed, setCollapsed] = useState(() => new Set());
   const [activeId, setActiveId] = useState(null);
   const [replyDraft, setReplyDraft] = useState('');
+  const [att, setAtt] = useState([]); // 本次回复待发送的附件
   const [confirmClose, setConfirmClose] = useState(false); // 关闭工单二次确认
   const [arOpen, setArOpen] = useState(false); // 自动回复配置弹窗（当前登录账号）
   const [busy, setBusy] = useState(false);
@@ -81,7 +87,9 @@ export default function TicketsPage({ user }) {
   const active = rows.find((x) => x.id === activeId) || null;
   useEffect(() => {
     if (active) setReplyDraft('');
-  }, [activeId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [activeId]);
+  // 换工单时清空待发附件（防误发到别的工单）
+  useEffect(() => { setAtt([]); }, [activeId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toggleGroup = (st) => {
     setCollapsed((prev) => {
@@ -108,11 +116,11 @@ export default function TicketsPage({ user }) {
   };
 
   const sendReply = async () => {
-    if (!active || !replyDraft.trim()) return;
+    if (!active || (!replyDraft.trim() && !att.length)) return;
     setBusy(true); setErr('');
     try {
-      await api.addTicketComment(active.id, replyDraft.trim());
-      setReplyDraft('');
+      await api.addTicketComment(active.id, replyDraft.trim(), att);
+      setReplyDraft(''); setAtt([]);
       await load();
     } catch (e) {
       setErr(e.message);
@@ -263,18 +271,7 @@ export default function TicketsPage({ user }) {
                     avatar={active.avatarUrl}
                   >
                     <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{active.content}</Typography>
-                    {(active.attachments || []).length > 0 && (
-                      <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 1 }}>
-                        {(active.attachments || []).map((a) => (
-                          <Chip
-                            key={a.url} size="small" clickable
-                            component="a" href={a.url} target="_blank" rel="noreferrer"
-                            icon={<AttachFileRoundedIcon fontSize="small" />}
-                            label={a.name}
-                          />
-                        ))}
-                      </Stack>
-                    )}
+                    <AttachmentList items={active.attachments} />
                   </Bubble>
 
                   {active.admin_note && (
@@ -291,7 +288,10 @@ export default function TicketsPage({ user }) {
                       time={fmtDateTime(c.created_at)}
                       avatar={c.avatarUrl}
                     >
-                      <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{c.content}</Typography>
+                      {!!c.content && (
+                        <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{c.content}</Typography>
+                      )}
+                      <AttachmentList items={c.attachments} />
                     </Bubble>
                   ))}
 
@@ -309,20 +309,40 @@ export default function TicketsPage({ user }) {
                       {t('tk_reopen')}
                     </Button>
                   ) : (
-                    <Stack direction="row" spacing={1} alignItems="flex-start">
-                      <TextField
-                        size="small" fullWidth multiline maxRows={4}
-                        placeholder={t('tk_reply_ph')}
-                        value={replyDraft} onChange={(e) => setReplyDraft(e.target.value)}
-                        inputProps={{ maxLength: 2000 }}
+                    <Box>
+                      <Stack direction="row" spacing={1} alignItems="flex-start">
+                        <TextField
+                          size="small" fullWidth multiline maxRows={4}
+                          placeholder={t('tk_reply_ph')}
+                          value={replyDraft} onChange={(e) => setReplyDraft(e.target.value)}
+                          inputProps={{ maxLength: 2000 }}
+                        />
+                        <Button variant="contained" sx={{ whiteSpace: 'nowrap' }} disabled={busy || (!replyDraft.trim() && !att.length)} onClick={sendReply}>
+                          {t('tk_reply_send')}
+                        </Button>
+                        <Button variant="outlined" color="error" sx={{ whiteSpace: 'nowrap' }} disabled={busy} onClick={() => setConfirmClose(true)}>
+                          {t('tk_close')}
+                        </Button>
+                      </Stack>
+                      {/* 沟通支持发文件（2026-10-04）：最多 3 个、单个 ≤3MB；可只发文件不写文字 */}
+                      <AttachmentPicker
+                        dense
+                        value={att}
+                        onChange={setAtt}
+                        upload={(name, dataUrl) => api.uploadTicketFile(name, dataUrl)}
+                        max={ATT_MAX_COUNT}
+                        maxMB={ATT_MAX_MB}
+                        disabled={busy}
+                        sx={{ mt: 0.75 }}
+                        labels={{
+                          add: t('tk_att_add'),
+                          uploading: t('tk_att_uploading'),
+                          max: t('tk_att_max', { n: ATT_MAX_COUNT }),
+                          big: (name) => t('tk_att_big', { name, n: ATT_MAX_MB }),
+                          fail: t('tk_att_fail'),
+                        }}
                       />
-                      <Button variant="contained" sx={{ whiteSpace: 'nowrap' }} disabled={busy || !replyDraft.trim()} onClick={sendReply}>
-                        {t('tk_reply_send')}
-                      </Button>
-                      <Button variant="outlined" color="error" sx={{ whiteSpace: 'nowrap' }} disabled={busy} onClick={() => setConfirmClose(true)}>
-                        {t('tk_close')}
-                      </Button>
-                    </Stack>
+                    </Box>
                   )}
                 </Box>
               </>

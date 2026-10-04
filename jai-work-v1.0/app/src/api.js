@@ -211,7 +211,8 @@ export const api = {
   readAnnouncement(id) { return post(`/announcements/${id}/read`, {}); },
   readAllAnnouncements() { return post('/announcements/read-all', {}); },
   // POST /api/tickets/:id/comment 追加一条回复（仅本人）
-  addTicketComment(id, content) { return post(`/tickets/${encodeURIComponent(id)}/comment`, { content }); },
+  // 追加回复（可带附件 attachments: [{name,url,size}]）
+  addTicketComment(id, content, attachments) { return post(`/tickets/${encodeURIComponent(id)}/comment`, { content, attachments }); },
   // POST /api/tickets/upload 上传工单附件（{ name, dataUrl } → { ok, file: { name, url, size } }）
   uploadTicketFile(name, dataUrl) { return post('/tickets/upload', { name, dataUrl }); },
   // POST /api/tickets/polish AI 润色内容（用当前登录用户自己的 BYOK Key）
