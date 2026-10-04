@@ -1,9 +1,12 @@
 /**
- * 未定义标识符扫描（防 InvitesPage Typography 类白屏）
+ * 未定义标识符扫描
  * 用法：node QA/jai-work-v1.0/tools/scan-undefined-refs.mjs
  * 扫描 console/src 与 app/src 全部 .jsx/.js：
  *  - 收集 import 绑定（默认/具名/别名）与本地定义（function/class/const/let/var）
  *  - 收集 JSX 标签引用（<Foo>、</Foo>）——组件漏导入必在渲染处触发
+ *  - 收集 React hook 使用（useXxx( / <useXxx）——hook 漏导入**构建不报错**，只在运行时报
+ *    `ReferenceError: useXxx is not defined`（本次事故：app TicketsPage 用了 useRef 却没 import，
+ *    打开工单页直接白屏崩溃；vite build 与 check-i18n 都抓不到）
  *  - 差集即「未定义引用」
  */
 import fs from 'node:fs';
@@ -62,18 +65,30 @@ function collectLocals(src) {
   return names;
 }
 
-function collectJsxTags(src) {
-  const tags = new Set();
-  // 去注释 + 去字符串/模板字面量，防示例代码与"类型描述文本"误报
-  // （例：outputs: [['files', 'Array<File>']] 里的 <File> 不是 JSX）
-  const body = src
+/** 去注释 + 去字符串/模板字面量（防示例代码与"类型描述文本"误报：outputs: [['files', 'Array<File>']]） */
+function stripNoise(src) {
+  return src
     .replace(/\/\*[\s\S]*?\*\//g, ' ')
     .replace(/\/\/[^\n]*/g, ' ')
     .replace(/'(?:[^'\\\n]|\\.)*'/g, "''")
     .replace(/"(?:[^"\\\n]|\\.)*"/g, '""')
     .replace(/`(?:[^`\\]|\\.)*`/g, '``');
-  for (const m of body.matchAll(/<(\/?)([A-Z][\w$]*)/g)) tags.add(m[2]);
+}
+
+function collectJsxTags(src) {
+  const tags = new Set();
+  for (const m of stripNoise(src).matchAll(/<(\/?)([A-Z][\w$]*)/g)) tags.add(m[2]);
   return tags;
+}
+
+/**
+ * 收集 React hook 使用（useXxx 调用 / 用作 JSX 组件）。
+ * 前置字符不是 `.` 或标识符字符 → 排除对象方法调用（如 api.useSomething()）。
+ */
+function collectHookUses(src) {
+  const uses = new Set();
+  for (const m of stripNoise(src).matchAll(/(^|[^.\w$])(use[A-Z][\w$]*)\s*[(<]/g)) uses.add(m[2]);
+  return uses;
 }
 
 let bad = 0;
@@ -83,14 +98,19 @@ for (const dir of DIRS) {
     const src = fs.readFileSync(file, 'utf8');
     const imports = collectImports(src);
     const locals = collectLocals(src);
-    const unknown = [...collectJsxTags(src)].filter(
+    const unknownTags = [...collectJsxTags(src)].filter(
       (r) => !imports.has(r) && !locals.has(r) && r !== 'React');
-    if (unknown.length) {
-      bad += unknown.length;
+    const unknownHooks = [...collectHookUses(src)].filter(
+      (r) => !imports.has(r) && !locals.has(r));
+    if (unknownTags.length || unknownHooks.length) {
+      bad += unknownTags.length + unknownHooks.length;
       console.log(`✗ ${path.relative(ROOT, file)}`);
-      console.log(`   JSX 标签未定义: ${unknown.join(', ')}`);
+      if (unknownTags.length) console.log(`   JSX 标签未定义: ${unknownTags.join(', ')}`);
+      if (unknownHooks.length) console.log(`   hook 未导入: ${unknownHooks.join(', ')}`);
     }
   }
 }
-console.log(bad === 0 ? '✅ 全部通过：JSX 标签引用均有定义' : `\n共发现 ${bad} 处未定义 JSX 标签`);
+console.log(bad === 0
+  ? '✅ 全部通过：JSX 标签与 React hooks 引用均有定义'
+  : `\n共发现 ${bad} 处未定义引用`);
 process.exit(bad === 0 ? 0 : 1);
