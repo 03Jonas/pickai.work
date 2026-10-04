@@ -14,6 +14,7 @@ export const MENUS = [
   { key: 'tasks', label: '任务总览', group: '运营管理' },
   { key: 'users', label: '用户管理', group: '运营管理' },
   { key: 'tickets', label: '工单管理', group: '运营管理' },   // 用户端「意见反馈」的受理台
+  { key: 'announcements', label: '公告管理', group: '运营管理' }, // 中台发公告 → 用户端消息中心（富文本/定向/撤回）
   { key: 'invites', label: '邀请码', group: '运营管理' },
   { key: 'models', label: '模型管理', group: '运营管理' },
   { key: 'words', label: '敏感词库', group: '运营管理' },

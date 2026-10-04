@@ -67,6 +67,10 @@ export const api = {
   listTickets() { return get('/admin/tickets'); },
   updateTicketStatus(id, payload) { return post(`/admin/tickets/${encodeURIComponent(id)}/status`, payload); },
   addTicketComment(id, content) { return post(`/admin/tickets/${encodeURIComponent(id)}/comment`, { content }); },
+  // 公告（中台：富文本 + 定向推送 + 撤回）
+  listAnnouncements() { return get('/admin/announcements'); },
+  saveAnnouncement(payload) { return post('/admin/announcements', payload); },
+  retractAnnouncement(id) { return post(`/admin/announcements/${id}/retract`, {}); },
   getTicketSettings() { return get('/admin/tickets/settings'); },
   saveTicketSettings(payload) { return post('/admin/tickets/settings', payload); },
   ticketPendingCount() { return get('/admin/tickets/pending-count'); },

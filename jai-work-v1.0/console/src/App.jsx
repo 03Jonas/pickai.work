@@ -19,6 +19,7 @@ import MenuBookOutlinedIcon from '@mui/icons-material/MenuBookOutlined';
 import LibraryBooksOutlinedIcon from '@mui/icons-material/LibraryBooksOutlined';
 import MarkEmailReadOutlinedIcon from '@mui/icons-material/MarkEmailReadOutlined';
 import FeedbackOutlinedIcon from '@mui/icons-material/FeedbackOutlined';
+import CampaignOutlinedIcon from '@mui/icons-material/CampaignOutlined';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import LanguageOutlinedIcon from '@mui/icons-material/LanguageOutlined';
@@ -46,6 +47,7 @@ import BrandPage from './pages/BrandPage';
 import MailPage from './pages/MailPage';
 import InvitesPage from './pages/InvitesPage';
 import TicketsPage from './pages/TicketsPage';
+import AnnouncementsPage from './pages/AnnouncementsPage';
 import ErrorBoundary from '@shared/components/ErrorBoundary';
 import ErrorPage from '@shared/components/ErrorPage';
 
@@ -79,6 +81,7 @@ const MENU_ICONS = {
   tasks: <AssignmentOutlinedIcon />,
   users: <PeopleOutlineIcon />,
   tickets: <FeedbackOutlinedIcon />,
+  announcements: <CampaignOutlinedIcon />,
   invites: <ConfirmationNumberOutlinedIcon />,
   models: <SmartToyOutlinedIcon />,
   words: <GppGoodOutlinedIcon />,
@@ -174,9 +177,13 @@ export default function App({ mode = 'light', onToggleMode }) {
     getToken: api.getToken,
     enabled: authed,
     onEvent: (data) => {
-      if (!data || data.type !== 'ticket') return;
-      pullTicketPending();
-      window.dispatchEvent(new CustomEvent('jai:ticket', { detail: data }));
+      if (!data) return;
+      if (data.type === 'ticket') {
+        pullTicketPending();
+        window.dispatchEvent(new CustomEvent('jai:ticket', { detail: data }));
+      } else if (data.type === 'announcement') {
+        window.dispatchEvent(new CustomEvent('jai:announcement', { detail: data }));
+      }
     },
   });
 
@@ -359,6 +366,7 @@ export default function App({ mode = 'light', onToggleMode }) {
             {page === 'tasks' && <TasksPage initialFilterReq={taskFilterReq} />}
             {page === 'users' && <UsersPage />}
             {page === 'tickets' && <TicketsPage user={user} />}
+            {page === 'announcements' && <AnnouncementsPage user={user} />}
             {page === 'invites' && <InvitesPage />}
             {page === 'models' && <ModelsPage />}
             {page === 'words' && <WordsPage />}
