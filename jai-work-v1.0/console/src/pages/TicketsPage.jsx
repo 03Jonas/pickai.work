@@ -11,7 +11,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Box, Stack, Typography, Button, Paper, Chip, TextField, Alert, CircularProgress,
-  Switch, FormControlLabel, IconButton, Tooltip,
+  IconButton, Tooltip,
   Dialog, DialogTitle, DialogContent, DialogActions,
 } from '@mui/material';
 import RefreshIcon from '@mui/icons-material/Refresh';
@@ -45,8 +45,6 @@ export default function TicketsPage() {
   const [typeFilter, setTypeFilter] = useState('all');
   const [collapsed, setCollapsed] = useState(() => new Set());
   const [activeId, setActiveId] = useState(null);
-  const [autoOn, setAutoOn] = useState(false);
-  const [autoBusy, setAutoBusy] = useState(false);
   const [replyDraft, setReplyDraft] = useState('');
   const [confirmClose, setConfirmClose] = useState(false); // 关闭工单二次确认
   const [busy, setBusy] = useState(false);
@@ -65,32 +63,13 @@ export default function TicketsPage() {
     }
   };
 
-  const loadSettings = async () => {
-    try {
-      const r = await api.getTicketSettings();
-      setAutoOn(!!r.autoWorkflow);
-    } catch { /* 读失败保持默认关 */ }
-  };
-
-  useEffect(() => { load(); loadSettings(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // 工单设置（含 AI 自动处理开关）已于 2026-10-04 迁至「中台账号管理 → 工单设置」弹窗
+  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const active = rows.find((x) => x.id === activeId) || null;
   useEffect(() => {
     if (active) setReplyDraft('');
   }, [activeId]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const toggleAuto = async (next) => {
-    setAutoBusy(true); setErr('');
-    try {
-      const r = await api.saveTicketSettings({ autoWorkflow: next });
-      setAutoOn(!!r.enabled);
-      setNotice(next ? t('tk_auto_on_hint') : t('tk_auto_off_hint'));
-    } catch (e) {
-      setErr(e.message);
-    } finally {
-      setAutoBusy(false);
-    }
-  };
 
   const toggleGroup = (st) => {
     setCollapsed((prev) => {
@@ -139,21 +118,8 @@ export default function TicketsPage() {
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
-      {/* 工具行：左 自动处理开关 ｜ 右 类型筛选 + 搜索 + 刷新 */}
+      {/* 工具行：左 页面说明（自动处理开关已迁至「账号管理 → 工单设置」）｜ 右 类型筛选 + 搜索 + 刷新 */}
       <PageToolbar
-        primary={(
-          <Tooltip title={t('tk_auto_hint')}>
-            <FormControlLabel
-              control={(
-                <Switch
-                  size="small" checked={autoOn} disabled={autoBusy}
-                  onChange={(e) => toggleAuto(e.target.checked)}
-                />
-              )}
-              label={<Typography sx={{ fontSize: 13.5 }}>{t('tk_auto_switch')}</Typography>}
-            />
-          </Tooltip>
-        )}
         filters={(
           <FilterChips
             options={[{ key: 'all', label: t('tk_type_all') }, ...TYPES.map((k) => ({ key: k, label: t(`tk_type_${k}`) }))]}

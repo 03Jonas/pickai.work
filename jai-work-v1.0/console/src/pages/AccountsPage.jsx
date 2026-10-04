@@ -16,10 +16,12 @@ import PlayCircleOutlineIcon from '@mui/icons-material/PlayCircleOutline';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import MailOutlinedIcon from '@mui/icons-material/MailOutlined';
 import TuneIcon from '@mui/icons-material/Tune';
+import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
 import { api } from '../api';
 import { MENUS } from '../menus';
 import CrudPage from '../components/CrudPage';
 import FormDialog from '../components/FormDialog';
+import TicketSettingsDialog from '../components/TicketSettingsDialog';
 import ChangeEmailDialog from '../components/ChangeEmailDialog';
 import MenuConfigDialog from '../components/MenuConfigDialog';
 import { useCrudList } from '@shared/hooks/useCrudList';
@@ -64,6 +66,7 @@ export default function AccountsPage({ user, menus: menuDefs, menuSettings, onMe
   const [notice, setNotice] = useState('');
   // 调整中台菜单（2026-10-02 由「模板库」页迁来：菜单属于账号/权限配置，放这里更顺）
   const [menuOpen, setMenuOpen] = useState(false);
+  const [ticketSetOpen, setTicketSetOpen] = useState(false); // 工单设置弹窗（可扩展配置容器）
 
   // 列表状态（拉取 / 分页）统一交给公共 hook；本页无筛选与搜索
   const crud = useCrudList({
@@ -185,6 +188,9 @@ export default function AccountsPage({ user, menus: menuDefs, menuSettings, onMe
           <Button variant="outlined" startIcon={<TuneIcon />} onClick={() => setMenuOpen(true)}>
             {t('accounts_btn_menu')}
           </Button>
+          <Button variant="outlined" startIcon={<SettingsOutlinedIcon />} onClick={() => setTicketSetOpen(true)}>
+            {t('tk_set_title')}
+          </Button>
         </>
       )}
       right={(
@@ -285,6 +291,9 @@ export default function AccountsPage({ user, menus: menuDefs, menuSettings, onMe
             settings={menuSettings}
             onSaved={onMenuSaved}
           />
+
+          {/* 工单设置（2026-10-04 由「工单管理」页迁来；可扩展配置容器） */}
+          <TicketSettingsDialog open={ticketSetOpen} onClose={() => setTicketSetOpen(false)} />
         </>
       )}
     >
