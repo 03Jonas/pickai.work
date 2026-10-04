@@ -17,7 +17,7 @@ import { ErrorAlert, PageLoading, ellipsisSx } from '../components/ui';
 // 构建进行中的状态：不提供删除入口（须先停止，服务端同样拦截）
 const BUSY_STATES = new Set(['BUILDING', 'TESTING', 'PACKAGING']);
 
-export default function HomePage({ onOpenProject, guest = false }) {
+export default function HomePage({ onOpenProject }) {
   const t = useT();
   const theme = useTheme();
   const dark = theme.palette.mode === 'dark';
@@ -46,9 +46,9 @@ export default function HomePage({ onOpenProject, guest = false }) {
           .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
         setRows(merged);
       })
-      // 游客（无 token）请求必然 401：静默按空列表处理，不弹红条；已登录用户才提示，
+      // 请求失败：按空列表处理并提示（2026-10-04 起无游客模式，此处必然是已登录用户）
       // 且必须存 message 字符串（存 Error 对象会崩渲染）
-      .catch((e) => { if (alive) { setRows([]); setError(guest ? null : (e?.message || String(e))); } });
+      .catch((e) => { if (alive) { setRows([]); setError(e?.message || String(e)); } });
     return () => { alive = false; };
   }, []);
 

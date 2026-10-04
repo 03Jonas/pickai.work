@@ -13,11 +13,9 @@ import { api } from '../api';
 import { useT } from '../i18n';
 import { ErrorAlert, PageLoading, BackNextBar, PROJECT_DESC_MAX, ellipsisSx } from '../components/ui';
 
-export default function WizardPage({ onStart, gate, user, listMode = false, listNode = null, tab = 'new', onTabChange }) {
+export default function WizardPage({ onStart, user, listMode = false, listNode = null, tab = 'new', onTabChange }) {
   // listMode/listNode：工作台「我的项目」标签——标题区不变，仅下方列表区切换为历史项目网格
   // tab/onTabChange：胶囊标签（仅第 1 步显示；进入第 2 步起消失）
-  // gate：游客模式拦截器（返回 true=已拦截弹登录，本次交互中止）；登录用户不传
-  const blocked = () => !!(gate && gate());
   // v3：输入方式由工作流配置决定（替代原来的 isDocLike 硬判断，见 13-可配置工作流框架 §2.1）
   //   qa       系统出题      → 直接进对话
   //   card     按问题卡提问  → 服务端注入 chat 节点，用户端与 qa 无感
@@ -61,7 +59,7 @@ export default function WizardPage({ onStart, gate, user, listMode = false, list
   const labelOf = (id) => (meta.artifacts || []).find((a) => a.id === id)?.label || id;
 
   const start = () => {
-    if (blocked() || !canStart) return;
+    if (!canStart) return;
     onStart({
       type: type.key,
       typeName: type.type_name,
@@ -78,7 +76,6 @@ export default function WizardPage({ onStart, gate, user, listMode = false, list
 
   // 卡片点击路由：doc → 上传步；有模板 → 模板步；无模板（chat）直接起名
   const pickType = (tp) => {
-    if (blocked()) return;
     setType(tp);
     setOutput(outputsOf(tp)[0] || null); // 默认选中第一种产出物
     setStep(isMaterial(tp) ? 2 : 3);
@@ -86,7 +83,7 @@ export default function WizardPage({ onStart, gate, user, listMode = false, list
 
   // 文件选择 → base64 → 服务端解析
   const pickDocFile = (file) => {
-    if (blocked() || !file || docBusy) return;
+    if (!file || docBusy) return;
     setDocBusy(true);
     setError(null);
     const reader = new FileReader();

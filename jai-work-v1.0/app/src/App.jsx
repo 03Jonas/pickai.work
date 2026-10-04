@@ -31,7 +31,6 @@ import { useEventStream } from '@shared/hooks/useEventStream';
 import ByokDialog from './components/ByokDialog';
 import ProfileDialog from './components/ProfileDialog';
 import BackgroundDialog from './components/BackgroundDialog';
-import AuthDialog from './components/AuthDialog';
 import FeedbackDialog from './components/FeedbackDialog';
 import MessagesPage from './pages/MessagesPage';
 import LoginPage from './pages/LoginPage';
@@ -195,12 +194,10 @@ export default function App({ mode = 'light', onToggleMode }) {
   const [fbOpen, setFbOpen] = useState(false);           // 提工单（反馈弹窗）
   const [ticketUnread, setTicketUnread] = useState(false); // 我的工单有未读回复 → 顶栏图标变橙
   const [announceUnread, setAnnounceUnread] = useState(0); // 未读公告数（消息中心红点）
-  const [guest, setGuest] = useState(false);            // 游客模式：可浏览首页，点功能弹登录
-  const [authOpen, setAuthOpen] = useState(false);      // 登录/注册弹窗（游客点功能时）
 
   const needsByok = (u) => !!(u && u.byokRequired && !u.apiKeyVerified);
 
-  /** 应用账号记住的语言（2026-10-04）：与本地不同才切换；未登录/游客无账号语言则保持本地 */
+  /** 应用账号记住的语言（2026-10-04）：与本地不同才切换（服务端异常时保持本地） */
   const applyAccountLang = (u) => {
     if (u && u.lang && u.lang !== getLang()) setLang(u.lang);
   };
@@ -211,7 +208,6 @@ export default function App({ mode = 'light', onToggleMode }) {
   // 登录 / 注册成功的落地动作：新注册用户（byokRequired）直接进绑定门禁
   const finishAuth = (u) => {
     setUser(u);
-    setGuest(false);
     setAuthOpen(false);
     applyAccountLang(u); // 登录即用该账号记住的语言
     if (needsByok(u)) {
@@ -227,14 +223,7 @@ export default function App({ mode = 'light', onToggleMode }) {
     try { localStorage.setItem(WT_TAB_KEY, t); } catch { /* 忽略 */ }
   };
 
-  const handleAuthed = (u) => {
-    // 游客模式已在主界面（弹窗登录/注册）→ 不在登录页，无上推特效，直接进入
-    if (guest) { finishAuth(u); return; }
-    enterWithPush(() => finishAuth(u));
-  };
-
-  // 游客进入主界面（与登录一致走上推特效）：直接看向导，点功能再拦登录
-  const handleGuest = () => enterWithPush(() => { setGuest(true); setPhase('wizard'); });
+  const handleAuthed = (u) => enterWithPush(() => finishAuth(u));
 
   // 刷新登录态（拿最新 BYOK 状态；token 失效 → 清除登录态回登录页）
   useEffect(() => {
@@ -271,13 +260,13 @@ export default function App({ mode = 'light', onToggleMode }) {
     .then((r) => setAnnounceUnread(r.unread || 0))
     .catch(() => { /* 失败不打扰 */ });
   useEffect(() => {
-    if (!user || guest) return undefined;
+    if (!user) return undefined;
     pullTicketUnread();
     pullAnnounceUnread();
     // SSE 已实时推送，这里 60s 兜底轮询（页面隐藏时暂停）
     const timer = setInterval(() => { if (!document.hidden) { pullTicketUnread(); pullAnnounceUnread(); } }, 60000);
     return () => clearInterval(timer);
-  }, [user, guest, phase]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [user, phase]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 记住当前页面（刷新后停留在同一页）
   useEffect(() => {
@@ -287,7 +276,7 @@ export default function App({ mode = 'light', onToggleMode }) {
   // SSE：工单事件实时到达 → 刷新未读橙点 + 广播给工单页
   useEventStream({
     getToken: api.getToken,
-    enabled: !!user && !guest,
+    enabled: !!user,
     onEvent: (data) => {
       if (!data) return;
       if (data.type === 'ticket') {
@@ -321,7 +310,6 @@ export default function App({ mode = 'light', onToggleMode }) {
     setWizard(null);
     setProjectRow(null);
     setUser(null);
-    setGuest(false); // 退出后回登录页（游客态一并清除）
     setPhase('wizard'); // 页面复位：防下一个登录者落到上一位停留的页面（与 clearFlowArtifacts 同意图）
     setUserMenu(null);
     setByokOpen(false);
@@ -331,19 +319,16 @@ export default function App({ mode = 'light', onToggleMode }) {
   const handleByokSaved = (u) => { setUser(u); };
   const handleByokClose = () => { setByokOpen(false); };
 
-  // 强制登录：未登录且非游客 → 登录/注册页；游客 → 进主界面浏览，点功能由 gate 拦截
+  // 强制登录（2026-10-04 起无游客模式）：未登录 → 登录/注册页
   // 上推动画期间（pre/run）主界面已渲染、登录页以 overlay 形式覆盖，故仅 idle 时走登录页分支
-  if (!user && !guest && pushPhase === 'idle') {
-    return <LoginPage brand={brand} onLogin={handleAuthed} onGuest={handleGuest} mode={mode} onToggleMode={onToggleMode} />;
+  if (!user && pushPhase === 'idle') {
+    return <LoginPage brand={brand} onLogin={handleAuthed} mode={mode} onToggleMode={onToggleMode} />;
   }
-  const isGuest = !user;
-  // 游客点功能：弹出登录/注册弹窗并中止本次交互
-  const guestGate = isGuest ? () => { setAuthOpen(true); return true; } : null;
 
   const stepIndex = STEPS.findIndex((s) => s.phase === phase);
   const activeStep = stepIndex === -1 ? STEPS.length - 1 : stepIndex;
 
-  // 界面背景：用户自定义 > 中台默认背景（游客/未自定义时用中台默认，都没有则纯主题色）
+  // 界面背景：用户自定义 > 中台默认背景（未自定义时用中台默认，都没有则纯主题色）
   // 背景图：用户明确选「不使用」（bgNone）→ 无背景；否则 自定义 > 平台默认
   const bgImage = user?.bgNone ? null : ((user && user.backgroundUrl) || brand?.app_default_bg || null);
   // 背景透明度：自定义背景用个人设置（缺省 15%），平台默认背景用中台配置（缺省 50%）
@@ -497,7 +482,7 @@ export default function App({ mode = 'light', onToggleMode }) {
             </Typography>
           </Box>
           <Box sx={{ flex: 1 }} />
-          {!isGuest && (
+          {!!user && (
             <>
               <Tooltip title={t('menu_messages')}>
                 <IconButton size="small" sx={{ mr: 0.5 }} data-jai-messages onClick={() => setPhase('messages')}>
@@ -531,7 +516,7 @@ export default function App({ mode = 'light', onToggleMode }) {
           <LangMenu
             anchorEl={langAnchor} open={!!langAnchor} onClose={() => setLangAnchor(null)}
             onChanged={(code) => {
-              api.saveLang(code).catch(() => { /* 未登录/游客：仅本地生效 */ });
+              api.saveLang(code).catch(() => { /* 保存失败不影响本地切换 */ });
               setUser((u) => (u ? { ...u, lang: code } : u)); // 同步本地快照，避免下次 me 回退
             }}
           />
@@ -540,12 +525,6 @@ export default function App({ mode = 'light', onToggleMode }) {
               {mode === 'light' ? <DarkModeOutlinedIcon fontSize="small" /> : <LightModeOutlinedIcon fontSize="small" />}
             </IconButton>
           </Tooltip>
-          {isGuest ? (
-            <Button size="small" variant="contained" sx={{ ml: 1, color: '#fff', whiteSpace: 'nowrap' }}
-              onClick={() => setAuthOpen(true)}>
-              {t('login_register')}
-            </Button>
-          ) : (
             <>
               <IconButton onClick={(e) => setUserMenu(e.currentTarget)}>
                 <UserAvatar user={user} size={30} fontSize={14} name={user.nickname || user.username || '友'} sx={{ fontWeight: 400 }} />
@@ -573,7 +552,6 @@ export default function App({ mode = 'light', onToggleMode }) {
                 </MenuItem>
               </Menu>
             </>
-          )}
           {wizard && (
             <Chip
               size="small"
@@ -593,10 +571,10 @@ export default function App({ mode = 'light', onToggleMode }) {
         {phase === 'messages' && <MessagesPage onBack={() => setPhase('wizard')} onGoTickets={() => setPhase('tickets')} />}
 
         {phase === 'wizard' && (
-          <WizardPage onStart={startChat} gate={guestGate} user={user}
+          <WizardPage onStart={startChat} user={user}
             tab={wtTab} onTabChange={switchWtTab}
             listMode={wtTab === 'projects'}
-            listNode={<HomePage onOpenProject={openProject} guest={isGuest} />} />
+            listNode={<HomePage onOpenProject={openProject} />} />
         )}
 
         {error && (
@@ -678,13 +656,6 @@ export default function App({ mode = 'light', onToggleMode }) {
         onClose={() => setBgOpen(false)}
         onSaved={(u) => setUser(u)}
       />
-      <AuthDialog
-        open={authOpen}
-        brand={brand}
-        onAuthed={handleAuthed}
-        onClose={() => setAuthOpen(false)}
-      />
-
       {/* 登录页上推 overlay：动画期间覆盖主界面，随 pushPhase=run 被推出视口顶部后卸载 */}
       <PushOverlay phase={pushPhase}>
         <LoginPage brand={brand} onLogin={() => {}} mode={mode} onToggleMode={onToggleMode} />
