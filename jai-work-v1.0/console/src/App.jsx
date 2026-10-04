@@ -54,7 +54,7 @@ import ErrorPage from '@shared/components/ErrorPage';
 const DRAWER_W = 220;
 
 // 可路由页面 key（与下方渲染分支一一对应）；未命中即 404 —— 保证"打不开"有反馈而非空白
-const PAGES = ['stats', 'tasks', 'users', 'tickets', 'invites', 'models', 'words', 'workflows', 'skills', 'knowledge', 'accounts', 'mail', 'brand'];
+const PAGES = ['stats', 'tasks', 'users', 'tickets', 'announcements', 'invites', 'models', 'words', 'workflows', 'skills', 'knowledge', 'accounts', 'mail', 'brand'];
 
 // 会话校验最长等待：超过即认为后端不可达，给错误码而不是一直空白
 const AUTH_CHECK_TIMEOUT_MS = 8000;
