@@ -16,7 +16,6 @@ import {
   Dialog, DialogTitle, DialogContent, DialogActions,
 } from '@mui/material';
 import RefreshIcon from '@mui/icons-material/Refresh';
-import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
 import { api } from '../api';
 import PageToolbar from '@shared/components/PageToolbar';
 import FilterChips from '@shared/components/FilterChips';
@@ -51,7 +50,7 @@ export default function TicketsPage({ user }) {
   const [notice, setNotice] = useState('');
   const [q, setQ] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
-  const [collapsed, setCollapsed] = useState(() => new Set());
+  const [statusFilter, setStatusFilter] = useState('pending'); // 状态（左侧竖排按钮；默认待处理）
   const [activeId, setActiveId] = useState(null);
   const [replyDraft, setReplyDraft] = useState('');
   const [att, setAtt] = useState([]); // 本次回复待发送的附件
@@ -66,8 +65,7 @@ export default function TicketsPage({ user }) {
       const r = await api.listTickets();
       const list = r.tickets || [];
       setRows(list);
-      // 保持当前选中项；不干扰输入中的回复草稿
-      setActiveId((cur) => (cur && list.some((x) => x.id === cur) ? cur : (list[0] ? list[0].id : null)));
+      // 选中项交给下面「状态/筛选变化」的 effect 统一校正（这里不擅自切换，避免跳到其它状态的工单）
     } catch (e) {
       if (!silent) setErr(e.message);
     } finally {
@@ -90,14 +88,6 @@ export default function TicketsPage({ user }) {
   }, [activeId]);
   // 换工单时清空待发附件（防误发到别的工单）
   useEffect(() => { setAtt([]); }, [activeId]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const toggleGroup = (st) => {
-    setCollapsed((prev) => {
-      const next = new Set(prev);
-      if (next.has(st)) next.delete(st); else next.add(st);
-      return next;
-    });
-  };
 
   /** 状态流转（关闭 / 重新打开）；不再手填处理备注 → 传空串，后端保留原备注
    *  （AI 自动处理写入的说明不会被清掉） */
@@ -130,11 +120,23 @@ export default function TicketsPage({ user }) {
   };
 
   const kw = q.trim().toLowerCase();
+  // 列表 = 当前状态 + 类型筛选 + 关键词（2026-10-04 状态改由左侧按钮切换，列表不再分组）
   const shown = rows.filter((x) => {
+    if (x.status !== statusFilter) return false;
     if (typeFilter !== 'all' && x.type !== typeFilter) return false;
     if (!kw) return true;
     return [x.title, x.content, x.username, x.id].some((s) => String(s || '').toLowerCase().includes(kw));
   });
+  // 各状态数量（左侧按钮上的数字，处理量大时最直接的积压信号）
+  const counts = STATUS_ORDER.reduce((m, st) => {
+    m[st] = rows.filter((x) => x.status === st).length;
+    return m;
+  }, {});
+  // 状态/筛选变化后，选中项若已不在列表 → 自动切到第一条
+  const shownKey = shown.map((x) => x.id).join(',');
+  useEffect(() => {
+    setActiveId((cur) => (cur && shown.some((x) => x.id === cur) ? cur : (shown[0] ? shown[0].id : null)));
+  }, [shownKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
@@ -171,81 +173,76 @@ export default function TicketsPage({ user }) {
 
       {!loading && (
         <Box sx={{ display: 'flex', gap: 2, flex: 1, minHeight: 0 }}>
-          {/* 左：工单列表（按状态分组、可折叠） */}
-          <Paper elevation={0} sx={{ ...CARD_SX, width: 340, flexShrink: 0, overflowY: 'auto' }}>
-            {shown.length === 0 ? (
-              <Typography variant="body2" color="text.disabled" sx={{ p: 3, textAlign: 'center' }}>
-                {rows.length === 0 ? t('tk_empty') : t('tk_no_match')}
-              </Typography>
-            ) : STATUS_ORDER.map((st) => {
-              const group = shown.filter((x) => x.status === st);
-              if (!group.length) return null;
-              const isCollapsed = collapsed.has(st);
-              return (
-                <Box key={st}>
-                  <Box
-                    onClick={() => toggleGroup(st)}
-                    data-jai-tk-group={st}
+          {/* 左：状态按钮列 + 工单列表（2026-10-04 三栏：状态 / 列表 / 对话） */}
+          <Box sx={{ width: 470, flexShrink: 0, display: 'flex', gap: 1.5, minHeight: 0 }}>
+            {/* 状态按钮（竖排）：点选后列表只显示该状态 */}
+            <Box sx={{ width: 104, flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
+              {STATUS_ORDER.map((st) => {
+                const on = statusFilter === st;
+                return (
+                  <Button
+                    key={st}
+                    size="small"
+                    fullWidth
+                    disableElevation
+                    variant={on ? 'contained' : 'outlined'}
+                    onClick={() => setStatusFilter(st)}
+                    data-jai-tk-status={st}
                     sx={{
-                      position: 'sticky', top: 0, zIndex: 2,
-                      px: 1.5, py: 0.75,
-                      display: 'flex', alignItems: 'center', gap: 0.5,
-                      // 实色背景：吸顶时不能透出下方的工单卡片文字
-                      bgcolor: (th) => (th.palette.mode === 'dark' ? '#2A3038' : '#EEF0F2'),
-                      borderBottom: '1px solid', borderColor: 'divider',
-                      cursor: 'pointer', userSelect: 'none',
-                      '&:hover': {
-                        bgcolor: (th) => (th.palette.mode === 'dark' ? '#333A44' : '#E4E7EA'),
-                      },
+                      justifyContent: 'space-between', px: 1.25, py: 0.75,
+                      fontSize: 13, whiteSpace: 'nowrap', textTransform: 'none',
+                      ...(on ? {} : { color: 'text.secondary', borderColor: 'divider' }),
                     }}
                   >
-                    <ExpandMoreRoundedIcon
+                    <span>{t(`tk_status_${st}`)}</span>
+                    <Box component="span" sx={{ fontWeight: 700, opacity: counts[st] ? 1 : 0.45 }}>
+                      {counts[st] || 0}
+                    </Box>
+                  </Button>
+                );
+              })}
+            </Box>
+
+            {/* 工单列表（白底 · 内部滚动；状态已移到左侧按钮，这里不再分组） */}
+            <Paper elevation={0} sx={{ ...CARD_SX, flex: 1, minWidth: 0, overflowY: 'auto' }}>
+              {shown.length === 0 ? (
+                <Typography variant="body2" color="text.disabled" sx={{ p: 3, textAlign: 'center' }}>
+                  {rows.length === 0 ? t('tk_empty') : t('tk_no_match')}
+                </Typography>
+              ) : shown.map((row) => {
+                const on = row.id === activeId;
+                return (
+                  <Box
+                    key={row.id}
+                    onClick={() => setActiveId(row.id)}
+                    data-jai-tk-row={row.id}
+                    sx={{
+                      p: 1.5, cursor: 'pointer',
+                      borderBottom: '1px solid', borderColor: 'divider',
+                      bgcolor: on ? 'action.selected' : 'transparent',
+                      borderLeft: '3px solid', borderLeftColor: on ? 'primary.main' : 'transparent',
+                      '&:hover': { bgcolor: on ? 'action.selected' : 'action.hover' },
+                    }}
+                  >
+                    <Stack direction="row" spacing={0.5} alignItems="center" sx={{ mb: 0.5, flexWrap: 'wrap' }}>
+                      <Chip size="small" variant="outlined" label={t(`tk_type_${row.type}`)} sx={{ height: 20, fontSize: 11 }} />
+                      <Typography variant="caption" color="text.disabled" sx={{ ml: 'auto' }}>{row.username || '-'}</Typography>
+                    </Stack>
+                    <Typography
+                      variant="body2"
                       sx={{
-                        fontSize: 16, color: 'text.disabled',
-                        transform: isCollapsed ? 'rotate(-90deg)' : 'none',
-                        transition: 'transform .15s',
+                        display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical',
+                        overflow: 'hidden', mb: 0.25,
                       }}
-                    />
-                    <Typography variant="caption" sx={{ fontWeight: 700, color: 'text.secondary' }}>
-                      {t(`tk_status_${st}`)}
+                    >
+                      {row.content}
                     </Typography>
-                    <Typography variant="caption" color="text.disabled">{group.length}</Typography>
+                    <Typography variant="caption" color="text.disabled">{fmtDateTime(row.created_at)}</Typography>
                   </Box>
-                  {!isCollapsed && group.map((row) => {
-                    const on = row.id === activeId;
-                    return (
-                      <Box
-                        key={row.id}
-                        onClick={() => setActiveId(row.id)}
-                        sx={{
-                          p: 1.5, cursor: 'pointer',
-                          borderBottom: '1px solid', borderColor: 'divider',
-                          bgcolor: on ? 'action.selected' : 'transparent',
-                          borderLeft: '3px solid', borderLeftColor: on ? 'primary.main' : 'transparent',
-                          '&:hover': { bgcolor: on ? 'action.selected' : 'action.hover' },
-                        }}
-                      >
-                        <Stack direction="row" spacing={0.5} alignItems="center" sx={{ mb: 0.5, flexWrap: 'wrap' }}>
-                          <Chip size="small" variant="outlined" label={t(`tk_type_${row.type}`)} sx={{ height: 20, fontSize: 11 }} />
-                          <Typography variant="caption" color="text.disabled" sx={{ ml: 'auto' }}>{row.username || '-'}</Typography>
-                        </Stack>
-                        <Typography
-                          variant="body2"
-                          sx={{
-                            display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical',
-                            overflow: 'hidden', mb: 0.25,
-                          }}
-                        >
-                          {row.content}
-                        </Typography>
-                        <Typography variant="caption" color="text.disabled">{fmtDateTime(row.created_at)}</Typography>
-                      </Box>
-                    );
-                  })}
-                </Box>
-              );
-            })}
-          </Paper>
+                );
+              })}
+            </Paper>
+          </Box>
 
           {/* 右：详情（对话样式） */}
           <Paper

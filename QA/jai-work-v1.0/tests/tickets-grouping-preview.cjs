@@ -1,11 +1,14 @@
 #!/usr/bin/env node
 /**
- * 预览截图：「我的工单」左侧**分组列表在条目较多时**的呈现（Edge + CDP，零依赖）。
+ * 预览截图：「我的工单」**条目较多时三栏布局**的呈现（Edge + CDP，零依赖）。
+ *
+ * 2026-10-04 起列表改版：状态不再是分组折叠头，而是**左侧竖排 3 个状态按钮**
+ * （待处理 / 已回复 / 已关闭，各带数量），本脚本据此截图验证「切状态 → 列表只剩该状态」。
  *
  * 做法：临时给 jonas 播种一批工单（待处理 8 / 已回复 6 / 关闭 10，并给「已回复」补管理员评论），
- * 用 CDP 注入登录态打开用户端 → 点顶栏「我的工单」→ 截图 → **快照还原**（不动任何真实数据）。
+ * 用 CDP 注入登录态打开用户端 → 点顶栏「我的工单」→ 切到「已回复」→ 截图 → **快照还原**（不动任何真实数据）。
  *
- * 前置：用户端 5175 + 后端 3101 在跑。产物：tests/artifacts/tickets-grouping-many.png
+ * 前置：用户端 5175 + 后端 3101 在跑。产物：tests/artifacts/tickets-status-tabs.png
  */
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
@@ -136,25 +139,26 @@ const TEXT = {
     console.log('点击「我的工单」：', clicked);
     await sleep(2000);
 
-    // 折叠「待处理」分组：既展示折叠效果，也让后面两组可见
-    const folded = await js(`(() => {
-      const el = document.querySelector('[data-jai-tk-group="pending"]');
-      if (!el) return 'NO_GROUP';
+    // 切到「已回复」状态按钮：验证左侧状态列生效（列表应只剩已回复工单）
+    const switched = await js(`(() => {
+      const el = document.querySelector('[data-jai-tk-status="replied"]');
+      if (!el) return 'NO_STATUS_BTN';
       el.click(); return 'ok';
     })()`);
-    console.log('折叠「待处理」分组：', folded);
+    console.log('切到「已回复」状态：', switched);
     await sleep(800);
 
     const info = await js(`(() => {
       const txt = document.body.innerText;
-      const groups = ['待处理', '已回复', '关闭'].filter((g) => txt.includes(g));
-      return { groups, len: txt.length };
+      const tabs = ['待处理', '已回复', '关闭'].filter((g) => txt.includes(g));
+      const shown = document.querySelectorAll('[data-jai-tk-row]').length;
+      return { tabs, shown, len: txt.length };
     })()`);
-    console.log('页面分组：', JSON.stringify(info));
+    console.log('状态按钮 + 当前列表条数：', JSON.stringify(info));
 
     fs.mkdirSync(ARTIFACTS, { recursive: true });
     const shot = await send('Page.captureScreenshot', { format: 'png' });
-    const out = path.join(ARTIFACTS, 'tickets-grouping-many.png');
+    const out = path.join(ARTIFACTS, 'tickets-status-tabs.png');
     fs.writeFileSync(out, Buffer.from(shot.data, 'base64'));
     console.log('截图已保存：', out);
 

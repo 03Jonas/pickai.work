@@ -20,7 +20,6 @@ import {
 } from '@mui/material';
 import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded';
 import FeedbackOutlinedIcon from '@mui/icons-material/FeedbackOutlined';
-import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
 import UserAvatar from '@shared/components/UserAvatar';
 import { useT } from '../i18n';
 import { api } from '../api';
@@ -55,7 +54,7 @@ export default function TicketsPage({ onBack, onFeedback, brand, user }) {
   const [loading, setLoading] = useState(true);
   const [typeFilter, setTypeFilter] = useState('all');
   const [q, setQ] = useState(''); // 搜索：标题 / 内容 / 编号
-  const [collapsed, setCollapsed] = useState(() => new Set()); // 已折叠的分组（状态 key）
+  const [statusFilter, setStatusFilter] = useState('pending'); // 状态（左侧竖排按钮；默认待处理）
   const [activeId, setActiveId] = useState(null);
   const [draft, setDraft] = useState('');
   const [att, setAtt] = useState([]); // 本次回复待发送的附件
@@ -68,8 +67,7 @@ export default function TicketsPage({ onBack, onFeedback, brand, user }) {
       const r = await api.myTickets();
       const rows = r.tickets || [];
       setList(rows);
-      // 保持当前选中项（新工单出现时才切换）；不干扰输入中的回复草稿
-      setActiveId((cur) => (cur && rows.some((x) => x.id === cur) ? cur : (rows[0] ? rows[0].id : null)));
+      // 选中项交给下面「状态/筛选变化」的 effect 统一校正（这里不擅自切换，避免跳到其它状态的工单）
     } catch (e) {
       if (!silent) setErr(e.message); // 轮询失败静默，不闪错误
     } finally {
@@ -103,21 +101,24 @@ export default function TicketsPage({ onBack, onFeedback, brand, user }) {
     }
   };
 
-  /** 折叠 / 展开某个状态分组 */
-  const toggleGroup = (st) => {
-    setCollapsed((prev) => {
-      const next = new Set(prev);
-      if (next.has(st)) next.delete(st); else next.add(st);
-      return next;
-    });
-  };
-
   const kw = q.trim().toLowerCase();
+  // 列表 = 当前状态 + 类型筛选 + 关键词（2026-10-04 状态改由左侧按钮切换，列表不再分组）
   const shown = (list || []).filter((x) => {
+    if (x.status !== statusFilter) return false;
     if (typeFilter !== 'all' && x.type !== typeFilter) return false;
     if (!kw) return true;
     return [x.title, x.content, x.id].some((v) => String(v || '').toLowerCase().includes(kw));
   });
+  // 各状态数量（左侧按钮上的数字，一眼看出积压）
+  const counts = STATUS_ORDER.reduce((m, st) => {
+    m[st] = (list || []).filter((x) => x.status === st).length;
+    return m;
+  }, {});
+  // 状态/筛选变化后，选中项若已不在列表 → 自动切到第一条
+  const shownKey = shown.map((x) => x.id).join(',');
+  useEffect(() => {
+    setActiveId((cur) => (cur && shown.some((x) => x.id === cur) ? cur : (shown[0] ? shown[0].id : null)));
+  }, [shownKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const active = (list || []).find((x) => x.id === activeId) || null;
 
   return (
@@ -164,91 +165,82 @@ export default function TicketsPage({ onBack, onFeedback, brand, user }) {
 
       {!loading && list && list.length > 0 && (
         <Box sx={{ display: 'flex', gap: 2, alignItems: 'stretch', flexDirection: { xs: 'column', md: 'row' } }}>
-          {/* 左：工单列表（白底 · 固定高度 · 内部滚动） */}
-          <Paper
-            elevation={0}
+          {/* 左：状态按钮列 + 工单列表（2026-10-04 三栏：状态 / 列表 / 对话） */}
+          <Box
             sx={{
-              ...CARD_SX,
-              width: { xs: '100%', md: 340 }, flexShrink: 0,
+              width: { xs: '100%', md: 470 }, flexShrink: 0,
+              display: 'flex', gap: 1.5,
               height: { xs: 420, md: 'calc(100vh - 240px)' }, minHeight: 420,
-              overflowY: 'auto',
             }}
           >
-            {shown.length === 0 ? (
-              <Typography variant="body2" color="text.disabled" sx={{ p: 3, textAlign: 'center' }}>
-                {t('fb_no_match')}
-              </Typography>
-            ) : STATUS_ORDER.map((st) => {
-              const group = shown.filter((x) => x.status === st);
-              if (!group.length) return null; // 空分组不占位
-              const isCollapsed = collapsed.has(st);
-              return (
-                <Box key={st}>
-                  {/* 分组标题（吸顶 + 点击折叠） */}
-                  <Box
-                    onClick={() => toggleGroup(st)}
-                    data-jai-tk-group={st}
+            {/* 状态按钮（竖排）：点选后列表只显示该状态 */}
+            <Box sx={{ width: 104, flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
+              {STATUS_ORDER.map((st) => {
+                const on = statusFilter === st;
+                return (
+                  <Button
+                    key={st}
+                    size="small"
+                    fullWidth
+                    disableElevation
+                    variant={on ? 'contained' : 'outlined'}
+                    onClick={() => setStatusFilter(st)}
+                    data-jai-tk-status={st}
                     sx={{
-                      position: 'sticky', top: 0, zIndex: 2,
-                      px: 1.5, py: 0.75,
-                      display: 'flex', alignItems: 'center', gap: 0.5,
-                      // 实色背景：吸顶时不能透出下方的工单卡片文字
-                      bgcolor: (th) => (th.palette.mode === 'dark' ? '#2A3038' : '#EEF0F2'),
-                      borderBottom: '1px solid', borderColor: 'divider',
-                      cursor: 'pointer', userSelect: 'none',
-                      '&:hover': {
-                        bgcolor: (th) => (th.palette.mode === 'dark' ? '#333A44' : '#E4E7EA'),
-                      },
+                      justifyContent: 'space-between', px: 1.25, py: 0.75,
+                      fontSize: 13, whiteSpace: 'nowrap', textTransform: 'none',
+                      ...(on ? {} : { color: 'text.secondary', borderColor: 'divider' }),
                     }}
                   >
-                    <ExpandMoreRoundedIcon
-                      sx={{
-                        fontSize: 16, color: 'text.disabled',
-                        transform: isCollapsed ? 'rotate(-90deg)' : 'none',
-                        transition: 'transform .15s',
-                      }}
-                    />
-                    <Typography variant="caption" sx={{ fontWeight: 700, color: 'text.secondary' }}>
-                      {t(`fb_status_${st}`)}
-                    </Typography>
-                    <Typography variant="caption" color="text.disabled">{group.length}</Typography>
-                  </Box>
+                    <span>{t(`fb_status_${st}`)}</span>
+                    <Box component="span" sx={{ fontWeight: 700, opacity: counts[st] ? 1 : 0.45 }}>
+                      {counts[st] || 0}
+                    </Box>
+                  </Button>
+                );
+              })}
+            </Box>
 
-                  {!isCollapsed && group.map((tk) => {
-                    const on = tk.id === activeId;
-                    return (
-                      <Box
-                        key={tk.id}
-                        onClick={() => setActiveId(tk.id)}
-                        sx={{
-                          p: 1.5, cursor: 'pointer',
-                          borderBottom: '1px solid', borderColor: 'divider',
-                          bgcolor: on ? 'action.selected' : 'transparent',
-                          borderLeft: '3px solid', borderLeftColor: on ? 'primary.main' : 'transparent',
-                          '&:hover': { bgcolor: on ? 'action.selected' : 'action.hover' },
-                        }}
-                      >
-                        <Stack direction="row" spacing={0.5} alignItems="center" sx={{ mb: 0.5, flexWrap: 'wrap' }}>
-                          {tk.unread && <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: 'warning.main', flexShrink: 0 }} />}
-                          <Chip size="small" variant="outlined" label={t(`fb_type_${tk.type}`)} sx={{ height: 20, fontSize: 11 }} />
-                        </Stack>
-                        <Typography
-                          variant="body2"
-                          sx={{
-                            display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical',
-                            overflow: 'hidden', mb: 0.25,
-                          }}
-                        >
-                          {tk.content}
-                        </Typography>
-                        <Typography variant="caption" color="text.disabled">{fmtDateTime(tk.created_at)}</Typography>
-                      </Box>
-                    );
-                  })}
-                </Box>
-              );
-            })}
-          </Paper>
+            {/* 工单列表（白底 · 内部滚动；状态已移到左侧按钮，这里不再分组） */}
+            <Paper elevation={0} sx={{ ...CARD_SX, flex: 1, minWidth: 0, overflowY: 'auto' }}>
+              {shown.length === 0 ? (
+                <Typography variant="body2" color="text.disabled" sx={{ p: 3, textAlign: 'center' }}>
+                  {t('fb_no_match')}
+                </Typography>
+              ) : shown.map((tk) => {
+                const on = tk.id === activeId;
+                return (
+                  <Box
+                    key={tk.id}
+                    onClick={() => setActiveId(tk.id)}
+                    data-jai-tk-row={tk.id}
+                    sx={{
+                      p: 1.5, cursor: 'pointer',
+                      borderBottom: '1px solid', borderColor: 'divider',
+                      bgcolor: on ? 'action.selected' : 'transparent',
+                      borderLeft: '3px solid', borderLeftColor: on ? 'primary.main' : 'transparent',
+                      '&:hover': { bgcolor: on ? 'action.selected' : 'action.hover' },
+                    }}
+                  >
+                    <Stack direction="row" spacing={0.5} alignItems="center" sx={{ mb: 0.5, flexWrap: 'wrap' }}>
+                      {tk.unread && <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: 'warning.main', flexShrink: 0 }} />}
+                      <Chip size="small" variant="outlined" label={t(`fb_type_${tk.type}`)} sx={{ height: 20, fontSize: 11 }} />
+                    </Stack>
+                    <Typography
+                      variant="body2"
+                      sx={{
+                        display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical',
+                        overflow: 'hidden', mb: 0.25,
+                      }}
+                    >
+                      {tk.content}
+                    </Typography>
+                    <Typography variant="caption" color="text.disabled">{fmtDateTime(tk.created_at)}</Typography>
+                  </Box>
+                );
+              })}
+            </Paper>
+          </Box>
 
           {/* 右：工单详情（对话样式） */}
           <Paper
