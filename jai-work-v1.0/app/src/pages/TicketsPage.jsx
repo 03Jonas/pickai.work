@@ -116,11 +116,6 @@ export default function TicketsPage({ onBack, onFeedback, brand, user }) {
     m[st] = st === 'all' ? (list || []).length : (list || []).filter((x) => x.status === st).length;
     return m;
   }, {});
-  // 各类型数量（左侧类型导航上的数字；按全量统计，不受当前状态影响）
-  const typeCounts = FILTERS.reduce((m, f) => {
-    m[f] = f === 'all' ? (list || []).length : (list || []).filter((x) => x.type === f).length;
-    return m;
-  }, {});
   // 状态/筛选变化后，选中项若已不在列表 → 自动切到第一条
   const shownKey = shown.map((x) => x.id).join(',');
   useEffect(() => {
@@ -192,7 +187,7 @@ export default function TicketsPage({ onBack, onFeedback, brand, user }) {
             <Paper
               elevation={0}
               sx={{
-                ...CARD_SX, width: 132, flexShrink: 0,
+                ...CARD_SX, width: 104, flexShrink: 0,
                 p: 0.75, display: 'flex', flexDirection: 'column', gap: 0.25,
               }}
             >
@@ -208,7 +203,7 @@ export default function TicketsPage({ onBack, onFeedback, brand, user }) {
                     sx={{
                       appearance: 'none', WebkitAppearance: 'none', border: 0, cursor: 'pointer', textAlign: 'left',
                       fontFamily: 'inherit', fontSize: 13,
-                      display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                      display: 'flex', alignItems: 'center',
                       gap: 1, px: 1.25, py: 1, borderRadius: '10px',
                       bgcolor: (th) => (on
                         ? alpha(th.palette.primary.main, th.palette.mode === 'dark' ? 0.22 : 0.1)
@@ -223,9 +218,6 @@ export default function TicketsPage({ onBack, onFeedback, brand, user }) {
                     }}
                   >
                     <Box component="span">{f === 'all' ? t('fb_type_all') : t(`fb_type_${f}`)}</Box>
-                    <Box component="span" sx={{ fontSize: 12, fontWeight: 600, opacity: typeCounts[f] ? 1 : 0.45 }}>
-                      {typeCounts[f] || 0}
-                    </Box>
                   </Box>
                 );
               })}
