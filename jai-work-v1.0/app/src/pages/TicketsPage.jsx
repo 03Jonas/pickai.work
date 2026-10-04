@@ -52,7 +52,7 @@ const CARD_SX = {
   bgcolor: 'background.paper',
 };
 
-export default function TicketsPage({ onBack, onFeedback, brand, user }) {
+export default function TicketsPage({ onBack, onFeedback, brand, user, onPrefs }) {
   const t = useT();
   const [list, setList] = useState(null);
   const [loading, setLoading] = useState(true);
