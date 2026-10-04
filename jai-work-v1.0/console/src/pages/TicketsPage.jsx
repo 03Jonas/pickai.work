@@ -1,5 +1,4 @@
 /**
-import { fmtDateTime } from '@shared/utils/format';
  * JAI-work 业务中台 · 工单管理（分栏样式）
  *
  * 布局（2026-10-04 改版）：
@@ -9,6 +8,7 @@ import { fmtDateTime } from '@shared/utils/format';
  *
  * 详情底部操作：保存备注（不动状态）｜关闭工单 / 重新打开。
  */
+import { fmtDateTime } from '@shared/utils/format';
 import React, { useEffect, useState } from 'react';
 import {
   Box, Stack, Typography, Button, Paper, Chip, TextField, Alert, CircularProgress,
