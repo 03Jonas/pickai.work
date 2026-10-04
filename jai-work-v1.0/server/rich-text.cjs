@@ -1,0 +1,78 @@
+/**
+ * JAI-work · 富文本清理（零依赖白名单）
+ *
+ * 用途：公告的 content_html 来自中台富文本编辑器。虽然发布者=管理员（可信度较高），
+ * 但 HTML 会渲染到**所有用户端浏览器**，仍必须做服务端白名单清理，防止：
+ *   ① 误粘贴带 <script>/<iframe> 的内容；② 事件属性（onclick 等）注入；③ javascript: 伪协议。
+ *
+ * 策略：只保留白名单标签与属性，其余标签「去壳留文」（剥掉标签保留内部文本）。
+ * 说明：不用正则做完整 HTML 解析（做不到严格），但对本场景（管理员发布 + 内网）足够，
+ * 且比「不清理」安全得多；标签/属性名严格白名单化，无法被大小写/属性变体绕过。
+ */
+
+// 允许的标签 → 允许的属性白名单
+const ALLOWED = {
+  p: [], br: [], b: [], strong: [], i: [], em: [], u: [], s: [], del: [],
+  h1: [], h2: [], h3: [], h4: [],
+  ul: [], ol: [], li: [], blockquote: [], hr: [], div: [], span: [],
+  a: ['href', 'target', 'rel'],
+  img: ['src', 'alt'],
+  pre: [], code: [],
+};
+
+const SAFE_URL = /^(https?:\/\/|\/api\/uploads\/|data:image\/(png|jpeg|webp|gif);base64,)/i;
+
+function cleanAttributes(tag, attrStr) {
+  const allowed = ALLOWED[tag];
+  if (!allowed || !attrStr) return '';
+  const out = [];
+  const re = /([a-zA-Z-]+)\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/g;
+  let m;
+  while ((m = re.exec(attrStr))) {
+    const name = m[1].toLowerCase();
+    const value = m[3] != null ? m[3] : (m[4] != null ? m[4] : (m[5] || ''));
+    if (!allowed.includes(name)) continue;
+    if (name === 'href' || name === 'src') {
+      if (!SAFE_URL.test(value.trim())) continue; // 只允许 http(s) / 站内上传 / 图片 base64
+    }
+    out.push(`${name}="${value.replace(/"/g, '&quot;')}"`);
+  }
+  if (tag === 'a' && out.some((x) => x.startsWith('href='))) {
+    if (!out.some((x) => x.startsWith('target='))) out.push('target="_blank"');
+    out.push('rel="noopener noreferrer"');
+  }
+  return out.length ? ` ${out.join(' ')}` : '';
+}
+
+/** 清理 HTML：白名单标签/属性，其余剥壳留文；注释与危险标签整体丢弃 */
+function sanitizeHtml(input) {
+  let html = String(input || '');
+  if (!html) return '';
+  // 1) 整体丢弃 script/style/iframe/object/embed（含内容）
+  html = html.replace(/<(script|style|iframe|object|embed|form|input|button|link|meta)[\s\S]*?<\/\1\s*>/gi, '');
+  html = html.replace(/<(script|style|iframe|object|embed|form|input|button|link|meta)[^>]*\/?>/gi, '');
+  // 2) 去掉注释
+  html = html.replace(/<!--[\s\S]*?-->/g, '');
+  // 3) 逐标签白名单化
+  html = html.replace(/<(\/?)([a-zA-Z][a-zA-Z0-9]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g, (full, closing, rawTag, attrStr) => {
+    const tag = rawTag.toLowerCase();
+    if (!(tag in ALLOWED)) return ''; // 非白名单：去壳（内容文本仍保留在文档流中）
+    if (closing) return `</${tag}>`;
+    if (tag === 'br' || tag === 'hr') return `<${tag}>`;
+    return `<${tag}${cleanAttributes(tag, attrStr)}>`;
+  });
+  return html;
+}
+
+/** 纯文本摘要（列表预览用）：剥标签 + 压缩空白 + 截断 */
+function htmlToText(html, max = 80) {
+  const t = String(html || '')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return t.length > max ? `${t.slice(0, max)}…` : t;
+}
+
+module.exports = { sanitizeHtml, htmlToText };

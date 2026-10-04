@@ -36,6 +36,7 @@ const captcha = require('./captcha.cjs');
 const contentGuard = require('./content-guard.cjs'); // 统一敏感词库：中台改词后清缓存即时生效
 const ticket = require('./ticket.cjs'); // 工单模块（提交 / 状态流转）
 const sse = require('./sse.cjs'); // SSE 推送（工单事件实时下发；零依赖）
+const announce = require('./announce.cjs'); // 公告（富文本 + 定向推送 + 撤回）
 const { guard, rateLimit } = require('./guard.cjs'); // 鉴权/限流守卫：收编 53 处鉴权样板（限流桶内部驱动 rate-limit.cjs）
 const { sendJson, readBody, errorResponse } = require('./http-kit.cjs'); // HTTP 基础件：请求体限长 + 统一错误响应
 const harden = require('./harden.cjs'); // 安全 P0 · H-7：数据目录权限收紧（Linux）
@@ -339,6 +340,19 @@ const server = http.createServer(async (req, res) => {
       const a = guard(req, res, 'auth');
       if (!a.ok) return;
       return sse.handle(req, res, a.user);
+    }
+    // GET /api/admin/announcements 公告列表（中台，含撤回记录）
+    if (p === '/admin/announcements' && req.method === 'GET') {
+      const a = guard(req, res, 'menu:announcements');
+      if (!a.ok) return;
+      return sendJson(res, { ok: true, announcements: announce.listForAdmin() });
+    }
+    // GET /api/announcements 我的公告（用户端消息中心；撤回不可见）
+    if (p === '/announcements' && req.method === 'GET') {
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
+      const list = announce.listForUser(a.user);
+      return sendJson(res, { ok: true, announcements: list, unread: list.filter((x) => !x.read).length });
     }
 
     // POST /api/me/avatar 更换头像（登录；body: { dataUrl } base64 图片 ≤2MB → 落 uploads + users.avatar）
@@ -911,6 +925,29 @@ const server = http.createServer(async (req, res) => {
       if (!a.ok) return;
       const r = ticket.addComment(a.user, decodeURIComponent(adminTicketCommentM[1]), body, true);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    // POST /api/admin/announcements 发布/编辑公告 { id?, title, contentHtml, scope, groupIds?, userIds? }
+    if (p === '/admin/announcements' && req.method === 'POST') {
+      const a = guard(req, res, 'menu:announcements');
+      if (!a.ok) return;
+      const r = announce.publish(a.user, body);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // POST /api/admin/announcements/:id/retract 撤回公告
+    const annRetractM = /^\/admin\/announcements\/([^/]+)\/retract$/.exec(p);
+    if (annRetractM && req.method === 'POST') {
+      const a = guard(req, res, 'menu:announcements');
+      if (!a.ok) return;
+      const r = announce.retract(decodeURIComponent(annRetractM[1]));
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // POST /api/announcements/:id/read 标记公告已读（用户端）
+    const annReadM = /^\/announcements\/([^/]+)\/read$/.exec(p);
+    if (annReadM && req.method === 'POST') {
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
+      const r = announce.markRead(decodeURIComponent(annReadM[1]), a.user.id);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
     }
     // POST /api/admin/tickets/settings 保存工单设置 { autoWorkflow: bool, notifyEmail: string }
     if (p === '/admin/tickets/settings' && req.method === 'POST') {

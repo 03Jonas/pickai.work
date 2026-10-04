@@ -30,7 +30,7 @@ const UPLOADS_DIR = path.join(__dirname, 'data/uploads');
 
 /** 中台菜单白名单（与 console 前端 menus.js 对齐） */
 // 注：2026-10-02 移除 'templates'（模板库页随脚手架机制一并移除）
-const CONSOLE_MENUS = ['stats', 'tasks', 'users', 'tickets', 'invites', 'accounts', 'models', 'words', 'workflows', 'skills', 'knowledge', 'brand', 'mail'];
+const CONSOLE_MENUS = ['stats', 'tasks', 'users', 'tickets', 'invites', 'accounts', 'models', 'words', 'workflows', 'skills', 'knowledge', 'announcements', 'brand', 'mail'];
 
 /** 品牌配置 key 白名单 */
 const BRAND_KEYS = [

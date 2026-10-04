@@ -210,6 +210,28 @@ db.exec(`
     created_at  TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_ticket_comments ON ticket_comments(ticket_id, created_at);
+  -- ---- 公告（中台发布 → 用户端消息中心；富文本 + 定向推送 + 撤回）----
+  CREATE TABLE IF NOT EXISTS announcements (
+    id             TEXT PRIMARY KEY,
+    title          TEXT NOT NULL,
+    content_html   TEXT NOT NULL,
+    publisher_id   TEXT NOT NULL,
+    publisher_name TEXT,
+    scope          TEXT NOT NULL DEFAULT 'public',  -- public 全体 / group 分组 / user 指定人
+    target_ids     TEXT,                            -- JSON：{groupIds:[...]} 或 {userIds:[...]}
+    status         TEXT NOT NULL DEFAULT 'published', -- published / retracted
+    created_at     TEXT NOT NULL,
+    updated_at     TEXT NOT NULL,
+    retracted_at   TEXT
+  );
+  CREATE TABLE IF NOT EXISTS announcement_reads (
+    announcement_id TEXT NOT NULL,
+    user_id         TEXT NOT NULL,
+    read_at         TEXT NOT NULL,
+    PRIMARY KEY (announcement_id, user_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_ann_reads_user ON announcement_reads(user_id);
+
 `);
 
 // 存量库增量迁移：users 表补 BYOK 三列（幂等；ALTER 对已有行按 DEFAULT 0 填充
@@ -1219,6 +1241,37 @@ function countTicketComments(ticketId) { return cntCommentsByTicketStmt.get(Stri
 /** 全量评论（列表页一次性取回再分组，避免逐条查询） */
 function listAllTicketComments() { return allCommentsStmt.all(); }
 
+// ---- 公告（announcements / announcement_reads）----
+const insAnnouncement = db.prepare(`
+  INSERT INTO announcements (id, title, content_html, publisher_id, publisher_name, scope, target_ids, status, created_at, updated_at, retracted_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  ON CONFLICT(id) DO UPDATE SET title = excluded.title, content_html = excluded.content_html,
+    scope = excluded.scope, target_ids = excluded.target_ids, updated_at = excluded.updated_at
+`);
+const allAnnouncementsStmt = db.prepare('SELECT * FROM announcements ORDER BY created_at DESC');
+const getAnnouncementStmt = db.prepare('SELECT * FROM announcements WHERE id = ?');
+const retractAnnStmt = db.prepare("UPDATE announcements SET status = 'retracted', retracted_at = ?, updated_at = ? WHERE id = ?");
+const delAnnStmt = db.prepare('DELETE FROM announcements WHERE id = ?');
+const readIdsStmt = db.prepare('SELECT announcement_id FROM announcement_reads WHERE user_id = ?');
+const insReadStmt = db.prepare('INSERT INTO announcement_reads (announcement_id, user_id, read_at) VALUES (?, ?, ?) ON CONFLICT(announcement_id, user_id) DO NOTHING');
+const delReadsStmt = db.prepare('DELETE FROM announcement_reads WHERE announcement_id = ?');
+
+function saveAnnouncement(a) {
+  if (!a || !a.id || !a.title) return;
+  insAnnouncement.run(
+    String(a.id), String(a.title), String(a.content_html || ''), String(a.publisher_id),
+    a.publisher_name || null, String(a.scope || 'public'),
+    a.target_ids || null, String(a.status || 'published'),
+    a.created_at || now(), a.updated_at || now(), a.retracted_at || null,
+  );
+}
+function listAnnouncements() { return allAnnouncementsStmt.all(); }
+function getAnnouncement(id) { return getAnnouncementStmt.get(String(id)) || null; }
+function retractAnnouncement(id) { retractAnnStmt.run(now(), now(), String(id)); return getAnnouncement(id); }
+function deleteAnnouncement(id) { delReadsStmt.run(String(id)); delAnnStmt.run(String(id)); }
+function markAnnouncementRead(annId, userId) { insReadStmt.run(String(annId), String(userId), now()); }
+function readAnnouncementIds(userId) { return new Set(readIdsStmt.all(String(userId)).map((r) => r.announcement_id)); }
+
 module.exports = {
   saveSession, loadSession, saveTask, loadTask, loadTasks, loadTasksBySession, firstTaskIdBySession,
   deleteTask, deleteSession,
@@ -1226,6 +1279,8 @@ module.exports = {
   saveUser, findUserByUsername, findUserByEmail, findUserById, listUsers, publicUser,
   saveTicket, getTicket, listTickets, listTicketsByUser, listPendingTickets, countTicketsByUserSince,
   saveTicketComment, listTicketComments, countTicketComments, listAllTicketComments,
+  saveAnnouncement, listAnnouncements, getAnnouncement, retractAnnouncement, deleteAnnouncement,
+  markAnnouncementRead, readAnnouncementIds,
   TICKET_TYPES, TICKET_STATUS,
   listUserGroups, findUserGroupById, saveUserGroup, updateUserGroup, deleteUserGroup,
   expandGroupsWithDescendants, userGroupChain, UNGROUPED_USER_GROUP_ID,
