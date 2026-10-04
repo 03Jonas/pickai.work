@@ -24,7 +24,7 @@ import AutoGrowTextField from '@shared/components/AutoGrowTextField';
 import { api } from '../api';
 import { useT } from '../i18n';
 import CrudPage from '../components/CrudPage';
-import FilterChips from '../components/FilterChips';
+import FilterChips from '@shared/components/FilterChips';
 import UnlockDialog from '../components/UnlockDialog';
 import { useCrudList } from '@shared/hooks/useCrudList';
 import { useFilePicker } from '@shared/hooks/useFilePicker';

@@ -20,7 +20,7 @@ import UndoOutlinedIcon from '@mui/icons-material/UndoOutlined';
 import { api } from '../api';
 import { useT } from '../i18n';
 import { fmtDateTime } from '@shared/utils/format';
-import PageToolbar from '../components/PageToolbar';
+import PageToolbar from '@shared/components/PageToolbar';
 import ErrorAlert from '@shared/components/ErrorAlert';
 import RichTextEditor from '../components/RichTextEditor';
 import { useConfirm } from '@shared/components/ConfirmDialog';

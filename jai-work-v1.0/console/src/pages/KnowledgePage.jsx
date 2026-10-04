@@ -29,7 +29,7 @@ import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import { api } from '../api';
 import { useT } from '../i18n';
 import CrudPage from '../components/CrudPage';
-import FilterChips from '../components/FilterChips';
+import FilterChips from '@shared/components/FilterChips';
 import FormDialog from '../components/FormDialog';
 import { useCrudList } from '@shared/hooks/useCrudList';
 import { useFilePicker } from '@shared/hooks/useFilePicker';

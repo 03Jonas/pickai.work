@@ -17,7 +17,7 @@
 import React from 'react';
 import { Box } from '@mui/material';
 import ErrorAlert from '@shared/components/ErrorAlert';
-import PageToolbar from './PageToolbar';
+import PageToolbar from '@shared/components/PageToolbar';
 import PagedList from './PagedList';
 
 export default function CrudPage({ list, primary, filters, searchPlaceholder, right, children, dialogs, banners }) {

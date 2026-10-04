@@ -26,6 +26,9 @@ import UserAvatar from '@shared/components/UserAvatar';
 import { useT } from '../i18n';
 import { api } from '../api';
 import ChatBubble from '@shared/components/ChatBubble';
+import PageToolbar from '@shared/components/PageToolbar';
+import FilterChips from '@shared/components/FilterChips';
+import RefreshIcon from '@mui/icons-material/Refresh';
 
 const TYPES = ['bug', 'workflow', 'suggestion', 'other'];
 const FILTERS = ['all', ...TYPES];
@@ -46,6 +49,7 @@ export default function TicketsPage({ onBack, onFeedback, brand, user }) {
   const [list, setList] = useState(null);
   const [loading, setLoading] = useState(true);
   const [typeFilter, setTypeFilter] = useState('all');
+  const [q, setQ] = useState(''); // 搜索：标题 / 内容 / 编号
   const [collapsed, setCollapsed] = useState(() => new Set()); // 已折叠的分组（状态 key）
   const [activeId, setActiveId] = useState(null);
   const [draft, setDraft] = useState('');
@@ -99,7 +103,12 @@ export default function TicketsPage({ onBack, onFeedback, brand, user }) {
     });
   };
 
-  const shown = (list || []).filter((x) => typeFilter === 'all' || x.type === typeFilter);
+  const kw = q.trim().toLowerCase();
+  const shown = (list || []).filter((x) => {
+    if (typeFilter !== 'all' && x.type !== typeFilter) return false;
+    if (!kw) return true;
+    return [x.title, x.content, x.id].some((v) => String(v || '').toLowerCase().includes(kw));
+  });
   const active = (list || []).find((x) => x.id === activeId) || null;
 
   return (
@@ -109,29 +118,30 @@ export default function TicketsPage({ onBack, onFeedback, brand, user }) {
           <IconButton size="small" onClick={onBack}><ArrowBackRoundedIcon /></IconButton>
         </Tooltip>
         <Typography variant="h5">{t('menu_my_tickets')}</Typography>
-        <Box sx={{ flex: 1 }} />
-        {/* 意见反馈入口（2026-10-04 由顶栏迁入本页） */}
-        <Button size="small" variant="outlined" startIcon={<FeedbackOutlinedIcon />} onClick={onFeedback}>
-          {t('menu_feedback')}
-        </Button>
       </Stack>
 
-      {/* 类型筛选（默认全部） */}
-      <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mb: 2 }}>
-        {FILTERS.map((f) => {
-          const on = typeFilter === f;
-          return (
-            <Chip
-              key={f}
-              clickable
-              label={f === 'all' ? t('fb_type_all') : t(`fb_type_${f}`)}
-              color={on ? 'primary' : 'default'}
-              variant={on ? 'filled' : 'outlined'}
-              onClick={() => setTypeFilter(f)}
-            />
-          );
-        })}
-      </Stack>
+      {/* 工具行（与中台同款标准件）：左 = 意见反馈；右 = 类型筛选 + 搜索 + 刷新 */}
+      <PageToolbar
+        sx={{ flexWrap: 'wrap', rowGap: 1.5 }}
+        primary={(
+          <Button size="small" variant="outlined" startIcon={<FeedbackOutlinedIcon />} onClick={onFeedback}>
+            {t('menu_feedback')}
+          </Button>
+        )}
+        filters={(
+          <FilterChips
+            options={FILTERS.map((f) => ({ key: f, label: f === 'all' ? t('fb_type_all') : t(`fb_type_${f}`) }))}
+            value={typeFilter}
+            onChange={setTypeFilter}
+          />
+        )}
+        search={{ placeholder: t('fb_search_ph'), value: q, onChange: (e) => setQ(e.target.value) }}
+        right={(
+          <Tooltip title={t('btn_refresh')}>
+            <IconButton size="small" onClick={() => load()}><RefreshIcon fontSize="small" /></IconButton>
+          </Tooltip>
+        )}
+      />
 
       {err && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setErr('')}>{err}</Alert>}
 

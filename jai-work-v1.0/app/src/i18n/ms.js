@@ -400,4 +400,5 @@ export default {
   msg_read_all: 'Tanda semua dibaca',
   msg_read_mark: 'Dibaca',
   msg_pick: 'Pilih mesej di kiri',
+  fb_search_ph: 'Cari tajuk / kandungan',
 };
