@@ -17,6 +17,8 @@ import {
   Box, Stack, Typography, Button, Paper, Chip, TextField, Alert, CircularProgress,
   IconButton,
   Tooltip,
+  Checkbox,
+  FormControlLabel,
 } from '@mui/material';
 import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded';
 import FeedbackOutlinedIcon from '@mui/icons-material/FeedbackOutlined';
@@ -60,6 +62,25 @@ export default function TicketsPage({ onBack, onFeedback, brand, user }) {
   const [activeId, setActiveId] = useState(null);
   const [draft, setDraft] = useState('');
   const [att, setAtt] = useState([]); // 本次回复待发送的附件
+  // 工单输入框：按回车发送（2026-10-04）。默认关；选择记到**账号偏好**（账号 > 本机兜底）
+  const [enterSend, setEnterSend] = useState(() => {
+    const fromAccount = user?.prefs?.enterSend;
+    if (typeof fromAccount === 'boolean') return fromAccount;
+    try { return localStorage.getItem('jai_enter_send') === '1'; } catch { return false; }
+  });
+  const toggleEnterSend = (v) => {
+    setEnterSend(v);
+    try { localStorage.setItem('jai_enter_send', v ? '1' : '0'); } catch { /* 忽略 */ }
+    api.savePrefs({ enterSend: v }).catch(() => { /* 保存失败不影响本机使用 */ });
+  };
+  /** 回车发送（Shift+Enter 换行；输入法组合中不触发） */
+  const onReplyKeyDown = (e) => {
+    if (!enterSend) return;
+    if (e.key !== 'Enter' || e.shiftKey) return;
+    if (e.nativeEvent && e.nativeEvent.isComposing) return;
+    e.preventDefault();
+    send();
+  };
   const [sending, setSending] = useState(false);
   const [err, setErr] = useState('');
 
@@ -361,10 +382,17 @@ export default function TicketsPage({ onBack, onFeedback, brand, user }) {
                     <Alert severity="info">{t('fb_closed_hint')}</Alert>
                   ) : (
                     <Box>
+                      {/* 按回车发送（默认关；可记住账号选择） */}
+                      <FormControlLabel
+                        control={<Checkbox size="small" checked={enterSend} onChange={(e) => toggleEnterSend(e.target.checked)} />}
+                        label={<Typography sx={{ fontSize: 12 }}>{t('fb_enter_send')}</Typography>}
+                        sx={{ ml: 0, mb: 0.5 }}
+                      />
                       <Stack direction="row" spacing={1} alignItems="flex-start">
                         <TextField
                           size="small" fullWidth multiline maxRows={5}
                           placeholder={t('fb_reply_ph')}
+                          onKeyDown={onReplyKeyDown}
                           value={draft} onChange={(e) => setDraft(e.target.value)}
                           inputProps={{ maxLength: 2000 }}
                         />

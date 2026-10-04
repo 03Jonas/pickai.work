@@ -402,4 +402,5 @@ export default {
   fb_title_hint: 'Maksimum {max} aksara; kosong = 8 aksara pertama kandungan',
   fb_status_unread: 'Belum dibaca',
   fb_status_read: 'Dibaca',
+  fb_enter_send: 'Enter untuk hantar, Shift + Enter untuk baris baharu',
 };

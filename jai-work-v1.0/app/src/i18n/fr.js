@@ -402,4 +402,5 @@ export default {
   fb_title_hint: '{max} caractères max ; vide = les 8 premiers caractères du contenu',
   fb_status_unread: 'Non lu',
   fb_status_read: 'Lu',
+  fb_enter_send: 'Entrée pour envoyer, Maj + Entrée pour un saut de ligne',
 };

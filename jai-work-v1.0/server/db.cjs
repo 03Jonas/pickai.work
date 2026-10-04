@@ -656,6 +656,28 @@ function getUserLang(userId) {
     return LANG_CODES.includes(v) ? v : null;
   } catch { return null; }
 }
+// ---- 账号偏好（2026-10-04）：通用 key-value 偏好，存 kv `user_prefs:<uid>`（JSON）----
+const PREF_DEFAULTS = { enterSend: false }; // 工单输入框：按回车发送（默认关，记账号）
+/** 读账号偏好（与默认值合并，保证字段齐全） */
+function getUserPrefs(userId) {
+  let raw = null;
+  try { raw = kvGet(`user_prefs:${String(userId)}`); } catch { /* 忽略 */ }
+  let saved = {};
+  if (raw) { try { saved = JSON.parse(raw) || {}; } catch { saved = {}; } }
+  return { ...PREF_DEFAULTS, ...saved };
+}
+/** 合并写入账号偏好（只接受已知字段；返回最新全量） */
+function setUserPrefs(userId, patch) {
+  if (!patch || typeof patch !== 'object') return { ok: false, status: 400, error: '参数不正确' };
+  const cur = getUserPrefs(userId);
+  const next = { ...cur };
+  for (const k of Object.keys(PREF_DEFAULTS)) {
+    if (k in patch) next[k] = !!patch[k];
+  }
+  try { kvSet(`user_prefs:${String(userId)}`, JSON.stringify(next)); } catch { /* 忽略 */ }
+  return { ok: true, prefs: next };
+}
+
 /** 写账号语言（非法值拒绝） */
 function setUserLang(userId, code) {
   const c = String(code || '');
@@ -1327,6 +1349,7 @@ module.exports = {
   saveMailSettings, getMailSettings,
   saveWorkflow, loadWorkflow, listWorkflows, deleteWorkflow, kvGet, kvSet,
   getUserLang, setUserLang, LANG_CODES,
+  getUserPrefs, setUserPrefs, PREF_DEFAULTS,
   saveMailTemplate, getMailTemplate, deleteMailTemplate,
   listIndustryTemplates, findIndustryTemplate, saveIndustryTemplate, deleteIndustryTemplate,
   countIndustryTemplates, groupIndustryTemplates, seedIndustryTemplatesIfEmpty,

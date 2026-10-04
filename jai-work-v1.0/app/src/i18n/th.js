@@ -392,4 +392,5 @@ export default {
   fb_title_hint: 'ไม่เกิน {max} ตัวอักษร เว้นว่างจะใช้ 8 ตัวอักษรแรกของเนื้อหา',
   fb_status_unread: 'ยังไม่อ่าน',
   fb_status_read: 'อ่านแล้ว',
+  fb_enter_send: 'กด Enter เพื่อส่ง, Shift + Enter เพื่อขึ้นบรรทัดใหม่',
 };

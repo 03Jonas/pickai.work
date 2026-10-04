@@ -919,4 +919,5 @@ export default {
   side_lang_menu: '切换语言',
   tk_status_unread: '未读',
   tk_status_read: '已读',
+  tk_enter_send: '按回车发送，Shift + Enter 换行',
 };

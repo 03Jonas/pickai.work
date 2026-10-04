@@ -902,4 +902,5 @@ export default {
   side_lang_menu: 'Switch language',
   tk_status_unread: 'Unread',
   tk_status_read: 'Read',
+  tk_enter_send: 'Enter to send, Shift + Enter for a new line',
 };

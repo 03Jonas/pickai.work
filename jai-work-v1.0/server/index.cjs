@@ -326,7 +326,8 @@ const server = http.createServer(async (req, res) => {
       const a = guard(req, res, 'auth');
       if (!a.ok) return;
       const lang = db.getUserLang(a.user.id) || 'zh';
-      return sendJson(res, { ok: true, user: { ...db.publicUser(a.user), lang } });
+      const prefs = db.getUserPrefs(a.user.id);
+      return sendJson(res, { ok: true, user: { ...db.publicUser(a.user), lang, prefs } });
     }
 
     // GET /api/events SSE 推送（工单新消息/新工单/状态变化）
@@ -899,6 +900,14 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
 
+    // POST /api/me/prefs 保存账号通用偏好（如工单「按回车发送」；合并写入，记账号）
+    if (p === '/me/prefs' && req.method === 'POST') {
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
+      const r = db.setUserPrefs(a.user.id, body);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+
     // POST /api/tickets/upload 上传工单附件 { name, dataUrl }（登录；返回可公开访问的 URL）
     if (p === '/tickets/upload' && req.method === 'POST') {
       const a = guard(req, res, 'auth');
@@ -1080,7 +1089,8 @@ const server = http.createServer(async (req, res) => {
       const loggedIn = db.findUserById(user.id) || stamped;
       const token = auth.createToken(loggedIn);
       const lang = db.getUserLang(loggedIn.id) || 'zh';
-      return sendJson(res, { ok: true, token, user: { ...db.publicUser(loggedIn), lang } });
+      const prefs = db.getUserPrefs(loggedIn.id);
+      return sendJson(res, { ok: true, token, user: { ...db.publicUser(loggedIn), lang, prefs } });
     }
 
     // POST /api/auth/register（邀请码 + 邮箱验证码注册：新用户 byok_required=1，登录后强制绑定 API Key）

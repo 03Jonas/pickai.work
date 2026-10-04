@@ -902,4 +902,5 @@ export default {
   side_lang_menu: 'เปลี่ยนภาษา',
   tk_status_unread: 'ยังไม่อ่าน',
   tk_status_read: 'อ่านแล้ว',
+  tk_enter_send: 'กด Enter เพื่อส่ง, Shift + Enter เพื่อขึ้นบรรทัดใหม่',
 };

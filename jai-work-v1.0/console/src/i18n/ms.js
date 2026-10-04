@@ -918,4 +918,5 @@ export default {
   side_lang_menu: 'Tukar bahasa',
   tk_status_unread: 'Belum dibaca',
   tk_status_read: 'Dibaca',
+  tk_enter_send: 'Enter untuk hantar, Shift + Enter untuk baris baharu',
 };

@@ -402,4 +402,5 @@ export default {
   fb_title_hint: '最多 {max} 字；留空自动取内容前 8 字',
   fb_status_unread: '未读',
   fb_status_read: '已读',
+  fb_enter_send: '按回车发送，Shift + Enter 换行',
 };

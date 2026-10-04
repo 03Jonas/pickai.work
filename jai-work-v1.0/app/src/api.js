@@ -35,6 +35,8 @@ export const api = {
   me() { return get('/auth/me'); },
   // 保存账号语言偏好（登录态；失败由调用方静默忽略）
   saveLang(lang) { return post('/me/lang', { lang }); },
+  // 保存账号通用偏好（如工单「按回车发送」）
+  savePrefs(patch) { return post('/me/prefs', patch); },
   // 品牌配置（公开）：页面标题 / 标签页标题 / logo / 登录背景
   async brand() {
     const res = await fetch('/api/brand');

@@ -14,6 +14,8 @@ import {
   Box, Stack, Typography, Button, Paper, Chip, TextField, Alert, CircularProgress,
   IconButton, Tooltip,
   Dialog, DialogTitle, DialogContent, DialogActions,
+  Checkbox,
+  FormControlLabel,
 } from '@mui/material';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import { api } from '../api';
@@ -57,6 +59,25 @@ export default function TicketsPage({ user }) {
   const [activeId, setActiveId] = useState(null);
   const [replyDraft, setReplyDraft] = useState('');
   const [att, setAtt] = useState([]); // 本次回复待发送的附件
+  // 工单输入框：按回车发送（2026-10-04）。默认关；选择记到**账号偏好**（账号 > 本机兜底）
+  const [enterSend, setEnterSend] = useState(() => {
+    const fromAccount = user?.prefs?.enterSend;
+    if (typeof fromAccount === 'boolean') return fromAccount;
+    try { return localStorage.getItem('jai_enter_send') === '1'; } catch { return false; }
+  });
+  const toggleEnterSend = (v) => {
+    setEnterSend(v);
+    try { localStorage.setItem('jai_enter_send', v ? '1' : '0'); } catch { /* 忽略 */ }
+    api.savePrefs({ enterSend: v }).catch(() => { /* 保存失败不影响本机使用 */ });
+  };
+  /** 回车发送（Shift+Enter 换行；输入法组合中不触发） */
+  const onReplyKeyDown = (e) => {
+    if (!enterSend) return;
+    if (e.key !== 'Enter' || e.shiftKey) return;
+    if (e.nativeEvent && e.nativeEvent.isComposing) return;
+    e.preventDefault();
+    sendReply();
+  };
   const [confirmClose, setConfirmClose] = useState(false); // 关闭工单二次确认
   const [arOpen, setArOpen] = useState(false); // 自动回复配置弹窗（当前登录账号）
   const [busy, setBusy] = useState(false);
@@ -359,10 +380,17 @@ export default function TicketsPage({ user }) {
                     </Button>
                   ) : (
                     <Box>
+                      {/* 按回车发送（默认关；可记住账号选择） */}
+                      <FormControlLabel
+                        control={<Checkbox size="small" checked={enterSend} onChange={(e) => toggleEnterSend(e.target.checked)} />}
+                        label={<Typography sx={{ fontSize: 12 }}>{t('tk_enter_send')}</Typography>}
+                        sx={{ ml: 0, mb: 0.5 }}
+                      />
                       <Stack direction="row" spacing={1} alignItems="flex-start">
                         <TextField
                           size="small" fullWidth multiline maxRows={4}
                           placeholder={t('tk_reply_ph')}
+                          onKeyDown={onReplyKeyDown}
                           value={replyDraft} onChange={(e) => setReplyDraft(e.target.value)}
                           inputProps={{ maxLength: 2000 }}
                         />

@@ -28,6 +28,8 @@ export const api = {
   me() { return get('/auth/me'); },
   // 保存中台账号的语言偏好（登录；AI 生成按它输出）
   saveLang(lang) { return post('/me/lang', { lang }); },
+  // 保存账号通用偏好（如工单「按回车发送」）
+  savePrefs(patch) { return post('/me/prefs', patch); },
   // ---- 任务管理 ----
   listTasks() { return get('/admin/tasks'); },
   taskDetail(taskId) { return get(`/admin/tasks/${taskId}`); },

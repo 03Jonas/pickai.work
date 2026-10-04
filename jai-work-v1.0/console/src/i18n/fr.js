@@ -918,4 +918,5 @@ export default {
   side_lang_menu: 'Changer de langue',
   tk_status_unread: 'Non lu',
   tk_status_read: 'Lu',
+  tk_enter_send: 'Entrée pour envoyer, Maj + Entrée pour un saut de ligne',
 };
