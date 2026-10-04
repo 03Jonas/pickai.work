@@ -31,6 +31,8 @@ import AttachmentList from '@shared/components/AttachmentList';
 const TYPES = ['bug', 'workflow', 'suggestion', 'other'];
 const STATUS_ORDER = ['pending', 'replied', 'closed'];
 const STATUS_FILTERS = ['all', ...STATUS_ORDER]; // 状态筛选（含「全部」）
+/** 默认状态筛选：**待处理**（每次进入工单页/刷新都回到待处理，不做持久化） */
+const DEFAULT_STATUS_FILTER = 'pending';
 const STATUS_COLOR = { pending: 'warning', replied: 'info', closed: 'default' };
 const fmt = (s) => String(s || '').slice(0, 16).replace('T', ' ');
 
@@ -53,7 +55,7 @@ export default function TicketsPage({ user }) {
   const [notice, setNotice] = useState('');
   const [q, setQ] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
-  const [statusFilter, setStatusFilter] = useState('pending'); // 状态（左侧竖排按钮；默认待处理）
+  const [statusFilter, setStatusFilter] = useState(DEFAULT_STATUS_FILTER); // 状态筛选（顶部 Chip；默认「待处理」）
   const [activeId, setActiveId] = useState(null);
   const [replyDraft, setReplyDraft] = useState('');
   const [att, setAtt] = useState([]); // 本次回复待发送的附件

@@ -36,6 +36,8 @@ const FILTERS = ['all', ...TYPES];
 // 左侧列表按状态分组展示（顺序固定：待处理 → 已回复 → 关闭）
 const STATUS_ORDER = ['pending', 'replied', 'closed'];
 const STATUS_FILTERS = ['all', ...STATUS_ORDER]; // 状态筛选（含「全部」）
+/** 默认状态筛选：**待处理**（每次进入工单页/刷新都回到待处理，不做持久化） */
+const DEFAULT_STATUS_FILTER = 'pending';
 const STATUS_COLOR = { pending: 'warning', replied: 'info', closed: 'default' };
 
 // 附件上限（与后端 ticket.cjs 的 ATT_MAX_COUNT / ATT_MAX_BYTES 保持一致）
@@ -56,7 +58,7 @@ export default function TicketsPage({ onBack, onFeedback, brand, user }) {
   const [loading, setLoading] = useState(true);
   const [typeFilter, setTypeFilter] = useState('all');
   const [q, setQ] = useState(''); // 搜索：标题 / 内容 / 编号
-  const [statusFilter, setStatusFilter] = useState('pending'); // 状态（左侧竖排按钮；默认待处理）
+  const [statusFilter, setStatusFilter] = useState(DEFAULT_STATUS_FILTER); // 状态筛选（顶部 Chip；默认「待处理」）
   const [activeId, setActiveId] = useState(null);
   const [draft, setDraft] = useState('');
   const [att, setAtt] = useState([]); // 本次回复待发送的附件
