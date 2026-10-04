@@ -53,22 +53,28 @@ export default function TicketsPage({ user }) {
   const [arOpen, setArOpen] = useState(false); // 自动回复配置弹窗（当前登录账号）
   const [busy, setBusy] = useState(false);
 
-  const load = async () => {
-    setLoading(true); setErr('');
+  const load = async (silent = false) => {
+    if (!silent) setLoading(true);
+    setErr((prev) => (silent ? prev : ''));
     try {
       const r = await api.listTickets();
       const list = r.tickets || [];
       setRows(list);
+      // 保持当前选中项；不干扰输入中的回复草稿
       setActiveId((cur) => (cur && list.some((x) => x.id === cur) ? cur : (list[0] ? list[0].id : null)));
     } catch (e) {
-      setErr(e.message);
+      if (!silent) setErr(e.message);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
-  // 工单设置（含 AI 自动处理开关）已于 2026-10-04 迁至「中台账号管理 → 工单设置」弹窗
-  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // 首载 + 自动轮询（15s；页面隐藏时暂停）：新工单/新回复自动刷新
+  useEffect(() => {
+    load();
+    const timer = setInterval(() => { if (!document.hidden) load(true); }, 15000);
+    return () => clearInterval(timer);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const active = rows.find((x) => x.id === activeId) || null;
   useEffect(() => {

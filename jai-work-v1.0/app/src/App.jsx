@@ -243,10 +243,13 @@ export default function App({ mode = 'light', onToggleMode }) {
   useEffect(() => {
     if (!user || guest) return undefined;
     let alive = true;
-    api.myTickets()
+    const pull = () => api.myTickets()
       .then((r) => { if (alive) setTicketUnread((r.tickets || []).some((x) => x.unread)); })
       .catch(() => { /* 失败不打扰，保持现状 */ });
-    return () => { alive = false; };
+    pull();
+    // 30s 轮询：其他页面也能及时看到「有新回复」橙点（页面隐藏时暂停）
+    const timer = setInterval(() => { if (!document.hidden) pull(); }, 30000);
+    return () => { alive = false; clearInterval(timer); };
   }, [user, guest, phase]);
 
   // 清空「一轮流程」的中间产物（开始新一轮 / 重新开始 / 退出登录时调用）

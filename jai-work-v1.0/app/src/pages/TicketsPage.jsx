@@ -49,21 +49,27 @@ export default function TicketsPage({ onBack, brand, user }) {
   const [sending, setSending] = useState(false);
   const [err, setErr] = useState('');
 
-  const load = async () => {
-    setLoading(true);
+  const load = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const r = await api.myTickets();
       const rows = r.tickets || [];
       setList(rows);
+      // 保持当前选中项（新工单出现时才切换）；不干扰输入中的回复草稿
       setActiveId((cur) => (cur && rows.some((x) => x.id === cur) ? cur : (rows[0] ? rows[0].id : null)));
     } catch (e) {
-      setErr(e.message);
+      if (!silent) setErr(e.message); // 轮询失败静默，不闪错误
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
-  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // 首载 + 自动轮询（15s；页面隐藏时暂停）：新回复/状态变化自动刷新，无需手动刷新
+  useEffect(() => {
+    load();
+    const timer = setInterval(() => { if (!document.hidden) load(true); }, 15000);
+    return () => clearInterval(timer);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const send = async () => {
     if (!draft.trim() || !active) return;
