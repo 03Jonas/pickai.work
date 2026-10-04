@@ -22,6 +22,17 @@ export const api = {
     setAuth(data);
     return data;
   },
+  // 邮箱验证码登录：POST /api/auth/login-code（邮箱 + 验证码；不需图形验证码）→ { ok, token, user }
+  async loginByCode(email, code) {
+    const data = await post('/auth/login-code', { email, code });
+    setAuth(data);
+    return data;
+  },
+  // 忘记密码（未登录）：POST /api/auth/reset-password（邮箱 + 验证码 + 新密码）
+  // 注意与下方管理员重置他人密码的 resetPassword(userId, password) 区分
+  forgotPassword(email, code, password) { return post('/auth/reset-password', { email, code, password }); },
+  // 发送邮箱验证码：POST /api/auth/email-code（purpose: register 注册 / login 登录 / reset 重置密码，三者分桶互不通用）
+  sendEmailCode(email, purpose = 'register') { return post('/auth/email-code', { email, purpose }); },
   // 登录图形验证码：GET /api/auth/captcha → { id, svg }
   getCaptcha() { return get('/auth/captcha'); },
   // 校验当前 token：GET /api/auth/me

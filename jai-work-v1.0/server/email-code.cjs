@@ -24,7 +24,19 @@ const RESEND_COOLDOWN_MS = 60 * 1000;    // 重发冷却 60s
 const MAX_ATTEMPTS = 5;                  // 每个码最多尝试次数
 
 // 进程内验证码存储（重启清空 → 未发送的码失效，可接受）
-const store = new Map(); // key: email → { code, exp, lastSent, attempts }
+// key: `${purpose}:${email}` → { code, exp, lastSent, attempts }
+// 2026-10-05 起按**用途隔离**：注册码不能拿去登录、登录码不能拿去重置密码
+const store = new Map();
+
+const PURPOSES = ['register', 'login', 'reset'];
+const PURPOSE_COPY = {
+  register: { subject: 'JAI-work 注册验证码', label: '注册账号', note: '该代码用于注册账号，有效时间 10 分钟。' },
+  login: { subject: 'JAI-work 登录验证码', label: '登录账号', note: '该代码用于登录账号，有效时间 10 分钟。' },
+  reset: { subject: 'JAI-work 重置密码验证码', label: '重置登录密码', note: '该代码用于重置登录密码，有效时间 10 分钟。' },
+};
+/** 归一化用途：未知值回落到 register（兼容不传 purpose 的老前端） */
+const normPurpose = (p) => (PURPOSES.includes(String(p)) ? String(p) : 'register');
+const storeKey = (email, purpose) => `${purpose}:${email}`;
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -171,41 +183,46 @@ function smtpSend({ conf, to, subject, text, html }) {
 
 /**
  * 发送验证码。返回 { ok, dev?, devCode?, error?, status? }
+ * @param {string} rawEmail
+ * @param {'register'|'login'|'reset'} [purpose='register'] 用途（决定存储分桶与邮件措辞）
  * dev 模式（未配 SMTP）：devCode 随响应返回 + 打印控制台，便于无邮件服务的体验环境。
  */
-async function sendCode(rawEmail) {
+async function sendCode(rawEmail, purpose = 'register') {
+  const pur = normPurpose(purpose);
+  const copy = PURPOSE_COPY[pur];
   const email = String(rawEmail || '').trim().toLowerCase();
   if (!EMAIL_RE.test(email)) return { ok: false, status: 400, error: '请填写正确的邮箱地址' };
-  const rec = store.get(email);
+  const key = storeKey(email, pur);
+  const rec = store.get(key);
   if (rec && Date.now() - rec.lastSent < RESEND_COOLDOWN_MS) {
     const wait = Math.ceil((RESEND_COOLDOWN_MS - (Date.now() - rec.lastSent)) / 1000);
     return { ok: false, status: 429, error: `发送太频繁，请 ${wait} 秒后再试` };
   }
   const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
-  store.set(email, { code, exp: Date.now() + CODE_TTL_MS, lastSent: Date.now(), attempts: 0 });
+  store.set(key, { code, exp: Date.now() + CODE_TTL_MS, lastSent: Date.now(), attempts: 0 });
 
   const conf = smtpConf();
   if (!conf) {
-    console.log(`[email-code] 开发模式（未配置 SMTP）→ ${email} 验证码：${code}`);
+    console.log(`[email-code] 开发模式（未配置 SMTP）→ ${email}（${copy.label}）验证码：${code}`);
     return { ok: true, dev: true, devCode: code, message: '未配置邮件服务，验证码已显示在页面（开发模式）' };
   }
-  const text = `你的 JAI-work 邮箱验证码是：${code}\n\n10 分钟内有效。如果不是你本人操作，请忽略本邮件。`;
+  const text = `你的 JAI-work 验证码是：${code}\n\n该代码用于${copy.label}，10 分钟内有效。如果不是你本人操作，请忽略本邮件。`;
   // 套用可配置邮件模板（verify_code）渲染 HTML；模板缺失/渲染异常回退纯文本
   let html = null;
-  let subject = 'JAI-work 注册验证码';
+  let subject = copy.subject;
   try {
     const mailTpl = require('./mail-template.cjs');
     const rendered = mailTpl.renderMail('verify_code', {
       user: email.split('@')[0],
       code,
-      code_note: '该代码有效时间为 10 分钟。',
+      code_note: copy.note,
     });
     if (rendered) { html = rendered.html; subject = rendered.subject; }
   } catch { /* 模板渲染失败不影响发码主流程 */ }
   try {
     await smtpSend({ conf, to: email, subject, text, html });
   } catch (e) {
-    store.delete(email); // 发送失败不占用冷却，可立即重试
+    store.delete(key); // 发送失败不占用冷却，可立即重试
     return { ok: false, status: 502, error: `验证码邮件发送失败：${e.message}` };
   }
   return { ok: true, message: '验证码已发送，请查收邮箱（注意垃圾邮件箱）' };
@@ -252,28 +269,29 @@ async function sendTestMail(rawTo, override = {}) {
   return { ok: true, message: '测试邮件已发出，请查收（注意垃圾邮件箱）' };
 }
 
-/** 校验并消费验证码。返回 { ok, error?, status? } */
 /**
  * 仅供测试：同进程取回某邮箱当前有效验证码。
  * 场景：中台已配置 SMTP 后，sendCode 走真实发信、不再返回 devCode，
  * 同进程测试无法拿到明文码 → 用它兜底。
  * ⚠️ 不对外暴露为 HTTP 接口；跨进程/HTTP 场景取不到（验证码仅存本进程内存）。
  */
-function peekCode(rawEmail) {
-  const rec = store.get(String(rawEmail || '').trim().toLowerCase());
+function peekCode(rawEmail, purpose = 'register') {
+  const rec = store.get(storeKey(String(rawEmail || '').trim().toLowerCase(), normPurpose(purpose)));
   return rec && rec.exp > Date.now() ? rec.code : null;
 }
 
-function verifyCode(rawEmail, rawCode) {
+/** 校验并消费验证码（一次性）。purpose 必须与发码时一致，否则查不到记录 */
+function verifyCode(rawEmail, rawCode, purpose = 'register') {
   const email = String(rawEmail || '').trim().toLowerCase();
   const code = String(rawCode || '').trim();
-  const rec = store.get(email);
+  const key = storeKey(email, normPurpose(purpose));
+  const rec = store.get(key);
   if (!rec) return { ok: false, status: 400, error: '请先获取邮箱验证码' };
-  if (Date.now() > rec.exp) { store.delete(email); return { ok: false, status: 400, error: '验证码已过期，请重新获取' }; }
+  if (Date.now() > rec.exp) { store.delete(key); return { ok: false, status: 400, error: '验证码已过期，请重新获取' }; }
   rec.attempts += 1;
-  if (rec.attempts > MAX_ATTEMPTS) { store.delete(email); return { ok: false, status: 429, error: '尝试次数过多，请重新获取验证码' }; }
+  if (rec.attempts > MAX_ATTEMPTS) { store.delete(key); return { ok: false, status: 429, error: '尝试次数过多，请重新获取验证码' }; }
   if (rec.code !== code) return { ok: false, status: 400, error: '验证码不正确' };
-  store.delete(email); // 一次性
+  store.delete(key); // 一次性
   return { ok: true };
 }
 

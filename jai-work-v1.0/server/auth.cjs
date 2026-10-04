@@ -227,6 +227,31 @@ function changePassword(userId, oldPassword, newPassword) {
   return { ok: true, user: db.findUserById(String(userId)) };
 }
 
+/**
+ * 忘记密码（未登录场景）：邮箱 + 验证码 + 新密码。
+ * 顺序遵循「便宜且非破坏性的检查全部通过，再消费一次性验证码」——
+ *   邮箱格式 → 查用户（不存在明确报错）→ 状态 → 新密码强度 → 与原密码不同 → **最后验码**。
+ * 强度与「修改密码」同口径（≥8 位且含字母+数字），避免同一平台两套密码规则。
+ */
+function resetPasswordByEmail(email, code, newPassword) {
+  const mail = String(email || '').trim().toLowerCase();
+  if (!emailCode.EMAIL_RE.test(mail)) {
+    return { ok: false, status: 400, error: '请填写正确的邮箱地址' };
+  }
+  const user = db.findUserByEmail(mail);
+  if (!user) return { ok: false, status: 404, error: '该邮箱未注册' };
+  if (user.status !== 'active') return { ok: false, status: 403, error: '账号已停用，请联系管理员' };
+  const strong = checkPasswordStrength(newPassword);
+  if (!strong.ok) return { ok: false, status: 400, error: strong.error };
+  if (verifyPassword(newPassword, user.password_hash)) {
+    return { ok: false, status: 400, error: '新密码不能与原密码相同' };
+  }
+  const vc = emailCode.verifyCode(mail, code, 'reset');
+  if (!vc.ok) return { ok: false, status: vc.status || 400, error: vc.error };
+  db.saveUser({ ...user, password_hash: hashPassword(newPassword) });
+  return { ok: true };
+}
+
 /** 可选鉴权：解析到用户就返回，否则 null（用于按用户过滤的公开接口，如 /api/meta） */
 function optionalUser(req) {
   const a = requireAuth(req);
@@ -236,5 +261,5 @@ function optionalUser(req) {
 module.exports = {
   hashPassword, verifyPassword, createToken, verifyToken,
   requireAuth, optionalUser, ensureAdminSeed, ensureAdminEmail, resolveSeedPassword,
-  registerUser, checkPasswordStrength, changePassword, db,
+  registerUser, checkPasswordStrength, changePassword, resetPasswordByEmail, db,
 };

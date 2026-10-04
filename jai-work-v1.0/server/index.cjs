@@ -1093,6 +1093,26 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, { ok: true, token, user: { ...db.publicUser(loggedIn), lang, prefs } });
     }
 
+    // POST /api/auth/login-code（邮箱 + 邮箱验证码登录；**不校验图形验证码**——邮箱码本身即凭证）
+    // 与密码登录走同一套后续：记 last_login_at → 签发 token → 下发 lang/prefs
+    if (p === '/auth/login-code') {
+      if (!rateLimit(req, res, { bucket: 'login', limit: 10, windowMs: 60_000, label: '登录尝试' })) return;
+      const mail = String(body.email || '').trim().toLowerCase();
+      if (!emailCode.EMAIL_RE.test(mail)) return sendJson(res, { error: '请填写正确的邮箱地址' }, 400);
+      const user = db.findUserByEmail(mail);
+      if (!user) return sendJson(res, { error: '该邮箱未注册' }, 404);
+      if (user.status !== 'active') return sendJson(res, { error: '账号已停用，请联系管理员' }, 403);
+      // 先做非消费性检查，最后才验码（避免因前面的校验失败白费一条码）
+      const vc = emailCode.verifyCode(mail, body.code, 'login');
+      if (!vc.ok) return sendJson(res, { error: vc.error }, vc.status || 400);
+      const stamped = db.saveUser({ ...user, last_login_at: new Date().toISOString() }) || user;
+      const loggedIn = db.findUserById(user.id) || stamped;
+      const token = auth.createToken(loggedIn);
+      const lang = db.getUserLang(loggedIn.id) || 'zh';
+      const prefs = db.getUserPrefs(loggedIn.id);
+      return sendJson(res, { ok: true, token, user: { ...db.publicUser(loggedIn), lang, prefs } });
+    }
+
     // POST /api/auth/register（邀请码 + 邮箱验证码注册：新用户 byok_required=1，登录后强制绑定 API Key）
     if (p === '/auth/register') {
       if (!rateLimit(req, res, { bucket: 'register', limit: 5, windowMs: 10 * 60_000, label: '注册请求' })) return;
@@ -1108,10 +1128,18 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, { ok: true, token, user: db.publicUser(r.user) });
     }
 
-    // POST /api/auth/email-code（注册邮箱验证码：60s 重发冷却，10 分钟有效；未配 SMTP 时开发模式返回 devCode）
+    // POST /api/auth/reset-password（忘记密码：邮箱 + 邮箱验证码 + 新密码；未登录场景）
+    if (p === '/auth/reset-password') {
+      if (!rateLimit(req, res, { bucket: 'resetpwd', limit: 5, windowMs: 10 * 60_000, label: '重置密码' })) return;
+      const r = auth.resetPasswordByEmail(body.email, body.code, body.password);
+      return sendJson(res, r.ok ? { ok: true } : { error: r.error }, r.ok ? 200 : r.status || 400);
+    }
+
+    // POST /api/auth/email-code（邮箱验证码：60s 重发冷却，10 分钟有效；未配 SMTP 时开发模式返回 devCode）
+    // purpose: register（注册，缺省）| login（邮箱验证码登录）| reset（重置密码）—— 三者分桶存储、互不通用
     if (p === '/auth/email-code') {
       if (!rateLimit(req, res, { bucket: 'mailcode', limit: 5, windowMs: 10 * 60_000, label: '获取验证码' })) return;
-      const r = await emailCode.sendCode(String(body.email || ''));
+      const r = await emailCode.sendCode(String(body.email || ''), body.purpose);
       return sendJson(res, r.ok ? r : { error: r.error }, r.ok ? 200 : r.status || 400);
     }
 

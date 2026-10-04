@@ -20,14 +20,22 @@ export const api = {
     setAuth(data);
     return data;
   },
+  // 邮箱验证码登录：POST /api/auth/login-code（邮箱 + 验证码；不需图形验证码）→ 存 token + user
+  async loginByCode(email, code) {
+    const data = await post('/auth/login-code', { email, code });
+    setAuth(data);
+    return data;
+  },
+  // 忘记密码：POST /api/auth/reset-password（邮箱 + 验证码 + 新密码；成功后不自动登录，回登录态）
+  forgotPassword(email, code, password) { return post('/auth/reset-password', { email, code, password }); },
   // 邀请码注册：POST /api/auth/register → 注册即登录（新用户 byokRequired=true，需绑定 API Key）
   async register(username, email, code, password, inviteCode, agreed = true) {
     const data = await post('/auth/register', { username, email, code, password, inviteCode, agreed });
     setAuth(data);
     return data;
   },
-  // 发送注册邮箱验证码：POST /api/auth/email-code（未配 SMTP 时开发模式返回 devCode）
-  sendEmailCode(email) { return post('/auth/email-code', { email }); },
+  // 发送邮箱验证码：POST /api/auth/email-code（purpose: register 注册 / login 登录 / reset 重置密码，三者分桶互不通用）
+  sendEmailCode(email, purpose = 'register') { return post('/auth/email-code', { email, purpose }); },
 
   // 登录图形验证码：GET /api/auth/captcha → { id, svg }
   getCaptcha() { return get('/auth/captcha'); },
