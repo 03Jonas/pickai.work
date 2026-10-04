@@ -206,7 +206,7 @@ db.exec(`
     author_role TEXT NOT NULL,             -- user 提交者 / admin 中台
     author_name TEXT,
     content     TEXT NOT NULL,
-    auto        INTEGER NOT NULL DEFAULT 0,  -- 1 = 自动回复（非人工），中台对话中打标
+    auto        INTEGER NOT NULL DEFAULT 0,  -- 停用（2026-10-04 曾试作自动回复标记，已取消；列保留避免 DDL 回滚）
     created_at  TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_ticket_comments ON ticket_comments(ticket_id, created_at);
@@ -1211,7 +1211,7 @@ function saveTicketComment(c) {
   if (!c || !c.id || !c.ticket_id) return;
   upsertTicketComment.run(
     String(c.id), String(c.ticket_id), String(c.author_id), String(c.author_role || 'user'),
-    c.author_name || null, String(c.content), c.auto ? 1 : 0, c.created_at || now(),
+    c.author_name || null, String(c.content), 0, c.created_at || now(),
   );
 }
 function listTicketComments(ticketId) { return commentsByTicketStmt.all(String(ticketId)); }

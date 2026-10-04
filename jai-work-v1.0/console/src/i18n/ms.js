@@ -58,7 +58,6 @@ export default {
   tk_set_email_desc: 'Ringkasan tiket tertunggak dihantar ke alamat ini setiap hari pada 9:00 / 21:00 (perlu SMTP di halaman Mel)',
   tk_set_more_hint: 'Tetapan tiket baharu akan dipaparkan di sini',
   tk_ar_title: 'Balas automatik',
-  tk_ar_badge: 'Auto',
   tk_ar_saved: 'Tetapan balas automatik disimpan',
   tk_ar_section: 'Balas automatik (akaun: {username})',
   tk_ar_enabled: 'Aktifkan balas automatik',
