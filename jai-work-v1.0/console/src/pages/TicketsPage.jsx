@@ -159,13 +159,16 @@ export default function TicketsPage() {
                     onClick={() => toggleGroup(st)}
                     data-jai-tk-group={st}
                     sx={{
-                      position: 'sticky', top: 0, zIndex: 1,
+                      position: 'sticky', top: 0, zIndex: 2,
                       px: 1.5, py: 0.75,
                       display: 'flex', alignItems: 'center', gap: 0.5,
-                      bgcolor: 'action.hover',
+                      // 实色背景：吸顶时不能透出下方的工单卡片文字
+                      bgcolor: (th) => (th.palette.mode === 'dark' ? '#2A3038' : '#EEF0F2'),
                       borderBottom: '1px solid', borderColor: 'divider',
                       cursor: 'pointer', userSelect: 'none',
-                      '&:hover': { bgcolor: 'action.selected' },
+                      '&:hover': {
+                        bgcolor: (th) => (th.palette.mode === 'dark' ? '#333A44' : '#E4E7EA'),
+                      },
                     }}
                   >
                     <ExpandMoreRoundedIcon
