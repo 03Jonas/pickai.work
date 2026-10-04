@@ -350,28 +350,36 @@ export default function TicketsPage({ user }) {
                         <Button variant="contained" sx={{ whiteSpace: 'nowrap' }} disabled={busy || (!replyDraft.trim() && !att.length)} onClick={sendReply}>
                           {t('tk_reply_send')}
                         </Button>
-                        <Button variant="outlined" color="error" sx={{ whiteSpace: 'nowrap' }} disabled={busy} onClick={() => setConfirmClose(true)}>
+                      </Stack>
+                      {/* 下方操作行：左 = 附件（最多 3 个、单个 ≤3MB，可只发文件不写文字）；右 = 关闭工单
+                          （2026-10-04 关闭按钮由回复行挪到这里，避免挤压输入框） */}
+                      <Box sx={{ mt: 0.75, display: 'flex', alignItems: 'center', gap: 1 }}>
+                        <AttachmentPicker
+                          dense
+                          value={att}
+                          onChange={setAtt}
+                          upload={(name, dataUrl) => api.uploadTicketFile(name, dataUrl)}
+                          max={ATT_MAX_COUNT}
+                          maxMB={ATT_MAX_MB}
+                          disabled={busy}
+                          sx={{ flex: 1, minWidth: 0 }}
+                          labels={{
+                            add: t('tk_att_add'),
+                            uploading: t('tk_att_uploading'),
+                            max: t('tk_att_max', { n: ATT_MAX_COUNT }),
+                            big: (name) => t('tk_att_big', { name, n: ATT_MAX_MB }),
+                            fail: t('tk_att_fail'),
+                          }}
+                        />
+                        <Button
+                          variant="outlined" color="error" size="small"
+                          sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+                          disabled={busy}
+                          onClick={() => setConfirmClose(true)}
+                        >
                           {t('tk_close')}
                         </Button>
-                      </Stack>
-                      {/* 沟通支持发文件（2026-10-04）：最多 3 个、单个 ≤3MB；可只发文件不写文字 */}
-                      <AttachmentPicker
-                        dense
-                        value={att}
-                        onChange={setAtt}
-                        upload={(name, dataUrl) => api.uploadTicketFile(name, dataUrl)}
-                        max={ATT_MAX_COUNT}
-                        maxMB={ATT_MAX_MB}
-                        disabled={busy}
-                        sx={{ mt: 0.75 }}
-                        labels={{
-                          add: t('tk_att_add'),
-                          uploading: t('tk_att_uploading'),
-                          max: t('tk_att_max', { n: ATT_MAX_COUNT }),
-                          big: (name) => t('tk_att_big', { name, n: ATT_MAX_MB }),
-                          fail: t('tk_att_fail'),
-                        }}
-                      />
+                      </Box>
                     </Box>
                   )}
                 </Box>
