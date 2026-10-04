@@ -22,12 +22,10 @@ import FeedbackOutlinedIcon from '@mui/icons-material/FeedbackOutlined';
 import CampaignOutlinedIcon from '@mui/icons-material/CampaignOutlined';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
-import LanguageOutlinedIcon from '@mui/icons-material/LanguageOutlined';
 import { api, getStoredUser, clearAuth } from './api';
 import { buildMenus, visibleMenus } from './menus';
 import { useEventStream } from '@shared/hooks/useEventStream';
-import { LANGS, useT, getLang } from './i18n';
-import LangMenu from '@shared/components/LangMenu';
+import { useT } from './i18n';
 import PushOverlay from '@shared/components/PushOverlay';
 import { useBrand } from '@shared/hooks/useBrand';
 import { usePushTransition, pushTransform } from '@shared/hooks/usePushTransition';
@@ -114,7 +112,6 @@ export default function App({ mode = 'light', onToggleMode }) {
   const [user, setUser] = useState(getStoredUser());
   const [tasks, setTasks] = useState([]);
   const [menuSettings, setMenuSettings] = useState(null); // 菜单配置（显示名/顺序）
-  const [langAnchor, setLangAnchor] = useState(null); // 语言切换菜单
   const [taskFilterReq, setTaskFilterReq] = useState(null); // 侧栏快捷卡 → 任务总览筛选（{key, ts}，ts 保证重复点击也生效）
 
   // 侧栏导航：任务快捷卡附带状态筛选，跳转后任务总览自动应用
@@ -310,22 +307,6 @@ export default function App({ mode = 'light', onToggleMode }) {
               primaryTypographyProps={{ fontSize: 13 }}
             />
           </ListItemButton>
-          <ListItemButton onClick={(e) => setLangAnchor(e.currentTarget)} sx={{
-            borderRadius: '8px', px: 1.5, color: 'sidebar.textMuted',
-            '&:hover': { bgcolor: 'sidebar.bgHover', color: 'sidebar.text' },
-            '& .MuiListItemIcon-root': { color: 'inherit', minWidth: 36 },
-          }}>
-            <ListItemIcon><LanguageOutlinedIcon /></ListItemIcon>
-            <ListItemText primary={LANGS.find((l) => l.code === getLang())?.label || '中文'}
-              primaryTypographyProps={{ fontSize: 13 }} />
-          </ListItemButton>
-          <LangMenu
-            anchorEl={langAnchor} open={!!langAnchor} onClose={() => setLangAnchor(null)}
-            menuProps={{
-              anchorOrigin: { vertical: 'top', horizontal: 'right' },
-              transformOrigin: { vertical: 'bottom', horizontal: 'left' },
-            }}
-          />
           <ListItemButton sx={{
             borderRadius: '8px', px: 1.5, color: 'sidebar.textMuted',
             '&:hover': { bgcolor: 'sidebar.bgHover', color: 'sidebar.text' },

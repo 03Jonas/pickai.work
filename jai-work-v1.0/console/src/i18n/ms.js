@@ -915,4 +915,5 @@ export default {
   tk_att_big: '"{name}" melebihi {n}MB, dilangkau',
   tk_att_fail: 'Muat naik lampiran gagal',
   tk_status_all: 'Semua',
+  side_lang_menu: 'Tukar bahasa',
 };

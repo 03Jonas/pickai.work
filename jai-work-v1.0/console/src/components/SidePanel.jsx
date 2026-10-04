@@ -9,8 +9,10 @@ import {
   ListItemText, IconButton, CircularProgress, Tooltip, Menu, MenuItem, ListItemIcon,
 } from '@mui/material';
 import LogoutIcon from '@mui/icons-material/Logout';
+import LanguageOutlinedIcon from '@mui/icons-material/LanguageOutlined';
 import { api } from '../api';
 import { useT } from '../i18n';
+import LangMenu from '@shared/components/LangMenu';
 
 const QUICK_LINKS = [
   // labelKey：i18n key；taskFilter：点击跳转任务总览时自动应用的状态筛选（与 TasksPage STATUS_FILTERS key 对齐）
@@ -24,6 +26,7 @@ export default function SidePanel({ user, onNavigate, tasks, onLogout }) {
   const t = useT();
   const [monitor, setMonitor] = useState(null);
   const [anchor, setAnchor] = useState(null); // 账号菜单（原主区顶栏头像菜单合并于此）
+  const [langAnchor, setLangAnchor] = useState(null); // 语言切换菜单（2026-10-04 由左侧菜单底部迁来）
 
   const refresh = useCallback(() => {
     api.monitor().then((d) => setMonitor(d.monitor)).catch(() => {});
@@ -91,7 +94,14 @@ export default function SidePanel({ user, onNavigate, tasks, onLogout }) {
               color={user?.role === 'admin' ? 'primary' : 'default'} variant="filled"
               sx={{ height: 20, fontSize: 11 }} />
           </Box>
+          {/* 语言切换：纯图标（悬停显示语言名），点击展开语言清单 */}
+          <Tooltip title={t('side_lang_menu')} placement="left">
+            <IconButton size="small" onClick={(e) => setLangAnchor(e.currentTarget)} sx={{ color: 'text.secondary', flexShrink: 0 }}>
+              <LanguageOutlinedIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
         </Stack>
+        <LangMenu anchorEl={langAnchor} open={!!langAnchor} onClose={() => setLangAnchor(null)} />
         <Menu
           anchorEl={anchor}
           open={!!anchor}

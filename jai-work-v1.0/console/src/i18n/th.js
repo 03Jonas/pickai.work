@@ -899,4 +899,5 @@ export default {
   tk_att_big: '"{name}" เกิน {n}MB ข้ามไป',
   tk_att_fail: 'อัปโหลดไฟล์แนบล้มเหลว',
   tk_status_all: 'ทั้งหมด',
+  side_lang_menu: 'เปลี่ยนภาษา',
 };

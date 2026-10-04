@@ -916,4 +916,5 @@ export default {
   tk_att_big: '「{name}」超过 {n}MB，已跳过',
   tk_att_fail: '附件上传失败',
   tk_status_all: '全部',
+  side_lang_menu: '切换语言',
 };

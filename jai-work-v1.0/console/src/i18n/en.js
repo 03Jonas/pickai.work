@@ -899,4 +899,5 @@ export default {
   tk_att_big: '"{name}" exceeds {n}MB, skipped',
   tk_att_fail: 'Attachment upload failed',
   tk_status_all: 'All',
+  side_lang_menu: 'Switch language',
 };
