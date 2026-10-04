@@ -348,7 +348,7 @@ export default function App({ mode = 'light', onToggleMode }) {
             {menus.find((m) => m.key === page)?.label || 'JAI 业务中台'}
           </Typography>
           {/* 副标题：定制页带平台合计（users/knowledge/accounts），拉取失败时 i18n 兜底 */}
-          <Typography variant="body2" color="text.secondary" sx={{ maxWidth: 760 }}>
+          <Typography variant="body2" color="text.secondary">
             {(() => {
               const key = PAGE_SUBTITLES[page];
               if (!key) return t('default_sub', { n: tasks.length });
