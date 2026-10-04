@@ -79,6 +79,8 @@ export const api = {
   getTicketSettings() { return get('/admin/tickets/settings'); },
   saveTicketSettings(payload) { return post('/admin/tickets/settings', payload); },
   ticketPendingCount() { return get('/admin/tickets/pending-count'); },
+  // 中台打开工单 → 记为已读（清未读；2026-10-04 状态改为 未读/已读/关闭）
+  markTicketRead(id) { return post(`/admin/tickets/${encodeURIComponent(id)}/read`, {}); },
   getTicketAutoreply() { return get('/admin/tickets/autoreply'); },
   saveTicketAutoreply(payload) { return post('/admin/tickets/autoreply', payload); },
   createWord(payload) { return post('/admin/words', payload); },

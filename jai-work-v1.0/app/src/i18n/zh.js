@@ -400,4 +400,6 @@ export default {
   fb_search_ph: '搜索标题 / 内容',
   fb_status_all: '全部',
   fb_title_hint: '最多 {max} 字；留空自动取内容前 8 字',
+  fb_status_unread: '未读',
+  fb_status_read: '已读',
 };

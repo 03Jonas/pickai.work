@@ -193,6 +193,7 @@ db.exec(`
     digest_at        TEXT,                             -- 最后一次被汇总邮件带走的时间
     attachments      TEXT,                             -- 附件（JSON 数组 [{name,url,size}]）
     user_read_at     TEXT,                             -- 用户上次查看时间（算「有新回复」用）
+    admin_read_at    TEXT,                             -- 中台上次查看时间（算「未读」用；2026-10-04 状态改为 未读/已读/关闭）
     created_at       TEXT NOT NULL,
     updated_at       TEXT NOT NULL,
     handled_at       TEXT
@@ -255,6 +256,7 @@ for (const migration of [
   'ALTER TABLE users ADD COLUMN group_id TEXT', // 用户分组（15-用户分组与工作流授权；空 = 未分组）
   'ALTER TABLE tickets ADD COLUMN attachments TEXT', // 工单附件（JSON 数组 [{name,url,size}]）
   'ALTER TABLE tickets ADD COLUMN user_read_at TEXT', // 用户上次查看时间（算「有新回复」用）
+  'ALTER TABLE tickets ADD COLUMN admin_read_at TEXT', // 中台上次查看时间（算「未读」用）
   'ALTER TABLE ticket_comments ADD COLUMN attachments TEXT', // 工单回复附件（JSON 数组；2026-10-04）
 ]) {
   try { db.exec(migration); } catch { /* 列已存在，跳过 */ }
@@ -1181,9 +1183,9 @@ try {
 
 const upsertTicket = db.prepare(`
   INSERT INTO tickets (id, user_id, type, title, content, content_polished, status, ai_result,
-                       rule_hit, handler, admin_note, digest_at, attachments, user_read_at,
+                       rule_hit, handler, admin_note, digest_at, attachments, user_read_at, admin_read_at,
                        created_at, updated_at, handled_at)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT(id) DO UPDATE SET type = excluded.type,
                                 title = excluded.title,
                                 content = excluded.content,
@@ -1196,6 +1198,7 @@ const upsertTicket = db.prepare(`
                                 digest_at = excluded.digest_at,
                                 attachments = excluded.attachments,
                                 user_read_at = excluded.user_read_at,
+                                admin_read_at = excluded.admin_read_at,
                                 updated_at = excluded.updated_at,
                                 handled_at = excluded.handled_at
 `);
@@ -1224,7 +1227,7 @@ function saveTicket(t) {
     String(t.id), String(t.user_id), String(t.type), String(t.title), String(t.content),
     t.content_polished || null, t.status || 'pending', t.ai_result || null,
     t.rule_hit || null, t.handler || null, t.admin_note || null, t.digest_at || null, att,
-    t.user_read_at || null,
+    t.user_read_at || null, t.admin_read_at || null,
     t.created_at || now(), t.updated_at || now(), t.handled_at || null,
   );
 }

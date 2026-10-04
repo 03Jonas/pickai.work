@@ -34,11 +34,9 @@ import RefreshIcon from '@mui/icons-material/Refresh';
 const TYPES = ['bug', 'workflow', 'suggestion', 'other'];
 const FILTERS = ['all', ...TYPES];
 // 左侧列表按状态分组展示（顺序固定：待处理 → 已回复 → 关闭）
-const STATUS_ORDER = ['pending', 'replied', 'closed'];
-const STATUS_FILTERS = ['all', ...STATUS_ORDER]; // 状态筛选（含「全部」）
+const STATUS_FILTERS = ['all', 'unread', 'read', 'closed']; // 状态筛选（2026-10-04：未读/已读/关闭，按当前角色阅读视角）
 /** 默认状态筛选：**待处理**（每次进入工单页/刷新都回到待处理，不做持久化） */
-const DEFAULT_STATUS_FILTER = 'pending';
-const STATUS_COLOR = { pending: 'warning', replied: 'info', closed: 'default' };
+const DEFAULT_STATUS_FILTER = 'unread';
 
 // 附件上限（与后端 ticket.cjs 的 ATT_MAX_COUNT / ATT_MAX_BYTES 保持一致）
 const ATT_MAX_COUNT = 3;
@@ -108,16 +106,31 @@ export default function TicketsPage({ onBack, onFeedback, brand, user }) {
   const kw = q.trim().toLowerCase();
   // 列表 = 当前状态 + 类型筛选 + 关键词（2026-10-04 状态改由左侧按钮切换，列表不再分组）
   const shown = (list || []).filter((x) => {
-    if (statusFilter !== 'all' && x.status !== statusFilter) return false;
+    if (statusFilter === 'unread' && !x.unread) return false;
+    if (statusFilter === 'read' && (x.unread || x.status === 'closed')) return false;
+    if (statusFilter === 'closed' && x.status !== 'closed') return false;
     if (typeFilter !== 'all' && x.type !== typeFilter) return false;
     if (!kw) return true;
     return [x.title, x.content, x.id].some((v) => String(v || '').toLowerCase().includes(kw));
   });
   // 各状态数量（左侧按钮上的数字，一眼看出积压）
-  const counts = STATUS_FILTERS.reduce((m, st) => {
-    m[st] = st === 'all' ? (list || []).length : (list || []).filter((x) => x.status === st).length;
+  const counts = STATUS_FILTERS.reduce((m, k) => {
+    const all = list || [];
+    if (k === 'all') m[k] = all.length;
+    else if (k === 'unread') m[k] = all.filter((x) => x.unread).length;
+    else if (k === 'read') m[k] = all.filter((x) => !x.unread && x.status !== 'closed').length;
+    else m[k] = all.filter((x) => x.status === 'closed').length;
     return m;
   }, {});
+  // 打开工单即记为已读（2026-10-04）：未读 → 已读，同步更新本地计数
+  useEffect(() => {
+    const cur = (list || []).find((x) => x.id === activeId);
+    if (!cur || !cur.unread) return;
+    api.markTicketRead(activeId)
+      .then(() => setList((rows) => (rows || []).map((x) => (x.id === activeId ? { ...x, unread: false } : x))))
+      .catch(() => { /* 标记失败不影响阅读 */ });
+  }, [activeId]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // 状态/筛选变化后，选中项若已不在列表 → 自动切到第一条
   const shownKey = shown.map((x) => x.id).join(',');
   useEffect(() => {
@@ -247,7 +260,6 @@ export default function TicketsPage({ onBack, onFeedback, brand, user }) {
                     }}
                   >
                     <Stack direction="row" spacing={0.5} alignItems="center" sx={{ mb: 0.5, flexWrap: 'wrap' }}>
-                      {tk.unread && <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: 'warning.main', flexShrink: 0 }} />}
                       <Chip size="small" variant="outlined" label={t(`fb_type_${tk.type}`)} sx={{ height: 20, fontSize: 11 }} />
                     </Stack>
                     {/* 标题（主）+ 正文摘要（次）——2026-10-04 工单带标题 */}
@@ -291,7 +303,11 @@ export default function TicketsPage({ onBack, onFeedback, brand, user }) {
                 {/* 头部：类型 + 状态（不随对话滚动） */}
                 <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.5, flexWrap: 'wrap', flexShrink: 0 }}>
                   <TypeTag label={t(`fb_type_${active.type}`)} />
-                  <Chip size="small" variant="outlined" color={STATUS_COLOR[active.status] || 'default'} label={t(`fb_status_${active.status}`)} />
+                  <Chip
+                    size="small" variant="outlined"
+                    color={active.status === 'closed' ? 'default' : (active.unread ? 'warning' : 'info')}
+                    label={t(active.status === 'closed' ? 'fb_status_closed' : (active.unread ? 'fb_status_unread' : 'fb_status_read'))}
+                  />
                 </Stack>
 
                 {/* 对话流（内部滚动） */}

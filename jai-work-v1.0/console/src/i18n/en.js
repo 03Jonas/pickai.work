@@ -900,4 +900,6 @@ export default {
   tk_att_fail: 'Attachment upload failed',
   tk_status_all: 'All',
   side_lang_menu: 'Switch language',
+  tk_status_unread: 'Unread',
+  tk_status_read: 'Read',
 };

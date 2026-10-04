@@ -400,4 +400,6 @@ export default {
   fb_search_ph: 'Cari tajuk / kandungan',
   fb_status_all: 'Semua',
   fb_title_hint: 'Maksimum {max} aksara; kosong = 8 aksara pertama kandungan',
+  fb_status_unread: 'Belum dibaca',
+  fb_status_read: 'Dibaca',
 };

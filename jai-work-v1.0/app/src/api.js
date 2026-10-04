@@ -208,6 +208,8 @@ export const api = {
   submitTicket(payload) { return post('/tickets', payload); },
   // GET /api/tickets 我的工单列表（服务端按登录用户强制过滤，前端不做任何筛选兜底）
   myTickets() { return get('/tickets'); },
+  // 用户查看工单 → 记为已读（清「有新回复」；2026-10-04 状态改为 未读/已读/关闭）
+  markTicketRead(id) { return post(`/tickets/${encodeURIComponent(id)}/read`, {}); },
   // 公告（消息中心：中台推送；撤回的不可见）
   myAnnouncements() { return get('/announcements'); },
   readAnnouncement(id) { return post(`/announcements/${id}/read`, {}); },

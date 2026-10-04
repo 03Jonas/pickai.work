@@ -900,4 +900,6 @@ export default {
   tk_att_fail: 'อัปโหลดไฟล์แนบล้มเหลว',
   tk_status_all: 'ทั้งหมด',
   side_lang_menu: 'เปลี่ยนภาษา',
+  tk_status_unread: 'ยังไม่อ่าน',
+  tk_status_read: 'อ่านแล้ว',
 };

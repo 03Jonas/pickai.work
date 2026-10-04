@@ -29,11 +29,9 @@ import AttachmentPicker from '@shared/components/AttachmentPicker';
 import AttachmentList from '@shared/components/AttachmentList';
 
 const TYPES = ['bug', 'workflow', 'suggestion', 'other'];
-const STATUS_ORDER = ['pending', 'replied', 'closed'];
-const STATUS_FILTERS = ['all', ...STATUS_ORDER]; // 状态筛选（含「全部」）
+const STATUS_FILTERS = ['all', 'unread', 'read', 'closed']; // 状态筛选（2026-10-04：未读/已读/关闭，按当前角色阅读视角）
 /** 默认状态筛选：**待处理**（每次进入工单页/刷新都回到待处理，不做持久化） */
-const DEFAULT_STATUS_FILTER = 'pending';
-const STATUS_COLOR = { pending: 'warning', replied: 'info', closed: 'default' };
+const DEFAULT_STATUS_FILTER = 'unread';
 const fmt = (s) => String(s || '').slice(0, 16).replace('T', ' ');
 
 // 附件上限（与后端 ticket.cjs 的 ATT_MAX_COUNT / ATT_MAX_BYTES 保持一致）
@@ -55,7 +53,7 @@ export default function TicketsPage({ user }) {
   const [notice, setNotice] = useState('');
   const [q, setQ] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
-  const [statusFilter, setStatusFilter] = useState(DEFAULT_STATUS_FILTER); // 状态筛选（顶部 Chip；默认「待处理」）
+  const [statusFilter, setStatusFilter] = useState(DEFAULT_STATUS_FILTER); // 状态筛选（顶部 Chip；默认「未读」）
   const [activeId, setActiveId] = useState(null);
   const [replyDraft, setReplyDraft] = useState('');
   const [att, setAtt] = useState([]); // 本次回复待发送的附件
@@ -127,16 +125,30 @@ export default function TicketsPage({ user }) {
   const kw = q.trim().toLowerCase();
   // 列表 = 当前状态 + 类型筛选 + 关键词（2026-10-04 状态改由左侧按钮切换，列表不再分组）
   const shown = rows.filter((x) => {
-    if (statusFilter !== 'all' && x.status !== statusFilter) return false;
+    if (statusFilter === 'unread' && !x.unread) return false;
+    if (statusFilter === 'read' && (x.unread || x.status === 'closed')) return false;
+    if (statusFilter === 'closed' && x.status !== 'closed') return false;
     if (typeFilter !== 'all' && x.type !== typeFilter) return false;
     if (!kw) return true;
     return [x.title, x.content, x.username, x.id].some((s) => String(s || '').toLowerCase().includes(kw));
   });
   // 各状态数量（左侧按钮上的数字，处理量大时最直接的积压信号）
-  const counts = STATUS_FILTERS.reduce((m, st) => {
-    m[st] = st === 'all' ? rows.length : rows.filter((x) => x.status === st).length;
+  const counts = STATUS_FILTERS.reduce((m, k) => {
+    if (k === 'all') m[k] = rows.length;
+    else if (k === 'unread') m[k] = rows.filter((x) => x.unread).length;
+    else if (k === 'read') m[k] = rows.filter((x) => !x.unread && x.status !== 'closed').length;
+    else m[k] = rows.filter((x) => x.status === 'closed').length;
     return m;
   }, {});
+  // 打开工单即记为已读（未读 → 已读，同时更新本地，无需等下次刷新）
+  useEffect(() => {
+    const cur = rows.find((x) => x.id === activeId);
+    if (!cur || !cur.unread) return;
+    api.markTicketRead(activeId)
+      .then(() => setRows((list) => list.map((x) => (x.id === activeId ? { ...x, unread: false } : x))))
+      .catch(() => { /* 标记失败不影响阅读 */ });
+  }, [activeId]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // 状态/筛选变化后，选中项若已不在列表 → 自动切到第一条
   const shownKey = shown.map((x) => x.id).join(',');
   useEffect(() => {
@@ -289,7 +301,11 @@ export default function TicketsPage({ user }) {
               <>
                 <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.5, flexWrap: 'wrap', flexShrink: 0 }}>
                   <TypeTag label={t(`tk_type_${active.type}`)} />
-                  <Chip size="small" variant="outlined" color={STATUS_COLOR[active.status] || 'default'} label={t(`tk_status_${active.status}`)} />
+                  <Chip
+                    size="small" variant="outlined"
+                    color={active.status === 'closed' ? 'default' : (active.unread ? 'warning' : 'info')}
+                    label={t(active.status === 'closed' ? 'tk_status_closed' : (active.unread ? 'tk_status_unread' : 'tk_status_read'))}
+                  />
                   <Typography variant="caption" color="text.disabled" sx={{ ml: 'auto' }}>
                     {active.username || '-'} · {fmtDateTime(active.created_at)}
                   </Typography>
@@ -338,7 +354,7 @@ export default function TicketsPage({ user }) {
                 {/* 底部：回复 + 关闭/重开（不随对话滚动）；已关闭 → 隐藏输入框，只留「重新打开」 */}
                 <Box sx={{ flexShrink: 0, pt: 1.5 }}>
                   {active.status === 'closed' ? (
-                    <Button variant="outlined" fullWidth disabled={busy} onClick={() => save('replied')}>
+                    <Button variant="outlined" fullWidth disabled={busy} onClick={() => save('pending')}>
                       {t('tk_reopen')}
                     </Button>
                   ) : (

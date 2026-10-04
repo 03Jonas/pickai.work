@@ -917,4 +917,6 @@ export default {
   tk_att_fail: '附件上传失败',
   tk_status_all: '全部',
   side_lang_menu: '切换语言',
+  tk_status_unread: '未读',
+  tk_status_read: '已读',
 };

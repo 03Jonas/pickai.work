@@ -916,4 +916,6 @@ export default {
   tk_att_fail: 'Muat naik lampiran gagal',
   tk_status_all: 'Semua',
   side_lang_menu: 'Tukar bahasa',
+  tk_status_unread: 'Belum dibaca',
+  tk_status_read: 'Dibaca',
 };

@@ -916,4 +916,6 @@ export default {
   tk_att_fail: 'Échec du téléversement de la pièce jointe',
   tk_status_all: 'Tous',
   side_lang_menu: 'Changer de langue',
+  tk_status_unread: 'Non lu',
+  tk_status_read: 'Lu',
 };

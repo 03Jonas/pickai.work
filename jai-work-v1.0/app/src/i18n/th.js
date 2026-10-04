@@ -390,4 +390,6 @@ export default {
   fb_search_ph: 'ค้นหาหัวข้อ / เนื้อหา',
   fb_status_all: 'ทั้งหมด',
   fb_title_hint: 'ไม่เกิน {max} ตัวอักษร เว้นว่างจะใช้ 8 ตัวอักษรแรกของเนื้อหา',
+  fb_status_unread: 'ยังไม่อ่าน',
+  fb_status_read: 'อ่านแล้ว',
 };

@@ -127,9 +127,53 @@ function saveSettings(patch) {
   return { ok: true, ...next };
 }
 
-/** 待处理工单数（左侧菜单数字提醒用） */
+/**
+ * 中台视角「未读」（2026-10-04 状态模型改为 未读/已读/关闭）：
+ * 用户最近一次发言晚于中台上次查看时间（`admin_read_at`），或中台从未查看过该工单。已关闭一律不算未读。
+ */
+function isUnreadForAdmin(ticket, comments) {
+  if (!ticket || ticket.status === 'closed') return false;
+  const list = Array.isArray(comments) ? comments : [];
+  const seen = ticket.admin_read_at ? String(ticket.admin_read_at) : '';
+  const lastUser = [...list].reverse().find((c) => c && c.author_role === 'user');
+  if (lastUser) return !seen || String(lastUser.created_at || '') > seen;
+  return !seen; // 用户还没发言（新工单）：中台没看过 = 未读
+}
+
+/** 未读工单数（左侧菜单「工单管理（N）」数字提醒用） */
+function countUnread() {
+  const byTicket = new Map();
+  for (const c of db.listAllTicketComments()) {
+    if (!byTicket.has(c.ticket_id)) byTicket.set(c.ticket_id, []);
+    byTicket.get(c.ticket_id).push(c);
+  }
+  let n = 0;
+  for (const tk of db.listTickets()) {
+    if (isUnreadForAdmin(tk, byTicket.get(tk.id) || [])) n++;
+  }
+  return n;
+}
+
+/** 待处理工单数（12 小时汇总邮件用） */
 function countPending() {
   return db.listPendingTickets().length;
+}
+
+/** 中台查看工单 → 记为已读 */
+function markReadByAdmin(ticketId) {
+  const t = db.getTicket(ticketId);
+  if (!t) return { ok: false, status: 404, error: '工单不存在' };
+  db.saveTicket({ ...t, admin_read_at: nowIso() });
+  return { ok: true, ticket: db.getTicket(t.id) };
+}
+
+/** 用户查看工单 → 记为已读（清「有新回复」） */
+function markReadByUser(user, ticketId) {
+  const t = db.getTicket(ticketId);
+  if (!t) return { ok: false, status: 404, error: '工单不存在' };
+  if (t.user_id !== user.id) return { ok: false, status: 403, error: '无权操作该工单' };
+  db.saveTicket({ ...t, user_read_at: nowIso() });
+  return { ok: true, ticket: db.getTicket(t.id) };
 }
 
 // ---- 自动回复（按后台账号独立配置、独立生效；kv 键 ticket_autoreply:<userId>）----
@@ -455,9 +499,9 @@ function addComment(user, ticketId, body = {}, opts = {}) {
     created_at: nowIso(),
   };
   db.saveTicketComment(comment);
-  // 中台回复后：待处理 → 已回复（自动流转；已关闭的工单保持关闭）
-  const nextStatus = (asAdmin && !opts.keepStatus && t.status === 'pending') ? 'replied' : t.status;
-  db.saveTicket({ ...t, status: nextStatus, updated_at: nowIso() });
+  // 状态流转（2026-10-04 起）：回复**不再改状态**——状态只表达「未读 / 已读 / 关闭」，
+  // 未读由「用户最近发言时间 > 中台查看时间」推导，回复本身不改变它。
+  db.saveTicket({ ...t, updated_at: nowIso() });
   // SSE：通知对方（用户发言 → 全体管理员；管理员发言 → 该工单提交者）
   try {
     if (asAdmin) sse.toUsers([t.user_id], { type: 'ticket', action: 'comment', ticketId: t.id });
@@ -469,7 +513,8 @@ function addComment(user, ticketId, body = {}, opts = {}) {
 module.exports = {
   submitTicket, updateTicketStatus, addComment, uploadAttachment, polishTicket,
   isAutoProcessOn, setAutoProcess, autoProcessTicket,
-  getSettings, saveSettings, countPending, sendDigest, startDigestScheduler,
+  getSettings, saveSettings, countPending, countUnread, isUnreadForAdmin,
+  markReadByAdmin, markReadByUser, sendDigest, startDigestScheduler,
   getAutoreply, saveAutoreply, runAutoreply,
   TYPES, TITLE_MAX, CONTENT_MAX, DAILY_QUOTA, ATT_MAX_BYTES, ATT_MAX_COUNT,
 };

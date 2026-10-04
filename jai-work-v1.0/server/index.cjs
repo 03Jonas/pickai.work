@@ -847,7 +847,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/admin/tickets/pending-count' && req.method === 'GET') {
       const a = guard(req, res, 'menu:tickets');
       if (!a.ok) return;
-      return sendJson(res, { ok: true, count: ticket.countPending() });
+      return sendJson(res, { ok: true, count: ticket.countUnread() }); // 未读工单数（2026-10-04 起）
     }
     // GET /api/admin/tickets/autoreply 当前登录后台账号的自动回复配置（按账号独立设置）——必须在 405 守卫之前
     if (p === '/admin/tickets/autoreply' && req.method === 'GET') {
@@ -868,11 +868,13 @@ const server = http.createServer(async (req, res) => {
       // 附上提交者显示名（工单表只存 user_id；工单量小，逐个查即可）
       const tickets = db.listTickets().map((tk) => {
         const u = db.findUserById(tk.user_id);
+        const comments = (byTicket.get(tk.id) || []).map((c) => ({ ...c, avatarUrl: avatarOf(c.author_id) }));
         return {
           ...tk,
           username: u ? (u.nickname || u.username) : null,
           avatarUrl: u ? db.publicUser(u).avatarUrl : null, // 中台对话里展示用户真实头像
-          comments: (byTicket.get(tk.id) || []).map((c) => ({ ...c, avatarUrl: avatarOf(c.author_id) })),
+          comments,
+          unread: ticket.isUnreadForAdmin(tk, comments), // 未读（用户有新消息未看）
         };
       });
       return sendJson(res, { ok: true, tickets });
@@ -911,12 +913,28 @@ const server = http.createServer(async (req, res) => {
       const r = ticket.submitTicket(a.user, body);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
+    // POST /api/tickets/:id/read 用户查看工单 → 记为已读（清「有新回复」）
+    const ticketReadM = /^\/tickets\/([^/]+)\/read$/.exec(p);
+    if (ticketReadM && req.method === 'POST') {
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
+      const r = ticket.markReadByUser(a.user, decodeURIComponent(ticketReadM[1]));
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
     // POST /api/tickets/:id/comment 追加回复（仅本人）
     const ticketCommentM = /^\/tickets\/([^/]+)\/comment$/.exec(p);
     if (ticketCommentM && req.method === 'POST') {
       const a = guard(req, res, 'auth');
       if (!a.ok) return;
       const r = ticket.addComment(a.user, decodeURIComponent(ticketCommentM[1]), body, false);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // POST /api/admin/tickets/:id/read 中台打开工单 → 记为已读（清未读）
+    const adminTicketReadM = /^\/admin\/tickets\/([^/]+)\/read$/.exec(p);
+    if (adminTicketReadM && req.method === 'POST') {
+      const a = guard(req, res, 'menu:tickets');
+      if (!a.ok) return;
+      const r = ticket.markReadByAdmin(decodeURIComponent(adminTicketReadM[1]));
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
     // POST /api/admin/tickets/:id/status 中台改状态 { status, note }
