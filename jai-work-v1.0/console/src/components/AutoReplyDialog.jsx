@@ -43,7 +43,7 @@ export default function AutoReplyDialog({ open, onClose, username }) {
   };
 
   return (
-    <Dialog open={open} onClose={saving ? undefined : onClose} maxWidth="xs" fullWidth>
+    <Dialog open={open} onClose={saving ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle sx={{ fontWeight: 700 }}>{t('tk_ar_title')}</DialogTitle>
       <DialogContent>
         {loading ? (

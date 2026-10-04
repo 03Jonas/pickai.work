@@ -23,7 +23,7 @@ import PageToolbar from '../components/PageToolbar';
 import FilterChips from '../components/FilterChips';
 import ErrorAlert from '@shared/components/ErrorAlert';
 import { useT } from '../i18n';
-import ReplyAllRoundedIcon from '@mui/icons-material/ReplyAllRounded';
+import ChatBubbleOutlineRoundedIcon from '@mui/icons-material/ChatBubbleOutlineRounded';
 import AutoReplyDialog from '../components/AutoReplyDialog';
 
 const TYPES = ['bug', 'workflow', 'suggestion', 'other'];
@@ -127,7 +127,7 @@ export default function TicketsPage({ user }) {
         primary={(
           <Button
             variant="outlined" size="small"
-            startIcon={<ReplyAllRoundedIcon />}
+            startIcon={<ChatBubbleOutlineRoundedIcon fontSize="small" />}
             onClick={() => setArOpen(true)}
           >
             {t('tk_ar_title')}
