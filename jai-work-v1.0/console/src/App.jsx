@@ -104,7 +104,13 @@ export default function App({ mode = 'light', onToggleMode }) {
   const [authed, setAuthed] = useState(!!getStoredUser());
   const [checking, setChecking] = useState(true);
   const [authTimeout, setAuthTimeout] = useState(false); // 会话校验超时（后端不可达）
-  const [page, setPage] = useState('stats');
+  // 当前菜单页：默认工作台；**刷新后停留在上次的页**（登录动作仍显式回工作台）
+  const [page, setPage] = useState(() => {
+    try {
+      const saved = localStorage.getItem('jai_console_page');
+      return saved || 'stats';
+    } catch { return 'stats'; }
+  });
   const [user, setUser] = useState(getStoredUser());
   const [tasks, setTasks] = useState([]);
   const [menuSettings, setMenuSettings] = useState(null); // 菜单配置（显示名/顺序）
@@ -119,6 +125,11 @@ export default function App({ mode = 'light', onToggleMode }) {
 
   // 品牌配置（公开接口，登录页也要用）：加载 + 标签页标题/favicon 生效，由公共层 hook 统一处理
   const { brand, setBrand } = useBrand({ fetchBrand: api.brand, prefix: 'console', defaultTitle: 'JAI·work 业务中台' });
+
+  // 记住当前页（刷新后停留在同一页）
+  useEffect(() => {
+    try { localStorage.setItem('jai_console_page', page); } catch { /* 忽略存储异常 */ }
+  }, [page]);
 
   // 菜单配置：侧栏名称与顺序
   useEffect(() => {

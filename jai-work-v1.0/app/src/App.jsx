@@ -154,7 +154,16 @@ export default function App({ mode = 'light', onToggleMode }) {
   const t = useT();
   const dark = mode === 'dark';
   // 登录落地：进向导第 1 步「今天想做点什么？」（新工作标签）
-  const [phase, setPhase] = useState('wizard');
+  // 当前页面：刷新后**停留在上次的独立页面**（wizard/tickets/messages）。
+  // ⚠️ 向导流程内部页（chat/prd/summary/build/project）依赖中间状态，不能裸恢复——白名单过滤后回向导首屏。
+  const RESTORABLE_PHASES = ['wizard', 'tickets', 'messages'];
+  const [phase, setPhase] = useState(() => {
+    try {
+      const saved = localStorage.getItem('jai_app_phase');
+      const loggedIn = !!getStoredUser();
+      return loggedIn && RESTORABLE_PHASES.includes(saved) ? saved : 'wizard';
+    } catch { return 'wizard'; }
+  });
   const [wtTab, setWtTab] = useState(readWtTab); // 工作台标签（记忆上次选择）
   const [wizard, setWizard] = useState(null);       // 向导数据
   const [sessionId, setSessionId] = useState(null); // 对话会话
@@ -259,6 +268,11 @@ export default function App({ mode = 'light', onToggleMode }) {
     return () => clearInterval(timer);
   }, [user, guest, phase]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // 记住当前页面（刷新后停留在同一页）
+  useEffect(() => {
+    try { localStorage.setItem('jai_app_phase', phase); } catch { /* 忽略存储异常 */ }
+  }, [phase]);
+
   // SSE：工单事件实时到达 → 刷新未读橙点 + 广播给工单页
   useEventStream({
     getToken: api.getToken,
@@ -297,6 +311,7 @@ export default function App({ mode = 'light', onToggleMode }) {
     setProjectRow(null);
     setUser(null);
     setGuest(false); // 退出后回登录页（游客态一并清除）
+    setPhase('wizard'); // 页面复位：防下一个登录者落到上一位停留的页面（与 clearFlowArtifacts 同意图）
     setUserMenu(null);
     setByokOpen(false);
   };
