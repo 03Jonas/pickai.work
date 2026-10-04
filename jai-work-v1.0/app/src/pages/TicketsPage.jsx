@@ -12,7 +12,7 @@
  * 只展示当前登录用户自己的工单（服务端按登录用户强制过滤，前端不做筛选兜底）。
  */
 import { fmtDateTime } from '@shared/utils/format';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Box, Stack, Typography, Button, Paper, Chip, TextField, Alert, CircularProgress,
   IconButton,
