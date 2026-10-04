@@ -120,7 +120,7 @@ export default function TicketsPage({ onBack, onFeedback, brand, user }) {
         <Typography variant="h5">{t('menu_my_tickets')}</Typography>
       </Stack>
 
-      {/* 工具行（与中台同款标准件）：左 = 意见反馈；右 = 类型筛选 + 搜索 + 刷新 */}
+      {/* 工具行（与中台同款标准件）：左 = 提工单；右 = 类型筛选 + 搜索 + 刷新 */}
       <PageToolbar
         sx={{ flexWrap: 'wrap', rowGap: 1.5 }}
         primary={(

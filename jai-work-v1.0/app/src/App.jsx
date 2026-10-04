@@ -192,7 +192,7 @@ export default function App({ mode = 'light', onToggleMode }) {
   const [byokMode, setByokMode] = useState('gate'); // gate=强制绑定 manage=主动管理
   const [profileOpen, setProfileOpen] = useState(false); // 个人中心（头像管理）
   const [bgOpen, setBgOpen] = useState(false);           // 界面背景设置
-  const [fbOpen, setFbOpen] = useState(false);           // 意见反馈（工单）
+  const [fbOpen, setFbOpen] = useState(false);           // 提工单（反馈弹窗）
   const [ticketUnread, setTicketUnread] = useState(false); // 我的工单有未读回复 → 顶栏图标变橙
   const [announceUnread, setAnnounceUnread] = useState(0); // 未读公告数（消息中心红点）
   const [guest, setGuest] = useState(false);            // 游客模式：可浏览首页，点功能弹登录
