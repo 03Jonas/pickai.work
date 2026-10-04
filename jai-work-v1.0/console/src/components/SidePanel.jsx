@@ -101,7 +101,10 @@ export default function SidePanel({ user, onNavigate, tasks, onLogout }) {
             </IconButton>
           </Tooltip>
         </Stack>
-        <LangMenu anchorEl={langAnchor} open={!!langAnchor} onClose={() => setLangAnchor(null)} />
+        <LangMenu
+          anchorEl={langAnchor} open={!!langAnchor} onClose={() => setLangAnchor(null)}
+          onChanged={(code) => { api.saveLang(code).catch(() => { /* 保存失败不影响本地切换 */ }); }}
+        />
         <Menu
           anchorEl={anchor}
           open={!!anchor}

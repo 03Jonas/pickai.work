@@ -26,6 +26,8 @@ export const api = {
   getCaptcha() { return get('/auth/captcha'); },
   // 校验当前 token：GET /api/auth/me
   me() { return get('/auth/me'); },
+  // 保存中台账号的语言偏好（登录；AI 生成按它输出）
+  saveLang(lang) { return post('/me/lang', { lang }); },
   // ---- 任务管理 ----
   listTasks() { return get('/admin/tasks'); },
   taskDetail(taskId) { return get(`/admin/tasks/${taskId}`); },

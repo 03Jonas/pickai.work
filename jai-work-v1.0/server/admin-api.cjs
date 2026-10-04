@@ -738,6 +738,18 @@ function appTypesWithOverrides(user = null) {
 }
 
 /** 「AI 生成工作流」提示词：内联可选输入方式 / 产出物及适用场景 / 四节点职责（见设计文档 §7.7） */
+// ---- 生成语言（2026-10-04）：AI 生成工作流/Skill 时按**账号选择的语言**输出 ----
+const LANG_NAME = { zh: '简体中文', en: 'English', fr: 'Français', ms: 'Bahasa Melayu', th: 'ไทย' };
+/** 拼在 prompt 最前面的语言硬要求；lang 缺省 = 简体中文（与界面默认一致） */
+function langLine(lang) {
+  const name = LANG_NAME[String(lang || 'zh')] || LANG_NAME.zh;
+  return [
+    `【语言要求】本次输出的一切内容都必须使用 ${name}，包括 name / description / 节点提示词 / Skill 正文 /`,
+    '所有说明文字与示例；**不要夹杂其它语言**（专有名词与代码标识符除外）。',
+    '',
+  ].join('\n');
+}
+
 function buildDraftPrompt(scene, withSkills) {
   const skillSection = withSkills
     ? [
@@ -799,7 +811,7 @@ async function draftWorkflow(scene, body) {
 
   let raw = '';
   try {
-    raw = await caller(buildDraftPrompt(text, withSkills), { maxTokens: 4096, temperature: 0.3, json: true, timeout: 90000 });
+    raw = await caller(langLine(body && body.lang) + buildDraftPrompt(text, withSkills), { maxTokens: 4096, temperature: 0.3, json: true, timeout: 90000 });
   } catch (e) {
     return { ok: false, status: 502, error: `模型调用失败：${e.message}` };
   }
@@ -937,7 +949,7 @@ async function optimizeWorkflow(mode, body) {
 
   let raw = '';
   try {
-    raw = await caller(buildOptimizePrompt(m, wf, goals, note, withSkills), { maxTokens: 8000, temperature: 0.3, json: true, timeout: 120000 });
+    raw = await caller(langLine(body && body.lang) + buildOptimizePrompt(m, wf, goals, note, withSkills), { maxTokens: 8000, temperature: 0.3, json: true, timeout: 120000 });
   } catch (e) {
     return { ok: false, status: 502, error: `模型调用失败：${e.message}` };
   }
@@ -1024,7 +1036,7 @@ function buildSkillDraftPrompt(scene) {
  * AI 辅助生成 Skill 草稿（与 draftWorkflow 同款：平台兜底 Key，不消耗用户 BYOK）。
  * 仅生成草稿填充表单，不直接落库——管理员核对修改后自行保存。
  */
-async function draftSkill(scene) {
+async function draftSkill(scene, body = {}) {
   const text = String(scene || '').trim().slice(0, 2000);
   if (!text) return { ok: false, status: 400, error: '请先描述你想要的场景' };
 
@@ -1033,7 +1045,7 @@ async function draftSkill(scene) {
 
   let raw = '';
   try {
-    raw = await caller(buildSkillDraftPrompt(text), { maxTokens: 4096, temperature: 0.3, json: true, timeout: 90000 });
+    raw = await caller(langLine(body.lang) + buildSkillDraftPrompt(text), { maxTokens: 4096, temperature: 0.3, json: true, timeout: 90000 });
   } catch (e) {
     return { ok: false, status: 502, error: `模型调用失败：${e.message}` };
   }

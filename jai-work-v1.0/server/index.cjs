@@ -321,11 +321,12 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
-    // GET /api/auth/me（token 校验，返回当前用户）
+    // GET /api/auth/me（token 校验，返回当前用户 + 账号语言偏好）
     if (p === '/auth/me' && req.method === 'GET') {
       const a = guard(req, res, 'auth');
       if (!a.ok) return;
-      return sendJson(res, { ok: true, user: db.publicUser(a.user) });
+      const lang = db.getUserLang(a.user.id) || 'zh';
+      return sendJson(res, { ok: true, user: { ...db.publicUser(a.user), lang } });
     }
 
     // GET /api/events SSE 推送（工单新消息/新工单/状态变化）
@@ -888,6 +889,14 @@ const server = http.createServer(async (req, res) => {
       const r = await ticket.polishTicket(a.user, body);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
+    // POST /api/me/lang 保存账号语言偏好（中台：记住最后选择的语言；AI 生成按它输出）
+    if (p === '/me/lang' && req.method === 'POST') {
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
+      const r = db.setUserLang(a.user.id, body.lang);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+
     // POST /api/tickets/upload 上传工单附件 { name, dataUrl }（登录；返回可公开访问的 URL）
     if (p === '/tickets/upload' && req.method === 'POST') {
       const a = guard(req, res, 'auth');
@@ -1052,7 +1061,8 @@ const server = http.createServer(async (req, res) => {
       const stamped = db.saveUser({ ...user, last_login_at: new Date().toISOString() }) || user;
       const loggedIn = db.findUserById(user.id) || stamped;
       const token = auth.createToken(loggedIn);
-      return sendJson(res, { ok: true, token, user: db.publicUser(loggedIn) });
+      const lang = db.getUserLang(loggedIn.id) || 'zh';
+      return sendJson(res, { ok: true, token, user: { ...db.publicUser(loggedIn), lang } });
     }
 
     // POST /api/auth/register（邀请码 + 邮箱验证码注册：新用户 byok_required=1，登录后强制绑定 API Key）
@@ -1109,6 +1119,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/admin/workflows/draft' && req.method === 'POST') {
       const a = guard(req, res, 'menu:workflows');
       if (!a.ok) return;
+      body.lang = db.getUserLang(a.user.id) || 'zh'; // 按账号语言生成
       const r = await admin.draftWorkflow(body.prompt, body);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
@@ -1116,6 +1127,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/admin/workflows/optimize' && req.method === 'POST') {
       const a = guard(req, res, 'menu:workflows');
       if (!a.ok) return;
+      body.lang = db.getUserLang(a.user.id) || 'zh'; // 按账号语言生成
       const r = await admin.optimizeWorkflow(body.mode, body);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
@@ -1155,7 +1167,8 @@ const server = http.createServer(async (req, res) => {
     if (p === '/admin/skills/draft' && req.method === 'POST') {
       const a = guard(req, res, 'menu:skills');
       if (!a.ok) return;
-      const r = await admin.draftSkill(body.scene);
+      body.lang = db.getUserLang(a.user.id) || 'zh'; // 按账号语言生成
+      const r = await admin.draftSkill(body.scene, body);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
     // POST /api/admin/skills 新增/更新 skill {id?, name, description?, content, enabled?}

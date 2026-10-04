@@ -644,6 +644,23 @@ function seedBuiltinSkills() {
 const kvGetStmt = db.prepare('SELECT v FROM kv WHERE k = ?');
 const kvSetStmt = db.prepare('INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v');
 function kvGet(k) { const r = kvGetStmt.get(String(k)); return r ? r.v : null; }
+
+// ---- 账号语言偏好（2026-10-04）：中台记住每个账号最后选择的语言；AI 生成也按它输出 ----
+const LANG_CODES = ['zh', 'en', 'fr', 'ms', 'th'];
+/** 读账号语言（未设置返回 null，由调用方决定兜底） */
+function getUserLang(userId) {
+  try {
+    const v = kvGet(`user_lang:${String(userId)}`);
+    return LANG_CODES.includes(v) ? v : null;
+  } catch { return null; }
+}
+/** 写账号语言（非法值拒绝） */
+function setUserLang(userId, code) {
+  const c = String(code || '');
+  if (!LANG_CODES.includes(c)) return { ok: false, status: 400, error: '不支持的语言' };
+  kvSet(`user_lang:${String(userId)}`, c);
+  return { ok: true, lang: c };
+}
 function kvSet(k, v) { kvSetStmt.run(String(k), String(v)); }
 
 // ---- 邮件模板（mail_templates：管理员自定义的邮件主题/正文；无行 = 用内置默认）----
@@ -1306,6 +1323,7 @@ module.exports = {
   saveBrandSettings, getBrandSettings, saveMenuSettings, loadMenuSettings,
   saveMailSettings, getMailSettings,
   saveWorkflow, loadWorkflow, listWorkflows, deleteWorkflow, kvGet, kvSet,
+  getUserLang, setUserLang, LANG_CODES,
   saveMailTemplate, getMailTemplate, deleteMailTemplate,
   listIndustryTemplates, findIndustryTemplate, saveIndustryTemplate, deleteIndustryTemplate,
   countIndustryTemplates, groupIndustryTemplates, seedIndustryTemplatesIfEmpty,

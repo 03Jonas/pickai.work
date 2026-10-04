@@ -6,7 +6,8 @@
  *
  * 用法：
  *   <IconButton onClick={(e) => setAnchor(e.currentTarget)}><LanguageOutlinedIcon /></IconButton>
- *   <LangMenu anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)} />
+ *   <LangMenu anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)}
+ *             onChanged={(code) => saveLang(code)} />   // onChanged 可选：切换后回调（中台用于按账号保存）
  */
 import React from 'react';
 import { Menu, MenuItem, ListItemIcon, Stack, Box } from '@mui/material';
@@ -14,12 +15,12 @@ import CheckIcon from '@mui/icons-material/Check';
 import FlagIcon from './FlagIcon';
 import { useLang, getLangs, setLang } from '@shared/i18n';
 
-export default function LangMenu({ anchorEl, open, onClose, menuProps }) {
+export default function LangMenu({ anchorEl, open, onClose, menuProps, onChanged }) {
   const lang = useLang();
   return (
     <Menu anchorEl={anchorEl} open={open} onClose={onClose} {...menuProps}>
       {getLangs().map((l) => (
-        <MenuItem key={l.code} onClick={() => { setLang(l.code); onClose(); }}>
+        <MenuItem key={l.code} onClick={() => { setLang(l.code); onChanged?.(l.code); onClose(); }}>
           <ListItemIcon>
             {lang === l.code ? <CheckIcon fontSize="small" /> : <Box sx={{ width: 20 }} />}
           </ListItemIcon>

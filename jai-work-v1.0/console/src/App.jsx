@@ -25,7 +25,7 @@ import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import { api, getStoredUser, clearAuth } from './api';
 import { buildMenus, visibleMenus } from './menus';
 import { useEventStream } from '@shared/hooks/useEventStream';
-import { useT } from './i18n';
+import { useT, getLang, setLang } from './i18n';
 import PushOverlay from '@shared/components/PushOverlay';
 import { useBrand } from '@shared/hooks/useBrand';
 import { usePushTransition, pushTransform } from '@shared/hooks/usePushTransition';
@@ -143,7 +143,12 @@ export default function App({ mode = 'light', onToggleMode }) {
       setChecking(false);
     }, AUTH_CHECK_TIMEOUT_MS);
     api.me()
-      .then((d) => { setUser(d.user); setAuthed(true); })
+      .then((d) => {
+        setUser(d.user);
+        setAuthed(true);
+        // 账号语言偏好：与服务端不一致时以账号为准（2026-10-04）
+        if (d.user && d.user.lang && d.user.lang !== getLang()) setLang(d.user.lang);
+      })
       .catch(() => { clearAuth(); setUser(null); setAuthed(false); })
       .finally(() => { finished = true; clearTimeout(timer); setChecking(false); });
   }, []);
@@ -210,7 +215,11 @@ export default function App({ mode = 'light', onToggleMode }) {
   const { pushPhase, enterWithPush } = usePushTransition();
 
   // 整页上推进入：主界面从视口下方升入，登录页被同步推出视口顶部
-  const handleLogin = (u) => enterWithPush(() => { setUser(u); setAuthed(true); setPage('stats'); });
+  const handleLogin = (u) => enterWithPush(() => {
+    setUser(u); setAuthed(true); setPage('stats');
+    // 登录即应用该账号记住的语言
+    if (u && u.lang && u.lang !== getLang()) setLang(u.lang);
+  });
   const handleLogout = () => { clearAuth(); setUser(null); setAuthed(false); };
 
   // 会话校验中：给加载态（而不是 null —— 空白页让用户以为"打不开"）
