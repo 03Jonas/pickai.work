@@ -176,7 +176,6 @@ export default function TicketsPage({ onBack, brand, user }) {
 
                   {!isCollapsed && group.map((tk) => {
                     const on = tk.id === activeId;
-                    const replies = (tk.comments || []).length;
                     return (
                       <Box
                         key={tk.id}
@@ -192,9 +191,6 @@ export default function TicketsPage({ onBack, brand, user }) {
                         <Stack direction="row" spacing={0.5} alignItems="center" sx={{ mb: 0.5, flexWrap: 'wrap' }}>
                           {tk.unread && <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: 'warning.main', flexShrink: 0 }} />}
                           <Chip size="small" variant="outlined" label={t(`fb_type_${tk.type}`)} sx={{ height: 20, fontSize: 11 }} />
-                          {replies > 0 && (
-                            <Chip size="small" variant="outlined" color="info" label={replies} sx={{ height: 20, fontSize: 11 }} />
-                          )}
                         </Stack>
                         <Typography
                           variant="body2"

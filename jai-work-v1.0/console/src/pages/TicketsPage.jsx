@@ -197,7 +197,6 @@ export default function TicketsPage({ user }) {
                   </Box>
                   {!isCollapsed && group.map((row) => {
                     const on = row.id === activeId;
-                    const replies = (row.comments || []).length;
                     return (
                       <Box
                         key={row.id}
@@ -212,9 +211,6 @@ export default function TicketsPage({ user }) {
                       >
                         <Stack direction="row" spacing={0.5} alignItems="center" sx={{ mb: 0.5, flexWrap: 'wrap' }}>
                           <Chip size="small" variant="outlined" label={t(`tk_type_${row.type}`)} sx={{ height: 20, fontSize: 11 }} />
-                          {replies > 0 && (
-                            <Chip size="small" variant="outlined" color="info" label={replies} sx={{ height: 20, fontSize: 11 }} />
-                          )}
                           <Typography variant="caption" color="text.disabled" sx={{ ml: 'auto' }}>{row.username || '-'}</Typography>
                         </Stack>
                         <Typography
