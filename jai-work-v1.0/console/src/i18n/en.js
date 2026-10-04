@@ -17,7 +17,7 @@ export default {
   tk_filter_pending: 'Pending',
   tk_filter_replied: 'Replied',
   tk_filter_closed: 'Closed',
-  tk_type_all: 'All types',
+  tk_type_all: 'All',
   tk_type_suggestion: 'Suggestion',
   tk_type_workflow: 'Request',
   tk_type_bug: 'Bug report',

@@ -18,7 +18,7 @@ export default {
   tk_filter_pending: '待处理',
   tk_filter_replied: '已回复',
   tk_filter_closed: '关闭',
-  tk_type_all: '全部类型',
+  tk_type_all: '全部',
   tk_type_suggestion: '建议',
   tk_type_workflow: '提需求',
   tk_type_bug: '问题反馈',

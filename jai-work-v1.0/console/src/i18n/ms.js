@@ -18,7 +18,7 @@ export default {
   tk_filter_pending: 'Menunggu',
   tk_filter_replied: 'Telah dibalas',
   tk_filter_closed: 'Ditutup',
-  tk_type_all: 'Semua jenis',
+  tk_type_all: 'Semua',
   tk_type_suggestion: 'Cadangan',
   tk_type_workflow: 'Hantar permintaan',
   tk_type_bug: 'Laporan masalah',
