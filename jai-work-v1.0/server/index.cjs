@@ -52,6 +52,7 @@ harden.hardenDataDir(path.join(__dirname, 'data'));
 auth.ensureAdminSeed();
 auth.ensureAdminEmail();
 adminB.seedDefaultWordsIfEmpty();
+ticket.startDigestScheduler(); // 工单汇总定时器（09:00/21:00 锚点；未配 notifyEmail 时静默跳过）
 // B4：行业模板首次播种（把内置清单落库；仅一次 —— 之后中台可自由增删改，删除不复活）
 db.seedIndustryTemplatesIfEmpty(qb.TEMPLATES);
 // 注：2026-10-02 决定不做「模板 → 工作流」自动迁移，子工作流由管理员在「工作流」页自行创建
@@ -798,11 +799,11 @@ const server = http.createServer(async (req, res) => {
       if (tk.user_id === a.user.id) db.saveTicket({ ...tk, user_read_at: new Date().toISOString() });
       return sendJson(res, { ok: true, ticket: { ...tk, comments } });
     }
-    // GET /api/admin/tickets/settings 工单设置（自动处理开关）
+    // GET /api/admin/tickets/settings 工单设置（自动处理开关 + 汇总邮箱）
     if (p === '/admin/tickets/settings' && req.method === 'GET') {
       const a = guard(req, res, 'menu:tickets');
       if (!a.ok) return;
-      return sendJson(res, { ok: true, autoWorkflow: ticket.isAutoProcessOn() });
+      return sendJson(res, { ok: true, ...ticket.getSettings() });
     }
     // GET /api/admin/tickets 中台工单列表（全量下发、前端筛选；与 users / words 列表同风格）
     if (p === '/admin/tickets' && req.method === 'GET') {
@@ -876,12 +877,18 @@ const server = http.createServer(async (req, res) => {
       const r = ticket.addComment(a.user, decodeURIComponent(adminTicketCommentM[1]), body, true);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
-    // POST /api/admin/tickets/settings 保存工单设置 { autoWorkflow: bool }
+    // POST /api/admin/tickets/settings 保存工单设置 { autoWorkflow: bool, notifyEmail: string }
     if (p === '/admin/tickets/settings' && req.method === 'POST') {
       const a = guard(req, res, 'menu:tickets');
       if (!a.ok) return;
-      const r = ticket.setAutoProcess(!!body.autoWorkflow);
-      return sendJson(res, r);
+      const r = ticket.saveSettings(body);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // GET /api/admin/tickets/pending-count 待处理数（左侧菜单数字提醒）
+    if (p === '/admin/tickets/pending-count' && req.method === 'GET') {
+      const a = guard(req, res, 'menu:tickets');
+      if (!a.ok) return;
+      return sendJson(res, { ok: true, count: ticket.countPending() });
     }
 
     // POST /api/admin/mail-templates/:key 保存邮件模板 {subject, body}

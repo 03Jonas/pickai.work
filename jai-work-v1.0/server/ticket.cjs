@@ -96,6 +96,105 @@ function setAutoProcess(on) {
   return { ok: true, enabled: !!on };
 }
 
+// ---- 工单设置（可扩展：autoWorkflow / notifyEmail / …，JSON 存 kv）----
+/** 读设置（兼容旧 ticket_auto_workflow 单键；新键缺失时回退旧键） */
+function getSettings() {
+  let s = {};
+  try { s = JSON.parse(db.kvGet('ticket_settings') || '{}') || {}; } catch { s = {}; }
+  if (s.autoWorkflow === undefined) s.autoWorkflow = isAutoProcessOn();
+  return {
+    autoWorkflow: !!s.autoWorkflow,
+    notifyEmail: String(s.notifyEmail || '').trim(), // 汇总邮件接收邮箱（空 = 不发）
+  };
+}
+/** 保存设置（patch 合并；notifyEmail 空串 = 清除） */
+function saveSettings(patch) {
+  const cur = getSettings();
+  const next = { ...cur };
+  if (patch && 'autoWorkflow' in patch) {
+    next.autoWorkflow = !!patch.autoWorkflow;
+    db.kvSet('ticket_auto_workflow', next.autoWorkflow ? '1' : '0'); // 同步旧键（向后兼容）
+  }
+  if (patch && 'notifyEmail' in patch) {
+    const mail = String(patch.notifyEmail || '').trim().toLowerCase();
+    if (mail && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(mail)) {
+      return { ok: false, status: 400, error: '邮箱格式不正确' };
+    }
+    next.notifyEmail = mail;
+  }
+  db.kvSet('ticket_settings', JSON.stringify(next));
+  return { ok: true, ...next };
+}
+
+/** 待处理工单数（左侧菜单数字提醒用） */
+function countPending() {
+  return db.listPendingTickets().length;
+}
+
+// ---- 定时汇总（锚点 09:00 / 21:00，把待处理工单清单发到 notifyEmail）----
+const DIGEST_ANCHORS = ['09:00', '21:00'];
+const DIGEST_KEY = 'ticket_digest_last'; // 已发送的最近锚点（YYYY-MM-DD HH:MM），防重发
+
+function escapeHtml(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function typeLabel(type) {
+  const map = { suggestion: '建议', workflow: '提需求', bug: '问题', other: '其他' };
+  return map[type] || type;
+}
+
+/** 汇总发送（供定时器与手动触发）；返回 { ok, skipped?, sent? } */
+async function sendDigest() {
+  const settings = getSettings();
+  const to = settings.notifyEmail;
+  if (!to) return { ok: false, skipped: 'no-email' };
+  const { sendMail, isSmtpConfigured } = require('./email-code.cjs');
+  if (!isSmtpConfigured()) return { ok: false, skipped: 'no-smtp' };
+  const pending = db.listPendingTickets();
+  if (pending.length === 0) return { ok: true, sent: 0 }; // 无待处理不空发
+  const zhType = (ty) => typeLabel(ty);
+  const mailTpl = require('./mail-template.cjs');
+  const byType = {};
+  for (const t of pending) (byType[t.type] = byType[t.type] || []).push(t);
+  const sections = Object.entries(byType).map(([ty, list]) => {
+    const items = list.map((t) => (
+      `<li style="margin:4px 0;">` +
+      `<span style="color:#374151;">[${zhType(ty)}]</span> ` +
+      `${escapeHtml(t.title || '').slice(0, 60)} ` +
+      `<span style="color:#9AA0A6;font-size:12px;">— ${escapeHtml(t.user_label || t.user_id || '')} · ${escapeHtml(String(t.created_at || '').slice(0, 16).replace('T', ' '))}</span>` +
+      `</li>`
+    )).join('');
+    return `<p style="margin:14px 0 6px;font-weight:700;color:#111;">${zhType(ty)}（${list.length}）</p><ul style="margin:0;padding-left:20px;">${items}</ul>`;
+  }).join('');
+  const inner = `<p style="margin:0 0 2px;font-size:15px;line-height:1.8;color:#222;">您好：</p>` +
+    `<p style="margin:0 0 2px;font-size:15px;line-height:1.8;color:#222;">当前有 <b style="font-size:18px;color:#DC2626;">${pending.length}</b> 个待处理工单，请登录中台「工单管理」处理，明细如下：</p>` + sections;
+  const html = mailTpl.renderFreeform(inner, `您好：\n\n当前有 ${pending.length} 个待处理工单，请登录中台「工单管理」处理。`);
+  const r = await sendMail(to, `【JAI-work】待处理工单汇总（${pending.length} 个）`, html.text || '', null, html.html);
+  return r.ok ? { ok: true, sent: pending.length } : { ok: false, error: r.error };
+}
+
+/** 定时器：每分钟对表 09:00/21:00 锚点；命中且未发过（按锚点时间戳去重）即发送 */
+function startDigestScheduler() {
+  setInterval(async () => {
+    try {
+      const now = new Date();
+      const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      if (!DIGEST_ANCHORS.includes(hhmm)) return;
+      const stamp = `${now.toISOString().slice(0, 10)} ${hhmm}`;
+      if (db.kvGet(DIGEST_KEY) === stamp) return; // 该锚点已发过
+      db.kvSet(DIGEST_KEY, stamp);
+      const r = await sendDigest();
+      if (r.error) console.warn(`[ticket] 工单汇总邮件发送失败：${r.error}`);
+      else if (r.sent) console.log(`[ticket] 工单汇总邮件已发送（${r.sent} 个待处理）→ ${getSettings().notifyEmail}`);
+    } catch (e) {
+      console.warn(`[ticket] 汇总定时器异常：${e.message}`);
+    }
+  }, 60 * 1000).unref();
+}
+
 /**
  * 自动处理：workflow 类工单 → 中台「AI 生成工作流」→ 落库。
  * 关键点：**audience 只给提交者**（`scope:'user'` + 该用户 id），别人看不到这个工作流。
@@ -283,5 +382,6 @@ function addComment(user, ticketId, body = {}, asAdmin = false) {
 module.exports = {
   submitTicket, updateTicketStatus, addComment, uploadAttachment, polishTicket,
   isAutoProcessOn, setAutoProcess, autoProcessTicket,
+  getSettings, saveSettings, countPending, sendDigest, startDigestScheduler,
   TYPES, TITLE_MAX, CONTENT_MAX, DAILY_QUOTA, ATT_MAX_BYTES, ATT_MAX_COUNT,
 };

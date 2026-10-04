@@ -156,6 +156,18 @@ export default function App({ mode = 'light', onToggleMode }) {
     api.listAccounts().then((d) => setSubCounts((s) => ({ ...s, accounts: (d.accounts || []).length }))).catch(() => {});
   }, [authed]);
 
+  // 工单待处理数（左侧菜单「工单管理（N）」提醒）：60s 轮询；无权限/失败静默归零
+  const [ticketPending, setTicketPending] = useState(0);
+  useEffect(() => {
+    if (!authed) { setTicketPending(0); return undefined; }
+    const load = () => api.ticketPendingCount()
+      .then((d) => setTicketPending(d.count || 0))
+      .catch(() => setTicketPending(0));
+    load();
+    const timer = setInterval(load, 60 * 1000);
+    return () => clearInterval(timer);
+  }, [authed]);
+
   // 生效菜单 = 默认定义 + 菜单配置（名称/顺序），再按账号权限过滤
   // 传 t：未自定义名称的项显示当前语言的默认名（i18n menu_<key>）
   const allMenus = buildMenus(menuSettings, t);
@@ -245,8 +257,8 @@ export default function App({ mode = 'light', onToggleMode }) {
                   '& .MuiListItemIcon-root': { color: 'inherit', minWidth: 36 },
                 }}>
                 <ListItemIcon>{MENU_ICONS[m.key]}</ListItemIcon>
-                {/* label 已由 buildMenus 统一解析（自定义名 > i18n 默认名 > 中文兜底） */}
-                <ListItemText primary={m.label}
+                {/* label 已由 buildMenus 统一解析（自定义名 > i18n 默认名 > 中文兜底）；工单管理有待处理时追加数字提醒 */}
+                <ListItemText primary={m.key === 'tickets' && ticketPending > 0 ? `${m.label}（${ticketPending}）` : m.label}
                   primaryTypographyProps={{ fontSize: 14, fontWeight: active ? 700 : 500 }} />
               </ListItemButton>
             );

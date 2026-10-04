@@ -8,14 +8,14 @@
 import React, { useEffect, useState } from 'react';
 import {
   Dialog, DialogTitle, DialogContent, DialogActions,
-  Stack, FormControlLabel, Switch, Typography, Alert, CircularProgress, Divider,
+  Stack, FormControlLabel, Switch, Typography, Alert, CircularProgress, Divider, TextField,
 } from '@mui/material';
 import { api } from '../api';
 import { useT } from '../i18n';
 
 export default function TicketSettingsDialog({ open, onClose }) {
   const t = useT();
-  const [settings, setSettings] = useState({ autoWorkflow: false }); // 可扩展：新增配置项加字段
+  const [settings, setSettings] = useState({ autoWorkflow: false, notifyEmail: '' }); // 可扩展：新增配置项加字段
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -25,7 +25,7 @@ export default function TicketSettingsDialog({ open, onClose }) {
     if (!open) return;
     setLoading(true); setError(''); setNotice('');
     api.getTicketSettings()
-      .then((r) => setSettings((s) => ({ ...s, autoWorkflow: !!r.autoWorkflow })))
+      .then((r) => setSettings((s) => ({ ...s, autoWorkflow: !!r.autoWorkflow, notifyEmail: r.notifyEmail || '' })))
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -73,6 +73,13 @@ export default function TicketSettingsDialog({ open, onClose }) {
               sx={{ alignItems: 'flex-start', m: 0 }}
             />
             <Divider />
+            <TextField
+              label={t('tk_set_email')} size="small" fullWidth type="email"
+              placeholder={t('tk_set_email_ph')}
+              value={settings.notifyEmail || ''}
+              onChange={(e) => setSettings((s) => ({ ...s, notifyEmail: e.target.value }))}
+              helperText={t('tk_set_email_desc')}
+            />
             <Typography variant="caption" color="text.disabled">{t('tk_set_more_hint')}</Typography>
           </Stack>
         )}

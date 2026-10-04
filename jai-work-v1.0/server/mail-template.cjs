@@ -185,6 +185,11 @@ function renderMail(key, vars = {}) {
   return { subject, html: shell(bodyHtml), text: String(tpl.body).split('\n').map((l) => applyVars(l, vars)).join('\n') };
 }
 
+/** 任意 HTML 片段套统一外壳（工单汇总等非模板邮件用） */
+function renderFreeform(innerHtml, plainText) {
+  return { html: shell(innerHtml), text: plainText || '' };
+}
+
 // ---- CRUD（db 层委托，避免 admin-api 直接碰表）----
 function listMailTemplates() {
   return Object.keys(DEFAULTS).map((key) => {
@@ -217,4 +222,4 @@ function resetMailTemplate(key) {
   return { ok: true };
 }
 
-module.exports = { renderMail, listMailTemplates, saveMailTemplate, resetMailTemplate, DEFAULTS };
+module.exports = { renderMail, renderFreeform, listMailTemplates, saveMailTemplate, resetMailTemplate, DEFAULTS };
