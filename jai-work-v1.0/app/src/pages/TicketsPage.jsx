@@ -247,7 +247,13 @@ export default function TicketsPage({ onBack, onFeedback, brand, user }) {
                 {/* 对话流（内部滚动） */}
                 <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', pr: 0.5 }}>
                   {/* ① 工单正文 = 用户的第一条消息 */}
-                  <ChatBubble side="user" name={t('fb_me')} time={fmtDateTime(active.created_at)} brand={brand} user={user}>
+                  <ChatBubble
+                    side="user"
+                    name={user?.nickname || user?.username || t('fb_me')}
+                    time={fmtDateTime(active.created_at)}
+                    avatar={user?.avatarUrl}
+                    brand={brand} user={user}
+                  >
                     <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{active.content}</Typography>
                     {(active.attachments || []).length > 0 && (
                       <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 1 }}>
