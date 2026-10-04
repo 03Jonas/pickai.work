@@ -813,6 +813,18 @@ const server = http.createServer(async (req, res) => {
       if (!a.ok) return;
       return sendJson(res, { ok: true, ...ticket.getSettings() });
     }
+    // GET /api/admin/tickets/pending-count 待处理数（左侧菜单数字提醒）——必须在 405 守卫之前（硬规范）
+    if (p === '/admin/tickets/pending-count' && req.method === 'GET') {
+      const a = guard(req, res, 'menu:tickets');
+      if (!a.ok) return;
+      return sendJson(res, { ok: true, count: ticket.countPending() });
+    }
+    // GET /api/admin/tickets/autoreply 当前登录后台账号的自动回复配置（按账号独立设置）——必须在 405 守卫之前
+    if (p === '/admin/tickets/autoreply' && req.method === 'GET') {
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
+      return sendJson(res, { ok: true, ...ticket.getAutoreply(a.user.id) });
+    }
     // GET /api/admin/tickets 中台工单列表（全量下发、前端筛选；与 users / words 列表同风格）
     if (p === '/admin/tickets' && req.method === 'GET') {
       const a = guard(req, res, 'menu:tickets');
@@ -892,18 +904,7 @@ const server = http.createServer(async (req, res) => {
       const r = ticket.saveSettings(body);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
-    // GET /api/admin/tickets/pending-count 待处理数（左侧菜单数字提醒）
-    if (p === '/admin/tickets/pending-count' && req.method === 'GET') {
-      const a = guard(req, res, 'menu:tickets');
-      if (!a.ok) return;
-      return sendJson(res, { ok: true, count: ticket.countPending() });
-    }
-    // GET /api/admin/tickets/autoreply 当前登录后台账号的自动回复配置（按账号独立设置）
-    if (p === '/admin/tickets/autoreply' && req.method === 'GET') {
-      const a = guard(req, res, 'admin');
-      if (!a.ok) return;
-      return sendJson(res, { ok: true, ...ticket.getAutoreply(a.user.id) });
-    }
+    // GET pending-count / autoreply 已上移至 405 守卫之前（GET 前置硬规范）
     // POST /api/admin/tickets/autoreply 保存当前登录后台账号的自动回复 { enabled, mode, content }
     if (p === '/admin/tickets/autoreply' && req.method === 'POST') {
       const a = guard(req, res, 'admin');
