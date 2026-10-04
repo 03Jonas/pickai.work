@@ -23,6 +23,8 @@ import PageToolbar from '../components/PageToolbar';
 import FilterChips from '../components/FilterChips';
 import ErrorAlert from '@shared/components/ErrorAlert';
 import { useT } from '../i18n';
+import ReplyAllRoundedIcon from '@mui/icons-material/ReplyAllRounded';
+import AutoReplyDialog from '../components/AutoReplyDialog';
 
 const TYPES = ['bug', 'workflow', 'suggestion', 'other'];
 const STATUS_ORDER = ['pending', 'replied', 'closed'];
@@ -36,7 +38,7 @@ const CARD_SX = {
   bgcolor: 'background.paper',
 };
 
-export default function TicketsPage() {
+export default function TicketsPage({ user }) {
   const t = useT();
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -48,6 +50,7 @@ export default function TicketsPage() {
   const [activeId, setActiveId] = useState(null);
   const [replyDraft, setReplyDraft] = useState('');
   const [confirmClose, setConfirmClose] = useState(false); // 关闭工单二次确认
+  const [arOpen, setArOpen] = useState(false); // 自动回复配置弹窗（当前登录账号）
   const [busy, setBusy] = useState(false);
 
   const load = async () => {
@@ -119,8 +122,17 @@ export default function TicketsPage() {
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
-      {/* 工具行：左 页面说明（自动处理开关已迁至「账号管理 → 工单设置」）｜ 右 类型筛选 + 搜索 + 刷新 */}
+      {/* 工具行：左 自动回复（当前登录账号，独立于「工单设置」）｜ 右 类型筛选 + 搜索 + 刷新 */}
       <PageToolbar
+        primary={(
+          <Button
+            variant="outlined" size="small"
+            startIcon={<ReplyAllRoundedIcon />}
+            onClick={() => setArOpen(true)}
+          >
+            {t('tk_ar_title')}
+          </Button>
+        )}
         filters={(
           <FilterChips
             options={[{ key: 'all', label: t('tk_type_all') }, ...TYPES.map((k) => ({ key: k, label: t(`tk_type_${k}`) }))]}
@@ -335,6 +347,7 @@ export default function TicketsPage() {
           </Button>
         </DialogActions>
       </Dialog>
+      <AutoReplyDialog open={arOpen} onClose={() => setArOpen(false)} username={user?.username} />
     </Box>
   );
 }

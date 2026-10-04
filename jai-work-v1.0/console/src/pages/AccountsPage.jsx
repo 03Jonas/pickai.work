@@ -287,8 +287,8 @@ export default function AccountsPage({ user, menus: menuDefs, menuSettings, onMe
             onSaved={onMenuSaved}
           />
 
-          {/* 工单设置（2026-10-04 由「工单管理」页迁来；可扩展配置容器） */}
-          <TicketSettingsDialog open={ticketSetOpen} onClose={() => setTicketSetOpen(false)} username={user?.username} />
+          {/* 工单设置（2026-10-04 由「工单管理」页迁来；全局设置容器。自动回复已独立到工单管理页） */}
+          <TicketSettingsDialog open={ticketSetOpen} onClose={() => setTicketSetOpen(false)} />
         </>
       )}
     >

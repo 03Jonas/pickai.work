@@ -346,7 +346,7 @@ export default function App({ mode = 'light', onToggleMode }) {
             {page === 'stats' && <StatsPage />}
             {page === 'tasks' && <TasksPage initialFilterReq={taskFilterReq} />}
             {page === 'users' && <UsersPage />}
-            {page === 'tickets' && <TicketsPage />}
+            {page === 'tickets' && <TicketsPage user={user} />}
             {page === 'invites' && <InvitesPage />}
             {page === 'models' && <ModelsPage />}
             {page === 'words' && <WordsPage />}
