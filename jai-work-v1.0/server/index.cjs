@@ -925,6 +925,7 @@ const server = http.createServer(async (req, res) => {
       if (!a.ok) return;
       const r = ticket.addComment(a.user, decodeURIComponent(adminTicketCommentM[1]), body, true);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
     // POST /api/admin/announcements 发布/编辑公告 { id?, title, contentHtml, scope, groupIds?, userIds? }
     if (p === '/admin/announcements' && req.method === 'POST') {
       const a = guard(req, res, 'menu:announcements');
@@ -948,7 +949,7 @@ const server = http.createServer(async (req, res) => {
       const r = announce.markRead(decodeURIComponent(annReadM[1]), a.user.id);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
-    }
+
     // POST /api/admin/tickets/settings 保存工单设置 { autoWorkflow: bool, notifyEmail: string }
     if (p === '/admin/tickets/settings' && req.method === 'POST') {
       const a = guard(req, res, 'menu:tickets');
