@@ -58,7 +58,22 @@ export default function TicketsPage({ onBack, onFeedback, brand, user }) {
   const [loading, setLoading] = useState(true);
   const [typeFilter, setTypeFilter] = useState('all');
   const [q, setQ] = useState(''); // 搜索：标题 / 内容 / 编号
-  const [statusFilter, setStatusFilter] = useState(DEFAULT_STATUS_FILTER); // 状态筛选（顶部 Chip；默认「待处理」）
+  // 状态筛选（顶部 Chip）：首次进入默认「未读」；**记住用户选择**（账号偏好 > 本机兜底 > 默认）
+  const [statusFilter, setStatusFilter] = useState(() => {
+    const fromAccount = user?.prefs?.ticketStatus;
+    if (STATUS_FILTERS.includes(fromAccount)) return fromAccount;
+    try {
+      const local = localStorage.getItem('jai_ticket_status');
+      if (STATUS_FILTERS.includes(local)) return local;
+    } catch { /* 忽略 */ }
+    return DEFAULT_STATUS_FILTER;
+  });
+  /** 切换状态筛选：本地立即生效，同时记到账号偏好 */
+  const pickStatus = (k) => {
+    setStatusFilter(k);
+    try { localStorage.setItem('jai_ticket_status', k); } catch { /* 忽略 */ }
+    api.savePrefs({ ticketStatus: k }).catch(() => { /* 保存失败不影响本次会话 */ });
+  };
   const [activeId, setActiveId] = useState(null);
   const [draft, setDraft] = useState('');
   const [att, setAtt] = useState([]); // 本次回复待发送的附件
@@ -188,7 +203,7 @@ export default function TicketsPage({ onBack, onFeedback, brand, user }) {
               ),
             }))}
             value={statusFilter}
-            onChange={setStatusFilter}
+            onChange={pickStatus}
           />
         )}
         search={{ placeholder: t('fb_search_ph'), value: q, onChange: (e) => setQ(e.target.value) }}

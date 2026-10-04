@@ -657,22 +657,41 @@ function getUserLang(userId) {
   } catch { return null; }
 }
 // ---- 账号偏好（2026-10-04）：通用 key-value 偏好，存 kv `user_prefs:<uid>`（JSON）----
-const PREF_DEFAULTS = { enterSend: false }; // 工单输入框：按回车发送（默认关，记账号）
-/** 读账号偏好（与默认值合并，保证字段齐全） */
+// schema 驱动：新增偏好只需加一行（bool / enum），前端与接口都不用改
+const PREF_SCHEMA = {
+  enterSend: { type: 'bool', def: false },                                              // 工单输入框：按回车发送
+  ticketStatus: { type: 'enum', def: 'unread', values: ['all', 'unread', 'read', 'closed'] }, // 工单状态筛选：记住用户选择
+};
+/** 默认值集合 */
+function prefDefaults() {
+  const o = {};
+  for (const k of Object.keys(PREF_SCHEMA)) o[k] = PREF_SCHEMA[k].def;
+  return o;
+}
+/** 读账号偏好（按 schema 校验，非法/缺失回默认） */
 function getUserPrefs(userId) {
   let raw = null;
   try { raw = kvGet(`user_prefs:${String(userId)}`); } catch { /* 忽略 */ }
   let saved = {};
   if (raw) { try { saved = JSON.parse(raw) || {}; } catch { saved = {}; } }
-  return { ...PREF_DEFAULTS, ...saved };
+  const out = prefDefaults();
+  for (const k of Object.keys(PREF_SCHEMA)) {
+    if (!(k in saved)) continue;
+    const spec = PREF_SCHEMA[k];
+    if (spec.type === 'bool') out[k] = !!saved[k];
+    else if (spec.type === 'enum') out[k] = spec.values.includes(saved[k]) ? saved[k] : spec.def;
+  }
+  return out;
 }
-/** 合并写入账号偏好（只接受已知字段；返回最新全量） */
+/** 合并写入账号偏好（只接受 schema 内的字段；返回最新全量） */
 function setUserPrefs(userId, patch) {
   if (!patch || typeof patch !== 'object') return { ok: false, status: 400, error: '参数不正确' };
-  const cur = getUserPrefs(userId);
-  const next = { ...cur };
-  for (const k of Object.keys(PREF_DEFAULTS)) {
-    if (k in patch) next[k] = !!patch[k];
+  const next = getUserPrefs(userId);
+  for (const k of Object.keys(PREF_SCHEMA)) {
+    if (!(k in patch)) continue;
+    const spec = PREF_SCHEMA[k];
+    if (spec.type === 'bool') next[k] = !!patch[k];
+    else if (spec.type === 'enum' && spec.values.includes(patch[k])) next[k] = patch[k];
   }
   try { kvSet(`user_prefs:${String(userId)}`, JSON.stringify(next)); } catch { /* 忽略 */ }
   return { ok: true, prefs: next };
@@ -1349,7 +1368,7 @@ module.exports = {
   saveMailSettings, getMailSettings,
   saveWorkflow, loadWorkflow, listWorkflows, deleteWorkflow, kvGet, kvSet,
   getUserLang, setUserLang, LANG_CODES,
-  getUserPrefs, setUserPrefs, PREF_DEFAULTS,
+  getUserPrefs, setUserPrefs, PREF_SCHEMA,
   saveMailTemplate, getMailTemplate, deleteMailTemplate,
   listIndustryTemplates, findIndustryTemplate, saveIndustryTemplate, deleteIndustryTemplate,
   countIndustryTemplates, groupIndustryTemplates, seedIndustryTemplatesIfEmpty,
