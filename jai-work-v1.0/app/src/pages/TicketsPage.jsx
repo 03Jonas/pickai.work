@@ -15,6 +15,8 @@ import { fmtDateTime } from '@shared/utils/format';
 import React, { useEffect, useState } from 'react';
 import {
   Box, Stack, Typography, Button, Paper, Chip, TextField, Alert, CircularProgress,
+  IconButton,
+  Tooltip,
 } from '@mui/material';
 import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded';
 import FeedbackOutlinedIcon from '@mui/icons-material/FeedbackOutlined';
@@ -103,7 +105,9 @@ export default function TicketsPage({ onBack, onFeedback, brand, user }) {
   return (
     <Box sx={{ maxWidth: 1100, mx: 'auto' }}>
       <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1.5 }}>
-        <Button size="small" startIcon={<ArrowBackRoundedIcon />} onClick={onBack}>{t('home_back')}</Button>
+        <Tooltip title={t('home_back')}>
+          <IconButton size="small" onClick={onBack}><ArrowBackRoundedIcon /></IconButton>
+        </Tooltip>
         <Typography variant="h5">{t('menu_my_tickets')}</Typography>
         <Box sx={{ flex: 1 }} />
         {/* 意见反馈入口（2026-10-04 由顶栏迁入本页） */}

@@ -111,7 +111,9 @@ export default function MessagesPage({ onBack, onGoTickets }) {
   return (
     <Box sx={{ maxWidth: 1100, mx: 'auto' }}>
       <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1.5 }}>
-        <Button size="small" startIcon={<ArrowBackRoundedIcon />} onClick={onBack}>{t('home_back')}</Button>
+        <Tooltip title={t('home_back')}>
+          <IconButton size="small" onClick={onBack}><ArrowBackRoundedIcon /></IconButton>
+        </Tooltip>
         <Typography variant="h5">{t('msg_title')}</Typography>
         {unreadCount > 0 && <Chip size="small" color="warning" label={t('msg_unread', { n: unreadCount })} sx={{ height: 20, fontSize: 11 }} />}
         <Box sx={{ flex: 1 }} />
