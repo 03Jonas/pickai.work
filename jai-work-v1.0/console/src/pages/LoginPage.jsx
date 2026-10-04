@@ -211,7 +211,7 @@ export default function LoginPage({ onLogin, brand, mode = 'light', onToggleMode
       <LangSwitch />
       {/* 背景图上的遮罩，保证登录卡可读 */}
       {loginBg && <Box sx={{ position: 'absolute', inset: 0, bgcolor: 'rgba(15, 23, 42, 0.3)' }} />}
-      <Paper elevation={0} sx={{ p: 4, width: 380, borderRadius: '14px', border: '1px solid', borderColor: 'divider', position: 'relative', zIndex: 1 }}>
+      <Paper elevation={0} sx={{ p: 4, width: 400, borderRadius: '14px', border: '1px solid', borderColor: 'divider', position: 'relative', zIndex: 1 }}>
         <Box component="img" src={brand?.console_logo || '/api/uploads/logo.png'} alt="logo"
           sx={{ display: 'block', width: 96, height: 96, borderRadius: '8px', objectFit: 'contain', mb: 1, mx: 'auto' }} />
         <Typography variant="h5" sx={{ fontWeight: 700, mb: 0.5, textAlign: 'center' }}>{pageTitle}</Typography>
