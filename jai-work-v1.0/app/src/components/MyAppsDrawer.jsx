@@ -57,7 +57,7 @@ export default function MyAppsDrawer({ open, onClose }) {
         <List>
           {/* 注意：行变量必须叫 row —— 叫 t 会遮蔽 i18n 的 t 函数（同 TasksPage 白屏根因） */}
           {rows && rows.map((row) => (
-            <ListItem key={row.taskId} sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2, mb: 1, alignItems: 'flex-start' }}>
+            <ListItem key={row.taskId} sx={{ border: '1px solid', borderColor: 'divider', borderRadius: '16px', mb: 1, alignItems: 'flex-start' }}>
               <ListItemText
                 primary={<Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                   <Typography sx={{ fontWeight: 600 }}>{row.projectName}</Typography>

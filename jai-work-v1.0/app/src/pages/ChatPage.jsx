@@ -84,7 +84,8 @@ export default function ChatPage({ wizard, brand, user, onDone, onBack }) {
       news.push({ role: 'ai', kind: 'done', text: res.closing || t('chat_done') });
       setMessages((m) => [...m, ...news]);
       setProgress({ total: res.progress.total, done: res.progress.total, section: 'tech' });
-      onDone(res.answerJson, sessionId, res.summaryView || null);
+      // summaryError：模型连接中断导致 AI 摘要没生成出来 → 摘要页就地报错 + 重试（不兜底）
+      onDone(res.answerJson, sessionId, res.summaryView || null, res.summaryError || null);
     } else if (res.kind === 'ai_error') {
       // AI 出题失败：不切换任何题目，提示后由用户点「重新连接 AI」重试（进度已保存）
       news.push({ role: 'ai', kind: 'blocked', text: res.text });

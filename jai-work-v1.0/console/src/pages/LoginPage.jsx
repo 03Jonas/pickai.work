@@ -96,9 +96,9 @@ export default function LoginPage({ onLogin, brand, mode = 'light', onToggleMode
       <LangSwitch />
       {/* 背景图上的遮罩，保证登录卡可读 */}
       {loginBg && <Box sx={{ position: 'absolute', inset: 0, bgcolor: 'rgba(15, 23, 42, 0.3)' }} />}
-      <Paper elevation={0} sx={{ p: 4, width: 380, borderRadius: 3, border: '1px solid', borderColor: 'divider', position: 'relative', zIndex: 1 }}>
+      <Paper elevation={0} sx={{ p: 4, width: 380, borderRadius: '14px', border: '1px solid', borderColor: 'divider', position: 'relative', zIndex: 1 }}>
         <Box component="img" src={brand?.console_logo || '/api/uploads/logo.png'} alt="logo"
-          sx={{ display: 'block', width: 96, height: 96, borderRadius: 3, objectFit: 'contain', mb: 1, mx: 'auto' }} />
+          sx={{ display: 'block', width: 96, height: 96, borderRadius: '8px', objectFit: 'contain', mb: 1, mx: 'auto' }} />
         <Typography variant="h5" sx={{ fontWeight: 700, mb: 0.5, textAlign: 'center' }}>{pageTitle}</Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 3, textAlign: 'center' }}>
           {sub} · {t('login_admin_entry')}
@@ -124,7 +124,7 @@ export default function LoginPage({ onLogin, brand, mode = 'light', onToggleMode
             />
             <Tooltip title={t('captcha_refresh')}>
               <Box onClick={loadCaptcha} sx={{
-                flexShrink: 0, width: 128, height: 44, borderRadius: 2, cursor: 'pointer',
+                flexShrink: 0, width: 128, height: 44, borderRadius: '8px', cursor: 'pointer',
                 overflow: 'hidden', bgcolor: '#EEF1F5',
                 '&:hover': { opacity: 0.85 }, transition: 'opacity 0.15s',
               }}>

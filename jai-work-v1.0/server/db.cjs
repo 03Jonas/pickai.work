@@ -178,6 +178,37 @@ db.exec(`
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS tickets (
+    id               TEXT PRIMARY KEY,
+    user_id          TEXT NOT NULL,                    -- 提交者（真人 / AI 账号共用 users.id）
+    type             TEXT NOT NULL,                    -- suggestion 建议 / workflow 工作流 / bug 问题 / other 其他
+    title            TEXT NOT NULL,
+    content          TEXT NOT NULL,                    -- 用户原始输入
+    content_polished TEXT,                             -- AI 润色后的文本（可选，失败为 NULL）
+    status           TEXT NOT NULL DEFAULT 'pending',  -- pending / auto_created / done / rejected
+    ai_result        TEXT,                             -- 自动处理结果（如生成的工作流 mode key）
+    rule_hit         TEXT,                             -- 命中的判定规则（可审计）
+    handler          TEXT,                             -- 处理人（中台用户名）
+    admin_note       TEXT,
+    digest_at        TEXT,                             -- 最后一次被汇总邮件带走的时间
+    attachments      TEXT,                             -- 附件（JSON 数组 [{name,url,size}]）
+    user_read_at     TEXT,                             -- 用户上次查看时间（算「有新回复」用）
+    created_at       TEXT NOT NULL,
+    updated_at       TEXT NOT NULL,
+    handled_at       TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_tickets_user ON tickets(user_id, created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_tickets_status ON tickets(status, created_at DESC);
+  CREATE TABLE IF NOT EXISTS ticket_comments (
+    id          TEXT PRIMARY KEY,
+    ticket_id   TEXT NOT NULL,
+    author_id   TEXT NOT NULL,
+    author_role TEXT NOT NULL,             -- user 提交者 / admin 中台
+    author_name TEXT,
+    content     TEXT NOT NULL,
+    created_at  TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_ticket_comments ON ticket_comments(ticket_id, created_at);
 `);
 
 // 存量库增量迁移：users 表补 BYOK 三列（幂等；ALTER 对已有行按 DEFAULT 0 填充
@@ -197,6 +228,8 @@ for (const migration of [
   // 敏感词分组（2026-10-02：原 category 自由文本升级为分组实体，词条挂 group_id）
   'ALTER TABLE sensitive_words ADD COLUMN group_id TEXT',
   'ALTER TABLE users ADD COLUMN group_id TEXT', // 用户分组（15-用户分组与工作流授权；空 = 未分组）
+  'ALTER TABLE tickets ADD COLUMN attachments TEXT', // 工单附件（JSON 数组 [{name,url,size}]）
+  'ALTER TABLE tickets ADD COLUMN user_read_at TEXT', // 用户上次查看时间（算「有新回复」用）
 ]) {
   try { db.exec(migration); } catch { /* 列已存在，跳过 */ }
 }
@@ -1078,11 +1111,120 @@ migrateWordGroups();
 // 用户分组迁移（幂等；建「未分组」系统组 + 存量用户归组，见 15-用户分组与工作流授权）
 migrateUserGroups();
 
+// ---- 工单（tickets）----
+// 分类用固定枚举：workflow 类带「自动建工作流」分支，做成动态类型会让处理分支不可控
+const TICKET_TYPES = ['suggestion', 'workflow', 'bug', 'other'];
+// 状态（2026-10-04 改版）：pending 待处理 / replied 已回复 / closed 关闭
+//   · 中台回复（admin 评论）后由 pending 自动转 replied
+//   · closed 由中台人工确认关闭；关闭后用户端只能查看，不能再发评论
+const TICKET_STATUS = ['pending', 'replied', 'closed'];
+
+// 存量迁移（2026-10-04 状态改版，幂等）：auto_created → replied；done / rejected → closed
+try {
+  db.exec("UPDATE tickets SET status = 'replied' WHERE status = 'auto_created'");
+  db.exec("UPDATE tickets SET status = 'closed' WHERE status IN ('done', 'rejected')");
+} catch { /* 忽略 */ }
+
+// 存量迁移（2026-10-04 处理人改存昵称，幂等）：handler 由 username 刷成对应账号的昵称。
+// 条件里的 handler = users.username 保证「已刷过的不再匹配」（刷完后 handler 是昵称，匹配不到 username）。
+try {
+  db.exec(`
+    UPDATE tickets
+       SET handler = (SELECT COALESCE(NULLIF(u.nickname, ''), u.username) FROM users u WHERE u.username = tickets.handler)
+     WHERE handler IS NOT NULL
+       AND EXISTS (SELECT 1 FROM users u WHERE u.username = tickets.handler AND u.nickname IS NOT NULL AND u.nickname <> '')
+  `);
+} catch { /* 忽略 */ }
+
+const upsertTicket = db.prepare(`
+  INSERT INTO tickets (id, user_id, type, title, content, content_polished, status, ai_result,
+                       rule_hit, handler, admin_note, digest_at, attachments, user_read_at,
+                       created_at, updated_at, handled_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  ON CONFLICT(id) DO UPDATE SET type = excluded.type,
+                                title = excluded.title,
+                                content = excluded.content,
+                                content_polished = excluded.content_polished,
+                                status = excluded.status,
+                                ai_result = excluded.ai_result,
+                                rule_hit = excluded.rule_hit,
+                                handler = excluded.handler,
+                                admin_note = excluded.admin_note,
+                                digest_at = excluded.digest_at,
+                                attachments = excluded.attachments,
+                                user_read_at = excluded.user_read_at,
+                                updated_at = excluded.updated_at,
+                                handled_at = excluded.handled_at
+`);
+const getTicketStmt = db.prepare('SELECT * FROM tickets WHERE id = ?');
+const allTicketsStmt = db.prepare('SELECT * FROM tickets ORDER BY created_at DESC');
+const ticketsByUserStmt = db.prepare('SELECT * FROM tickets WHERE user_id = ? ORDER BY created_at DESC');
+const pendingTicketsStmt = db.prepare("SELECT * FROM tickets WHERE status = 'pending' ORDER BY created_at ASC");
+const cntTicketsSinceStmt = db.prepare('SELECT COUNT(*) AS n FROM tickets WHERE user_id = ? AND created_at >= ?');
+
+/** 读出的 attachments 是 JSON 字符串 → 解析成数组，对上层透明 */
+function decTicket(row) {
+  if (!row) return null;
+  if (typeof row.attachments === 'string') {
+    try { row.attachments = JSON.parse(row.attachments) || []; } catch { row.attachments = []; }
+  } else if (!Array.isArray(row.attachments)) {
+    row.attachments = [];
+  }
+  return row;
+}
+
+function saveTicket(t) {
+  if (!t || !t.id) return;
+  const att = Array.isArray(t.attachments) ? JSON.stringify(t.attachments)
+    : (typeof t.attachments === 'string' ? t.attachments : null);
+  upsertTicket.run(
+    String(t.id), String(t.user_id), String(t.type), String(t.title), String(t.content),
+    t.content_polished || null, t.status || 'pending', t.ai_result || null,
+    t.rule_hit || null, t.handler || null, t.admin_note || null, t.digest_at || null, att,
+    t.user_read_at || null,
+    t.created_at || now(), t.updated_at || now(), t.handled_at || null,
+  );
+}
+function getTicket(id) { return decTicket(getTicketStmt.get(String(id)) || null); }
+function listTickets() { return allTicketsStmt.all().map(decTicket); }
+function listTicketsByUser(userId) { return ticketsByUserStmt.all(String(userId)).map(decTicket); }
+/** 未处理工单（12 小时汇总邮件用） */
+function listPendingTickets() { return pendingTicketsStmt.all().map(decTicket); }
+/** 某用户自某时刻起提交的工单数（提交配额用） */
+function countTicketsByUserSince(userId, sinceIso) {
+  return cntTicketsSinceStmt.get(String(userId), String(sinceIso)).n;
+}
+
+// ---- 工单评论（ticket_comments）：用户与中台的往来沟通 ----
+const upsertTicketComment = db.prepare(`
+  INSERT INTO ticket_comments (id, ticket_id, author_id, author_role, author_name, content, created_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?)
+  ON CONFLICT(id) DO UPDATE SET content = excluded.content
+`);
+const commentsByTicketStmt = db.prepare('SELECT * FROM ticket_comments WHERE ticket_id = ? ORDER BY created_at ASC');
+const cntCommentsByTicketStmt = db.prepare('SELECT COUNT(*) AS n FROM ticket_comments WHERE ticket_id = ?');
+const allCommentsStmt = db.prepare('SELECT * FROM ticket_comments ORDER BY created_at ASC');
+
+function saveTicketComment(c) {
+  if (!c || !c.id || !c.ticket_id) return;
+  upsertTicketComment.run(
+    String(c.id), String(c.ticket_id), String(c.author_id), String(c.author_role || 'user'),
+    c.author_name || null, String(c.content), c.created_at || now(),
+  );
+}
+function listTicketComments(ticketId) { return commentsByTicketStmt.all(String(ticketId)); }
+function countTicketComments(ticketId) { return cntCommentsByTicketStmt.get(String(ticketId)).n; }
+/** 全量评论（列表页一次性取回再分组，避免逐条查询） */
+function listAllTicketComments() { return allCommentsStmt.all(); }
+
 module.exports = {
   saveSession, loadSession, saveTask, loadTask, loadTasks, loadTasksBySession, firstTaskIdBySession,
   deleteTask, deleteSession,
   countTasksByName,
   saveUser, findUserByUsername, findUserByEmail, findUserById, listUsers, publicUser,
+  saveTicket, getTicket, listTickets, listTicketsByUser, listPendingTickets, countTicketsByUserSince,
+  saveTicketComment, listTicketComments, countTicketComments, listAllTicketComments,
+  TICKET_TYPES, TICKET_STATUS,
   listUserGroups, findUserGroupById, saveUserGroup, updateUserGroup, deleteUserGroup,
   expandGroupsWithDescendants, userGroupChain, UNGROUPED_USER_GROUP_ID,
   createInvite, listInvites, consumeInvite, consumeInvitePrecheck, deleteInvite,

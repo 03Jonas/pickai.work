@@ -258,7 +258,7 @@ export default function WordsPage() {
             <Stack direction="row" spacing={0.75} alignItems="center">
               <span>{g.virtual ? g.name : groupNameOf(g)}</span>
               {!g.virtual && (
-                <Typography component="span" sx={{ fontSize: 10, color: 'text.disabled', border: '1px solid', borderColor: 'divider', borderRadius: 0.5, px: 0.5 }}>
+                <Typography component="span" sx={{ fontSize: 10, color: 'text.disabled', border: '1px solid', borderColor: 'divider', borderRadius: '4px', px: 0.5 }}>
                   {t('words_group_sys')}
                 </Typography>
               )}

@@ -41,8 +41,9 @@ const check = (name, cond, extra = '') => {
 };
 
 // App 的 hooks 索引（实测）：首行 useT() 占前 2 个
-// 2=phase 8=prdData 9=confirmInfo 10=buildTaskId
-const H = { phase: 2, prdData: 8, confirmInfo: 9 };
+// 2=phase 7=summaryView 8=summaryError 9=lastEditsRef(useRef) 10=prdData 11=confirmInfo 12=buildTaskId
+// ⚠️ App.jsx 增删 useState 后此索引会整体后移，需用 tests/_probe-hooks 手法重新探测并同步。
+const H = { phase: 2, prdData: 10, confirmInfo: 11 };
 
 (async () => {
   if (!EDGE) { console.error('未找到 Edge，可设 EDGE_PATH 环境变量'); process.exit(2); }

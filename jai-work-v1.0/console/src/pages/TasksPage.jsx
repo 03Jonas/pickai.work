@@ -266,7 +266,7 @@ export default function TasksPage({ initialFilterReq }) {
               <Typography variant="subtitle2" sx={{ pt: 1 }}>{t('tasks_recent_logs')}</Typography>
               <Box sx={(t) => ({
                 bgcolor: t.palette.mode === 'dark' ? '#26231E' : '#F6F7FA',
-                borderRadius: 1, p: 1.5, maxHeight: 180, overflow: 'auto', fontSize: 12, fontFamily: 'monospace',
+                borderRadius: '8px', p: 1.5, maxHeight: 180, overflow: 'auto', fontSize: 12, fontFamily: 'monospace',
               })}>
                 {(detailData.logs || []).map((l, i) => <Box key={i}>{l}</Box>)}
               </Box>
@@ -296,7 +296,7 @@ export default function TasksPage({ initialFilterReq }) {
               <Typography variant="caption" color="text.secondary">
                 {f.nickname || t('never_logged')}{f.finishedAt ? ` · ${new Date(f.finishedAt).toLocaleString('zh-CN')}` : ''}
               </Typography>
-              <Box sx={{ mt: 0.5, fontSize: 12, color: 'error.main', bgcolor: 'background.paper', borderRadius: 1, p: 1, fontFamily: 'monospace', wordBreak: 'break-all' }}>
+              <Box sx={{ mt: 0.5, fontSize: 12, color: 'error.main', bgcolor: 'background.paper', borderRadius: '8px', p: 1, fontFamily: 'monospace', wordBreak: 'break-all' }}>
                 {f.error}
               </Box>
             </Paper>

@@ -137,10 +137,10 @@ export default function LoginPage({ brand, onLogin, onGuest, mode = 'light', onT
       </Tooltip>
       <LangSwitch />
       {loginBg && <Box sx={{ position: 'absolute', inset: 0, bgcolor: 'rgba(15, 23, 42, 0.3)' }} />}
-      <Paper elevation={0} sx={{ p: 4, width: 400, borderRadius: 3, position: 'relative', zIndex: 1 }}>
+      <Paper elevation={0} sx={{ p: 4, width: 400, borderRadius: '16px', position: 'relative', zIndex: 1 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5 }}>
           <Box component="img" src={brand?.app_logo || '/api/uploads/logo.png'} alt="logo"
-            sx={{ width: 28, height: 28, borderRadius: 1, objectFit: 'contain' }} />
+            sx={{ width: 28, height: 28, borderRadius: '8px', objectFit: 'contain' }} />
           <Typography variant="h5" sx={{ fontWeight: 800, color: 'primary.main', letterSpacing: '-0.5px' }}>
             {title}
           </Typography>
@@ -184,7 +184,7 @@ export default function LoginPage({ brand, onLogin, onGuest, mode = 'light', onT
                 inputProps={{ maxLength: 4, autoCapitalize: 'characters' }} />
               <Tooltip title={t('captcha_refresh')}>
                 <Box onClick={loadCaptcha} sx={{
-                  flexShrink: 0, width: 128, height: 44, borderRadius: 2, cursor: 'pointer',
+                  flexShrink: 0, width: 128, height: 44, borderRadius: '8px', cursor: 'pointer',
                   overflow: 'hidden', bgcolor: '#EEF1F5',
                   '&:hover': { opacity: 0.85 }, transition: 'opacity 0.15s',
                 }}>

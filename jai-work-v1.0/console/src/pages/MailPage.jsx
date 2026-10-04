@@ -303,7 +303,7 @@ export default function MailPage() {
         <Typography sx={{ fontWeight: 700, fontSize: 13.5, mb: 1 }}>{t('mail_style_banner')}</Typography>
         {form.mail_banner_url ? (
           <Box component="img" src={form.mail_banner_url} alt="banner"
-            sx={{ display: 'block', width: '100%', maxWidth: 400, mb: 1, borderRadius: 1, border: '1px solid', borderColor: 'divider' }} />
+            sx={{ display: 'block', width: '100%', maxWidth: 400, mb: 1, borderRadius: '8px', border: '1px solid', borderColor: 'divider' }} />
         ) : (
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
             {t('mail_style_banner_none')}
@@ -339,7 +339,7 @@ export default function MailPage() {
           <Box sx={{ mt: 1 }}>
             {form.mail_logo_url && (
               <Box component="img" src={form.mail_logo_url} alt="logo"
-                sx={{ display: 'block', height: 44, mb: 1, borderRadius: 1, border: '1px solid', borderColor: 'divider', p: 0.5 }} />
+                sx={{ display: 'block', height: 44, mb: 1, borderRadius: '8px', border: '1px solid', borderColor: 'divider', p: 0.5 }} />
             )}
             <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }}>
               <Button size="small" variant="outlined" component="label" startIcon={<UploadOutlinedIcon />}>

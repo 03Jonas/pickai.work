@@ -117,7 +117,7 @@ export default function SidePanel({ user, onNavigate, tasks, onLogout }) {
             <Box key={q.labelKey}
               onClick={() => onNavigate(q.key, q.taskFilter)}
               sx={(t) => ({
-                p: 1.2, borderRadius: 2, cursor: 'pointer',
+                p: 1.2, borderRadius: '14px', cursor: 'pointer',
                 bgcolor: t.palette.mode === 'dark' ? '#26231E' : '#FAF7F1',
                 border: '1px solid', borderColor: 'divider',
                 display: 'flex', alignItems: 'center', justifyContent: 'space-between',
@@ -128,7 +128,7 @@ export default function SidePanel({ user, onNavigate, tasks, onLogout }) {
                 transition: 'all 0.15s',
               })}>
               <Stack direction="row" spacing={1} alignItems="center">
-                <Box sx={{ width: 4, height: 16, borderRadius: 1, bgcolor: q.color }} />
+                <Box sx={{ width: 4, height: 16, borderRadius: '999px', bgcolor: q.color }} />
                 <Typography variant="body2" sx={{ fontSize: 13 }}>{t(q.labelKey)}</Typography>
               </Stack>
               <Typography sx={{ fontWeight: 700, color: q.color }}>{counts[q.field]}</Typography>

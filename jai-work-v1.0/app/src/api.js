@@ -116,6 +116,18 @@ export const api = {
   generatePrd(sessionId, edits) {
     return post('/prd', { sessionId, edits: edits || {} });
   },
+  // POST /api/summary/regenerate：步骤 3「确认需求摘要」断线重试 —— 重新生成 AI 需求摘要。
+  // 用原生 fetch 且不抛错：断线属预期分支，由调用方据 data.ok / data.errorCode 就地提示，
+  // 避免被统一错误抛出吞掉「连接中断」这一语义。
+  async regenerateSummary(sessionId) {
+    const token = getToken();
+    const res = await fetch('/api/summary/regenerate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify({ sessionId }),
+    });
+    return res.json().catch(() => ({}));
+  },
   // POST /api/prd/confirm：确认锁定（关键点①）
   confirmPrd(sessionId) {
     return post('/prd/confirm', { sessionId });
@@ -188,4 +200,16 @@ export const api = {
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
   },
+
+  // ---- 工单（tickets）----
+  // POST /api/tickets 提交工单 { type, title, content }
+  submitTicket(payload) { return post('/tickets', payload); },
+  // GET /api/tickets 我的工单列表（服务端按登录用户强制过滤，前端不做任何筛选兜底）
+  myTickets() { return get('/tickets'); },
+  // POST /api/tickets/:id/comment 追加一条回复（仅本人）
+  addTicketComment(id, content) { return post(`/tickets/${encodeURIComponent(id)}/comment`, { content }); },
+  // POST /api/tickets/upload 上传工单附件（{ name, dataUrl } → { ok, file: { name, url, size } }）
+  uploadTicketFile(name, dataUrl) { return post('/tickets/upload', { name, dataUrl }); },
+  // POST /api/tickets/polish AI 润色内容（用当前登录用户自己的 BYOK Key）
+  polishTicket(content) { return post('/tickets/polish', { content }); },
 };

@@ -218,7 +218,7 @@ export default function StatsPage() {
                 </Stack>
                 <LinearProgress variant="determinate" value={Math.round((f.count / maxReason) * 100)}
                   sx={{
-                    height: 10, borderRadius: 5, bgcolor: track,
+                    height: 10, borderRadius: '999px', bgcolor: track,
                     '& .MuiLinearProgress-bar': { bgcolor: rose },
                   }} />
               </Box>

@@ -30,7 +30,7 @@ const UPLOADS_DIR = path.join(__dirname, 'data/uploads');
 
 /** 中台菜单白名单（与 console 前端 menus.js 对齐） */
 // 注：2026-10-02 移除 'templates'（模板库页随脚手架机制一并移除）
-const CONSOLE_MENUS = ['stats', 'tasks', 'users', 'invites', 'accounts', 'models', 'words', 'workflows', 'skills', 'knowledge', 'brand', 'mail'];
+const CONSOLE_MENUS = ['stats', 'tasks', 'users', 'tickets', 'invites', 'accounts', 'models', 'words', 'workflows', 'skills', 'knowledge', 'brand', 'mail'];
 
 /** 品牌配置 key 白名单 */
 const BRAND_KEYS = [
@@ -236,6 +236,17 @@ function updateConsoleAccount(id, body) {
   if (body.permissions !== undefined) {
     patch.menu_permissions = normalizePermissions(body.permissions);
   }
+  // 头像：传 dataUrl（base64）→ 落 uploads 目录；传空串 → 清除（回到首字母兜底）
+  if (body.avatar !== undefined) {
+    const dataUrl = String(body.avatar || '');
+    if (!dataUrl) {
+      patch.avatar = null;
+    } else {
+      const up = uploadBrandImage(dataUrl, 'avatar');
+      if (!up.ok) return up;
+      patch.avatar = up.url;
+    }
+  }
   db.saveUser(patch);
   return { ok: true, user: db.publicUser(db.findUserById(String(id))) };
 }
@@ -340,7 +351,8 @@ function uploadBrandImage(dataUrl, prefix = 'brand') {
 
 /** 读取上传图片（公开；文件名白名单防穿越）。uploads 无此文件时回退 bg/ 内置默认资源（logo/壁纸，随仓库部署） */
 function readUpload(file) {
-  if (!/^[a-z0-9_-]+\.(png|jpg|gif|webp|svg)$/i.test(String(file || ''))) return null;
+  // 工单附件（2026-10-04）扩展了文档类扩展名；仍排除 html / js 等可执行内容
+  if (!/^[a-z0-9_-]+\.(png|jpg|jpeg|gif|webp|svg|pdf|doc|docx|xls|xlsx|ppt|pptx|txt|md|csv|zip)$/i.test(String(file || ''))) return null;
   const fp = path.join(UPLOADS_DIR, file);
   if (fs.existsSync(fp)) return fp;
   const bg = path.join(__dirname, '..', 'bg', file);
@@ -461,6 +473,8 @@ function createMode(body) {
     // 可见范围：**新建时未指定 → 默认按分组勾「内测组」**（内测期策略：新工作流先只给内测用户跑，
     // 确认没问题再在工作流设置里放宽；分组被删则回退公开，避免出现"谁也看不到"的死工作流）
     audience: b.audience || defaultAudience(),
+    // 生命周期：显式传才生效（工单「自动处理」需直接建 active；中台新建仍走默认 draft）
+    ...(b.status ? { status: b.status } : {}),
   });
 
   // AI 草稿带 skills + 勾选「自动创建所需 skill」→ 建库 + 同名复用 + 按 mounts 挂到节点（单节点上限 10）

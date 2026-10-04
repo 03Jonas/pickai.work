@@ -18,6 +18,7 @@ import AccountTreeOutlinedIcon from '@mui/icons-material/AccountTreeOutlined';
 import MenuBookOutlinedIcon from '@mui/icons-material/MenuBookOutlined';
 import LibraryBooksOutlinedIcon from '@mui/icons-material/LibraryBooksOutlined';
 import MarkEmailReadOutlinedIcon from '@mui/icons-material/MarkEmailReadOutlined';
+import FeedbackOutlinedIcon from '@mui/icons-material/FeedbackOutlined';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import LanguageOutlinedIcon from '@mui/icons-material/LanguageOutlined';
@@ -43,13 +44,14 @@ import KnowledgePage from './pages/KnowledgePage';
 import BrandPage from './pages/BrandPage';
 import MailPage from './pages/MailPage';
 import InvitesPage from './pages/InvitesPage';
+import TicketsPage from './pages/TicketsPage';
 import ErrorBoundary from '@shared/components/ErrorBoundary';
 import ErrorPage from '@shared/components/ErrorPage';
 
 const DRAWER_W = 220;
 
 // 可路由页面 key（与下方渲染分支一一对应）；未命中即 404 —— 保证"打不开"有反馈而非空白
-const PAGES = ['stats', 'tasks', 'users', 'invites', 'models', 'words', 'workflows', 'skills', 'knowledge', 'accounts', 'mail', 'brand'];
+const PAGES = ['stats', 'tasks', 'users', 'tickets', 'invites', 'models', 'words', 'workflows', 'skills', 'knowledge', 'accounts', 'mail', 'brand'];
 
 // 会话校验最长等待：超过即认为后端不可达，给错误码而不是一直空白
 const AUTH_CHECK_TIMEOUT_MS = 8000;
@@ -64,6 +66,7 @@ const PAGE_SUBTITLES = {
   skills: 'sub_skills',
   mail: 'sub_mail',
   users: 'sub_users',
+  tickets: 'sub_tickets',
   knowledge: 'sub_knowledge',
   accounts: 'sub_accounts',
   brand: 'sub_brand',
@@ -74,6 +77,7 @@ const MENU_ICONS = {
   stats: <InsightsOutlinedIcon />,
   tasks: <AssignmentOutlinedIcon />,
   users: <PeopleOutlineIcon />,
+  tickets: <FeedbackOutlinedIcon />,
   invites: <ConfirmationNumberOutlinedIcon />,
   models: <SmartToyOutlinedIcon />,
   words: <GppGoodOutlinedIcon />,
@@ -215,7 +219,7 @@ export default function App({ mode = 'light', onToggleMode }) {
         {/* 品牌（标题/logo 来自品牌管理配置，未配置用默认） */}
         <Toolbar sx={{ px: 2, py: 1, display: 'flex', alignItems: 'center', gap: 1.2 }}>
           <Box component="img" src={brand?.console_logo || '/api/uploads/logo.png'} alt="logo"
-            sx={{ width: 32, height: 32, borderRadius: 2, objectFit: 'contain', bgcolor: 'background.paper' }} />
+            sx={{ width: 32, height: 32, borderRadius: '8px', objectFit: 'contain', bgcolor: 'background.paper' }} />
           <Box>
             <Typography sx={{ fontWeight: 800, fontSize: 16, color: 'sidebar.text', lineHeight: 1.1 }}>
               {brand?.console_page_title || '业务中台'}
@@ -234,7 +238,7 @@ export default function App({ mode = 'light', onToggleMode }) {
             return (
               <ListItemButton key={m.key} onClick={() => setPage(m.key)}
                 sx={{
-                  borderRadius: 2, mb: 0.5, px: 1.5,
+                  borderRadius: '8px', mb: 0.5, px: 1.5,
                   color: active ? 'sidebar.text' : 'sidebar.textMuted',
                   bgcolor: active ? 'sidebar.bgActive' : 'transparent',
                   '&:hover': { bgcolor: active ? 'sidebar.bgActive' : 'sidebar.bgHover', color: 'sidebar.text' },
@@ -252,7 +256,7 @@ export default function App({ mode = 'light', onToggleMode }) {
         {/* 底部快捷入口 */}
         <Box sx={{ mt: 'auto', p: 2, borderTop: '1px solid', borderColor: 'sidebar.border' }}>
           <ListItemButton onClick={onToggleMode} sx={{
-            borderRadius: 2, px: 1.5, color: 'sidebar.textMuted',
+            borderRadius: '8px', px: 1.5, color: 'sidebar.textMuted',
             '&:hover': { bgcolor: 'sidebar.bgHover', color: 'sidebar.text' },
             '& .MuiListItemIcon-root': { color: 'inherit', minWidth: 36 },
           }}>
@@ -265,7 +269,7 @@ export default function App({ mode = 'light', onToggleMode }) {
             />
           </ListItemButton>
           <ListItemButton onClick={(e) => setLangAnchor(e.currentTarget)} sx={{
-            borderRadius: 2, px: 1.5, color: 'sidebar.textMuted',
+            borderRadius: '8px', px: 1.5, color: 'sidebar.textMuted',
             '&:hover': { bgcolor: 'sidebar.bgHover', color: 'sidebar.text' },
             '& .MuiListItemIcon-root': { color: 'inherit', minWidth: 36 },
           }}>
@@ -281,7 +285,7 @@ export default function App({ mode = 'light', onToggleMode }) {
             }}
           />
           <ListItemButton sx={{
-            borderRadius: 2, px: 1.5, color: 'sidebar.textMuted',
+            borderRadius: '8px', px: 1.5, color: 'sidebar.textMuted',
             '&:hover': { bgcolor: 'sidebar.bgHover', color: 'sidebar.text' },
             '& .MuiListItemIcon-root': { color: 'inherit', minWidth: 36 },
           }} onClick={() => window.open(APP_URL, '_blank')}>
@@ -289,7 +293,7 @@ export default function App({ mode = 'light', onToggleMode }) {
             <ListItemText primary={t('console_entry')} primaryTypographyProps={{ fontSize: 13 }} />
           </ListItemButton>
           <ListItemButton onClick={handleLogout} sx={{
-            borderRadius: 2, px: 1.5, color: 'sidebar.textMuted',
+            borderRadius: '8px', px: 1.5, color: 'sidebar.textMuted',
             '&:hover': { bgcolor: 'sidebar.bgHover', color: 'sidebar.text' },
             '& .MuiListItemIcon-root': { color: 'inherit', minWidth: 36 },
           }}>
@@ -330,6 +334,7 @@ export default function App({ mode = 'light', onToggleMode }) {
             {page === 'stats' && <StatsPage />}
             {page === 'tasks' && <TasksPage initialFilterReq={taskFilterReq} />}
             {page === 'users' && <UsersPage />}
+            {page === 'tickets' && <TicketsPage />}
             {page === 'invites' && <InvitesPage />}
             {page === 'models' && <ModelsPage />}
             {page === 'words' && <WordsPage />}

@@ -103,7 +103,7 @@ function Group({ title, hint, children }) {
 function FieldRow({ name, type }) {
   return (
     <Stack direction="row" spacing={1} alignItems="center"
-      sx={{ px: 1.25, py: 0.6, mb: 0.75, border: '1px solid', borderColor: 'divider', borderRadius: 1 }}>
+      sx={{ px: 1.25, py: 0.6, mb: 0.75, border: '1px solid', borderColor: 'divider', borderRadius: '8px' }}>
       <Typography sx={{ fontFamily: MONO, fontSize: 12, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</Typography>
       <Typography sx={{ fontSize: 11, color: 'text.secondary', fontFamily: MONO }}>{type}</Typography>
     </Stack>
@@ -428,7 +428,7 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
                     )}
                     <Paper elevation={0} onClick={() => setOpenNode(n.key)} data-jai-node={n.key}
                       sx={{
-                        p: 1.25, borderRadius: 2, cursor: 'pointer', position: 'relative',
+                        p: 1.25, borderRadius: '14px', cursor: 'pointer', position: 'relative',
                         bgcolor: active ? tone.bg : 'background.paper',
                         border: '1.5px solid', borderColor: active ? 'primary.main' : 'divider',
                         boxShadow: active ? 2 : 0,
@@ -437,7 +437,7 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
                       }}>
                       <Stack direction="row" spacing={0.75} alignItems="center">
                         <Box sx={{
-                          width: 24, height: 24, borderRadius: 1, flexShrink: 0,
+                          width: 24, height: 24, borderRadius: '8px', flexShrink: 0,
                           display: 'flex', alignItems: 'center', justifyContent: 'center',
                           bgcolor: tone.bg, color: tone.text,
                         }}>
@@ -462,7 +462,7 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
           {/* 画布底部工具条 */}
           <Paper elevation={3} data-jai-canvasbar sx={{
             position: 'absolute', bottom: 14, left: '50%', transform: 'translateX(-50%)',
-            display: 'flex', alignItems: 'center', gap: 0.5, px: 1, py: 0.5, borderRadius: 2,
+            display: 'flex', alignItems: 'center', gap: 0.5, px: 1, py: 0.5, borderRadius: '8px',
             border: '1px solid', borderColor: 'divider', bgcolor: 'background.paper',
           }}>
             <Tooltip title={t('wf_undo')}>
@@ -499,7 +499,7 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
               <Stack direction="row" spacing={1} alignItems="flex-start"
                 sx={{ p: 2, pb: 1.5, borderBottom: '1px solid', borderColor: 'divider', flexShrink: 0 }}>
                 <Box sx={{
-                  width: 30, height: 30, borderRadius: 1.5, flexShrink: 0,
+                  width: 30, height: 30, borderRadius: '8px', flexShrink: 0,
                   display: 'flex', alignItems: 'center', justifyContent: 'center',
                   bgcolor: nodeTone(cur.kind, dark).bg, color: nodeTone(cur.kind, dark).text,
                 }}>
@@ -728,12 +728,12 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
               ) : (
                 <Stack spacing={1.5}>
                   {/* 用户消息（固定样例需求） */}
-                  <Box sx={{ alignSelf: 'flex-end', maxWidth: '90%', bgcolor: 'primary.main', color: 'primary.contrastText', borderRadius: 2, px: 1.25, py: 1 }}>
+                  <Box sx={{ alignSelf: 'flex-end', maxWidth: '90%', bgcolor: 'primary.main', color: 'primary.contrastText', borderRadius: '14px', px: 1.25, py: 1 }}>
                     <Typography sx={{ fontSize: 12.5, lineHeight: 1.5 }}>{t('wf_preview_sample')}</Typography>
                     <Typography sx={{ fontSize: 11, opacity: 0.8, mt: 0.5 }}>{t('wf_preview_req')}</Typography>
                   </Box>
                   {/* 助手消息（生成结果） */}
-                  <Box sx={{ alignSelf: 'flex-start', maxWidth: '94%', width: '100%', bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider', borderRadius: 2, px: 1.25, py: 1 }}>
+                  <Box sx={{ alignSelf: 'flex-start', maxWidth: '94%', width: '100%', bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider', borderRadius: '14px', px: 1.25, py: 1 }}>
                     {testResult.ok ? (
                       <>
                         <Typography sx={{ fontSize: 12.5, lineHeight: 1.6 }}>
@@ -752,7 +752,7 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
                             <Typography sx={{ fontSize: 11.5, color: 'text.secondary', mb: 0.5 }}>
                               {t('wf_preview_files', { n: testResult.data.fileList.length })}
                             </Typography>
-                            <Box sx={{ bgcolor: 'action.hover', borderRadius: 1, p: 1, maxHeight: 180, overflow: 'auto' }}>
+                            <Box sx={{ bgcolor: 'action.hover', borderRadius: '8px', p: 1, maxHeight: 180, overflow: 'auto' }}>
                               {testResult.data.fileList.map((p) => (
                                 <Typography key={p} sx={{ fontFamily: MONO, fontSize: 11, lineHeight: 1.7 }}>{p}</Typography>
                               ))}
@@ -810,7 +810,7 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
                 ))}
               </Stack>
               {config.audience?.scope === 'group' && (
-                <Box sx={{ mt: 1.5, border: '1px solid', borderColor: 'divider', borderRadius: 1.5, p: 1, maxHeight: 220, overflowY: 'auto' }}>
+                <Box sx={{ mt: 1.5, border: '1px solid', borderColor: 'divider', borderRadius: '14px', p: 1, maxHeight: 220, overflowY: 'auto' }}>
                   {sortedUserGroups.length === 0 && (
                     <Typography variant="caption" color="text.secondary">{t('ugroup_none')}</Typography>
                   )}
@@ -892,7 +892,7 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
             {optErr && <ErrorAlert error={optErr} sx={{ mb: 0, py: 0.5 }} />}
 
             {optResult && (
-              <Box sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 1.5, p: 2 }}>
+              <Box sx={{ border: '1px solid', borderColor: 'divider', borderRadius: '14px', p: 2 }}>
                 <Typography sx={{ fontWeight: 700, fontSize: 13.5, mb: 1 }}>{t('wf_opt_changes')}</Typography>
                 {(optResult.changes || []).length ? (
                   <Stack spacing={0.5} sx={{ mb: 1.5 }}>
@@ -914,7 +914,7 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
                       <Typography sx={{ fontSize: 12, color: 'text.secondary', mb: 0.5 }}>{t(n.labelKey)}</Typography>
                       <Box component="pre" sx={{
                         m: 0, p: 1.25, maxHeight: 220, overflow: 'auto', whiteSpace: 'pre-wrap', fontSize: 12,
-                        lineHeight: 1.7, bgcolor: 'action.hover', borderRadius: 1, fontFamily: MONO,
+                        lineHeight: 1.7, bgcolor: 'action.hover', borderRadius: '8px', fontFamily: MONO,
                       }}>
                         {v}
                       </Box>

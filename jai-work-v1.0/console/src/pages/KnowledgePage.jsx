@@ -472,7 +472,7 @@ function MdImportDialog({ open, kb, onClose, onDone }) {
               <Typography variant="body2" sx={{ fontWeight: 600 }}>
                 {t('kb_preview_title', { n: items.length })}
               </Typography>
-              <Box sx={{ maxHeight: 260, overflowY: 'auto', border: '1px solid', borderColor: 'divider', borderRadius: 1, p: 1.5 }}>
+              <Box sx={{ maxHeight: 260, overflowY: 'auto', border: '1px solid', borderColor: 'divider', borderRadius: '8px', p: 1.5 }}>
                 {items.map((it, i) => (
                   <Box key={i} sx={{ mb: 1 }}>
                     <Typography variant="body2" sx={{ fontWeight: 600 }}>
@@ -547,7 +547,7 @@ function MdSpecDialog({ open, onClose }) {
             <li>{t('kb_spec_r3')}</li>
           </Box>
           <Box component="pre" sx={{
-            m: 0, p: 1.5, bgcolor: 'action.hover', borderRadius: 1,
+            m: 0, p: 1.5, bgcolor: 'action.hover', borderRadius: '8px',
             fontSize: 12, lineHeight: 1.7, overflowX: 'auto', whiteSpace: 'pre-wrap',
           }}>
             {MD_SPEC_SAMPLE}
@@ -558,7 +558,7 @@ function MdSpecDialog({ open, onClose }) {
             {t('kb_spec_ai_hint')}
           </Typography>
           <Box component="pre" sx={{
-            m: 0, p: 1.5, bgcolor: 'action.hover', borderRadius: 1,
+            m: 0, p: 1.5, bgcolor: 'action.hover', borderRadius: '8px',
             fontSize: 12, lineHeight: 1.7, overflowX: 'auto', whiteSpace: 'pre-wrap',
           }}>
             {KB_AI_PROMPT}

@@ -34,6 +34,7 @@ const byok = require('./byok.cjs');
 const emailCode = require('./email-code.cjs');
 const captcha = require('./captcha.cjs');
 const contentGuard = require('./content-guard.cjs'); // 统一敏感词库：中台改词后清缓存即时生效
+const ticket = require('./ticket.cjs'); // 工单模块（提交 / 状态流转）
 const { guard, rateLimit } = require('./guard.cjs'); // 鉴权/限流守卫：收编 53 处鉴权样板（限流桶内部驱动 rate-limit.cjs）
 const { sendJson, readBody, errorResponse } = require('./http-kit.cjs'); // HTTP 基础件：请求体限长 + 统一错误响应
 const harden = require('./harden.cjs'); // 安全 P0 · H-7：数据目录权限收紧（Linux）
@@ -114,13 +115,18 @@ function isAdminUser(user) {
  * 防止批量枚举 taskId 拿到他人交付物的后台口令（审计 C-2）。
  */
 /**
- * AI 需求理解总结 → { sections: [{ title, items: [{ label, value }] }] }。
+ * AI 需求理解总结 → { text }。
  * 分节与字段由 AI 按本次需求实际内容自适应决定（文档类不该出现「给谁用/技术说明/页面清单」），
  * 不套固定模板；内容只取自 answerJson 用户原话（+ 可选的需求书骨架）。
- * 失败/无 Key → 返回 null，由前端回退固定格式兜底。
+ *
+ * @returns {{ view: object|null, error: object|null }}
+ *   · view 非空            = AI 生成成功
+ *   · error 非空           = 本轮「本应由 AI 生成但失败」（连接中断/超时/返回不可用）
+ *                            → 前端必须**就地报错并给重试入口，不得展示任何兜底内容**
+ *   · view、error 皆为 null = 本来就不需要 AI（未配 Key）→ 走固定格式属正常路径
  */
 async function aiSummaryView(session, caller, skeletonText) {
-  if (!caller) { console.log('[summaryView] 跳过：无可用 Key（caller 为空）'); return null; }
+  if (!caller) { console.log('[summaryView] 跳过：无可用 Key（caller 为空）'); return { view: null, error: null }; }
   try {
     // 素材：用户按问题逐条给出的回答（带问题文本；存量无 q 时只给答案内容）
     const lines = [];
@@ -157,12 +163,15 @@ async function aiSummaryView(session, caller, skeletonText) {
     ].join('\n'), { maxTokens: 1600, temperature: 0.5, timeout: 60000 });
     const text = typeof out === 'string' ? out : (out?.text || '');
     const clean = String(text).trim().replace(/^```[a-z]*\n?|\n?```$/g, '');
-    if (clean.length < 60) { console.log('[summaryView] AI 返回过短：', clean.slice(0, 100)); return null; }
+    if (clean.length < 60) {
+      console.log('[summaryView] AI 返回过短：', clean.slice(0, 100));
+      return { view: null, error: { code: 'LLM_BAD_RESPONSE', message: '模型返回内容不完整' } };
+    }
     console.log(`[summaryView] AI 生成成功：${clean.length} 字`);
-    return { text: clean };
+    return { view: { text: clean }, error: null };
   } catch (e) {
     console.log('[summaryView] AI 生成失败：', e?.message || String(e));
-    return null;
+    return { view: null, error: { code: 'LLM_UNAVAILABLE', message: e?.message || String(e) } };
   }
 }
 
@@ -205,6 +214,26 @@ function callerFor(meta, nodeKey) {
   } catch {
     return null;
   }
+}
+
+/** 工单评论按 ticket_id 分组（列表页一次性取回再分组，避免逐条查询） */
+function groupCommentsByTicket() {
+  const map = new Map();
+  for (const c of db.listAllTicketComments()) {
+    if (!map.has(c.ticket_id)) map.set(c.ticket_id, []);
+    map.get(c.ticket_id).push(c);
+  }
+  return map;
+}
+
+/** 是否有「用户尚未查看的管理员回复」：最后一条评论来自 admin，且晚于用户上次查看时间 */
+function hasUnreadReply(ticket, comments) {
+  const list = Array.isArray(comments) ? comments : [];
+  if (!list.length) return false;
+  const last = list[list.length - 1];
+  if (!last || last.author_role !== 'admin') return false;
+  const seen = ticket && ticket.user_read_at ? String(ticket.user_read_at) : '';
+  return !seen || String(last.created_at || '') > seen;
 }
 
 function getSessionSafe(sessionId) {
@@ -460,10 +489,27 @@ const server = http.createServer(async (req, res) => {
       const fp = admin.readUpload(uploadGet[1]);
       if (!fp) return sendJson(res, { error: '文件不存在' }, 404);
       const ext = path.extname(fp).toLowerCase();
-      const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml' };
+      const MIME = {
+        '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif',
+        '.webp': 'image/webp', '.svg': 'image/svg+xml',
+        // 工单附件（2026-10-04）：文档类扩展名
+        '.pdf': 'application/pdf',
+        '.doc': 'application/msword',
+        '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        '.xls': 'application/vnd.ms-excel',
+        '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        '.ppt': 'application/vnd.ms-powerpoint',
+        '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8',
+        '.csv': 'text/csv; charset=utf-8', '.zip': 'application/zip',
+      };
       res.setHeader('Content-Type', MIME[ext] || 'application/octet-stream');
       // 安全 P0 · H-2：禁止浏览器按内容嗅探类型（防止上传文件被当 HTML/脚本执行）
       res.setHeader('X-Content-Type-Options', 'nosniff');
+      // 非图片一律作为附件下载（docx / xlsx 等不在浏览器内联渲染）
+      if (!/^\.(png|jpg|jpeg|gif|webp|svg)$/.test(ext)) {
+        res.setHeader('Content-Disposition', 'attachment');
+      }
       // 历史遗留的 SVG 仍可访问，但用 CSP 掐掉脚本与外链加载（顶层直接打开时脚本不会执行）
       if (ext === '.svg') {
         res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:");
@@ -724,8 +770,119 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, { ok: true, comments: task.comments });
     }
 
+    // ---- 工单（tickets）----
+    // GET /api/tickets 我的工单（服务端按登录用户强制过滤，不信任前端传参）
+    // ⚠️ 必须写在下方 `req.method !== 'POST'` 全局 405 守卫之前（项目硬规范，B 类坑）
+    if (p === '/tickets' && req.method === 'GET') {
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
+      const byTicket = groupCommentsByTicket();
+      return sendJson(res, {
+        ok: true,
+        tickets: db.listTicketsByUser(a.user.id).map((tk) => {
+          const comments = byTicket.get(tk.id) || [];
+          return { ...tk, comments, unread: hasUnreadReply(tk, comments) };
+        }),
+      });
+    }
+    // GET /api/tickets/:id 工单详情（仅本人或管理员）
+    const ticketGetM = /^\/tickets\/([^/]+)$/.exec(p);
+    if (ticketGetM && req.method === 'GET') {
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
+      const tk = db.getTicket(decodeURIComponent(ticketGetM[1]));
+      if (!tk) return sendJson(res, { error: '工单不存在' }, 404);
+      if (tk.user_id !== a.user.id && !isAdminUser(a.user)) return sendJson(res, { error: '无权查看该工单' }, 403);
+      const comments = db.listTicketComments(tk.id);
+      // 本人查看即标记已读（顶栏「有新回复」橙点的依据）
+      if (tk.user_id === a.user.id) db.saveTicket({ ...tk, user_read_at: new Date().toISOString() });
+      return sendJson(res, { ok: true, ticket: { ...tk, comments } });
+    }
+    // GET /api/admin/tickets/settings 工单设置（自动处理开关）
+    if (p === '/admin/tickets/settings' && req.method === 'GET') {
+      const a = guard(req, res, 'menu:tickets');
+      if (!a.ok) return;
+      return sendJson(res, { ok: true, autoWorkflow: ticket.isAutoProcessOn() });
+    }
+    // GET /api/admin/tickets 中台工单列表（全量下发、前端筛选；与 users / words 列表同风格）
+    if (p === '/admin/tickets' && req.method === 'GET') {
+      const a = guard(req, res, 'menu:tickets');
+      if (!a.ok) return;
+      const byTicket = groupCommentsByTicket();
+      // 评论作者头像（按 author_id 反查）—— 中台对话里显示管理员头像用
+      const avatarOf = (uid) => {
+        const cu = uid ? db.findUserById(String(uid)) : null;
+        return cu ? db.publicUser(cu).avatarUrl : null;
+      };
+      // 附上提交者显示名（工单表只存 user_id；工单量小，逐个查即可）
+      const tickets = db.listTickets().map((tk) => {
+        const u = db.findUserById(tk.user_id);
+        return {
+          ...tk,
+          username: u ? (u.nickname || u.username) : null,
+          avatarUrl: u ? db.publicUser(u).avatarUrl : null, // 中台对话里展示用户真实头像
+          comments: (byTicket.get(tk.id) || []).map((c) => ({ ...c, avatarUrl: avatarOf(c.author_id) })),
+        };
+      });
+      return sendJson(res, { ok: true, tickets });
+    }
+
     if (req.method !== 'POST') return sendJson(res, { error: `不支持的请求方法 ${req.method}` }, 405);
     const body = await readBody(req);
+
+    // ---- 工单（tickets）----
+    // POST /api/tickets/polish AI 润色内容 { content }（用提交者自己的 BYOK Key；无 Key 明确报错，不静默降级）
+    if (p === '/tickets/polish' && req.method === 'POST') {
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
+      const r = await ticket.polishTicket(a.user, body);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // POST /api/tickets/upload 上传工单附件 { name, dataUrl }（登录；返回可公开访问的 URL）
+    if (p === '/tickets/upload' && req.method === 'POST') {
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
+      const r = ticket.uploadAttachment(body.dataUrl, body.name);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // POST /api/tickets 提交工单 { type, content, attachments? }（标题已移除，服务端按内容自动截取）
+    if (p === '/tickets' && req.method === 'POST') {
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
+      const r = ticket.submitTicket(a.user, body);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // POST /api/tickets/:id/comment 追加回复（仅本人）
+    const ticketCommentM = /^\/tickets\/([^/]+)\/comment$/.exec(p);
+    if (ticketCommentM && req.method === 'POST') {
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
+      const r = ticket.addComment(a.user, decodeURIComponent(ticketCommentM[1]), body, false);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // POST /api/admin/tickets/:id/status 中台改状态 { status, note }
+    const ticketStatusM = /^\/admin\/tickets\/([^/]+)\/status$/.exec(p);
+    if (ticketStatusM && req.method === 'POST') {
+      const a = guard(req, res, 'menu:tickets');
+      if (!a.ok) return;
+      const r = ticket.updateTicketStatus(a.user, decodeURIComponent(ticketStatusM[1]), body);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // POST /api/admin/tickets/:id/comment 中台回复
+    const adminTicketCommentM = /^\/admin\/tickets\/([^/]+)\/comment$/.exec(p);
+    if (adminTicketCommentM && req.method === 'POST') {
+      const a = guard(req, res, 'menu:tickets');
+      if (!a.ok) return;
+      const r = ticket.addComment(a.user, decodeURIComponent(adminTicketCommentM[1]), body, true);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // POST /api/admin/tickets/settings 保存工单设置 { autoWorkflow: bool }
+    if (p === '/admin/tickets/settings' && req.method === 'POST') {
+      const a = guard(req, res, 'menu:tickets');
+      if (!a.ok) return;
+      const r = ticket.setAutoProcess(!!body.autoWorkflow);
+      return sendJson(res, r);
+    }
 
     // POST /api/admin/mail-templates/:key 保存邮件模板 {subject, body}
     const mailTplKey = /^\/admin\/mail-templates\/([^/]+)$/.exec(p);
@@ -1375,8 +1532,11 @@ const server = http.createServer(async (req, res) => {
       const result = await handleAnswer(session, body.answer || {}, callerFor(session.meta, 'chat'));
       // 收敛即产出「AI 需求理解总结」：摘要页首次渲染就用 AI 自定义分节，不再是固定模板
       if (result && result.kind === 'done') {
-        const sv = await aiSummaryView(session, callerFor(session.meta, 'chat'), '');
-        if (sv) result.summaryView = sv;
+        const r = await aiSummaryView(session, callerFor(session.meta, 'chat'), '');
+        if (r.view) result.summaryView = r.view;
+        // 模型连接中断、且本轮没有任何可用的 AI 摘要 → 把错误交给前端就地提示 + 重试。
+        // 绝不下发固定格式兜底：否则用户会把规则拼装误当成「AI 理解了我的需求」。
+        if (r.error && !result.summaryView) result.summaryError = r.error;
       }
       db.saveSession(session);
       return sendJson(res, result);
@@ -1485,6 +1645,8 @@ const server = http.createServer(async (req, res) => {
         }
       }
       // ② 需求书正文重写（按挂载 Skill 的格式规范）
+      // 模型连接中断时**不再静默保留骨架**：标记 aiError 交给前端就地提示 + 重试。
+      // 否则用户会把规则拼装的骨架误当成 AI 重写后的需求书，一路确认/构建全跟着跑偏。
       if (result.ok) {
         const aiCaller2 = callerFor(session.meta, 'chat');
         if (!aiCaller2) console.warn('[prd] 无可用 LLM caller → 跳过 AI 正文重写');
@@ -1518,9 +1680,13 @@ const server = http.createServer(async (req, res) => {
               result.userFacingText = fmt.trim();
               console.log('[prd] AI 正文重写生效，长度', result.userFacingText.length);
             } else {
-              console.warn('[prd] AI 正文重写返回过短，保留骨架：', typeof fmt, fmt ? String(fmt).length : 0);
+              console.warn('[prd] AI 正文重写返回过短：', typeof fmt, fmt ? String(fmt).length : 0);
+              result.aiError = { code: 'LLM_BAD_RESPONSE', message: '模型返回内容不完整' };
             }
-          } catch (e) { console.warn('[prd] AI 正文重写失败，保留骨架：', e && e.message); }
+          } catch (e) {
+            console.warn('[prd] AI 正文重写失败：', e && e.message);
+            result.aiError = { code: 'LLM_UNAVAILABLE', message: (e && e.message) || '模型连接失败' };
+          }
         }
       }
       if (result.ok && body.edits && typeof body.edits.name === 'string' && body.edits.name.trim()) {
@@ -1554,6 +1720,30 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, { ok: true, comment: c });
     }
 
+
+    // POST /api/summary/regenerate
+    // 步骤 3（确认需求摘要）断线重试：重新调模型生成「AI 需求理解总结」。
+    // 摘要首次生成发生在 /api/chat 收敛时；若模型断开，收敛响应会带 summaryError，
+    // 前端在当前页就地报错，由用户点「重新连接」触发本接口 —— 全程不展示固定格式兜底。
+    // 统一返回 200 + ok 字段（鉴权类仍走 404/403），便于前端据 errorCode 区分断线原因。
+    if (p === '/summary/regenerate') {
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
+      const session = getSessionSafe(body.sessionId);
+      if (!session) return sendJson(res, { error: '会话不存在' }, 404);
+      if (!ownsSession(session, a.user)) return sendJson(res, { error: '无权操作该会话' }, 403);
+      if (!session.answerJson) {
+        return sendJson(res, { ok: false, errorCode: 'NOT_CONVERGED', error: '对话尚未收敛，无法生成摘要' }, 200);
+      }
+      const caller = callerFor(session.meta, 'chat');
+      if (!caller) {
+        return sendJson(res, { ok: false, errorCode: 'NO_LLM_KEY', error: '未配置可用的模型 Key，请先绑定' }, 200);
+      }
+      const r = await aiSummaryView(session, caller, '');
+      if (r.view) return sendJson(res, { ok: true, summaryView: r.view }, 200);
+      const err = r.error || { code: 'LLM_UNAVAILABLE', message: '模型连接失败' };
+      return sendJson(res, { ok: false, errorCode: err.code, error: err.message }, 200);
+    }
 
     // POST /api/prd/confirm
     if (p === '/prd/confirm') {

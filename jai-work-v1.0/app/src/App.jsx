@@ -2,7 +2,7 @@
  * JAI-work · S1.1/S1.2 前端 · 主框架
  * 闭环：向导 → 对话 → 摘要 → PRD 确认 → 自动开发交付（A5 BuildPage）
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Box, AppBar, Toolbar, Typography, Stepper, Step, StepLabel,
   Container, Chip, Alert, Button, IconButton, Menu, MenuItem, ListItemIcon,
@@ -13,6 +13,8 @@ import LogoutIcon from '@mui/icons-material/Logout';
 import VpnKeyOutlinedIcon from '@mui/icons-material/VpnKeyOutlined';
 import ManageAccountsOutlinedIcon from '@mui/icons-material/ManageAccountsOutlined';
 import WallpaperRoundedIcon from '@mui/icons-material/WallpaperRounded';
+import FeedbackOutlinedIcon from '@mui/icons-material/FeedbackOutlined';
+import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import LanguageOutlinedIcon from '@mui/icons-material/LanguageOutlined';
@@ -28,12 +30,14 @@ import ByokDialog from './components/ByokDialog';
 import ProfileDialog from './components/ProfileDialog';
 import BackgroundDialog from './components/BackgroundDialog';
 import AuthDialog from './components/AuthDialog';
+import FeedbackDialog from './components/FeedbackDialog';
 import LoginPage from './pages/LoginPage';
 import HomePage from './pages/HomePage';
 import WizardPage from './pages/WizardPage';
 import ChatPage from './pages/ChatPage';
 import SummaryPage from './pages/SummaryPage';
 import PrdPage from './pages/PrdPage';
+import TicketsPage from './pages/TicketsPage';
 import BuildPage from './pages/BuildPage';
 import ProjectPage from './pages/ProjectPage';
 
@@ -153,6 +157,8 @@ export default function App({ mode = 'light', onToggleMode }) {
   const [sessionId, setSessionId] = useState(null); // 对话会话
   const [answerJson, setAnswerJson] = useState(null); // 收敛后的答案字典
   const [summaryView, setSummaryView] = useState(null); // AI 出题模式：按 Skill 生成的摘要结构（null = 固定格式）
+  const [summaryError, setSummaryError] = useState(null); // 步骤 3：AI 摘要生成失败（连接中断）→ 就地报错 + 重试，不兜底
+  const lastEditsRef = useRef({});                        // 步骤 4 重试用：记住摘要页提交的编辑参数
   const [prdData, setPrdData] = useState(null);     // { prd, userFacingText }
   const [confirmInfo, setConfirmInfo] = useState(null); // 确认锁定结果
   const [buildTaskId, setBuildTaskId] = useState(null); // 开发任务 ID（A5）
@@ -170,6 +176,8 @@ export default function App({ mode = 'light', onToggleMode }) {
   const [byokMode, setByokMode] = useState('gate'); // gate=强制绑定 manage=主动管理
   const [profileOpen, setProfileOpen] = useState(false); // 个人中心（头像管理）
   const [bgOpen, setBgOpen] = useState(false);           // 界面背景设置
+  const [fbOpen, setFbOpen] = useState(false);           // 意见反馈（工单）
+  const [ticketUnread, setTicketUnread] = useState(false); // 我的工单有未读回复 → 顶栏图标变橙
   const [guest, setGuest] = useState(false);            // 游客模式：可浏览首页，点功能弹登录
   const [authOpen, setAuthOpen] = useState(false);      // 登录/注册弹窗（游客点功能时）
 
@@ -230,6 +238,17 @@ export default function App({ mode = 'light', onToggleMode }) {
     return () => { alive = false; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // 我的工单：是否有未读的管理员回复（顶栏「我的工单」图标变橙）。
+  // 依赖 phase —— 进过工单页（会标记已读）再回来时重新拉，橙点随即消失。
+  useEffect(() => {
+    if (!user || guest) return undefined;
+    let alive = true;
+    api.myTickets()
+      .then((r) => { if (alive) setTicketUnread((r.tickets || []).some((x) => x.unread)); })
+      .catch(() => { /* 失败不打扰，保持现状 */ });
+    return () => { alive = false; };
+  }, [user, guest, phase]);
+
   // 清空「一轮流程」的中间产物（开始新一轮 / 重新开始 / 退出登录时调用）
   // ⚠️ confirmInfo 必须清：它是 PrdPage 判定「已锁定」的唯一依据，
   //    残留会把上一轮的锁定信息串到本轮 PRD 页（B-125：新项目名 + 旧版本号）。
@@ -237,6 +256,7 @@ export default function App({ mode = 'light', onToggleMode }) {
     setSessionId(null);
     setAnswerJson(null);
     setSummaryView(null);
+    setSummaryError(null);
     setPrdData(null);
     setConfirmInfo(null);
     setBuildTaskId(null);
@@ -323,9 +343,11 @@ export default function App({ mode = 'light', onToggleMode }) {
   };
 
   // 对话收敛 → 进摘要（AI 出题模式携带按 Skill 生成的自定义摘要结构，null = 固定格式）
-  const onChatDone = (json, sid, summaryView = null) => {
+  // summaryError 非空 = 模型连接中断、摘要没生成出来 → 摘要页就地报错 + 重试，不展示任何兜底
+  const onChatDone = (json, sid, summaryView = null, summaryError = null) => {
     setAnswerJson(json);
     setSummaryView(summaryView);
+    setSummaryError(summaryError);
     setSessionId(sid);
     setPhase('summary');
   };
@@ -333,6 +355,7 @@ export default function App({ mode = 'light', onToggleMode }) {
   // 摘要提交 → 生成 PRD
   const onSummaryNext = async (edits) => {
     setError(null);
+    lastEditsRef.current = edits || {};
     try {
       const res = await api.generatePrd(sessionId, edits);
       if (!res.ok) throw new Error(res.errors ? `需求书生成校验未通过：${res.errors.join('；')}` : '需求书生成失败');
@@ -340,10 +363,29 @@ export default function App({ mode = 'light', onToggleMode }) {
       // 刚重新生成的需求书尚未确认：清掉上一轮的锁定态，否则第 4 步会直接显示「已锁定」而看不到需求书
       setConfirmInfo(null);
       setBuildTaskId(null);
+      setSummaryError(null);
       setPhase('prd');
     } catch (e) {
       setError(e.message);
     }
+  };
+
+  // 步骤 3 断线重试：重新生成 AI 需求摘要（留在当前页，不跳步、不兜底）
+  const retrySummary = async () => {
+    setError(null);
+    try {
+      const r = await api.regenerateSummary(sessionId);
+      if (!r.ok) throw new Error(r.error || '重新生成摘要失败');
+      setSummaryView(r.summaryView);
+      setSummaryError(null);
+    } catch (e) {
+      setError(e.message); // 仍失败则保持错误态，用户可再次点重试
+    }
+  };
+
+  // 步骤 4 断线重试：用上次的编辑参数重新生成需求书（模型恢复后即可继续确认）
+  const retryPrd = async () => {
+    await onSummaryNext(lastEditsRef.current);
   };
 
   // PRD 确认（关键点①）→ 锁定 + 启动开发任务 → 跳 A5 进度页
@@ -368,7 +410,7 @@ export default function App({ mode = 'light', onToggleMode }) {
 
   // 重新开始 / 首次开发返回：回工作台「新工作」标签，从「今天想做点什么？」再进向导
   // ⚠️ 必须显式 setPhase('wizard')：否则 phase 仍停在 'build'，而 buildTaskId 已被清空，
-  //    BuildPage 会拿 null 去轮询 /api/build/:id → 报「任务不存在」（B-121）
+  //    BuildPage 会拿 null 去轮询 /api/build/:id → 报「任务不存在」（B-124）
   const restart = () => {
     clearFlowArtifacts();
     setWizard(null);
@@ -394,7 +436,7 @@ export default function App({ mode = 'light', onToggleMode }) {
         <Toolbar sx={{ px: { xs: 2, md: 4 } }}>
           <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1 }}>
             <Box component="img" src={brand?.app_logo || '/api/uploads/logo.png'} alt="logo"
-              sx={{ width: 26, height: 26, borderRadius: 1, objectFit: 'contain', alignSelf: 'center' }} />
+              sx={{ width: 26, height: 26, borderRadius: '8px', objectFit: 'contain', alignSelf: 'center' }} />
             <Typography variant="h6" component="span" sx={{ color: 'primary.main', fontWeight: 800, letterSpacing: '-0.5px' }}>
               {brand?.app_page_title || 'JAI · work'}
             </Typography>
@@ -403,6 +445,24 @@ export default function App({ mode = 'light', onToggleMode }) {
             </Typography>
           </Box>
           <Box sx={{ flex: 1 }} />
+          {!isGuest && (
+            <>
+              <Tooltip title={t('menu_feedback')}>
+                <IconButton size="small" sx={{ mr: 0.5 }} onClick={() => setFbOpen(true)}>
+                  <FeedbackOutlinedIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+              <Tooltip title={t('menu_my_tickets')}>
+                <IconButton size="small" sx={{ mr: 0.5 }} data-jai-my-tickets onClick={() => setPhase('tickets')}>
+                  {/* 有未读的管理员回复 → 橙色提醒 */}
+                  <ReceiptLongOutlinedIcon
+                    fontSize="small"
+                    sx={{ color: ticketUnread ? 'warning.main' : 'inherit' }}
+                  />
+                </IconButton>
+              </Tooltip>
+            </>
+          )}
           <Tooltip title={t('lang_title')}>
             <IconButton size="small" sx={{ mr: 0.5 }} onClick={(e) => setLangAnchor(e.currentTarget)}>
               <LanguageOutlinedIcon fontSize="small" />
@@ -460,7 +520,9 @@ export default function App({ mode = 'light', onToggleMode }) {
       </AppBar>
 
       <Container maxWidth="lg" sx={{ py: { xs: 2, md: 3 } }}>
-        {phase !== 'project' && <WizardStepper activeStep={activeStep} />}
+        {phase !== 'project' && phase !== 'tickets' && <WizardStepper activeStep={activeStep} />}
+
+        {phase === 'tickets' && <TicketsPage onBack={() => setPhase('wizard')} brand={brand} user={user} />}
 
         {phase === 'wizard' && (
           <WizardPage onStart={startChat} gate={guestGate} user={user}
@@ -499,8 +561,10 @@ export default function App({ mode = 'light', onToggleMode }) {
             wizard={wizard}
             answerJson={answerJson}
             summaryView={summaryView}
+            summaryError={summaryError}
             onBack={() => setPhase('chat')}
             onNext={onSummaryNext}
+            onRetry={retrySummary}
           />
         )}
         {phase === 'prd' && (
@@ -508,6 +572,7 @@ export default function App({ mode = 'light', onToggleMode }) {
             prdData={prdData}
             onBack={() => setPhase('summary')}
             onConfirm={onPrdConfirm}
+            onRetry={retryPrd}
             confirmInfo={confirmInfo}
           />
         )}
@@ -537,6 +602,7 @@ export default function App({ mode = 'light', onToggleMode }) {
         onClose={() => setProfileOpen(false)}
         onSaved={(u) => setUser(u)}
       />
+      <FeedbackDialog open={fbOpen} onClose={() => setFbOpen(false)} />
       <BackgroundDialog
         open={bgOpen}
         user={user}

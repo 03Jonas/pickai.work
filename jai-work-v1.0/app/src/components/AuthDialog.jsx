@@ -125,7 +125,7 @@ export default function AuthDialog({ open, brand, onAuthed, onClose }) {
                 inputProps={{ maxLength: 4, autoCapitalize: 'characters' }} />
               <Tooltip title={t('captcha_refresh')}>
                 <Box onClick={loadCaptcha} sx={{
-                  flexShrink: 0, width: 128, height: 44, borderRadius: 2, cursor: 'pointer',
+                  flexShrink: 0, width: 128, height: 44, borderRadius: '8px', cursor: 'pointer',
                   overflow: 'hidden', bgcolor: '#EEF1F5', '&:hover': { opacity: 0.85 },
                 }}>
                   {captcha?.svg && (

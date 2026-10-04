@@ -119,7 +119,8 @@ const check = (name, cond, extra = '') => {
 
     // ---- 2. 用 React fiber 把 App 推进到开工态（复现「新工作 → 让 AI 开工」）----
     // App 的 hooks 索引（实测）：首行 useT() 占掉前 2 个 hook，
-    // 故 phase=2（'wizard'）、buildTaskId=10（null）——注入前做值自检，索引漂移即报错。
+    // 故 phase=2（'wizard'）、buildTaskId=12（null）——注入前做值自检，索引漂移即报错。
+    // ⚠️ App.jsx 增删 useState 后此索引会整体后移，需用 tests/_probe-hooks 手法重新探测并同步。
     const injected = await js(`(() => {
       const root = document.getElementById('root');
       if (!root) return 'NO_ROOT';
@@ -133,7 +134,7 @@ const check = (name, cond, extra = '') => {
       const hooks = [];
       let h = f.memoizedState;
       while (h) { hooks.push(h); h = h.next; }
-      const phaseHook = hooks[2], taskHook = hooks[10];
+      const phaseHook = hooks[2], taskHook = hooks[12];
       if (!phaseHook || !phaseHook.queue || typeof phaseHook.queue.dispatch !== 'function') return 'NO_PHASE_HOOK';
       if (!taskHook || !taskHook.queue || typeof taskHook.queue.dispatch !== 'function') return 'NO_TASK_HOOK';
       if (phaseHook.memoizedState !== 'wizard') return 'PHASE_DRIFT:' + phaseHook.memoizedState;

@@ -8,13 +8,17 @@ import React, { useMemo, useState } from 'react';
 import { Box, Paper, Typography, TextField, Stack, Chip, Divider } from '@mui/material';
 import EditNoteRounded from '@mui/icons-material/EditNoteRounded';
 import { useT } from '../i18n';
-import { ErrorAlert, BackNextBar } from '../components/ui';
+import { ErrorAlert, BackNextBar, LlmOfflineCard } from '../components/ui';
 
-export default function SummaryPage({ wizard, answerJson, summaryView = null, onBack, onNext }) {
+export default function SummaryPage({
+  wizard, answerJson, summaryView = null, summaryError = null,
+  onBack, onNext, onRetry,
+}) {
   const t = useT();
   const [name, setName] = useState(wizard?.project_name || '');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
+  const [retryBusy, setRetryBusy] = useState(false);
   const [error, setError] = useState(null);
 
   // 摘要内容：① AI 写的整篇总结（首选）→ ② AI 分节结构（兼容旧结构）→ ③ 固定格式兜底
@@ -39,6 +43,30 @@ export default function SummaryPage({ wizard, answerJson, summaryView = null, on
       setBusy(false);
     }
   };
+
+  const doRetry = async () => {
+    setRetryBusy(true);
+    try { await onRetry?.(); } finally { setRetryBusy(false); }
+  };
+
+  // 模型连接中断：本轮摘要本应由 AI 现场生成却没生成出来 → 就地报错 + 由用户主动重连。
+  // ⚠️ 这里**直接返回**，不渲染下方任何摘要内容（含固定格式兜底）：
+  //    兜底内容看起来「正常」，用户会把规则拼装误当成 AI 的理解结果，一路确认下去整个循环就错了。
+  if (summaryError) {
+    return (
+      <LlmOfflineCard
+        title={t('llm_offline_t')}
+        desc={t('llm_offline_sum_d')}
+        detail={summaryError.message || summaryError.code}
+        retryLabel={t('chat_reconnect')}
+        busyLabel={t('ui_generating')}
+        backLabel={t('sum_back')}
+        busy={retryBusy}
+        onRetry={onRetry ? doRetry : undefined}
+        onBack={onBack}
+      />
+    );
+  }
 
   return (
     <Box sx={{ maxWidth: 860, mx: 'auto' }}>

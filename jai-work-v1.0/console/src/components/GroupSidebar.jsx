@@ -46,7 +46,7 @@ export default function GroupSidebar({
             key={g.id}
             selected={selected === g.id}
             onClick={() => onSelect(g.id)}
-            sx={{ borderRadius: 1.5, mb: 0.25, pl: 1 + (g.depth || 0) * 2 }}
+            sx={{ borderRadius: '8px', mb: 0.25, pl: 1 + (g.depth || 0) * 2 }}
           >
             <ListItemText
               primary={renderName ? renderName(g) : g.name}
@@ -54,7 +54,7 @@ export default function GroupSidebar({
             />
             {/* 右侧：计数常驻；编辑/删除仅当前选中分组显示（React 条件渲染，无 CSS 隐藏） */}
             <Stack direction="row" spacing={0.25} alignItems="center" sx={{ flexShrink: 0 }}>
-              <Typography sx={{ fontSize: 12, color: 'text.secondary', bgcolor: 'action.hover', borderRadius: 2, px: 1 }}>
+              <Typography sx={{ fontSize: 12, color: 'text.secondary', bgcolor: 'action.hover', borderRadius: '8px', px: 1 }}>
                 {g.count || 0}
               </Typography>
               {selected === g.id && !g.virtual && !g.system && (

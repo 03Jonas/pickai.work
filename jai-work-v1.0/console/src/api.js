@@ -63,6 +63,12 @@ export const api = {
   monitor() { return get('/admin/monitor'); },
   // ---- B12 敏感词 ----
   listWords() { return get('/admin/words'); },
+  // ---- 工单（tickets）----
+  listTickets() { return get('/admin/tickets'); },
+  updateTicketStatus(id, payload) { return post(`/admin/tickets/${encodeURIComponent(id)}/status`, payload); },
+  addTicketComment(id, content) { return post(`/admin/tickets/${encodeURIComponent(id)}/comment`, { content }); },
+  getTicketSettings() { return get('/admin/tickets/settings'); },
+  saveTicketSettings(payload) { return post('/admin/tickets/settings', payload); },
   createWord(payload) { return post('/admin/words', payload); },
   updateWord(id, payload) { return post(`/admin/words/${id}`, payload); },
   deleteWord(id) { return post(`/admin/words/${id}/delete`, {}); },

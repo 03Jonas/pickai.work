@@ -320,7 +320,10 @@ function normalizeWorkflowConfig(mode, input) {
           .map((x) => String(x || '').trim()).filter(Boolean).slice(0, 200);
       }
       if (scope === 'user' && Array.isArray(input.audience.userIds)) {
-        cfg.audience.userIds = input.audience.userIds.filter((x) => Number.isInteger(x)).slice(0, 200);
+        // user.id 是 u_xxx 字符串（非整数），此处必须按字符串归一化 —— 曾用 Number.isInteger 过滤，
+        // 导致 userIds 恒被清空、「按指定用户可见」实际失效（工单自动建工作流的可见性依赖此处）
+        cfg.audience.userIds = input.audience.userIds
+          .map((x) => String(x || '').trim()).filter(Boolean).slice(0, 200);
       }
     }
   }

@@ -215,7 +215,7 @@ export default function BuildPage({ taskId, user, onRestart, onBindKey, onBack, 
                 {task.credentials && (
                   <Typography variant="body2">
                     {t('build_info_cred')}
-                    <Box component="code" sx={{ px: 0.75, py: 0.25, borderRadius: 1, bgcolor: 'action.hover', fontFamily: 'inherit', fontWeight: 600 }}>
+                    <Box component="code" sx={{ px: 0.75, py: 0.25, borderRadius: '8px', bgcolor: 'action.hover', fontFamily: 'inherit', fontWeight: 600 }}>
                       {task.credentials.username} / {task.credentials.password}
                     </Box>
                     <Typography component="span" variant="caption" color="text.secondary" sx={{ ml: 0.75 }}>{t('build_cred_hint')}</Typography>
@@ -328,7 +328,7 @@ export default function BuildPage({ taskId, user, onRestart, onBindKey, onBack, 
       {task.credentials && (
         <Alert severity="info" sx={{ mb: 2 }}>
           {t('build_info_cred')}
-          <Box component="code" sx={{ px: 0.75, py: 0.25, borderRadius: 1, bgcolor: 'action.hover', fontFamily: 'inherit', fontWeight: 600 }}>
+          <Box component="code" sx={{ px: 0.75, py: 0.25, borderRadius: '8px', bgcolor: 'action.hover', fontFamily: 'inherit', fontWeight: 600 }}>
             {task.credentials.username} / {task.credentials.password}
           </Box>
           <Typography component="span" variant="caption" color="text.secondary" sx={{ ml: 0.75 }}>{t('build_cred_hint')}</Typography>
@@ -345,7 +345,7 @@ export default function BuildPage({ taskId, user, onRestart, onBindKey, onBack, 
           <Box
             ref={logRef}
             sx={{
-              bgcolor: '#0F172A', color: '#CBD5E1', borderRadius: 2, p: 1.5,
+              bgcolor: '#0F172A', color: '#CBD5E1', borderRadius: '16px', p: 1.5,
               fontFamily: '"JetBrains Mono", "Cascadia Code", Consolas, monospace',
               fontSize: 12, lineHeight: 1.7, height: 260, overflowY: 'auto',
             }}
@@ -389,17 +389,17 @@ export default function BuildPage({ taskId, user, onRestart, onBindKey, onBack, 
                 </Stack>
               )}
               {pvErr ? (
-                <Box sx={{ height: 260, display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px dashed', borderColor: 'divider', borderRadius: 2 }}>
+                <Box sx={{ height: 260, display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px dashed', borderColor: 'divider', borderRadius: '16px' }}>
                   <Typography color="error" variant="body2">{pvErr}</Typography>
                 </Box>
               ) : !pvData ? (
-                <Box sx={{ height: 260, display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid rgba(128,128,128,0.35)', borderRadius: 2 }}>
+                <Box sx={{ height: 260, display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid rgba(128,128,128,0.35)', borderRadius: '16px' }}>
                   <CircularProgress size={22} />
                 </Box>
               ) : pvData.kind === 'text' && /\.md$/i.test(pvData.path || '') ? (
                 <MdView text={pvData.content} />
               ) : pvData.kind === 'text' ? (
-                <Box component="pre" sx={{ height: 260, overflow: 'auto', m: 0, p: 1.5, fontSize: 12, lineHeight: 1.7, whiteSpace: 'pre-wrap', wordBreak: 'break-word', border: '1px solid rgba(128,128,128,0.35)', borderRadius: 2, bgcolor: 'background.paper' }}>
+                <Box component="pre" sx={{ height: 260, overflow: 'auto', m: 0, p: 1.5, fontSize: 12, lineHeight: 1.7, whiteSpace: 'pre-wrap', wordBreak: 'break-word', border: '1px solid rgba(128,128,128,0.35)', borderRadius: '16px', bgcolor: 'background.paper' }}>
                   {pvData.content}
                 </Box>
               ) : pvData.kind === 'pdf' ? (
@@ -409,13 +409,13 @@ export default function BuildPage({ taskId, user, onRestart, onBindKey, onBack, 
                   style={{ width: '100%', height: 260, border: '1px solid rgba(128,128,128,0.35)', borderRadius: 8 }}
                 />
               ) : (
-                <Box sx={{ height: 260, display: 'flex', flexDirection: 'column', gap: 1, alignItems: 'center', justifyContent: 'center', border: '1px dashed', borderColor: 'divider', borderRadius: 2 }}>
+                <Box sx={{ height: 260, display: 'flex', flexDirection: 'column', gap: 1, alignItems: 'center', justifyContent: 'center', border: '1px dashed', borderColor: 'divider', borderRadius: '16px' }}>
                   <Typography color="text.secondary" variant="body2">{t('build_preview_binary')}</Typography>
                 </Box>
               )}
             </Box>
           ) : (
-            <Box sx={{ height: 260, display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px dashed', borderColor: 'divider', borderRadius: 2 }}>
+            <Box sx={{ height: 260, display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px dashed', borderColor: 'divider', borderRadius: '16px' }}>
               <Typography color="text.secondary" variant="body2">{t('build_soon')}</Typography>
             </Box>
           )}
@@ -546,7 +546,7 @@ function pvMdBlocks(text) {
 function MdView({ text }) {
   const blocks = useMemo(() => pvMdBlocks(text), [text]);
   return (
-    <Box sx={{ height: 260, overflowY: 'auto', border: '1px solid rgba(128,128,128,0.35)', borderRadius: 2, p: 1.5, bgcolor: 'background.paper' }}>
+    <Box sx={{ height: 260, overflowY: 'auto', border: '1px solid rgba(128,128,128,0.35)', borderRadius: '16px', p: 1.5, bgcolor: 'background.paper' }}>
       {blocks.map((b, i) => {
         if (b.type === 'h3') return <Typography key={i} variant="h6" sx={{ mt: 1, mb: 0.5 }}>{pvInline(b.text)}</Typography>;
         if (b.type === 'h4') return <Typography key={i} variant="subtitle1" sx={{ mt: 1, mb: 0.5 }}>{pvInline(b.text)}</Typography>;
@@ -564,7 +564,7 @@ function MdView({ text }) {
         }
         if (b.type === 'code') {
           return (
-            <Box key={i} component="pre" sx={{ m: 0.5, p: 1.5, borderRadius: 1.5, overflowX: 'auto', fontSize: 12, lineHeight: 1.7, bgcolor: '#F5F6F8', color: '#24292F' }}>
+            <Box key={i} component="pre" sx={{ m: 0.5, p: 1.5, borderRadius: '8px', overflowX: 'auto', fontSize: 12, lineHeight: 1.7, bgcolor: '#F5F6F8', color: '#24292F' }}>
               {b.text}
             </Box>
           );

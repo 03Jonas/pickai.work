@@ -2,7 +2,7 @@
  * JAI-work 业务中台 · 账号管理
  * 管理中台登录账号（role=admin）：新增 / 编辑（昵称 + 菜单权限勾选）/ 停用启用 / 自助修改密码。
  */
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Box, Typography, Table, TableHead, TableBody, TableRow, TableCell,
   Chip, IconButton, Button, Alert, Stack,
@@ -75,6 +75,18 @@ export default function AccountsPage({ user, menus: menuDefs, menuSettings, onMe
   const [form, setForm] = useState({ username: '', nickname: '', password: '', email: '', permissions: null });
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
+  // 新选的头像（dataUrl）：null = 未改动，空串 = 清除头像（回到首字母兜底）
+  const [newAvatar, setNewAvatar] = useState(null);
+  const avatarRef = useRef(null);
+
+  const pickAvatar = (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = ''; // 允许再选同一个文件
+    if (!f) return;
+    const r = new FileReader();
+    r.onload = () => setNewAvatar(String(r.result || ''));
+    r.readAsDataURL(f);
+  };
 
   // 修改我的密码弹窗
   const [pwdOpen, setPwdOpen] = useState(false);
@@ -85,11 +97,13 @@ export default function AccountsPage({ user, menus: menuDefs, menuSettings, onMe
 
   const openAdd = () => {
     setForm({ username: '', nickname: '', password: '', email: '', permissions: null });
+    setNewAvatar(null);
     setFormError('');
     setDialog({ mode: 'add' });
   };
   const openEdit = (account) => {
     setForm({ username: account.username, nickname: account.nickname || '', password: '', permissions: account.menuPermissions });
+    setNewAvatar(null);
     setFormError('');
     setDialog({ mode: 'edit', account });
   };
@@ -105,7 +119,9 @@ export default function AccountsPage({ user, menus: menuDefs, menuSettings, onMe
         });
         setNotice(t('accounts_created', { username: form.username.trim() }));
       } else {
-        await api.updateAccount(dialog.account.id, { nickname: form.nickname.trim(), permissions: form.permissions });
+        const payload = { nickname: form.nickname.trim(), permissions: form.permissions };
+        if (newAvatar !== null) payload.avatar = newAvatar; // 未改动则不传（后端不会覆盖原头像）
+        await api.updateAccount(dialog.account.id, payload);
         setNotice(t('accounts_updated', { username: form.username }));
       }
       setDialog(null);
@@ -199,6 +215,44 @@ export default function AccountsPage({ user, menus: menuDefs, menuSettings, onMe
                   value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required
                   helperText={t('email_helper')} />
               </>
+            ) : null}
+            {dialog?.mode === 'edit' ? (
+              <Stack direction="row" spacing={2} alignItems="center" sx={{ mb: 2 }}>
+                <Box
+                  onClick={() => avatarRef.current?.click()}
+                  sx={{
+                    width: 56, height: 56, borderRadius: '50%', flexShrink: 0, cursor: 'pointer',
+                    overflow: 'hidden', bgcolor: 'action.hover',
+                    border: '1px solid', borderColor: 'divider',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  }}
+                >
+                  {(newAvatar || dialog.account?.avatarUrl) ? (
+                    <Box
+                      component="img" src={newAvatar || dialog.account?.avatarUrl} alt=""
+                      sx={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                    />
+                  ) : (
+                    <Typography sx={{ fontSize: 20, fontWeight: 700, color: 'text.secondary' }}>
+                      {String(dialog.account?.username || '?').slice(0, 1).toUpperCase()}
+                    </Typography>
+                  )}
+                </Box>
+                <Box>
+                  <Stack direction="row" spacing={1}>
+                    <Button size="small" variant="outlined" onClick={() => avatarRef.current?.click()}>
+                      {t('accounts_avatar_pick')}
+                    </Button>
+                    {(newAvatar || dialog.account?.avatarUrl) && (
+                      <Button size="small" color="error" onClick={() => setNewAvatar('')}>
+                        {t('accounts_avatar_clear')}
+                      </Button>
+                    )}
+                  </Stack>
+                  <Typography variant="caption" color="text.disabled">{t('accounts_avatar_hint')}</Typography>
+                </Box>
+                <input ref={avatarRef} type="file" accept="image/*" hidden onChange={pickAvatar} />
+              </Stack>
             ) : null}
             <TextField label={t('accounts_f_nick')} size="small" fullWidth sx={{ mb: 2 }}
               value={form.nickname} onChange={(e) => setForm({ ...form, nickname: e.target.value })} />

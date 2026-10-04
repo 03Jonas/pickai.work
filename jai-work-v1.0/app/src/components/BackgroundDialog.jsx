@@ -93,7 +93,7 @@ export default function BackgroundDialog({ open, user, defaultBg, onClose, onSav
           {/* 预览 */}
           <Stack direction="row" spacing={1.5} alignItems="center">
             <Box sx={{
-              width: 120, height: 64, borderRadius: 1.5, overflow: 'hidden', flexShrink: 0,
+              width: 120, height: 64, borderRadius: '8px', overflow: 'hidden', flexShrink: 0,
               bgcolor: 'background.default', border: '1px dashed', borderColor: 'divider',
               display: 'flex', alignItems: 'center', justifyContent: 'center',
             }}>

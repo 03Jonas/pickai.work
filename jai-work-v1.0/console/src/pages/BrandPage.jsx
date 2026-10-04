@@ -55,7 +55,7 @@ function ImageField({ label, value, onChange, usingDefault = false }) {
       <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>{label}</Typography>
       <Stack direction="row" spacing={1.5} alignItems="center">
         <Box sx={(t) => ({
-          width: 120, height: 64, borderRadius: 1.5,
+          width: 120, height: 64, borderRadius: '8px',
           bgcolor: t.palette.mode === 'dark' ? '#26231E' : '#F4F1EA',
           border: '1px dashed', borderColor: t.palette.mode === 'dark' ? '#4A443A' : '#D8D2C4',
           display: 'flex', alignItems: 'center', justifyContent: 'center',

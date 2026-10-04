@@ -40,8 +40,9 @@ const check = (name, cond, extra = '') => {
   else { failed += 1; console.log(`  FAIL ${name}${extra ? ` — ${extra}` : ''}`); }
 };
 
-// App 的 hooks 实测索引：2=phase 10=buildTaskId 11=projectRow
-const H = { phase: 2, buildTaskId: 10, projectRow: 11 };
+// App 的 hooks 实测索引：2=phase 10=prdData 11=confirmInfo 12=buildTaskId 13=projectRow
+// ⚠️ App.jsx 增删 useState 后此索引会整体后移，需用 tests/_probe-hooks 手法重新探测并同步。
+const H = { phase: 2, buildTaskId: 12, projectRow: 13 };
 const OLD_PROJECT = { taskId: 't_old_browsed', projectName: '上一个浏览过的项目', projectName_zh: '上一个浏览过的项目' };
 
 (async () => {

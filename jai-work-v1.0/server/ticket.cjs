@@ -1,0 +1,287 @@
+/**
+ * JAI-work · 工单模块（tickets）
+ *
+ * 用户提交反馈 → 分类 → 按类型分流处理。分类用固定枚举：
+ *   suggestion 建议 / workflow 工作流 / bug 问题 / other 其他
+ * 其中 workflow 类带「后台开关控制是否立即用 AI 自动建工作流」分支，故类型不做成动态配置。
+ *
+ * 分阶段落地：
+ *   P0（本文件现状）：提交校验 + 落库 + 中台状态流转
+ *   P1：AI 润色 —— 用**提交者自己的 BYOK Key**（真人/AI 账号同一套），失败保留原文，绝不改用平台 Key
+ *   P2：12 小时汇总邮件（固定锚点 9:00 / 21:00）
+ *   P3：workflow 类自动建工作流（草稿 → 落库，audience 仅提交者可见）
+ */
+const fs = require('node:fs');
+const path = require('node:path');
+const db = require('./db.cjs');
+const llm = require('./llm.cjs');
+const contentGuard = require('./content-guard.cjs');
+// 工单「自动处理」复用中台「AI 生成工作流」能力（草稿 → 落库）。
+// 惰性 require：避免与 admin-api 形成加载期循环依赖。
+let adminApi = null;
+function admin() {
+  if (!adminApi) adminApi = require('./admin-api.cjs');
+  return adminApi;
+}
+
+const TYPES = db.TICKET_TYPES;
+const TITLE_MAX = 80;
+const CONTENT_MAX = 4000;
+const DAILY_QUOTA = 20; // 单用户每日提交上限（防刷）
+
+const UPLOADS_DIR = path.join(__dirname, 'data/uploads');
+const ATT_MAX_BYTES = 3 * 1024 * 1024; // 单个附件上限 3MB
+const ATT_MAX_COUNT = 3;               // 单个工单最多 3 个附件
+// 允许的附件扩展名 —— **刻意排除 svg / html / js 等可渲染或可执行内容**，防存储型 XSS
+const ATT_EXTS = [
+  'png', 'jpg', 'jpeg', 'gif', 'webp',
+  'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx',
+  'txt', 'md', 'csv', 'zip',
+];
+
+/** 今日零点（ISO）——配额按自然日计算 */
+function dayStartIso() {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d.toISOString();
+}
+
+function nowIso() { return new Date().toISOString(); }
+
+/** AI 润色提示词：只做通顺化 + 条理化，严禁改变原意或编造细节 */
+const POLISH_PROMPT = [
+  '下面是一段用户提交的反馈/需求原文。请把它整理得更通顺、更有条理，方便技术人员快速理解。',
+  '',
+  '硬要求：',
+  '1. 只做「通顺化 + 条理化」，**不得改变原意、不得编造原文没有的信息**；',
+  '2. 原文里的具体信息（数字、路径、操作步骤、报错文案）必须原样保留；',
+  '3. 如果原文已经很清晰，可只做轻微调整，不要为了改写而改写；',
+  '4. 直接输出整理后的正文，不要任何解释、前言或 Markdown 代码块。',
+  '',
+  '原文：',
+].join('\n');
+
+/**
+ * AI 润色工单内容 —— **用提交者自己的 BYOK Key**（真人 / AI 账号同一套）。
+ * 无 Key 或调用失败时明确报错，**绝不静默改用平台兜底 Key**（与用户端 D5 定盘一致）。
+ */
+async function polishTicket(user, body = {}) {
+  if (!user || !user.id) return { ok: false, status: 401, error: '未登录' };
+  const content = String(body.content || '').trim();
+  if (!content) return { ok: false, status: 400, error: '请先填写内容，再使用 AI 润色' };
+  if (content.length > CONTENT_MAX) return { ok: false, status: 400, error: `内容最多 ${CONTENT_MAX} 字` };
+
+  const caller = llm.makeCaller(user.id, { byokOnly: true });
+  if (!caller) return { ok: false, status: 400, error: '还没有绑定 AI 模型 API Key，绑定后才能使用 AI 润色' };
+
+  try {
+    const out = await caller(`${POLISH_PROMPT}\n${content}`, {
+      maxTokens: 1500, temperature: 0.3, timeout: 60000,
+    });
+    const text = typeof out === 'string' ? out.trim() : '';
+    if (!text || text.length < 5) return { ok: false, status: 502, error: 'AI 润色失败，请稍后重试' };
+    return { ok: true, content: text.slice(0, CONTENT_MAX) };
+  } catch {
+    return { ok: false, status: 502, error: 'AI 润色失败，请稍后重试' };
+  }
+}
+
+// ---- 「自动处理」开关（中台可配，存 kv）----
+/** 是否开启：workflow 类工单提交后由 AI 直接建工作流 */
+function isAutoProcessOn() {
+  try { return db.kvGet('ticket_auto_workflow') === '1'; } catch { return false; }
+}
+function setAutoProcess(on) {
+  db.kvSet('ticket_auto_workflow', on ? '1' : '0');
+  return { ok: true, enabled: !!on };
+}
+
+/**
+ * 自动处理：workflow 类工单 → 中台「AI 生成工作流」→ 落库。
+ * 关键点：**audience 只给提交者**（`scope:'user'` + 该用户 id），别人看不到这个工作流。
+ * 后台异步执行（不阻塞用户提交）；成功 / 失败都写回工单，中台可见。
+ */
+async function autoProcessTicket(ticketId) {
+  const t = db.getTicket(ticketId);
+  if (!t || t.type !== 'workflow') return;
+  const fail = (msg) => {
+    db.saveTicket({ ...t, admin_note: `AI 自动处理未成功：${msg}`, updated_at: nowIso() });
+  };
+  try {
+    const draft = await admin().draftWorkflow(t.content, { withSkills: true });
+    if (!draft || !draft.ok) return fail((draft && draft.error) || '生成草稿失败');
+    const d = draft.draft || {};
+    const created = admin().createMode({
+      key: d.key,
+      name: (d.meta && d.meta.name) || t.title,
+      desc: (d.meta && d.meta.desc) || '',
+      baseMode: d.baseMode,
+      input: d.input,
+      outputs: d.outputs,
+      nodePrompts: d.nodePrompts,
+      skills: draft.suggestedSkills,
+      audience: { scope: 'user', groupIds: [], userIds: [t.user_id] }, // ★ 仅提交者可见
+      status: 'active',
+    });
+    if (!created || !created.ok) return fail((created && created.error) || '创建工作流失败');
+    const cur = db.getTicket(ticketId) || t;
+    db.saveTicket({
+      ...cur,
+      status: 'replied',
+      ai_result: created.mode || null,
+      admin_note: 'AI 已根据你的需求自动创建了工作流（仅你可见），可在用户端向导里直接使用。',
+      updated_at: nowIso(),
+    });
+  } catch (e) {
+    fail((e && e.message) || '未知错误');
+  }
+}
+
+/**
+ * 上传工单附件：data URL（base64）→ server/data/uploads/，返回可公开访问的 URL。
+ * 扩展名白名单刻意不含 svg / html / js —— 这些内容同源直出会造成存储型 XSS。
+ */
+function uploadAttachment(dataUrl, originalName) {
+  const m = /^data:([a-z0-9.+/-]+);base64,([A-Za-z0-9+/=\s]+)$/i.exec(String(dataUrl || ''));
+  if (!m) return { ok: false, status: 400, error: '附件格式不正确' };
+  const name = String(originalName || '').trim();
+  const ext = name.includes('.') ? name.split('.').pop().toLowerCase() : '';
+  if (!ext || !ATT_EXTS.includes(ext)) {
+    return { ok: false, status: 400, error: '不支持的附件类型（支持图片 / PDF / Office 文档 / 文本 / zip）' };
+  }
+  const buf = Buffer.from(m[2].replace(/\s+/g, ''), 'base64');
+  if (!buf.length) return { ok: false, status: 400, error: '附件内容为空' };
+  if (buf.length > ATT_MAX_BYTES) {
+    return { ok: false, status: 400, error: `单个附件不能超过 ${Math.round(ATT_MAX_BYTES / 1024 / 1024)}MB` };
+  }
+  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+  const file = `ticket-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}.${ext}`;
+  fs.writeFileSync(path.join(UPLOADS_DIR, file), buf);
+  return { ok: true, file: { name: name.slice(0, 120), url: `/api/uploads/${file}`, size: buf.length } };
+}
+
+/** 归一化提交上来的附件数组（只认服务端签发的 /api/uploads/ 地址，防外链注入） */
+function normalizeAttachments(input) {
+  if (!Array.isArray(input)) return [];
+  return input
+    .filter((a) => a && typeof a.url === 'string' && /^\/api\/uploads\/[a-z0-9_.-]+$/i.test(a.url))
+    .slice(0, ATT_MAX_COUNT)
+    .map((a) => ({
+      name: String(a.name || '附件').slice(0, 120),
+      url: String(a.url),
+      size: Number(a.size) || 0,
+    }));
+}
+
+/**
+ * 提交工单（用户端）。
+ * 合规检查只拦 block 级红线词 —— 工单本身是反馈渠道，warn/hint 不该阻断用户表达。
+ * @param {object} user 登录用户（服务端解析，不信任客户端）
+ * @param {object} body { type, content, attachments? }
+ */
+function submitTicket(user, body = {}) {
+  if (!user || !user.id) return { ok: false, status: 401, error: '未登录' };
+  const type = String(body.type || '').trim();
+  const content = String(body.content || '').trim();
+
+  if (!TYPES.includes(type)) return { ok: false, status: 400, error: '请选择有效的工单类型' };
+  if (!content) return { ok: false, status: 400, error: '请填写内容' };
+  if (content.length > CONTENT_MAX) return { ok: false, status: 400, error: `内容最多 ${CONTENT_MAX} 字` };
+  // 标题字段已从用户端表单移除：由内容自动截取生成（保留该列以兼容中台列表与历史数据）
+  const title = String(body.title || '').trim()
+    || content.replace(/\s+/g, ' ').slice(0, TITLE_MAX);
+
+  try {
+    const { level } = contentGuard.scanText(`${title}\n${content}`);
+    if (level === 'block') return { ok: false, status: 400, error: '内容包含平台不允许的表述，请调整后重试' };
+  } catch { /* 词库异常不阻断提交 */ }
+
+  const used = db.countTicketsByUserSince(user.id, dayStartIso());
+  if (used >= DAILY_QUOTA) {
+    return { ok: false, status: 429, error: `今日提交已达上限（${DAILY_QUOTA} 条），请明天再试` };
+  }
+
+  const ticket = {
+    id: `t_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+    user_id: user.id,
+    type,
+    title,
+    content,
+    attachments: normalizeAttachments(body.attachments),
+    status: 'pending',
+    created_at: nowIso(),
+    updated_at: nowIso(),
+  };
+  db.saveTicket(ticket);
+  // 开关开启时：workflow 类工单在后台自动建工作流（不阻塞用户提交）
+  if (ticket.type === 'workflow' && isAutoProcessOn()) {
+    setImmediate(() => { autoProcessTicket(ticket.id).catch(() => { /* 内部已兜底 */ }); });
+  }
+  return { ok: true, ticket };
+}
+
+/** 中台改状态 { status, note }；回到 pending 时清空 handled_at（重新打开） */
+function updateTicketStatus(adminUser, id, body = {}) {
+  const t = db.getTicket(id);
+  if (!t) return { ok: false, status: 404, error: '工单不存在' };
+  // 不传 status = 只更新备注（保持当前状态）
+  const status = String(body.status || '').trim() || t.status;
+  if (!db.TICKET_STATUS.includes(status)) return { ok: false, status: 400, error: '无效的状态' };
+  const note = String(body.note || '').trim().slice(0, 1000);
+  const ts = nowIso();
+  db.saveTicket({
+    ...t,
+    status,
+    admin_note: note || t.admin_note || null,
+    handler: (adminUser && (adminUser.nickname || adminUser.username)) || t.handler || null,
+    handled_at: status === 'pending' ? null : (t.handled_at || ts),
+    updated_at: ts,
+  });
+  return { ok: true, ticket: db.getTicket(id) };
+}
+
+/**
+ * 追加一条评论（用户端 / 中台共用）—— 工单的「来回沟通」。
+ * @param {object} user 当前登录用户（服务端解析，不信任客户端）
+ * @param {string} ticketId
+ * @param {object} body { content }
+ * @param {boolean} asAdmin 以中台身份发言（决定 author_role；用户端会校验归属）
+ */
+function addComment(user, ticketId, body = {}, asAdmin = false) {
+  if (!user || !user.id) return { ok: false, status: 401, error: '未登录' };
+  const t = db.getTicket(ticketId);
+  if (!t) return { ok: false, status: 404, error: '工单不存在' };
+  if (!asAdmin && t.user_id !== user.id) return { ok: false, status: 403, error: '无权操作该工单' };
+  // 已关闭的工单：用户端只能查看记录，不能再发消息（中台仍可补充说明）
+  if (!asAdmin && t.status === 'closed') {
+    return { ok: false, status: 403, error: '该工单已关闭，无法再发送消息' };
+  }
+  const content = String(body.content || '').trim();
+  if (!content) return { ok: false, status: 400, error: '请填写回复内容' };
+  if (content.length > 2000) return { ok: false, status: 400, error: '回复最多 2000 字' };
+  try {
+    const { level } = contentGuard.scanText(content);
+    if (level === 'block') return { ok: false, status: 400, error: '内容包含平台不允许的表述，请调整后重试' };
+  } catch { /* 词库异常不阻断 */ }
+
+  const comment = {
+    id: `tc_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+    ticket_id: t.id,
+    author_id: user.id,
+    author_role: asAdmin ? 'admin' : 'user',
+    author_name: user.nickname || user.username || null,
+    content,
+    created_at: nowIso(),
+  };
+  db.saveTicketComment(comment);
+  // 中台回复后：待处理 → 已回复（自动流转；已关闭的工单保持关闭）
+  const nextStatus = (asAdmin && t.status === 'pending') ? 'replied' : t.status;
+  db.saveTicket({ ...t, status: nextStatus, updated_at: nowIso() });
+  return { ok: true, comment };
+}
+
+module.exports = {
+  submitTicket, updateTicketStatus, addComment, uploadAttachment, polishTicket,
+  isAutoProcessOn, setAutoProcess, autoProcessTicket,
+  TYPES, TITLE_MAX, CONTENT_MAX, DAILY_QUOTA, ATT_MAX_BYTES, ATT_MAX_COUNT,
+};

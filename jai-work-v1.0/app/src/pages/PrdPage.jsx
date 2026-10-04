@@ -10,16 +10,41 @@ import {
 import RocketLaunchRounded from '@mui/icons-material/RocketLaunchRounded';
 import CheckCircleRounded from '@mui/icons-material/CheckCircleRounded';
 import { useT } from '../i18n';
-import { ErrorAlert, BackNextBar } from '../components/ui';
+import { ErrorAlert, BackNextBar, LlmOfflineCard } from '../components/ui';
 
-export default function PrdPage({ prdData, onBack, onConfirm, confirmInfo }) {
+export default function PrdPage({ prdData, onBack, onConfirm, onRetry, confirmInfo }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [retryBusy, setRetryBusy] = useState(false);
   const [error, setError] = useState(null);
 
   const prd = prdData?.prd;
   const blocks = useMemo(() => (prdData?.userFacingText ? renderMd(prdData.userFacingText) : []), [prdData]);
+
+  const doRetry = async () => {
+    setRetryBusy(true);
+    try { await onRetry?.(); } finally { setRetryBusy(false); }
+  };
+
+  // 模型连接中断：需求书正文本应由 AI 重写却没写出来 → 就地报错 + 由用户主动重连。
+  // ⚠️ 这里**直接返回**，不渲染规则版骨架：骨架看起来「正常」，
+  //    用户会误以为这就是 AI 重写后的需求书并确认下去，后续构建全跟着跑偏。
+  if (prdData?.aiError) {
+    return (
+      <LlmOfflineCard
+        title={t('llm_offline_t')}
+        desc={t('llm_offline_prd_d')}
+        detail={prdData.aiError.message || prdData.aiError.code}
+        retryLabel={t('chat_reconnect')}
+        busyLabel={t('ui_generating')}
+        backLabel={t('prd_back_edit')}
+        busy={retryBusy}
+        onRetry={onRetry ? doRetry : undefined}
+        onBack={onBack}
+      />
+    );
+  }
 
   // 已确认 → 成功视图
   if (confirmInfo) {
@@ -91,7 +116,7 @@ export default function PrdPage({ prdData, onBack, onConfirm, confirmInfo }) {
             )}
             {b.type === 'quote' && (
               <Box sx={(t) => ({
-                borderRadius: 2, px: 2, py: 1.2,
+                borderRadius: '8px', px: 2, py: 1.2,
                 ...(t.palette.mode === 'dark'
                   ? { bgcolor: 'rgba(251,191,36,0.12)', color: '#FCD34D' }
                   : { bgcolor: 'warning.light', color: '#7A4F01' }),
