@@ -898,4 +898,5 @@ export default {
   tk_att_max: 'Up to {n} attachments',
   tk_att_big: '"{name}" exceeds {n}MB, skipped',
   tk_att_fail: 'Attachment upload failed',
+  tk_status_all: 'All',
 };

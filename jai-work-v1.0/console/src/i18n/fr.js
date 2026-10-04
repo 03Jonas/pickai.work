@@ -914,4 +914,5 @@ export default {
   tk_att_max: 'Jusqu\'à {n} pièces jointes',
   tk_att_big: '« {name} » dépasse {n}Mo, ignoré',
   tk_att_fail: 'Échec du téléversement de la pièce jointe',
+  tk_status_all: 'Tous',
 };

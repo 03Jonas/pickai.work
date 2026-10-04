@@ -391,4 +391,5 @@ export default {
   msg_read_mark: 'Read',
   msg_pick: 'Select a message on the left',
   fb_search_ph: 'Search title / content',
+  fb_status_all: 'All',
 };

@@ -401,4 +401,5 @@ export default {
   msg_read_mark: '已读',
   msg_pick: '从左侧选择一条消息查看',
   fb_search_ph: '搜索标题 / 内容',
+  fb_status_all: '全部',
 };

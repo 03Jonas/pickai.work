@@ -391,4 +391,5 @@ export default {
   msg_read_mark: 'อ่านแล้ว',
   msg_pick: 'เลือกข้อความทางซ้าย',
   fb_search_ph: 'ค้นหาหัวข้อ / เนื้อหา',
+  fb_status_all: 'ทั้งหมด',
 };

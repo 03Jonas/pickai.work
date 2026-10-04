@@ -35,6 +35,7 @@ const TYPES = ['bug', 'workflow', 'suggestion', 'other'];
 const FILTERS = ['all', ...TYPES];
 // 左侧列表按状态分组展示（顺序固定：待处理 → 已回复 → 关闭）
 const STATUS_ORDER = ['pending', 'replied', 'closed'];
+const STATUS_FILTERS = ['all', ...STATUS_ORDER]; // 状态筛选（含「全部」）
 const STATUS_COLOR = { pending: 'warning', replied: 'info', closed: 'default' };
 
 // 附件上限（与后端 ticket.cjs 的 ATT_MAX_COUNT / ATT_MAX_BYTES 保持一致）
@@ -105,14 +106,14 @@ export default function TicketsPage({ onBack, onFeedback, brand, user }) {
   const kw = q.trim().toLowerCase();
   // 列表 = 当前状态 + 类型筛选 + 关键词（2026-10-04 状态改由左侧按钮切换，列表不再分组）
   const shown = (list || []).filter((x) => {
-    if (x.status !== statusFilter) return false;
+    if (statusFilter !== 'all' && x.status !== statusFilter) return false;
     if (typeFilter !== 'all' && x.type !== typeFilter) return false;
     if (!kw) return true;
     return [x.title, x.content, x.id].some((v) => String(v || '').toLowerCase().includes(kw));
   });
   // 各状态数量（左侧按钮上的数字，一眼看出积压）
-  const counts = STATUS_ORDER.reduce((m, st) => {
-    m[st] = (list || []).filter((x) => x.status === st).length;
+  const counts = STATUS_FILTERS.reduce((m, st) => {
+    m[st] = st === 'all' ? (list || []).length : (list || []).filter((x) => x.status === st).length;
     return m;
   }, {});
   // 各类型数量（左侧类型导航上的数字；按全量统计，不受当前状态影响）
@@ -146,7 +147,7 @@ export default function TicketsPage({ onBack, onFeedback, brand, user }) {
         )}
         filters={(
           <FilterChips
-            options={STATUS_ORDER.map((st) => ({
+            options={STATUS_FILTERS.map((st) => ({
               key: st,
               label: (
                 <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>

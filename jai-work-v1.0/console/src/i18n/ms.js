@@ -914,4 +914,5 @@ export default {
   tk_att_max: 'Sehingga {n} lampiran',
   tk_att_big: '"{name}" melebihi {n}MB, dilangkau',
   tk_att_fail: 'Muat naik lampiran gagal',
+  tk_status_all: 'Semua',
 };
