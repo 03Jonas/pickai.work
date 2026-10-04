@@ -7,13 +7,14 @@ import {
   Box, AppBar, Toolbar, Typography, Stepper, Step, StepLabel,
   Container, Chip, Alert, Button, IconButton, Menu, MenuItem, ListItemIcon,
   useTheme,
+  Badge,
 } from '@mui/material';
 import CheckRoundedIcon from '@mui/icons-material/CheckRounded';
 import LogoutIcon from '@mui/icons-material/Logout';
 import VpnKeyOutlinedIcon from '@mui/icons-material/VpnKeyOutlined';
 import ManageAccountsOutlinedIcon from '@mui/icons-material/ManageAccountsOutlined';
 import WallpaperRoundedIcon from '@mui/icons-material/WallpaperRounded';
-import FeedbackOutlinedIcon from '@mui/icons-material/FeedbackOutlined';
+import NotificationsOutlinedIcon from '@mui/icons-material/NotificationsOutlined';
 import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
@@ -32,6 +33,7 @@ import ProfileDialog from './components/ProfileDialog';
 import BackgroundDialog from './components/BackgroundDialog';
 import AuthDialog from './components/AuthDialog';
 import FeedbackDialog from './components/FeedbackDialog';
+import MessagesPage from './pages/MessagesPage';
 import LoginPage from './pages/LoginPage';
 import HomePage from './pages/HomePage';
 import WizardPage from './pages/WizardPage';
@@ -179,6 +181,7 @@ export default function App({ mode = 'light', onToggleMode }) {
   const [bgOpen, setBgOpen] = useState(false);           // 界面背景设置
   const [fbOpen, setFbOpen] = useState(false);           // 意见反馈（工单）
   const [ticketUnread, setTicketUnread] = useState(false); // 我的工单有未读回复 → 顶栏图标变橙
+  const [announceUnread, setAnnounceUnread] = useState(0); // 未读公告数（消息中心红点）
   const [guest, setGuest] = useState(false);            // 游客模式：可浏览首页，点功能弹登录
   const [authOpen, setAuthOpen] = useState(false);      // 登录/注册弹窗（游客点功能时）
 
@@ -244,11 +247,15 @@ export default function App({ mode = 'light', onToggleMode }) {
   const pullTicketUnread = () => api.myTickets()
     .then((r) => setTicketUnread((r.tickets || []).some((x) => x.unread)))
     .catch(() => { /* 失败不打扰，保持现状 */ });
+  const pullAnnounceUnread = () => api.myAnnouncements()
+    .then((r) => setAnnounceUnread(r.unread || 0))
+    .catch(() => { /* 失败不打扰 */ });
   useEffect(() => {
     if (!user || guest) return undefined;
     pullTicketUnread();
+    pullAnnounceUnread();
     // SSE 已实时推送，这里 60s 兜底轮询（页面隐藏时暂停）
-    const timer = setInterval(() => { if (!document.hidden) pullTicketUnread(); }, 60000);
+    const timer = setInterval(() => { if (!document.hidden) { pullTicketUnread(); pullAnnounceUnread(); } }, 60000);
     return () => clearInterval(timer);
   }, [user, guest, phase]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -257,9 +264,14 @@ export default function App({ mode = 'light', onToggleMode }) {
     getToken: api.getToken,
     enabled: !!user && !guest,
     onEvent: (data) => {
-      if (!data || data.type !== 'ticket') return;
-      pullTicketUnread();
-      window.dispatchEvent(new CustomEvent('jai:ticket', { detail: data }));
+      if (!data) return;
+      if (data.type === 'ticket') {
+        pullTicketUnread();
+        window.dispatchEvent(new CustomEvent('jai:ticket', { detail: data }));
+      } else if (data.type === 'announcement') {
+        pullAnnounceUnread();
+        window.dispatchEvent(new CustomEvent('jai:announcement', { detail: data }));
+      }
     },
   });
 
@@ -461,9 +473,17 @@ export default function App({ mode = 'light', onToggleMode }) {
           <Box sx={{ flex: 1 }} />
           {!isGuest && (
             <>
-              <Tooltip title={t('menu_feedback')}>
-                <IconButton size="small" sx={{ mr: 0.5 }} onClick={() => setFbOpen(true)}>
-                  <FeedbackOutlinedIcon fontSize="small" />
+              <Tooltip title={t('menu_messages')}>
+                <IconButton size="small" sx={{ mr: 0.5 }} data-jai-messages onClick={() => setPhase('messages')}>
+                  {/* 未读（公告 + 工单回复）→ 角标数字；无未读时普通图标 */}
+                  <Badge
+                    color="warning"
+                    badgeContent={announceUnread + (ticketUnread ? 1 : 0)}
+                    invisible={announceUnread === 0 && !ticketUnread}
+                    max={99}
+                  >
+                    <NotificationsOutlinedIcon fontSize="small" />
+                  </Badge>
                 </IconButton>
               </Tooltip>
               <Tooltip title={t('menu_my_tickets')}>
@@ -536,7 +556,8 @@ export default function App({ mode = 'light', onToggleMode }) {
       <Container maxWidth="lg" sx={{ py: { xs: 2, md: 3 } }}>
         {phase !== 'project' && phase !== 'tickets' && <WizardStepper activeStep={activeStep} />}
 
-        {phase === 'tickets' && <TicketsPage onBack={() => setPhase('wizard')} brand={brand} user={user} />}
+        {phase === 'tickets' && <TicketsPage onBack={() => setPhase('wizard')} onFeedback={() => setFbOpen(true)} brand={brand} user={user} />}
+        {phase === 'messages' && <MessagesPage onBack={() => setPhase('wizard')} onGoTickets={() => setPhase('tickets')} />}
 
         {phase === 'wizard' && (
           <WizardPage onStart={startChat} gate={guestGate} user={user}

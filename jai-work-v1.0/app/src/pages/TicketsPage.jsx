@@ -17,6 +17,7 @@ import {
   Box, Stack, Typography, Button, Paper, Chip, TextField, Alert, CircularProgress,
 } from '@mui/material';
 import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded';
+import FeedbackOutlinedIcon from '@mui/icons-material/FeedbackOutlined';
 import AttachFileRoundedIcon from '@mui/icons-material/AttachFileRounded';
 import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
 import UserAvatar from '@shared/components/UserAvatar';
@@ -38,7 +39,7 @@ const CARD_SX = {
   bgcolor: 'background.paper',
 };
 
-export default function TicketsPage({ onBack, brand, user }) {
+export default function TicketsPage({ onBack, onFeedback, brand, user }) {
   const t = useT();
   const [list, setList] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -104,6 +105,11 @@ export default function TicketsPage({ onBack, brand, user }) {
       <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1.5 }}>
         <Button size="small" startIcon={<ArrowBackRoundedIcon />} onClick={onBack}>{t('home_back')}</Button>
         <Typography variant="h5">{t('menu_my_tickets')}</Typography>
+        <Box sx={{ flex: 1 }} />
+        {/* 意见反馈入口（2026-10-04 由顶栏迁入本页） */}
+        <Button size="small" variant="outlined" startIcon={<FeedbackOutlinedIcon />} onClick={onFeedback}>
+          {t('menu_feedback')}
+        </Button>
       </Stack>
 
       {/* 类型筛选（默认全部） */}
@@ -160,13 +166,16 @@ export default function TicketsPage({ onBack, brand, user }) {
                     onClick={() => toggleGroup(st)}
                     data-jai-tk-group={st}
                     sx={{
-                      position: 'sticky', top: 0, zIndex: 1,
+                      position: 'sticky', top: 0, zIndex: 2,
                       px: 1.5, py: 0.75,
                       display: 'flex', alignItems: 'center', gap: 0.5,
-                      bgcolor: 'action.hover',
+                      // 实色背景：吸顶时不能透出下方的工单卡片文字
+                      bgcolor: (th) => (th.palette.mode === 'dark' ? '#2A3038' : '#EEF0F2'),
                       borderBottom: '1px solid', borderColor: 'divider',
                       cursor: 'pointer', userSelect: 'none',
-                      '&:hover': { bgcolor: 'action.selected' },
+                      '&:hover': {
+                        bgcolor: (th) => (th.palette.mode === 'dark' ? '#333A44' : '#E4E7EA'),
+                      },
                     }}
                   >
                     <ExpandMoreRoundedIcon
