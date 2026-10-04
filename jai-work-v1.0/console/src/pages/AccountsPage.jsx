@@ -25,7 +25,9 @@ import TicketSettingsDialog from '../components/TicketSettingsDialog';
 import ChangeEmailDialog from '../components/ChangeEmailDialog';
 import MenuConfigDialog from '../components/MenuConfigDialog';
 import { useCrudList } from '@shared/hooks/useCrudList';
+import { useImagePicker } from '@shared/hooks/useImagePicker';
 import { useT } from '../i18n';
+import { fmtDateTime } from '@shared/utils/format';
 
 /** 权限勾选组（按菜单树分组）；value = key 数组；null = 全部。menuDefs 用生效菜单（含配置后的名称） */
 function PermissionPicker({ value, onChange, menuDefs }) {
@@ -80,16 +82,9 @@ export default function AccountsPage({ user, menus: menuDefs, menuSettings, onMe
   const [saving, setSaving] = useState(false);
   // 新选的头像（dataUrl）：null = 未改动，空串 = 清除头像（回到首字母兜底）
   const [newAvatar, setNewAvatar] = useState(null);
-  const avatarRef = useRef(null);
 
-  const pickAvatar = (e) => {
-    const f = e.target.files?.[0];
-    e.target.value = ''; // 允许再选同一个文件
-    if (!f) return;
-    const r = new FileReader();
-    r.onload = () => setNewAvatar(String(r.result || ''));
-    r.readAsDataURL(f);
-  };
+  // 头像选择（useImagePicker：类型校验 + dataUrl 读取）
+  const avatarPicker = useImagePicker({ onPick: (dataUrl) => setNewAvatar(dataUrl) });
 
   // 修改我的密码弹窗
   const [pwdOpen, setPwdOpen] = useState(false);
@@ -225,7 +220,7 @@ export default function AccountsPage({ user, menus: menuDefs, menuSettings, onMe
             {dialog?.mode === 'edit' ? (
               <Stack direction="row" spacing={2} alignItems="center" sx={{ mb: 2 }}>
                 <Box
-                  onClick={() => avatarRef.current?.click()}
+                  onClick={avatarPicker.open}
                   sx={{
                     width: 56, height: 56, borderRadius: '50%', flexShrink: 0, cursor: 'pointer',
                     overflow: 'hidden', bgcolor: 'action.hover',
@@ -246,7 +241,7 @@ export default function AccountsPage({ user, menus: menuDefs, menuSettings, onMe
                 </Box>
                 <Box>
                   <Stack direction="row" spacing={1}>
-                    <Button size="small" variant="outlined" onClick={() => avatarRef.current?.click()}>
+                    <Button size="small" variant="outlined" onClick={avatarPicker.open}>
                       {t('accounts_avatar_pick')}
                     </Button>
                     {(newAvatar || dialog.account?.avatarUrl) && (
@@ -257,7 +252,7 @@ export default function AccountsPage({ user, menus: menuDefs, menuSettings, onMe
                   </Stack>
                   <Typography variant="caption" color="text.disabled">{t('accounts_avatar_hint')}</Typography>
                 </Box>
-                <input ref={avatarRef} type="file" accept="image/*" hidden onChange={pickAvatar} />
+                <input {...avatarPicker.inputProps} />
               </Stack>
             ) : null}
             <TextField label={t('accounts_f_nick')} size="small" fullWidth sx={{ mb: 2 }}
@@ -352,10 +347,10 @@ export default function AccountsPage({ user, menus: menuDefs, menuSettings, onMe
               <TableCell>{a.nickname || '-'}</TableCell>
               <TableCell sx={{ maxWidth: 320 }}>{permSummary(a)}</TableCell>
               <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
-                {a.lastLoginAt ? new Date(a.lastLoginAt).toLocaleString('zh-CN') : t('never_logged')}
+                {a.lastLoginAt ? fmtDateTime(a.lastLoginAt) : t('never_logged')}
               </TableCell>
               <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
-                {a.created_at ? new Date(a.created_at).toLocaleString('zh-CN') : '-'}
+                {a.created_at ? fmtDateTime(a.created_at) : '-'}
               </TableCell>
             </TableRow>
           ))}

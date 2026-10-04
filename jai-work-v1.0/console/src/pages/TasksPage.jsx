@@ -13,6 +13,7 @@ import { api } from '../api';
 import PagedList from '../components/PagedList';
 import { useT } from '../i18n';
 import { statusKey, statusColor, RUNNING } from '@shared/constants/taskStatus';
+import { fmtDateTime } from '@shared/utils/format';
 
 // 项目类型 → i18n key（后端存的是 site/portal/tool/doc/chat，原来是直接渲染英文 key）。
 // 中台新建的自定义模式没有对应词条 → 回退原样显示。
@@ -227,10 +228,10 @@ export default function TasksPage({ initialFilterReq }) {
                   <TableCell>{row.nickname}{row.username ? `（${row.username}）` : ''}</TableCell>
                   <TableCell sx={{ whiteSpace: 'nowrap' }}>{typeText(row.projectType)}</TableCell>
                   <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
-                    {row.createdAt ? new Date(row.createdAt).toLocaleString('zh-CN') : '-'}
+                    {row.createdAt ? fmtDateTime(row.createdAt) : '-'}
                   </TableCell>
                   <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
-                    {row.finishedAt ? new Date(row.finishedAt).toLocaleString('zh-CN') : '—'}
+                    {row.finishedAt ? fmtDateTime(row.finishedAt) : '—'}
                   </TableCell>
                 </TableRow>
               );
@@ -253,8 +254,8 @@ export default function TasksPage({ initialFilterReq }) {
               <DetailRow k={t('tasks_k_user')} v={`${detailData.nickname || '-'}${detailData.username ? `（${detailData.username}）` : ''}`} />
               <DetailRow k={t('col_status')} v={<Chip size="small" label={t(statusKey(detailData.status))} color={statusColor(detailData.status)} variant="outlined" />} />
               <DetailRow k={t('tasks_k_pages')} v={detailData.prdSummary ? `${t('tasks_pages_n', { n: detailData.prdSummary.pages })} / ${t('tasks_func_n', { n: detailData.prdSummary.features })}` : '-'} />
-              <DetailRow k={t('tasks_k_created')} v={detailData.createdAt ? new Date(detailData.createdAt).toLocaleString('zh-CN') : '-'} />
-              <DetailRow k={t('tasks_k_finished')} v={detailData.finishedAt ? new Date(detailData.finishedAt).toLocaleString('zh-CN') : t('tasks_not_finished')} />
+              <DetailRow k={t('tasks_k_created')} v={detailData.createdAt ? fmtDateTime(detailData.createdAt) : '-'} />
+              <DetailRow k={t('tasks_k_finished')} v={detailData.finishedAt ? fmtDateTime(detailData.finishedAt) : t('tasks_not_finished')} />
               {detailData.previewUrl && (
                 <DetailRow k={t('tasks_k_preview')} v={<Button size="small" href={detailData.previewUrl} target="_blank" variant="outlined">{t('tasks_open_preview')}</Button>} />
               )}
@@ -294,7 +295,7 @@ export default function TasksPage({ initialFilterReq }) {
                 </Button>
               </Stack>
               <Typography variant="caption" color="text.secondary">
-                {f.nickname || t('never_logged')}{f.finishedAt ? ` · ${new Date(f.finishedAt).toLocaleString('zh-CN')}` : ''}
+                {f.nickname || t('never_logged')}{f.finishedAt ? ` · ${fmtDateTime(f.finishedAt)}` : ''}
               </Typography>
               <Box sx={{ mt: 0.5, fontSize: 12, color: 'error.main', bgcolor: 'background.paper', borderRadius: '8px', p: 1, fontFamily: 'monospace', wordBreak: 'break-all' }}>
                 {f.error}

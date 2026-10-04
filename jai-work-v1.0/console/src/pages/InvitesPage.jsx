@@ -16,6 +16,7 @@ import FilterChips from '../components/FilterChips';
 import FormDialog from '../components/FormDialog';
 import { useCrudList } from '@shared/hooks/useCrudList';
 import { useT } from '../i18n';
+import { fmtDateTime } from '@shared/utils/format';
 
 const STATUS_FILTERS = [
   { key: 'all', label: 'invites_filter_all' },
@@ -159,10 +160,10 @@ export default function InvitesPage() {
               <TableCell>{iv.used_by || '-'}</TableCell>
               <TableCell sx={{ fontSize: 12, color: 'text.secondary' }}>{iv.used_email || '-'}</TableCell>
               <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
-                {iv.created_at ? new Date(iv.created_at).toLocaleString('zh-CN') : '-'}
+                {iv.created_at ? fmtDateTime(iv.created_at) : '-'}
               </TableCell>
               <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
-                {iv.used_at ? new Date(iv.used_at).toLocaleString('zh-CN') : '-'}
+                {iv.used_at ? fmtDateTime(iv.used_at) : '-'}
               </TableCell>
             </TableRow>
           ))}

@@ -14,6 +14,7 @@ import SendRoundedIcon from '@mui/icons-material/SendRounded';
 import UserAvatar from '@shared/components/UserAvatar';
 import AutoGrowTextField from '@shared/components/AutoGrowTextField';
 import { useT } from '../i18n';
+import { fmtDateTime } from '@shared/utils/format';
 
 export default function VersionComments({
   comments = [],
@@ -42,7 +43,7 @@ export default function VersionComments({
                 <Stack direction="row" spacing={1} alignItems="center">
                   <Typography variant="caption" sx={{ fontWeight: 700 }}>{c.user}</Typography>
                   <Typography variant="caption" color="text.disabled">
-                    {c.createdAt ? new Date(c.createdAt).toLocaleString('zh-CN') : ''}
+                    {c.createdAt ? fmtDateTime(c.createdAt) : ''}
                   </Typography>
                   <Tooltip title={t('proj_note_del')}>
                     <IconButton size="small" className="pv-cm-del" disabled={busy}

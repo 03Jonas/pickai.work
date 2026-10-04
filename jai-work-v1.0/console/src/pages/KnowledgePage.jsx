@@ -32,6 +32,7 @@ import CrudPage from '../components/CrudPage';
 import FilterChips from '../components/FilterChips';
 import FormDialog from '../components/FormDialog';
 import { useCrudList } from '@shared/hooks/useCrudList';
+import { useFilePicker } from '@shared/hooks/useFilePicker';
 
 const EMPTY_KB = { id: '', name: '', description: '', enabled: true };
 const EMPTY_DOC = { id: '', kb_id: '', title: '', content: '' };
@@ -405,22 +406,17 @@ function MdImportDialog({ open, kb, onClose, onDone }) {
 
   const reset = () => { setFileName(''); setItems(null); setError(''); setText(''); };
 
-  /** 只收 .md：非 md 直接拒绝（用户决策，不做额外引导） */
-  const pickFile = (file) => {
-    if (!file) return;
-    setError('');
-    if (!/\.md$/i.test(file.name) && !/\.markdown$/i.test(file.name)) {
-      setError(t('kb_only_md'));
-      return;
-    }
-    if (file.size > 2 * 1024 * 1024) {
-      setError(t('kb_file_too_big'));
-      return;
-    }
-    setFileName(file.name);
-    const reader = new FileReader();
-    reader.onload = async () => {
-      const content = String(reader.result || '');
+  /** 只收 .md：非 md 直接拒绝（用户决策，不做额外引导）—— useFilePicker 统一文件选择读取 */
+  const mdPicker = useFilePicker({
+    accept: '.md,.markdown', mode: 'text', maxMB: 2,
+    validate: (f) => {
+      if (!/\.md$/i.test(f.name) && !/\.markdown$/i.test(f.name)) return t('kb_only_md');
+      if (f.size > 2 * 1024 * 1024) return t('kb_file_too_big');
+      return undefined;
+    },
+    onPick: async (content, file) => {
+      setError('');
+      setFileName(file.name);
       setText(content);
       setBusy(true);
       try {
@@ -432,9 +428,9 @@ function MdImportDialog({ open, kb, onClose, onDone }) {
       } finally {
         setBusy(false);
       }
-    };
-    reader.readAsText(file, 'utf-8');
-  };
+    },
+    onError: (msg) => setError(msg),
+  });
 
   const confirmImport = async () => {
     setBusy(true);
@@ -459,8 +455,7 @@ function MdImportDialog({ open, kb, onClose, onDone }) {
           <Stack direction="row" spacing={1} alignItems="center">
             <Button variant="outlined" component="label" startIcon={<UploadOutlinedIcon />}>
               {t('kb_pick_md')}
-              <input type="file" accept=".md,.markdown" hidden
-                onChange={(e) => { pickFile(e.target.files?.[0]); e.target.value = ''; }} />
+              <input {...mdPicker.inputProps} />
             </Button>
             {fileName && <Chip size="small" label={fileName} onDelete={() => reset()} />}
           </Stack>

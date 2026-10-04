@@ -8,6 +8,7 @@ import DownloadRounded from '@mui/icons-material/DownloadRounded';
 import { api } from '../api';
 import { useT } from '../i18n';
 import { statusKey } from '@shared/constants/taskStatus';
+import { fmtDateTime } from '@shared/utils/format';
 
 export default function MyAppsDrawer({ open, onClose }) {
   const t = useT();
@@ -66,7 +67,7 @@ export default function MyAppsDrawer({ open, onClose }) {
                 secondary={
                   <Box sx={{ mt: 0.5 }}>
                     <Typography variant="caption" display="block" color="text.secondary">
-                      {row.createdAt ? new Date(row.createdAt).toLocaleString('zh-CN') : ''}
+                      {row.createdAt ? fmtDateTime(row.createdAt) : ''}
                     </Typography>
                     {row.error && <Typography variant="caption" color="error">{row.error}</Typography>}
                     <Stack direction="row" spacing={1} sx={{ mt: 0.5 }}>

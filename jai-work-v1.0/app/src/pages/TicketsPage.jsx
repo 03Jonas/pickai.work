@@ -1,4 +1,5 @@
 /**
+import { fmtDateTime } from '@shared/utils/format';
  * JAI-work 用户端 · 我的工单（独立页面 · 左右布局 · 对话样式）
  *
  * 2026-10-04 调整：
@@ -27,7 +28,6 @@ const FILTERS = ['all', ...TYPES];
 // 左侧列表按状态分组展示（顺序固定：待处理 → 已回复 → 关闭）
 const STATUS_ORDER = ['pending', 'replied', 'closed'];
 const STATUS_COLOR = { pending: 'warning', replied: 'info', closed: 'default' };
-const fmt = (s) => String(s || '').slice(0, 16).replace('T', ' ');
 
 const CARD_SX = {
   // 圆角必须写明确 px：MUI sx 里的裸数字会乘 theme.shape.borderRadius（12），写 2 会变成 24px
@@ -204,7 +204,7 @@ export default function TicketsPage({ onBack, brand, user }) {
                         >
                           {tk.content}
                         </Typography>
-                        <Typography variant="caption" color="text.disabled">{fmt(tk.created_at)}</Typography>
+                        <Typography variant="caption" color="text.disabled">{fmtDateTime(tk.created_at)}</Typography>
                       </Box>
                     );
                   })}
@@ -233,7 +233,7 @@ export default function TicketsPage({ onBack, brand, user }) {
                 {/* 对话流（内部滚动） */}
                 <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', pr: 0.5 }}>
                   {/* ① 工单正文 = 用户的第一条消息 */}
-                  <Bubble side="user" name={t('fb_me')} time={fmt(active.created_at)} brand={brand} user={user}>
+                  <Bubble side="user" name={t('fb_me')} time={fmtDateTime(active.created_at)} brand={brand} user={user}>
                     <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{active.content}</Typography>
                     {(active.attachments || []).length > 0 && (
                       <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 1 }}>
@@ -252,7 +252,7 @@ export default function TicketsPage({ onBack, brand, user }) {
 
                   {/* ② 管理员处理备注（若有） */}
                   {active.admin_note && (
-                    <Bubble side="admin" name={active.handler || t('fb_admin')} time={fmt(active.handled_at || active.updated_at)} brand={brand} user={user}>
+                    <Bubble side="admin" name={active.handler || t('fb_admin')} time={fmtDateTime(active.handled_at || active.updated_at)} brand={brand} user={user}>
                       <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{active.admin_note}</Typography>
                     </Bubble>
                   )}
@@ -263,7 +263,7 @@ export default function TicketsPage({ onBack, brand, user }) {
                       key={c.id}
                       side={c.author_role === 'admin' ? 'admin' : 'user'}
                       name={c.author_name || (c.author_role === 'admin' ? t('fb_admin') : t('fb_me'))}
-                      time={fmt(c.created_at)}
+                      time={fmtDateTime(c.created_at)}
                       avatar={c.avatarUrl}
                       brand={brand} user={user}
                     >

@@ -20,6 +20,7 @@ import DeliveryHeader from '../components/DeliveryHeader';
 import { api } from '../api';
 import { useT } from '../i18n';
 import { ErrorAlert } from '../components/ui';
+import { fmtDateTime } from '@shared/utils/format';
 
 /** 压缩包文件名：后端统一下发 packageName（绝对路径 packagePath 已不对外返回，服务端用 basename 兜底） */
 const pkgFileName = (task) => task?.packageName || '';
@@ -183,7 +184,7 @@ export default function BuildPage({ taskId, user, onRestart, onBindKey, onBack, 
         <Paper elevation={0} sx={{ mb: 3, textAlign: 'left', bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider', borderRadius: '16px', overflow: 'hidden' }}>
           <DeliveryHeader
             current
-            time={task.acceptedAt ? new Date(task.acceptedAt).toLocaleString('zh-CN') : ''}
+            time={task.acceptedAt ? fmtDateTime(task.acceptedAt) : ''}
             expanded={delivOpen}
             onToggle={() => setDelivOpen((v) => !v)}
           >

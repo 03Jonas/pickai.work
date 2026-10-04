@@ -1,4 +1,5 @@
 /**
+import { fmtDateTime } from '@shared/utils/format';
  * JAI-work 业务中台 · 工单管理（分栏样式）
  *
  * 布局（2026-10-04 改版）：
@@ -210,7 +211,7 @@ export default function TicketsPage() {
                         >
                           {row.content}
                         </Typography>
-                        <Typography variant="caption" color="text.disabled">{fmt(row.created_at)}</Typography>
+                        <Typography variant="caption" color="text.disabled">{fmtDateTime(row.created_at)}</Typography>
                       </Box>
                     );
                   })}
@@ -230,7 +231,7 @@ export default function TicketsPage() {
                   <TypeTag label={t(`tk_type_${active.type}`)} />
                   <Chip size="small" variant="outlined" color={STATUS_COLOR[active.status] || 'default'} label={t(`tk_status_${active.status}`)} />
                   <Typography variant="caption" color="text.disabled" sx={{ ml: 'auto' }}>
-                    {active.username || '-'} · {fmt(active.created_at)}
+                    {active.username || '-'} · {fmtDateTime(active.created_at)}
                   </Typography>
                 </Stack>
 
@@ -239,7 +240,7 @@ export default function TicketsPage() {
                   <Bubble
                     side="user"
                     name={active.username || t('tk_reply_user')}
-                    time={fmt(active.created_at)}
+                    time={fmtDateTime(active.created_at)}
                     avatar={active.avatarUrl}
                   >
                     <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{active.content}</Typography>
@@ -258,7 +259,7 @@ export default function TicketsPage() {
                   </Bubble>
 
                   {active.admin_note && (
-                    <Bubble side="admin" name={active.handler || t('tk_reply_admin')} time={fmt(active.handled_at || active.updated_at)}>
+                    <Bubble side="admin" name={active.handler || t('tk_reply_admin')} time={fmtDateTime(active.handled_at || active.updated_at)}>
                       <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{active.admin_note}</Typography>
                     </Bubble>
                   )}
@@ -268,7 +269,7 @@ export default function TicketsPage() {
                       key={c.id}
                       side={c.author_role === 'admin' ? 'admin' : 'user'}
                       name={c.author_name || (c.author_role === 'admin' ? t('tk_reply_admin') : t('tk_reply_user'))}
-                      time={fmt(c.created_at)}
+                      time={fmtDateTime(c.created_at)}
                       avatar={c.avatarUrl}
                     >
                       <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{c.content}</Typography>

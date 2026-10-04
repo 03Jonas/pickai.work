@@ -25,6 +25,7 @@ import DeliveryHeader from '../components/DeliveryHeader';
 import { api } from '../api';
 import { useT } from '../i18n';
 import { ErrorAlert, PROJECT_DESC_MAX } from '../components/ui';
+import { fmtDateTime } from '@shared/utils/format';
 
 /** 压缩包文件名：后端统一下发 packageName（绝对路径已不对外返回，服务端用 basename 兜底） */
 const pkgFileName = (row) => row.packageName || '';
@@ -166,7 +167,7 @@ export default function ProjectPage({ row, user, onBack, onIterate, onOpenBuild 
               <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
                 {[
                   desc || t('proj_desc_empty'),
-                  row.createdAt && `${t('proj_created')}${new Date(row.createdAt).toLocaleString('zh-CN')}`,
+                  row.createdAt && `${t('proj_created')}${fmtDateTime(row.createdAt)}`,
                   row.version && `${t('proj_version')}${row.version}`,
                 ].filter(Boolean).join(' · ')}
               </Typography>
@@ -250,7 +251,7 @@ export default function ProjectPage({ row, user, onBack, onIterate, onOpenBuild 
                   >
                     <DeliveryHeader
                       current={isCur}
-                      time={h.createdAt ? new Date(h.createdAt).toLocaleString('zh-CN') : ''}
+                      time={h.createdAt ? fmtDateTime(h.createdAt) : ''}
                       icon={false}
                       sx={{ px: 0, py: 0, width: '100%' }}
                     >

@@ -25,6 +25,7 @@ import GroupSidebar from '../components/GroupSidebar';
 import FormDialog from '../components/FormDialog';
 import { useCrudList } from '@shared/hooks/useCrudList';
 import { useT } from '../i18n';
+import { fmtDateTime } from '@shared/utils/format';
 
 // 系统兜底组（与 server/db.cjs UNGROUPED_USER_GROUP_ID 对应）
 const GROUP_ALL = 'all';
@@ -364,10 +365,10 @@ export default function UsersPage() {
                     <TableCell>{groupNameById(u.groupId)}</TableCell>
                     <TableCell sx={{ fontSize: 12, color: 'text.secondary' }}>{u.email || '-'}</TableCell>
                     <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
-                      {u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString('zh-CN') : t('never_logged')}
+                      {u.lastLoginAt ? fmtDateTime(u.lastLoginAt) : t('never_logged')}
                     </TableCell>
                     <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
-                      {new Date(u.created_at).toLocaleString('zh-CN')}
+                      {fmtDateTime(u.created_at)}
                     </TableCell>
                   </TableRow>
                 ))}

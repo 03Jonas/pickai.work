@@ -4,7 +4,7 @@
  * 支持：新建（粘贴文本 / 上传 .md/.txt 文件）、编辑、启停、删除。
  * 列表形态与「模型管理」一致：工具行 + 分页表格（CrudPage / useCrudList）。
  */
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import {
   Table, TableHead, TableBody, TableRow, TableCell,
   Button, Chip, Alert, Dialog, DialogTitle, DialogContent, DialogActions,
@@ -27,6 +27,7 @@ import CrudPage from '../components/CrudPage';
 import FilterChips from '../components/FilterChips';
 import UnlockDialog from '../components/UnlockDialog';
 import { useCrudList } from '@shared/hooks/useCrudList';
+import { useFilePicker } from '@shared/hooks/useFilePicker';
 
 const EMPTY = { id: '', name: '', description: '', content: '', enabled: true };
 const ellipsis = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
@@ -49,7 +50,6 @@ export default function SkillsPage() {
   const [editing, setEditing] = useState(null); // {id?, name...} | null
   const [saving, setSaving] = useState(false);
   const [confirmDel, setConfirmDel] = useState(null);
-  const fileRef = useRef(null);
   // AI 生成草稿（仅新建；与「新建工作流」同款交互：描述场景 → 兜底模型生成 → 自动填表单）
   const [aiScene, setAiScene] = useState('');
   const [aiBusy, setAiBusy] = useState(false);
@@ -125,19 +125,15 @@ export default function SkillsPage() {
     }
   };
 
-  // 上传 .md/.txt → 填入编辑器内容
-  const onFile = (e) => {
-    const f = e.target.files?.[0];
-    if (!f) return;
-    if (f.size > 64 * 1024) { crud.setError(t('sk_file_too_big')); e.target.value = ''; return; }
-    const rd = new FileReader();
-    rd.onload = () => {
-      const text = String(rd.result || '');
+  // 上传 .md/.txt → 填入编辑器内容（useFilePicker 统一文件选择读取）
+  const filePicker = useFilePicker({
+    accept: '.md,.markdown,.txt', mode: 'text',
+    validate: (f) => (f.size > 64 * 1024 ? t('sk_file_too_big') : undefined),
+    onPick: (text, f) => {
       setEditing((s) => ({ ...(s || EMPTY), content: text, name: (s?.name || f.name.replace(/\.(md|txt|markdown)$/i, '')) }));
-    };
-    rd.readAsText(f, 'utf-8');
-    e.target.value = '';
-  };
+    },
+    onError: (msg) => { crud.setError(msg); },
+  });
 
   return (
     <CrudPage
@@ -147,10 +143,10 @@ export default function SkillsPage() {
           <Button variant="contained" startIcon={<AddIcon />} onClick={openAdd}>
             {t('sk_new')}
           </Button>
-          <Button variant="outlined" startIcon={<UploadOutlinedIcon />} onClick={() => fileRef.current?.click()}>
+          <Button variant="outlined" startIcon={<UploadOutlinedIcon />} onClick={filePicker.open}>
             {t('sk_upload')}
           </Button>
-          <input ref={fileRef} type="file" accept=".md,.markdown,.txt" hidden onChange={onFile} />
+          <input {...filePicker.inputProps} />
         </>
       )}
       filters={(
@@ -205,7 +201,7 @@ export default function SkillsPage() {
                       endAdornment: (
                         <InputAdornment position="end" sx={{ alignSelf: 'flex-start', mt: 1 }}>
                           <Tooltip title={t('sk_upload')}>
-                            <IconButton size="small" onClick={() => fileRef.current?.click()}><UploadOutlinedIcon fontSize="small" /></IconButton>
+                            <IconButton size="small" onClick={filePicker.open}><UploadOutlinedIcon fontSize="small" /></IconButton>
                           </Tooltip>
                         </InputAdornment>
                       ),
