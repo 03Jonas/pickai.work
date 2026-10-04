@@ -21,7 +21,7 @@ import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import LanguageOutlinedIcon from '@mui/icons-material/LanguageOutlined';
 import Tooltip from '@mui/material/Tooltip';
 import { api, getStoredUser, clearAuth } from './api';
-import { useT } from './i18n';
+import { useT, getLang, setLang } from './i18n';
 import LangMenu from '@shared/components/LangMenu';
 import UserAvatar from '@shared/components/UserAvatar';
 import PushOverlay from '@shared/components/PushOverlay';
@@ -200,6 +200,11 @@ export default function App({ mode = 'light', onToggleMode }) {
 
   const needsByok = (u) => !!(u && u.byokRequired && !u.apiKeyVerified);
 
+  /** 应用账号记住的语言（2026-10-04）：与本地不同才切换；未登录/游客无账号语言则保持本地 */
+  const applyAccountLang = (u) => {
+    if (u && u.lang && u.lang !== getLang()) setLang(u.lang);
+  };
+
   // 登录上推动画（公共层 hook）：pre = 主界面垫到视口下方 + 登录页覆盖其上；run = 两页一起上移
   const { pushPhase, enterWithPush } = usePushTransition();
 
@@ -208,6 +213,7 @@ export default function App({ mode = 'light', onToggleMode }) {
     setUser(u);
     setGuest(false);
     setAuthOpen(false);
+    applyAccountLang(u); // 登录即用该账号记住的语言
     if (needsByok(u)) {
       setByokMode('gate');
       setByokOpen(true);
@@ -238,6 +244,7 @@ export default function App({ mode = 'light', onToggleMode }) {
       .then((r) => {
         if (!alive || !r?.user) return;
         setUser(r.user);
+        applyAccountLang(r.user); // 刷新时以账号语言为准
         if (needsByok(r.user)) {
           setByokMode('gate');
           setByokOpen(true);
@@ -521,7 +528,13 @@ export default function App({ mode = 'light', onToggleMode }) {
               <LanguageOutlinedIcon fontSize="small" />
             </IconButton>
           </Tooltip>
-          <LangMenu anchorEl={langAnchor} open={!!langAnchor} onClose={() => setLangAnchor(null)} />
+          <LangMenu
+            anchorEl={langAnchor} open={!!langAnchor} onClose={() => setLangAnchor(null)}
+            onChanged={(code) => {
+              api.saveLang(code).catch(() => { /* 未登录/游客：仅本地生效 */ });
+              setUser((u) => (u ? { ...u, lang: code } : u)); // 同步本地快照，避免下次 me 回退
+            }}
+          />
           <Tooltip title={mode === 'light' ? t('theme_to_dark') : t('theme_to_light')}>
             <IconButton size="small" sx={{ mr: 0.5 }} onClick={onToggleMode}>
               {mode === 'light' ? <DarkModeOutlinedIcon fontSize="small" /> : <LightModeOutlinedIcon fontSize="small" />}

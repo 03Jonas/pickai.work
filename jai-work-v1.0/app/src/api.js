@@ -33,6 +33,8 @@ export const api = {
   getCaptcha() { return get('/auth/captcha'); },
   // 校验当前 token：GET /api/auth/me
   me() { return get('/auth/me'); },
+  // 保存账号语言偏好（登录；未登录/游客会 401，调用方静默忽略）
+  saveLang(lang) { return post('/me/lang', { lang }); },
   // 品牌配置（公开）：页面标题 / 标签页标题 / logo / 登录背景
   async brand() {
     const res = await fetch('/api/brand');
