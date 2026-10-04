@@ -70,6 +70,8 @@ export const api = {
   getTicketSettings() { return get('/admin/tickets/settings'); },
   saveTicketSettings(payload) { return post('/admin/tickets/settings', payload); },
   ticketPendingCount() { return get('/admin/tickets/pending-count'); },
+  getTicketAutoreply() { return get('/admin/tickets/autoreply'); },
+  saveTicketAutoreply(payload) { return post('/admin/tickets/autoreply', payload); },
   createWord(payload) { return post('/admin/words', payload); },
   updateWord(id, payload) { return post(`/admin/words/${id}`, payload); },
   deleteWord(id) { return post(`/admin/words/${id}/delete`, {}); },

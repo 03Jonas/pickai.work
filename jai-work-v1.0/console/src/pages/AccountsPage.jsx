@@ -293,7 +293,7 @@ export default function AccountsPage({ user, menus: menuDefs, menuSettings, onMe
           />
 
           {/* 工单设置（2026-10-04 由「工单管理」页迁来；可扩展配置容器） */}
-          <TicketSettingsDialog open={ticketSetOpen} onClose={() => setTicketSetOpen(false)} />
+          <TicketSettingsDialog open={ticketSetOpen} onClose={() => setTicketSetOpen(false)} username={user?.username} />
         </>
       )}
     >

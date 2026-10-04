@@ -890,6 +890,19 @@ const server = http.createServer(async (req, res) => {
       if (!a.ok) return;
       return sendJson(res, { ok: true, count: ticket.countPending() });
     }
+    // GET /api/admin/tickets/autoreply 当前登录后台账号的自动回复配置（按账号独立设置）
+    if (p === '/admin/tickets/autoreply' && req.method === 'GET') {
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
+      return sendJson(res, { ok: true, ...ticket.getAutoreply(a.user.id) });
+    }
+    // POST /api/admin/tickets/autoreply 保存当前登录后台账号的自动回复 { enabled, mode, content }
+    if (p === '/admin/tickets/autoreply' && req.method === 'POST') {
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
+      const r = ticket.saveAutoreply(a.user.id, body);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
 
     // POST /api/admin/mail-templates/:key 保存邮件模板 {subject, body}
     const mailTplKey = /^\/admin\/mail-templates\/([^/]+)$/.exec(p);

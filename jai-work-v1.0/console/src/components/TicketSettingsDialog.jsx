@@ -1,9 +1,11 @@
 /**
  * 工单设置弹窗（挂在「中台账号管理」页工具行，「调整中台菜单」之后）。
- * 设计为**可扩展容器**：后续工单的新配置项直接往 settings state 与表单区加字段即可。
+ * 设计为**可扩展容器**：后续工单的新配置项直接往 settings / autoreply state 与表单区加字段即可。
  * 现有配置：
- *   - autoWorkflow  AI 自动处理（workflow 类工单由 AI 直接建工作流，仅提交者可见）
- * props: { open, onClose }
+ *   - autoWorkflow  AI 自动处理（全局；workflow 类工单由 AI 直接建工作流，仅提交者可见）
+ *   - notifyEmail   汇总邮件接收邮箱（全局；9:00/21:00 待处理工单汇总）
+ *   - 自动回复       **按后台账号独立设置、独立生效**（编辑的是当前登录账号的配置）
+ * props: { open, onClose, username }
  */
 import React, { useEffect, useState } from 'react';
 import {
@@ -13,9 +15,10 @@ import {
 import { api } from '../api';
 import { useT } from '../i18n';
 
-export default function TicketSettingsDialog({ open, onClose }) {
+export default function TicketSettingsDialog({ open, onClose, username }) {
   const t = useT();
   const [settings, setSettings] = useState({ autoWorkflow: false, notifyEmail: '' }); // 可扩展：新增配置项加字段
+  const [ar, setAr] = useState({ enabled: false, mode: 'every', content: '' }); // 当前登录账号的自动回复配置
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -26,7 +29,10 @@ export default function TicketSettingsDialog({ open, onClose }) {
     setLoading(true); setError(''); setNotice('');
     api.getTicketSettings()
       .then((r) => setSettings((s) => ({ ...s, autoWorkflow: !!r.autoWorkflow, notifyEmail: r.notifyEmail || '' })))
-      .catch((e) => setError(e.message))
+      .catch((e) => setError(e.message));
+    api.getTicketAutoreply()
+      .then((r) => setAr({ enabled: !!r.enabled, mode: r.mode || 'every', content: r.content || '' }))
+      .catch((e) => setError((prev) => prev || e.message))
       .finally(() => setLoading(false));
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -34,6 +40,7 @@ export default function TicketSettingsDialog({ open, onClose }) {
     setSaving(true); setError(''); setNotice('');
     try {
       await api.saveTicketSettings(settings);
+      await api.saveTicketAutoreply(ar);
       setNotice(t('tk_set_saved'));
       setTimeout(() => onClose(), 600);
     } catch (e) {
@@ -54,7 +61,7 @@ export default function TicketSettingsDialog({ open, onClose }) {
             {!!error && <Alert severity="error">{error}</Alert>}
             {!!notice && <Alert severity="success">{notice}</Alert>}
 
-            {/* —— 配置项区（可扩展：新增项往下加 FormControlLabel/字段）—— */}
+            {/* —— 全局配置区（可扩展：新增项往下加 FormControlLabel/字段）—— */}
             <FormControlLabel
               control={(
                 <Switch
@@ -72,7 +79,6 @@ export default function TicketSettingsDialog({ open, onClose }) {
               )}
               sx={{ alignItems: 'flex-start', m: 0 }}
             />
-            <Divider />
             <TextField
               label={t('tk_set_email')} size="small" fullWidth type="email"
               placeholder={t('tk_set_email_ph')}
@@ -80,7 +86,50 @@ export default function TicketSettingsDialog({ open, onClose }) {
               onChange={(e) => setSettings((s) => ({ ...s, notifyEmail: e.target.value }))}
               helperText={t('tk_set_email_desc')}
             />
-            <Typography variant="caption" color="text.disabled">{t('tk_set_more_hint')}</Typography>
+
+            <Divider />
+            {/* —— 自动回复（按后台账号独立设置：编辑的是当前登录账号）—— */}
+            <Typography variant="overline" sx={{ color: 'text.secondary', letterSpacing: 1 }}>
+              {t('tk_ar_section', { username: username || '' })}
+            </Typography>
+            <FormControlLabel
+              control={(
+                <Switch
+                  checked={!!ar.enabled}
+                  onChange={(e) => setAr((s) => ({ ...s, enabled: e.target.checked }))}
+                />
+              )}
+              label={(
+                <Box>
+                  <Typography sx={{ fontWeight: 600, fontSize: 14 }}>{t('tk_ar_enabled')}</Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    {t('tk_ar_scope_hint')}
+                  </Typography>
+                </Box>
+              )}
+              sx={{ alignItems: 'flex-start', m: 0 }}
+            />
+            {ar.enabled && (
+              <>
+                <TextField
+                  select fullWidth size="small"
+                  label={t('tk_ar_mode')}
+                  value={ar.mode}
+                  onChange={(e) => setAr((s) => ({ ...s, mode: e.target.value }))}
+                  SelectProps={{ native: true }}
+                >
+                  <option value="every">{t('tk_ar_mode_every')}</option>
+                  <option value="daily_first">{t('tk_ar_mode_daily')}</option>
+                </TextField>
+                <TextField
+                  label={t('tk_ar_content')} multiline minRows={3} maxRows={8} fullWidth size="small"
+                  value={ar.content}
+                  onChange={(e) => setAr((s) => ({ ...s, content: e.target.value }))}
+                  inputProps={{ maxLength: 1000 }}
+                  helperText={`${(ar.content || '').length}/1000 · ${t('tk_ar_content_hint')}`}
+                />
+              </>
+            )}
           </Stack>
         )}
       </DialogContent>

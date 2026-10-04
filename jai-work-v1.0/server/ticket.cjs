@@ -131,6 +131,70 @@ function countPending() {
   return db.listPendingTickets().length;
 }
 
+// ---- 自动回复（按后台账号独立配置、独立生效；kv 键 ticket_autoreply:<userId>）----
+const AR_MODES = ['every', 'daily_first'];
+
+/** 某后台账号的自动回复配置；无配置 → { enabled:false, mode:'every', content:'' } */
+function getAutoreply(adminUserId) {
+  let s = {};
+  try { s = JSON.parse(db.kvGet(`ticket_autoreply:${String(adminUserId)}`) || '{}') || {}; } catch { s = {}; }
+  return {
+    enabled: !!s.enabled,
+    mode: AR_MODES.includes(s.mode) ? s.mode : 'every',
+    content: String(s.content || ''),
+  };
+}
+
+/** 保存某后台账号的自动回复配置（启用时内容必填；mode 枚举校验） */
+function saveAutoreply(adminUserId, { enabled, mode, content } = {}) {
+  const m = AR_MODES.includes(mode) ? mode : 'every';
+  const text = String(content || '').trim().slice(0, 1000);
+  const on = !!enabled;
+  if (on && !text) return { ok: false, status: 400, error: '启用自动回复前，请先填写回复内容' };
+  db.kvSet(`ticket_autoreply:${String(adminUserId)}`, JSON.stringify({ enabled: on, mode: m, content: text }));
+  return { ok: true, ...getAutoreply(adminUserId) };
+}
+
+/** 本地自然日（YYYY-MM-DD），跨日按 0 点重算 */
+function localDate() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** 生效账号：所有启用自动回复且内容非空的后台账号中，取创建最早的（主管理员优先） */
+function pickAutoreplyAccount() {
+  const admins = db.listUsers()
+    .filter((u) => u.role === 'admin')
+    .sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')) || String(a.id).localeCompare(String(b.id)));
+  for (const u of admins) {
+    const cfg = getAutoreply(u.id);
+    if (cfg.enabled && cfg.content) return { user: u, cfg };
+  }
+  return null;
+}
+
+/**
+ * 工单提交成功后的自动回复触发（setImmediate 异步调用，失败不影响提交）：
+ * ① 取生效后台账号 → 无则跳过；② content 为空 / 停用 → 跳过（getAutoreply 已过滤）；
+ * ③ daily_first：同一提交用户以自然日为界只发一次（kv 记录 last 发送日期，跨日自动重置）；
+ * ④ 以该后台账号身份 addComment（asAdmin=true），pending 自动流转 replied。
+ */
+function runAutoreply(ticket) {
+  const hit = pickAutoreplyAccount();
+  if (!hit) return { ok: false, skipped: 'no-config' };
+  const { user: adminUser, cfg } = hit;
+  if (!cfg.content.trim()) return { ok: false, skipped: 'empty-content' };
+  if (cfg.mode === 'daily_first') {
+    const key = `autoreply_daily_last:${ticket.user_id}`;
+    const today = localDate();
+    if (db.kvGet(key) === today) return { ok: false, skipped: 'already-daily' };
+    db.kvSet(key, today);
+  }
+  const r = addComment(adminUser, ticket.id, { content: cfg.content }, true);
+  if (!r.ok) return { ok: false, skipped: 'comment-failed', error: r.error };
+  return { ok: true, commentId: r.comment && r.comment.id, by: adminUser.id };
+}
+
 // ---- 定时汇总（锚点 09:00 / 21:00，把待处理工单清单发到 notifyEmail）----
 const DIGEST_ANCHORS = ['09:00', '21:00'];
 const DIGEST_KEY = 'ticket_digest_last'; // 已发送的最近锚点（YYYY-MM-DD HH:MM），防重发
@@ -316,6 +380,10 @@ function submitTicket(user, body = {}) {
   if (ticket.type === 'workflow' && isAutoProcessOn()) {
     setImmediate(() => { autoProcessTicket(ticket.id).catch(() => { /* 内部已兜底 */ }); });
   }
+  // 自动回复（按后台账号独立配置；异步，不阻塞提交）
+  setImmediate(() => {
+    try { runAutoreply(ticket); } catch (e) { console.warn(`[ticket] 自动回复失败：${e.message}`); }
+  });
   return { ok: true, ticket };
 }
 
@@ -383,5 +451,6 @@ module.exports = {
   submitTicket, updateTicketStatus, addComment, uploadAttachment, polishTicket,
   isAutoProcessOn, setAutoProcess, autoProcessTicket,
   getSettings, saveSettings, countPending, sendDigest, startDigestScheduler,
+  getAutoreply, saveAutoreply, runAutoreply,
   TYPES, TITLE_MAX, CONTENT_MAX, DAILY_QUOTA, ATT_MAX_BYTES, ATT_MAX_COUNT,
 };
