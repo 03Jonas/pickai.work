@@ -778,10 +778,15 @@ const server = http.createServer(async (req, res) => {
       const a = guard(req, res, 'auth');
       if (!a.ok) return;
       const byTicket = groupCommentsByTicket();
+      // 评论作者头像（管理员上传过头像时，用户端工单聊天显示真实头像）
+      const avatarOf = (uid) => {
+        const cu = uid ? db.findUserById(String(uid)) : null;
+        return cu ? db.publicUser(cu).avatarUrl : null;
+      };
       return sendJson(res, {
         ok: true,
         tickets: db.listTicketsByUser(a.user.id).map((tk) => {
-          const comments = byTicket.get(tk.id) || [];
+          const comments = (byTicket.get(tk.id) || []).map((c) => ({ ...c, avatarUrl: avatarOf(c.author_id) }));
           return { ...tk, comments, unread: hasUnreadReply(tk, comments) };
         }),
       });
@@ -794,7 +799,10 @@ const server = http.createServer(async (req, res) => {
       const tk = db.getTicket(decodeURIComponent(ticketGetM[1]));
       if (!tk) return sendJson(res, { error: '工单不存在' }, 404);
       if (tk.user_id !== a.user.id && !isAdminUser(a.user)) return sendJson(res, { error: '无权查看该工单' }, 403);
-      const comments = db.listTicketComments(tk.id);
+      const comments = db.listTicketComments(tk.id).map((c) => ({
+        ...c,
+        avatarUrl: c.author_id ? (db.publicUser(db.findUserById(String(c.author_id))) || {}).avatarUrl || null : null,
+      }));
       // 本人查看即标记已读（顶栏「有新回复」橙点的依据）
       if (tk.user_id === a.user.id) db.saveTicket({ ...tk, user_read_at: new Date().toISOString() });
       return sendJson(res, { ok: true, ticket: { ...tk, comments } });

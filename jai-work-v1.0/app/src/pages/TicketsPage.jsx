@@ -257,13 +257,14 @@ export default function TicketsPage({ onBack, brand, user }) {
                     </Bubble>
                   )}
 
-                  {/* ③ 评论往来（按角色分左右） */}
+                  {/* ③ 评论往来（按角色分左右；管理员头像 = 作者真实头像，无则平台 logo） */}
                   {(active.comments || []).map((c) => (
                     <Bubble
                       key={c.id}
                       side={c.author_role === 'admin' ? 'admin' : 'user'}
                       name={c.author_name || (c.author_role === 'admin' ? t('fb_admin') : t('fb_me'))}
                       time={fmt(c.created_at)}
+                      avatar={c.avatarUrl}
                       brand={brand} user={user}
                     >
                       <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{c.content}</Typography>
@@ -355,7 +356,7 @@ function TypeTag({ label }) {
  *   用户侧靠右：浅色 #FEF3C7 / 深色 #2E343D（浅黄气泡）
  *   AI（管理员）侧靠左：浅色 #F5F6F7 / 深色 #232830（浅灰气泡）
  */
-function Bubble({ side, name, time, children, brand, user }) {
+function Bubble({ side, name, time, children, brand, user, avatar }) {
   const mine = side === 'user';
   return (
     <Box
@@ -367,13 +368,15 @@ function Bubble({ side, name, time, children, brand, user }) {
         mb: 1.5,
       }}
     >
-      {/* 头像：与「AI 理清需求」一致 —— 管理员侧用平台 logo，用户侧用个人头像 */}
+      {/* 头像：与「AI 理清需求」一致 —— 用户侧用个人头像；管理员侧优先用作者真实头像，无则平台 logo */}
       {mine ? (
         <UserAvatar
           user={user} size={32} fontSize={13}
           name={user?.nickname || user?.username || '友'}
           sx={{ fontWeight: 400, flexShrink: 0 }}
         />
+      ) : avatar ? (
+        <UserAvatar src={avatar} name={name} size={32} fontSize={13} sx={{ flexShrink: 0 }} />
       ) : (
         <Box
           component="img" src={(brand && brand.app_logo) || '/api/uploads/logo.png'} alt=""
