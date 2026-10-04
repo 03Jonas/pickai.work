@@ -525,6 +525,9 @@ export default function App({ mode = 'light', onToggleMode }) {
               {mode === 'light' ? <DarkModeOutlinedIcon fontSize="small" /> : <LightModeOutlinedIcon fontSize="small" />}
             </IconButton>
           </Tooltip>
+          {/* ⚠️ 这里必须包 `!!user`：未登录 / 退出登录后 user 为 null，而下面直接读 user.nickname
+              会抛 "Cannot read properties of null (reading 'nickname')"（2026-10-05 用户报障，条件被误删） */}
+          {!!user && (
             <>
               <IconButton onClick={(e) => setUserMenu(e.currentTarget)}>
                 <UserAvatar user={user} size={30} fontSize={14} name={user.nickname || user.username || '友'} sx={{ fontWeight: 400 }} />
@@ -552,6 +555,7 @@ export default function App({ mode = 'light', onToggleMode }) {
                 </MenuItem>
               </Menu>
             </>
+          )}
           {wizard && (
             <Chip
               size="small"
