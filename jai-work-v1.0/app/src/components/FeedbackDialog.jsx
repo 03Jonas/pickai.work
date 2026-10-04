@@ -47,6 +47,7 @@ export default function FeedbackDialog({ open, onClose }) {
   const [polishing, setPolishing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(null); // { type: 'success' | 'error', text }
+  const [done, setDone] = useState(false); // 提交成功弹窗（只有「好的」按钮）
   const fileRef = useRef(null);
 
   const reset = () => { setContent(''); setFiles([]); setMsg(null); };
@@ -99,7 +100,8 @@ export default function FeedbackDialog({ open, onClose }) {
     try {
       await api.submitTicket({ type, content: content.trim(), attachments: files });
       reset();
-      setMsg({ type: 'success', text: t('fb_submitted') });
+      setDone(true);   // 弹出成功提示弹窗（只有「好的」）
+      onClose();       // 反馈弹窗同步关闭
     } catch (e) {
       setMsg({ type: 'error', text: e.message });
     } finally {
@@ -110,6 +112,7 @@ export default function FeedbackDialog({ open, onClose }) {
   const handleClose = () => { reset(); onClose(); };
 
   return (
+    <>
     <Dialog
       open={open}
       maxWidth="md" fullWidth
@@ -196,5 +199,17 @@ export default function FeedbackDialog({ open, onClose }) {
         </Button>
       </DialogActions>
     </Dialog>
+
+    {/* 提交成功弹窗：只有「好的」，点击后关闭全部弹窗 */}
+    <Dialog open={done} maxWidth="xs" fullWidth disableEscapeKeyDown
+      onClose={(e, reason) => { if (reason !== 'backdropClick') setDone(false); }}>
+      <DialogContent sx={{ pt: 3 }}>
+        <Typography variant="body1" sx={{ textAlign: 'center', py: 1 }}>{t('fb_submitted')}</Typography>
+      </DialogContent>
+      <DialogActions sx={{ px: 3, pb: 2, justifyContent: 'center' }}>
+        <Button variant="contained" onClick={() => { setDone(false); reset(); }}>{t('btn_ok')}</Button>
+      </DialogActions>
+    </Dialog>
+    </>
   );
 }

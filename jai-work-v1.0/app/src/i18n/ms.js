@@ -75,6 +75,7 @@ export default {
   fb_f_content_ph: 'Kongsi idea anda, masalah yang dihadapi, atau aliran kerja yang anda mahukan…',
   fb_submit: 'Hantar',
   fb_submitted: 'Berjaya dihantar, kami akan segera memprosesnya',
+  btn_ok: 'OK',
   fb_empty: 'Belum ada tiket',
   fb_status_pending: 'Menunggu',
   fb_status_replied: 'Telah dibalas',

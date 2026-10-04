@@ -74,6 +74,7 @@ export default {
   fb_f_content_ph: 'Share your idea, the problem you hit, or the workflow you want…',
   fb_submit: 'Submit',
   fb_submitted: 'Submitted — we will look into it soon',
+  btn_ok: 'OK',
   fb_empty: 'No tickets yet',
   fb_status_pending: 'Pending',
   fb_status_replied: 'Replied',

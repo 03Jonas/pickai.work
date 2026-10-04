@@ -75,6 +75,7 @@ export default {
   fb_f_content_ph: 'Partagez votre idée, le problème rencontré ou le flux de travail souhaité…',
   fb_submit: 'Envoyer',
   fb_submitted: 'Envoyé — nous traiterons cela rapidement',
+  btn_ok: 'OK',
   fb_empty: 'Aucun ticket pour l’instant',
   fb_status_pending: 'En attente',
   fb_status_replied: 'Répondu',

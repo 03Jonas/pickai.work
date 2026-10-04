@@ -75,6 +75,7 @@ export default {
   fb_f_content_ph: '说说你的想法、遇到的问题，或想要的工作流…',
   fb_submit: '提交',
   fb_submitted: '提交成功，我们会尽快处理',
+  btn_ok: '好的',
   fb_empty: '还没有提交过工单',
   fb_status_pending: '待处理',
   fb_status_replied: '已回复',

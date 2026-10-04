@@ -74,6 +74,7 @@ export default {
   fb_f_content_ph: 'เล่าไอเดียของคุณ ปัญหาที่เจอ หรือเวิร์กโฟลว์ที่ต้องการ…',
   fb_submit: 'ส่ง',
   fb_submitted: 'ส่งสำเร็จ เราจะรีบดำเนินการ',
+  btn_ok: 'ตกลง',
   fb_empty: 'ยังไม่มีตั๋ว',
   fb_status_pending: 'รอดำเนินการ',
   fb_status_replied: 'ตอบกลับแล้ว',
