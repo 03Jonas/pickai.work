@@ -30,6 +30,7 @@ export default {
   forgot_pwd_mismatch: 'The two passwords do not match',
   forgot_ok: 'Password reset. Please sign in with your new password',
   forgot_submit: 'Reset password',
+  btn_cancel: 'Cancel',
   register_btn: 'Register & sign in',
   register_hint: 'Sign-up needs an invite code + email code; bind an API Key afterwards to start creating apps.',
   reg_agree_prefix: 'I have read and agree to the',

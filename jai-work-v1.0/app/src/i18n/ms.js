@@ -31,6 +31,7 @@ export default {
   forgot_pwd_mismatch: 'Kata laluan tidak sepadan',
   forgot_ok: 'Kata laluan telah diset semula. Sila log masuk dengan kata laluan baharu',
   forgot_submit: 'Set semula',
+  btn_cancel: 'Batal',
   register_btn: 'Daftar & log masuk',
   register_hint: 'Pendaftaran memerlukan kod jemputan + kod e-mel; selepas mendaftar anda perlu mengikat API Key untuk mula mencipta aplikasi',
   reg_agree_prefix: 'Saya telah membaca dan bersetuju dengan',

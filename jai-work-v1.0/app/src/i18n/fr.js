@@ -31,6 +31,7 @@ export default {
   forgot_pwd_mismatch: 'Les deux mots de passe ne correspondent pas',
   forgot_ok: 'Mot de passe réinitialisé. Connectez-vous avec le nouveau.',
   forgot_submit: 'Réinitialiser',
+  btn_cancel: 'Annuler',
   register_btn: 'S’inscrire et se connecter',
   register_hint: 'L’inscription nécessite un code d’invitation + un code e-mail ; après l’inscription, vous devez lier une clé API pour créer des applications',
   reg_agree_prefix: 'J’ai lu et j’accepte',

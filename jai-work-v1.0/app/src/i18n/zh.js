@@ -31,6 +31,7 @@ export default {
   forgot_pwd_mismatch: '两次输入的密码不一致',
   forgot_ok: '密码已重置，请用新密码登录',
   forgot_submit: '重置密码',
+  btn_cancel: '取消',
   register_btn: '注册并登录',
   register_hint: '注册需邀请码 + 邮箱验证码；注册后需绑定 API Key 才能开始创建应用',
   reg_agree_prefix: '我已阅读并同意',
