@@ -58,21 +58,21 @@ export default function TicketsPage({ onBack, onFeedback, brand, user }) {
   const [loading, setLoading] = useState(true);
   const [typeFilter, setTypeFilter] = useState('all');
   const [q, setQ] = useState(''); // 搜索：标题 / 内容 / 编号
-  // 状态筛选（顶部 Chip）：首次进入默认「未读」；**记住用户选择**（账号偏好 > 本机兜底 > 默认）
+  // 状态筛选（顶部 Chip）：**只在本机当前登录会话内记住**（2026-10-04 语义定稿）
+  //   进入页面 → 默认「未读」；同一会话内切换过 → 刷新仍保持该状态；
+  //   **退出登录 → 清掉记忆**（App.handleLogout），再登录回到「未读」。
+  //   刻意不记账号偏好：换账号 / 重新登录都该从「未读」开始，只有刷新才延续用户选择。
   const [statusFilter, setStatusFilter] = useState(() => {
-    const fromAccount = user?.prefs?.ticketStatus;
-    if (STATUS_FILTERS.includes(fromAccount)) return fromAccount;
     try {
       const local = localStorage.getItem('jai_ticket_status');
       if (STATUS_FILTERS.includes(local)) return local;
     } catch { /* 忽略 */ }
     return DEFAULT_STATUS_FILTER;
   });
-  /** 切换状态筛选：本地立即生效，同时记到账号偏好 */
+  /** 切换状态筛选：本地立即生效并记住（清理时机 = 退出登录） */
   const pickStatus = (k) => {
     setStatusFilter(k);
     try { localStorage.setItem('jai_ticket_status', k); } catch { /* 忽略 */ }
-    api.savePrefs({ ticketStatus: k }).catch(() => { /* 保存失败不影响本次会话 */ });
   };
   const [activeId, setActiveId] = useState(null);
   const [draft, setDraft] = useState('');
@@ -83,11 +83,19 @@ export default function TicketsPage({ onBack, onFeedback, brand, user }) {
     if (typeof fromAccount === 'boolean') return fromAccount;
     try { return localStorage.getItem('jai_enter_send') === '1'; } catch { return false; }
   });
+  const enterTouchedRef = useRef(false);
   const toggleEnterSend = (v) => {
+    enterTouchedRef.current = true;
     setEnterSend(v);
     try { localStorage.setItem('jai_enter_send', v ? '1' : '0'); } catch { /* 忽略 */ }
     api.savePrefs({ enterSend: v }).catch(() => { /* 保存失败不影响本机使用 */ });
+    onPrefs?.({ enterSend: v });
   };
+  // 账号偏好后到同样补同步（同上）
+  useEffect(() => {
+    if (enterTouchedRef.current) return;
+    if (typeof user?.prefs?.enterSend === 'boolean') setEnterSend(user.prefs.enterSend);
+  }, [user?.prefs?.enterSend]); // eslint-disable-line react-hooks/exhaustive-deps
   /** 回车发送（Shift+Enter 换行；输入法组合中不触发） */
   const onReplyKeyDown = (e) => {
     if (!enterSend) return;

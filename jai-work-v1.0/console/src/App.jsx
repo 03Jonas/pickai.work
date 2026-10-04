@@ -220,6 +220,7 @@ export default function App({ mode = 'light', onToggleMode }) {
     // 登录即应用该账号记住的语言
     if (u && u.lang && u.lang !== getLang()) setLang(u.lang);
   });
+  // clearAuth 内置了工单状态筛选记忆的清理（退出登录 → 下次登录回到默认「未读」）
   const handleLogout = () => { clearAuth(); setUser(null); setAuthed(false); };
 
   // 会话校验中：给加载态（而不是 null —— 空白页让用户以为"打不开"）
@@ -366,7 +367,8 @@ export default function App({ mode = 'light', onToggleMode }) {
             {page === 'stats' && <StatsPage />}
             {page === 'tasks' && <TasksPage initialFilterReq={taskFilterReq} />}
             {page === 'users' && <UsersPage />}
-            {page === 'tickets' && <TicketsPage user={user} />}
+            {page === 'tickets' && <TicketsPage user={user}
+              onPrefs={(patch) => setUser((u) => (u ? { ...u, prefs: { ...(u.prefs || {}), ...patch } } : u))} />}
             {page === 'announcements' && <AnnouncementsPage user={user} />}
             {page === 'invites' && <InvitesPage />}
             {page === 'models' && <ModelsPage />}

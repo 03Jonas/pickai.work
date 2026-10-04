@@ -305,7 +305,7 @@ export default function App({ mode = 'light', onToggleMode }) {
   };
 
   const handleLogout = () => {
-    clearAuth();
+    clearAuth(); // 内含工单状态筛选记忆的清理（退出登录 → 下次进来回到「未读」）
     clearFlowArtifacts(); // 防串号：下一个登录者不该看到上一位的流程残留
     setWizard(null);
     setProjectRow(null);
@@ -567,7 +567,8 @@ export default function App({ mode = 'light', onToggleMode }) {
         {/* 步骤条只在「向导流程内」显示（白名单，避免新增独立页时误显示） */}
         {STEPPER_PHASES.includes(phase) && <WizardStepper activeStep={activeStep} />}
 
-        {phase === 'tickets' && <TicketsPage onBack={() => setPhase('wizard')} onFeedback={() => setFbOpen(true)} brand={brand} user={user} />}
+        {phase === 'tickets' && <TicketsPage onBack={() => setPhase('wizard')} onFeedback={() => setFbOpen(true)} brand={brand} user={user}
+          onPrefs={(patch) => setUser((u) => (u ? { ...u, prefs: { ...(u.prefs || {}), ...patch } } : u))} />}
         {phase === 'messages' && <MessagesPage onBack={() => setPhase('wizard')} onGoTickets={() => setPhase('tickets')} />}
 
         {phase === 'wizard' && (

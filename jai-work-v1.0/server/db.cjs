@@ -659,8 +659,9 @@ function getUserLang(userId) {
 // ---- 账号偏好（2026-10-04）：通用 key-value 偏好，存 kv `user_prefs:<uid>`（JSON）----
 // schema 驱动：新增偏好只需加一行（bool / enum），前端与接口都不用改
 const PREF_SCHEMA = {
-  enterSend: { type: 'bool', def: false },                                              // 工单输入框：按回车发送
-  ticketStatus: { type: 'enum', def: 'unread', values: ['all', 'unread', 'read', 'closed'] }, // 工单状态筛选：记住用户选择
+  enterSend: { type: 'bool', def: false }, // 工单输入框：按回车发送
+  // 注：工单**状态筛选不记账号偏好**——它只在本机当前登录会话内记住（localStorage；退出登录即清除）。
+  //    记账号会导致「重新登录仍停在上次筛选项」，与用户要的「登录即回到未读」冲突。
 };
 /** 默认值集合 */
 function prefDefaults() {

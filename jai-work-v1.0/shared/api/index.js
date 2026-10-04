@@ -27,6 +27,9 @@ export function createApiClient({ tokenKey, userKey, basePath = '/api', requestE
     try {
       localStorage.removeItem(tokenKey);
       localStorage.removeItem(userKey);
+      // 登出即重置「本机会话级」的工单状态筛选：主动退出 / token 失效都回到默认「未读」。
+      // 该键**刻意不进账号偏好**（重登仍是未读）；只有同一次登录会话内的刷新才延续用户选择。
+      localStorage.removeItem('jai_ticket_status');
     } catch { /* 忽略 */ }
   };
   /** 登录/注册成功：写入 token 与 user */
