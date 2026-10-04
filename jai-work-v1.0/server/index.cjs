@@ -941,6 +941,12 @@ const server = http.createServer(async (req, res) => {
       const r = announce.retract(decodeURIComponent(annRetractM[1]));
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
+    // POST /api/announcements/read-all 一键已读（用户端）
+    if (p === '/announcements/read-all' && req.method === 'POST') {
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
+      return sendJson(res, announce.markAllRead(a.user));
+    }
     // POST /api/announcements/:id/read 标记公告已读（用户端）
     const annReadM = /^\/announcements\/([^/]+)\/read$/.exec(p);
     if (annReadM && req.method === 'POST') {

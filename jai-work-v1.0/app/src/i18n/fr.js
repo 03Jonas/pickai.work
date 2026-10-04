@@ -397,4 +397,7 @@ export default {
   msg_view_ticket: 'Voir le ticket',
   msg_ticket_replied: 'Votre ticket a reçu une réponse',
   msg_ticket_closed: 'Votre ticket a été fermé',
+  msg_read_all: 'Tout marquer lu',
+  msg_read_mark: 'Lu',
+  msg_pick: 'Sélectionnez un message à gauche',
 };

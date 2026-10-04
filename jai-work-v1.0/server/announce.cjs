@@ -144,7 +144,15 @@ function markRead(id, userId) {
   return { ok: true };
 }
 
+/** 一键已读：把当前用户可见的未读公告全部标记已读 */
+function markAllRead(user) {
+  if (!user) return { ok: false, status: 401, error: '未登录' };
+  const unread = listForUser(user).filter((a) => !a.read);
+  for (const a of unread) db.markAnnouncementRead(a.id, user.id);
+  return { ok: true, marked: unread.length };
+}
+
 module.exports = {
-  listForAdmin, listForUser, countUnread, publish, retract, markRead, targetUserIds,
+  listForAdmin, listForUser, countUnread, publish, retract, markRead, markAllRead, targetUserIds,
   TITLE_MAX, SCOPES,
 };

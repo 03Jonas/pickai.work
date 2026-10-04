@@ -387,4 +387,7 @@ export default {
   msg_view_ticket: 'ดูตั๋ว',
   msg_ticket_replied: 'ตั๋วของคุณได้รับการตอบกลับ',
   msg_ticket_closed: 'ตั๋วของคุณถูกปิด',
+  msg_read_all: 'อ่านทั้งหมด',
+  msg_read_mark: 'อ่านแล้ว',
+  msg_pick: 'เลือกข้อความทางซ้าย',
 };

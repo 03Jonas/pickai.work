@@ -397,4 +397,7 @@ export default {
   msg_view_ticket: '查看工单',
   msg_ticket_replied: '你的工单已回复',
   msg_ticket_closed: '你的工单已关闭',
+  msg_read_all: '全部已读',
+  msg_read_mark: '已读',
+  msg_pick: '从左侧选择一条消息查看',
 };

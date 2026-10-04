@@ -397,4 +397,7 @@ export default {
   msg_view_ticket: 'Lihat tiket',
   msg_ticket_replied: 'Tiket anda telah dibalas',
   msg_ticket_closed: 'Tiket anda telah ditutup',
+  msg_read_all: 'Tanda semua dibaca',
+  msg_read_mark: 'Dibaca',
+  msg_pick: 'Pilih mesej di kiri',
 };
