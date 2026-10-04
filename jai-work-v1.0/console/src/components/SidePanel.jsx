@@ -74,7 +74,11 @@ export default function SidePanel({ user, onNavigate, tasks, onLogout }) {
               size="small"
               sx={{ p: 0, borderRadius: '50%', '&:hover': { opacity: 0.85 } }}
             >
-              <Avatar sx={{ bgcolor: '#F97316', width: 42, height: 42, fontSize: 16, fontWeight: 700 }}>
+              <Avatar
+                sx={{ bgcolor: '#F97316', width: 42, height: 42, fontSize: 16, fontWeight: 700 }}
+                src={user?.avatarUrl || undefined}
+                imgProps={{ referrerpolicy: 'no-referrer' }}
+              >
                 {(user?.nickname || user?.username || '管').slice(0, 1)}
               </Avatar>
             </IconButton>
