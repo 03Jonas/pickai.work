@@ -13,6 +13,7 @@ export default {
   menu_tasks: 'Gambaran tugasan',
   menu_users: 'Pengurusan pengguna',
   menu_tickets: 'Pengurusan tiket',
+  sub_announcements: 'Terbitkan pengumuman dari konsol ke pusat mesej pengguna; sasarkan semua pengguna, kumpulan terpilih atau pengguna tertentu. Tarik balik akan menyembunyikannya serta-merta (rekod disimpan untuk audit).',
   sub_tickets: 'Laporan masalah, permintaan dan cadangan daripada pengguna; tiket permintaan boleh diproses automatik oleh AI',
   tk_filter_all: 'Semua',
   tk_filter_pending: 'Menunggu',

@@ -68,6 +68,7 @@ const PAGE_SUBTITLES = {
   mail: 'sub_mail',
   users: 'sub_users',
   tickets: 'sub_tickets',
+  announcements: 'sub_announcements',
   knowledge: 'sub_knowledge',
   accounts: 'sub_accounts',
   brand: 'sub_brand',

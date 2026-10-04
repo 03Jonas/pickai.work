@@ -12,6 +12,7 @@ export default {
   menu_tasks: 'Tasks',
   menu_users: 'Users',
   menu_tickets: 'Tickets',
+  sub_announcements: 'Publish announcements from the console to the user message center; target all users, selected groups or specific users. Retracting hides it immediately (record kept for audit).',
   sub_tickets: 'Bug reports, requests and suggestions from users; request tickets can be auto-processed by AI',
   tk_filter_all: 'All',
   tk_filter_pending: 'Pending',

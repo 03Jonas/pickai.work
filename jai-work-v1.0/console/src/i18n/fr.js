@@ -13,6 +13,7 @@ export default {
   menu_tasks: 'Vue des tâches',
   menu_users: 'Gestion des utilisateurs',
   menu_tickets: 'Tickets',
+  sub_announcements: 'Publier des annonces depuis la console vers le centre de messages des utilisateurs ; ciblez tous les utilisateurs, des groupes ou des utilisateurs précis. Le retrait masque l’annonce immédiatement (enregistrement conservé pour audit).',
   sub_tickets: 'Signalements de bugs, demandes et suggestions des utilisateurs ; les tickets de type demande peuvent être traités automatiquement par l’IA',
   tk_filter_all: 'Tous',
   tk_filter_pending: 'En attente',

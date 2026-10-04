@@ -13,6 +13,7 @@ export default {
   menu_tasks: '任务总览',
   menu_users: '用户管理',
   menu_tickets: '工单管理',
+  sub_announcements: '中台发布公告 → 用户端「消息中心」接收；支持全体 / 按分组 / 按指定人定向推送，撤回后用户端立即不可见（记录保留可审计）',
   sub_tickets: '用户提交的问题反馈 / 提需求 / 建议；提需求类可开启「自动处理」由 AI 直接建工作流',
   tk_filter_all: '全部',
   tk_filter_pending: '待处理',
