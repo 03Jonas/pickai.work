@@ -372,7 +372,7 @@ export default function TicketsPage({ user }) {
                           }}
                         />
                         <Button
-                          variant="outlined" color="error" size="small"
+                          color="error" size="small"
                           startIcon={<CloseOutlinedIcon fontSize="small" />}
                           sx={{ whiteSpace: 'nowrap' }}
                           disabled={busy}
