@@ -1,0 +1,458 @@
+/**
+ * JAI-work 业务中台 · 工单管理（分栏样式）
+ *
+ * 布局（2026-10-04 改版）：
+ *   工具行 —— 左：「自动处理」开关（开启后 workflow 类工单由 AI 直接建工作流，**仅提交者可见**）
+ *             右：类型筛选 + 搜索 + 刷新
+ *   主体   —— 左栏工单列表（按状态分组、可折叠）｜ 右栏详情（对话样式：内容/备注/评论 + 回复）
+ *
+ * 详情底部操作：保存备注（不动状态）｜关闭工单 / 重新打开。
+ */
+import React, { useEffect, useState } from 'react';
+import {
+  Box, Stack, Typography, Button, Paper, Chip, TextField, Alert, CircularProgress,
+  Switch, FormControlLabel, IconButton, Tooltip,
+  Dialog, DialogTitle, DialogContent, DialogActions,
+} from '@mui/material';
+import RefreshIcon from '@mui/icons-material/Refresh';
+import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
+import AttachFileRoundedIcon from '@mui/icons-material/AttachFileRounded';
+import { api } from '../api';
+import PageToolbar from '../components/PageToolbar';
+import FilterChips from '../components/FilterChips';
+import ErrorAlert from '@shared/components/ErrorAlert';
+import { useT } from '../i18n';
+
+const TYPES = ['bug', 'workflow', 'suggestion', 'other'];
+const STATUS_ORDER = ['pending', 'replied', 'closed'];
+const STATUS_COLOR = { pending: 'warning', replied: 'info', closed: 'default' };
+const fmt = (s) => String(s || '').slice(0, 16).replace('T', ' ');
+
+const CARD_SX = {
+  borderRadius: '14px',
+  border: '1px solid',
+  borderColor: 'divider',
+  bgcolor: 'background.paper',
+};
+
+export default function TicketsPage() {
+  const t = useT();
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState('');
+  const [notice, setNotice] = useState('');
+  const [q, setQ] = useState('');
+  const [typeFilter, setTypeFilter] = useState('all');
+  const [collapsed, setCollapsed] = useState(() => new Set());
+  const [activeId, setActiveId] = useState(null);
+  const [autoOn, setAutoOn] = useState(false);
+  const [autoBusy, setAutoBusy] = useState(false);
+  const [replyDraft, setReplyDraft] = useState('');
+  const [confirmClose, setConfirmClose] = useState(false); // 关闭工单二次确认
+  const [busy, setBusy] = useState(false);
+
+  const load = async () => {
+    setLoading(true); setErr('');
+    try {
+      const r = await api.listTickets();
+      const list = r.tickets || [];
+      setRows(list);
+      setActiveId((cur) => (cur && list.some((x) => x.id === cur) ? cur : (list[0] ? list[0].id : null)));
+    } catch (e) {
+      setErr(e.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loadSettings = async () => {
+    try {
+      const r = await api.getTicketSettings();
+      setAutoOn(!!r.autoWorkflow);
+    } catch { /* 读失败保持默认关 */ }
+  };
+
+  useEffect(() => { load(); loadSettings(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const active = rows.find((x) => x.id === activeId) || null;
+  useEffect(() => {
+    if (active) setReplyDraft('');
+  }, [activeId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const toggleAuto = async (next) => {
+    setAutoBusy(true); setErr('');
+    try {
+      const r = await api.saveTicketSettings({ autoWorkflow: next });
+      setAutoOn(!!r.enabled);
+      setNotice(next ? t('tk_auto_on_hint') : t('tk_auto_off_hint'));
+    } catch (e) {
+      setErr(e.message);
+    } finally {
+      setAutoBusy(false);
+    }
+  };
+
+  const toggleGroup = (st) => {
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(st)) next.delete(st); else next.add(st);
+      return next;
+    });
+  };
+
+  /** 状态流转（关闭 / 重新打开）；不再手填处理备注 → 传空串，后端保留原备注
+   *  （AI 自动处理写入的说明不会被清掉） */
+  const save = async (nextStatus) => {
+    if (!active) return;
+    setBusy(true); setErr('');
+    try {
+      await api.updateTicketStatus(active.id, { status: nextStatus || active.status, note: '' });
+      setNotice(t('tk_saved'));
+      await load();
+    } catch (e) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const sendReply = async () => {
+    if (!active || !replyDraft.trim()) return;
+    setBusy(true); setErr('');
+    try {
+      await api.addTicketComment(active.id, replyDraft.trim());
+      setReplyDraft('');
+      await load();
+    } catch (e) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const kw = q.trim().toLowerCase();
+  const shown = rows.filter((x) => {
+    if (typeFilter !== 'all' && x.type !== typeFilter) return false;
+    if (!kw) return true;
+    return [x.title, x.content, x.username, x.id].some((s) => String(s || '').toLowerCase().includes(kw));
+  });
+
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+      {/* 工具行：左 自动处理开关 ｜ 右 类型筛选 + 搜索 + 刷新 */}
+      <PageToolbar
+        primary={(
+          <Tooltip title={t('tk_auto_hint')}>
+            <FormControlLabel
+              control={(
+                <Switch
+                  size="small" checked={autoOn} disabled={autoBusy}
+                  onChange={(e) => toggleAuto(e.target.checked)}
+                />
+              )}
+              label={<Typography sx={{ fontSize: 13.5 }}>{t('tk_auto_switch')}</Typography>}
+            />
+          </Tooltip>
+        )}
+        filters={(
+          <FilterChips
+            options={[{ key: 'all', label: t('tk_type_all') }, ...TYPES.map((k) => ({ key: k, label: t(`tk_type_${k}`) }))]}
+            value={typeFilter}
+            onChange={setTypeFilter}
+          />
+        )}
+        search={{ placeholder: t('tk_search_ph'), value: q, onChange: (e) => setQ(e.target.value) }}
+        right={(
+          <Tooltip title={t('btn_refresh')}>
+            <IconButton size="small" onClick={load}><RefreshIcon fontSize="small" /></IconButton>
+          </Tooltip>
+        )}
+      />
+
+      {notice && <Alert severity="success" sx={{ mb: 2, flexShrink: 0 }} onClose={() => setNotice('')}>{notice}</Alert>}
+      {err && <ErrorAlert error={err} sx={{ flexShrink: 0 }} onClose={() => setErr('')} />}
+
+      {loading && <Box sx={{ textAlign: 'center', py: 6 }}><CircularProgress size={26} /></Box>}
+
+      {!loading && (
+        <Box sx={{ display: 'flex', gap: 2, flex: 1, minHeight: 0 }}>
+          {/* 左：工单列表（按状态分组、可折叠） */}
+          <Paper elevation={0} sx={{ ...CARD_SX, width: 340, flexShrink: 0, overflowY: 'auto' }}>
+            {shown.length === 0 ? (
+              <Typography variant="body2" color="text.disabled" sx={{ p: 3, textAlign: 'center' }}>
+                {rows.length === 0 ? t('tk_empty') : t('tk_no_match')}
+              </Typography>
+            ) : STATUS_ORDER.map((st) => {
+              const group = shown.filter((x) => x.status === st);
+              if (!group.length) return null;
+              const isCollapsed = collapsed.has(st);
+              return (
+                <Box key={st}>
+                  <Box
+                    onClick={() => toggleGroup(st)}
+                    data-jai-tk-group={st}
+                    sx={{
+                      position: 'sticky', top: 0, zIndex: 1,
+                      px: 1.5, py: 0.75,
+                      display: 'flex', alignItems: 'center', gap: 0.5,
+                      bgcolor: 'action.hover',
+                      borderBottom: '1px solid', borderColor: 'divider',
+                      cursor: 'pointer', userSelect: 'none',
+                      '&:hover': { bgcolor: 'action.selected' },
+                    }}
+                  >
+                    <ExpandMoreRoundedIcon
+                      sx={{
+                        fontSize: 16, color: 'text.disabled',
+                        transform: isCollapsed ? 'rotate(-90deg)' : 'none',
+                        transition: 'transform .15s',
+                      }}
+                    />
+                    <Typography variant="caption" sx={{ fontWeight: 700, color: 'text.secondary' }}>
+                      {t(`tk_status_${st}`)}
+                    </Typography>
+                    <Typography variant="caption" color="text.disabled">{group.length}</Typography>
+                  </Box>
+                  {!isCollapsed && group.map((row) => {
+                    const on = row.id === activeId;
+                    const replies = (row.comments || []).length;
+                    return (
+                      <Box
+                        key={row.id}
+                        onClick={() => setActiveId(row.id)}
+                        sx={{
+                          p: 1.5, cursor: 'pointer',
+                          borderBottom: '1px solid', borderColor: 'divider',
+                          bgcolor: on ? 'action.selected' : 'transparent',
+                          borderLeft: '3px solid', borderLeftColor: on ? 'primary.main' : 'transparent',
+                          '&:hover': { bgcolor: on ? 'action.selected' : 'action.hover' },
+                        }}
+                      >
+                        <Stack direction="row" spacing={0.5} alignItems="center" sx={{ mb: 0.5, flexWrap: 'wrap' }}>
+                          <Chip size="small" variant="outlined" label={t(`tk_type_${row.type}`)} sx={{ height: 20, fontSize: 11 }} />
+                          {replies > 0 && (
+                            <Chip size="small" variant="outlined" color="info" label={replies} sx={{ height: 20, fontSize: 11 }} />
+                          )}
+                          <Typography variant="caption" color="text.disabled" sx={{ ml: 'auto' }}>{row.username || '-'}</Typography>
+                        </Stack>
+                        <Typography
+                          variant="body2"
+                          sx={{
+                            display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical',
+                            overflow: 'hidden', mb: 0.25,
+                          }}
+                        >
+                          {row.content}
+                        </Typography>
+                        <Typography variant="caption" color="text.disabled">{fmt(row.created_at)}</Typography>
+                      </Box>
+                    );
+                  })}
+                </Box>
+              );
+            })}
+          </Paper>
+
+          {/* 右：详情（对话样式） */}
+          <Paper
+            elevation={0}
+            sx={{ ...CARD_SX, flex: 1, minWidth: 0, p: 2.5, display: 'flex', flexDirection: 'column' }}
+          >
+            {active ? (
+              <>
+                <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.5, flexWrap: 'wrap', flexShrink: 0 }}>
+                  <TypeTag label={t(`tk_type_${active.type}`)} />
+                  <Chip size="small" variant="outlined" color={STATUS_COLOR[active.status] || 'default'} label={t(`tk_status_${active.status}`)} />
+                  <Typography variant="caption" color="text.disabled" sx={{ ml: 'auto' }}>
+                    {active.username || '-'} · {fmt(active.created_at)}
+                  </Typography>
+                </Stack>
+
+                {/* 对话流（内部滚动） */}
+                <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', pr: 0.5 }}>
+                  <Bubble
+                    side="user"
+                    name={active.username || t('tk_reply_user')}
+                    time={fmt(active.created_at)}
+                    avatar={active.avatarUrl}
+                  >
+                    <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{active.content}</Typography>
+                    {(active.attachments || []).length > 0 && (
+                      <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 1 }}>
+                        {(active.attachments || []).map((a) => (
+                          <Chip
+                            key={a.url} size="small" clickable
+                            component="a" href={a.url} target="_blank" rel="noreferrer"
+                            icon={<AttachFileRoundedIcon fontSize="small" />}
+                            label={a.name}
+                          />
+                        ))}
+                      </Stack>
+                    )}
+                  </Bubble>
+
+                  {active.admin_note && (
+                    <Bubble side="admin" name={active.handler || t('tk_reply_admin')} time={fmt(active.handled_at || active.updated_at)}>
+                      <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{active.admin_note}</Typography>
+                    </Bubble>
+                  )}
+
+                  {(active.comments || []).map((c) => (
+                    <Bubble
+                      key={c.id}
+                      side={c.author_role === 'admin' ? 'admin' : 'user'}
+                      name={c.author_name || (c.author_role === 'admin' ? t('tk_reply_admin') : t('tk_reply_user'))}
+                      time={fmt(c.created_at)}
+                      avatar={c.avatarUrl}
+                    >
+                      <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{c.content}</Typography>
+                    </Bubble>
+                  ))}
+
+                  {(active.comments || []).length === 0 && !active.admin_note && (
+                    <Typography variant="caption" color="text.disabled" sx={{ display: 'block', textAlign: 'center', py: 2 }}>
+                      {t('tk_thread_empty')}
+                    </Typography>
+                  )}
+                </Box>
+
+                {/* 底部：回复 + 关闭/重开（不随对话滚动）；已关闭 → 隐藏输入框，只留「重新打开」 */}
+                <Box sx={{ flexShrink: 0, pt: 1.5 }}>
+                  {active.status === 'closed' ? (
+                    <Button variant="outlined" fullWidth disabled={busy} onClick={() => save('replied')}>
+                      {t('tk_reopen')}
+                    </Button>
+                  ) : (
+                    <Stack direction="row" spacing={1} alignItems="flex-start">
+                      <TextField
+                        size="small" fullWidth multiline maxRows={4}
+                        placeholder={t('tk_reply_ph')}
+                        value={replyDraft} onChange={(e) => setReplyDraft(e.target.value)}
+                        inputProps={{ maxLength: 2000 }}
+                      />
+                      <Button variant="contained" sx={{ whiteSpace: 'nowrap' }} disabled={busy || !replyDraft.trim()} onClick={sendReply}>
+                        {t('tk_reply_send')}
+                      </Button>
+                      <Button variant="outlined" color="error" sx={{ whiteSpace: 'nowrap' }} disabled={busy} onClick={() => setConfirmClose(true)}>
+                        {t('tk_close')}
+                      </Button>
+                    </Stack>
+                  )}
+                </Box>
+              </>
+            ) : (
+              <Box sx={{ py: 8, textAlign: 'center', m: 'auto' }}>
+                <Typography variant="body2" color="text.disabled">{t('tk_pick_hint')}</Typography>
+              </Box>
+            )}
+          </Paper>
+        </Box>
+      )}
+
+      {/* 关闭工单二次确认（关闭后用户端不能再发消息，属不可逆操作） */}
+      <Dialog open={confirmClose} onClose={() => setConfirmClose(false)} maxWidth="xs" fullWidth>
+        <DialogTitle sx={{ fontWeight: 700 }}>{t('tk_close_confirm_t')}</DialogTitle>
+        <DialogContent dividers>
+          <Typography variant="body2">{t('tk_close_confirm_body')}</Typography>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button onClick={() => setConfirmClose(false)}>{t('btn_cancel')}</Button>
+          <Button
+            variant="contained" color="error" disabled={busy}
+            onClick={async () => { setConfirmClose(false); await save('closed'); }}
+          >
+            {t('tk_close_confirm_ok')}
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </Box>
+  );
+}
+
+/** 类型吊牌：左端尖角 + 圆孔 + 右端圆角（与用户端同款） */
+function TypeTag({ label }) {
+  return (
+    <Box sx={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
+      <Box
+        sx={{
+          width: 0, height: 0,
+          borderTop: '9px solid transparent',
+          borderBottom: '9px solid transparent',
+          borderRight: '8px solid', borderRightColor: 'action.hover',
+        }}
+      />
+      <Box
+        sx={{
+          position: 'absolute', left: '3px', top: '50%', transform: 'translateY(-50%)',
+          width: 3, height: 3, borderRadius: '50%', bgcolor: 'background.paper',
+        }}
+      />
+      <Box
+        sx={{
+          height: 18, display: 'flex', alignItems: 'center',
+          bgcolor: 'action.hover', color: 'text.secondary',
+          borderRadius: '0 4px 4px 0', pl: 0.25, pr: 1,
+          fontSize: 11, lineHeight: 1, whiteSpace: 'nowrap',
+        }}
+      >
+        {label}
+      </Box>
+    </Box>
+  );
+}
+
+/**
+ * 对话气泡（中台视角）：**用户在左、平台回复在右**（与用户端相反）。
+ * 有头像用头像，没有则用名字首字母兜底。
+ */
+function Bubble({ side, name, time, avatar, children }) {
+  const right = side === 'admin'; // 中台：平台（管理员）回复靠右
+  return (
+    <Box
+      sx={{
+        display: 'flex', flexDirection: right ? 'row-reverse' : 'row',
+        alignItems: 'flex-start', gap: 1, mb: 1.5,
+      }}
+    >
+      {avatar ? (
+        <Box
+          component="img" src={avatar} alt=""
+          sx={{ width: 32, height: 32, flexShrink: 0, borderRadius: '50%', objectFit: 'cover', bgcolor: 'action.hover' }}
+        />
+      ) : (
+        <Box
+          sx={{
+            width: 32, height: 32, flexShrink: 0, borderRadius: '50%',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            fontSize: 12, fontWeight: 700,
+            bgcolor: right ? 'primary.main' : 'action.hover',
+            color: right ? 'primary.contrastText' : 'text.secondary',
+          }}
+        >
+          {String(name || '?').slice(0, 1).toUpperCase()}
+        </Box>
+      )}
+      <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: right ? 'flex-end' : 'flex-start', minWidth: 0, flex: 1 }}>
+        <Typography variant="caption" color="text.disabled" sx={{ mb: 0.25, px: 0.5 }}>
+          {name}{time ? ` · ${time}` : ''}
+        </Typography>
+        <Box
+          sx={(th) => ({
+            maxWidth: '86%', px: 1.5, py: 1,
+            borderRadius: right ? '14px 14px 4px 14px' : '14px 14px 14px 4px',
+            ...(right
+              ? (th.palette.mode === 'dark'
+                ? { bgcolor: '#232830', color: '#D1D5DB' }
+                : { bgcolor: '#F5F6F7', color: '#1F2937' })
+              : (th.palette.mode === 'dark'
+                ? { bgcolor: '#2E343D', color: '#E5E7EB' }
+                : { bgcolor: '#FEF3C7', color: '#1F2937' })),
+            wordBreak: 'break-word',
+          })}
+        >
+          {children}
+        </Box>
+      </Box>
+    </Box>
+  );
+}
