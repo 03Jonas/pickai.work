@@ -27,3 +27,22 @@ export function fmtDate(iso) {
   if (Number.isNaN(d.getTime())) return '';
   return s.slice(0, 10);
 }
+
+/**
+ * ISO 时间 → 列表用的紧凑时间（信息流里"年份/月日"大多是噪音）：
+ *   今天 → 'HH:mm'；今年 → 'MM-DD'；跨年 → 'YYYY-MM-DD'
+ *
+ * ⚠️ 口径与 fmtDateTime 一致：直接切 ISO 字符串（= UTC），不做时区换算。
+ *    全站时间显示应统一改成本地时区，属独立改动（勿只改这一处，否则同屏两个时间会差 8 小时）。
+ */
+export function fmtMsgTime(iso) {
+  const s = String(iso || '');
+  if (!s) return '';
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return '';
+  const day = s.slice(0, 10);
+  const today = new Date().toISOString().slice(0, 10); // 同口径：UTC 当天
+  if (day === today) return s.slice(11, 16); // 今天 → HH:mm
+  if (day.slice(0, 4) === today.slice(0, 4)) return s.slice(5, 10); // 今年 → MM-DD
+  return day; // 跨年 → YYYY-MM-DD
+}

@@ -387,6 +387,7 @@ export default {
   msg_read_all: 'Mark all read',
   msg_read_mark: 'Read',
   msg_pick: 'Select a message on the left',
+  msg_pick_sub: 'Announcements and ticket replies are collected here',
   fb_search_ph: 'Search title / content',
   fb_status_all: 'All',
   fb_title_hint: 'Up to {max} characters; blank uses the first 8 characters of the content',

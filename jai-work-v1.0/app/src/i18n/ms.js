@@ -397,6 +397,7 @@ export default {
   msg_read_all: 'Tanda semua dibaca',
   msg_read_mark: 'Dibaca',
   msg_pick: 'Pilih mesej di kiri',
+  msg_pick_sub: 'Pengumuman dan balasan tiket dikumpulkan di sini',
   fb_search_ph: 'Cari tajuk / kandungan',
   fb_status_all: 'Semua',
   fb_title_hint: 'Maksimum {max} aksara; kosong = 8 aksara pertama kandungan',
