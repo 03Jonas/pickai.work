@@ -115,6 +115,11 @@ export default function TicketsPage({ onBack, onFeedback, brand, user }) {
     m[st] = (list || []).filter((x) => x.status === st).length;
     return m;
   }, {});
+  // 各类型数量（左侧类型导航上的数字；按全量统计，不受当前状态影响）
+  const typeCounts = FILTERS.reduce((m, f) => {
+    m[f] = f === 'all' ? (list || []).length : (list || []).filter((x) => x.type === f).length;
+    return m;
+  }, {});
   // 状态/筛选变化后，选中项若已不在列表 → 自动切到第一条
   const shownKey = shown.map((x) => x.id).join(',');
   useEffect(() => {
@@ -141,9 +146,17 @@ export default function TicketsPage({ onBack, onFeedback, brand, user }) {
         )}
         filters={(
           <FilterChips
-            options={FILTERS.map((f) => ({ key: f, label: f === 'all' ? t('fb_type_all') : t(`fb_type_${f}`) }))}
-            value={typeFilter}
-            onChange={setTypeFilter}
+            options={STATUS_ORDER.map((st) => ({
+              key: st,
+              label: (
+                <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
+                  {t(`fb_status_${st}`)}
+                  <Box component="span" sx={{ fontSize: 12, opacity: 0.65 }}>{counts[st] || 0}</Box>
+                </Box>
+              ),
+            }))}
+            value={statusFilter}
+            onChange={setStatusFilter}
           />
         )}
         search={{ placeholder: t('fb_search_ph'), value: q, onChange: (e) => setQ(e.target.value) }}
@@ -174,23 +187,23 @@ export default function TicketsPage({ onBack, onFeedback, brand, user }) {
               height: { xs: 420, md: 'calc(100vh - 240px)' }, minHeight: 420,
             }}
           >
-            {/* 状态导航（卡片式：与列表同款容器；选中 = 浅主色底 + 左色条 + 主色文字） */}
+            {/* 类型导航（卡片式，与列表同款容器）：2026-10-04 与状态筛选互换位置 */}
             <Paper
               elevation={0}
               sx={{
-                ...CARD_SX, width: 116, flexShrink: 0,
+                ...CARD_SX, width: 132, flexShrink: 0,
                 p: 0.75, display: 'flex', flexDirection: 'column', gap: 0.25,
               }}
             >
-              {STATUS_ORDER.map((st) => {
-                const on = statusFilter === st;
+              {FILTERS.map((f) => {
+                const on = typeFilter === f;
                 return (
                   <Box
-                    key={st}
+                    key={f}
                     component="button"
                     type="button"
-                    onClick={() => setStatusFilter(st)}
-                    data-jai-tk-status={st}
+                    onClick={() => setTypeFilter(f)}
+                    data-jai-tk-type={f}
                     sx={{
                       appearance: 'none', WebkitAppearance: 'none', border: 0, cursor: 'pointer', textAlign: 'left',
                       fontFamily: 'inherit', fontSize: 13,
@@ -208,9 +221,9 @@ export default function TicketsPage({ onBack, onFeedback, brand, user }) {
                       },
                     }}
                   >
-                    <Box component="span">{t(`fb_status_${st}`)}</Box>
-                    <Box component="span" sx={{ fontSize: 12, fontWeight: 600, opacity: counts[st] ? 1 : 0.45 }}>
-                      {counts[st] || 0}
+                    <Box component="span">{f === 'all' ? t('fb_type_all') : t(`fb_type_${f}`)}</Box>
+                    <Box component="span" sx={{ fontSize: 12, fontWeight: 600, opacity: typeCounts[f] ? 1 : 0.45 }}>
+                      {typeCounts[f] || 0}
                     </Box>
                   </Box>
                 );

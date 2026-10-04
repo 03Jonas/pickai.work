@@ -133,6 +133,11 @@ export default function TicketsPage({ user }) {
     m[st] = rows.filter((x) => x.status === st).length;
     return m;
   }, {});
+  // 各类型数量（左侧类型导航上的数字；按全量统计，不受当前状态影响）
+  const typeCounts = ['all', ...TYPES].reduce((m, f) => {
+    m[f] = f === 'all' ? rows.length : rows.filter((x) => x.type === f).length;
+    return m;
+  }, {});
   // 状态/筛选变化后，选中项若已不在列表 → 自动切到第一条
   const shownKey = shown.map((x) => x.id).join(',');
   useEffect(() => {
@@ -154,9 +159,17 @@ export default function TicketsPage({ user }) {
         )}
         filters={(
           <FilterChips
-            options={[{ key: 'all', label: t('tk_type_all') }, ...TYPES.map((k) => ({ key: k, label: t(`tk_type_${k}`) }))]}
-            value={typeFilter}
-            onChange={setTypeFilter}
+            options={STATUS_ORDER.map((st) => ({
+              key: st,
+              label: (
+                <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
+                  {t(`tk_status_${st}`)}
+                  <Box component="span" sx={{ fontSize: 12, opacity: 0.65 }}>{counts[st] || 0}</Box>
+                </Box>
+              ),
+            }))}
+            value={statusFilter}
+            onChange={setStatusFilter}
           />
         )}
         search={{ placeholder: t('tk_search_ph'), value: q, onChange: (e) => setQ(e.target.value) }}
@@ -176,23 +189,23 @@ export default function TicketsPage({ user }) {
         <Box sx={{ display: 'flex', gap: 2, flex: 1, minHeight: 0 }}>
           {/* 左：状态按钮列 + 工单列表（2026-10-04 三栏：状态 / 列表 / 对话） */}
           <Box sx={{ width: 480, flexShrink: 0, display: 'flex', gap: 1.5, minHeight: 0 }}>
-            {/* 状态导航（卡片式：与列表同款容器；选中 = 浅主色底 + 左色条 + 主色文字） */}
+            {/* 类型导航（卡片式，与列表同款容器）：2026-10-04 与状态筛选互换位置 */}
             <Paper
               elevation={0}
               sx={{
-                ...CARD_SX, width: 116, flexShrink: 0,
+                ...CARD_SX, width: 132, flexShrink: 0,
                 p: 0.75, display: 'flex', flexDirection: 'column', gap: 0.25,
               }}
             >
-              {STATUS_ORDER.map((st) => {
-                const on = statusFilter === st;
+              {['all', ...TYPES].map((f) => {
+                const on = typeFilter === f;
                 return (
                   <Box
-                    key={st}
+                    key={f}
                     component="button"
                     type="button"
-                    onClick={() => setStatusFilter(st)}
-                    data-jai-tk-status={st}
+                    onClick={() => setTypeFilter(f)}
+                    data-jai-tk-type={f}
                     sx={{
                       appearance: 'none', WebkitAppearance: 'none', border: 0, cursor: 'pointer', textAlign: 'left',
                       fontFamily: 'inherit', fontSize: 13,
@@ -210,9 +223,9 @@ export default function TicketsPage({ user }) {
                       },
                     }}
                   >
-                    <Box component="span">{t(`tk_status_${st}`)}</Box>
-                    <Box component="span" sx={{ fontSize: 12, fontWeight: 600, opacity: counts[st] ? 1 : 0.45 }}>
-                      {counts[st] || 0}
+                    <Box component="span">{f === 'all' ? t('tk_type_all') : t(`tk_type_${f}`)}</Box>
+                    <Box component="span" sx={{ fontSize: 12, fontWeight: 600, opacity: typeCounts[f] ? 1 : 0.45 }}>
+                      {typeCounts[f] || 0}
                     </Box>
                   </Box>
                 );
