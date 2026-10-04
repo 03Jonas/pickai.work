@@ -21,6 +21,7 @@ import {
 import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded';
 import FeedbackOutlinedIcon from '@mui/icons-material/FeedbackOutlined';
 import UserAvatar from '@shared/components/UserAvatar';
+import { alpha } from '@mui/material/styles';
 import { useT } from '../i18n';
 import { api } from '../api';
 import ChatBubble from '@shared/components/ChatBubble';
@@ -168,38 +169,55 @@ export default function TicketsPage({ onBack, onFeedback, brand, user }) {
           {/* 左：状态按钮列 + 工单列表（2026-10-04 三栏：状态 / 列表 / 对话） */}
           <Box
             sx={{
-              width: { xs: '100%', md: 470 }, flexShrink: 0,
+              width: { xs: '100%', md: 480 }, flexShrink: 0,
               display: 'flex', gap: 1.5,
               height: { xs: 420, md: 'calc(100vh - 240px)' }, minHeight: 420,
             }}
           >
-            {/* 状态按钮（竖排）：点选后列表只显示该状态 */}
-            <Box sx={{ width: 104, flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
+            {/* 状态导航（卡片式：与列表同款容器；选中 = 浅主色底 + 左色条 + 主色文字） */}
+            <Paper
+              elevation={0}
+              sx={{
+                ...CARD_SX, width: 116, flexShrink: 0, alignSelf: 'flex-start',
+                p: 0.75, display: 'flex', flexDirection: 'column', gap: 0.25,
+              }}
+            >
               {STATUS_ORDER.map((st) => {
                 const on = statusFilter === st;
                 return (
-                  <Button
+                  <Box
                     key={st}
-                    size="small"
-                    fullWidth
-                    disableElevation
-                    variant={on ? 'contained' : 'outlined'}
+                    component="button"
+                    type="button"
                     onClick={() => setStatusFilter(st)}
                     data-jai-tk-status={st}
                     sx={{
-                      justifyContent: 'space-between', px: 1.25, py: 0.75,
-                      fontSize: 13, whiteSpace: 'nowrap', textTransform: 'none',
-                      ...(on ? {} : { color: 'text.secondary', borderColor: 'divider' }),
+                      appearance: 'none', WebkitAppearance: 'none', border: 0, cursor: 'pointer', textAlign: 'left',
+                      fontFamily: 'inherit', fontSize: 13,
+                      display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                      gap: 1, px: 1.25, py: 1, borderRadius: '10px',
+                      bgcolor: (th) => (on
+                        ? alpha(th.palette.primary.main, th.palette.mode === 'dark' ? 0.22 : 0.1)
+                        : 'transparent'),
+                      borderLeft: '3px solid',
+                      borderLeftColor: on ? 'primary.main' : 'transparent',
+                      color: on ? 'primary.main' : 'text.secondary',
+                      fontWeight: on ? 600 : 400,
+                      '&:hover': {
+                        bgcolor: (th) => (on
+                          ? alpha(th.palette.primary.main, th.palette.mode === 'dark' ? 0.28 : 0.15)
+                          : th.palette.action.hover),
+                      },
                     }}
                   >
-                    <span>{t(`fb_status_${st}`)}</span>
-                    <Box component="span" sx={{ fontWeight: 700, opacity: counts[st] ? 1 : 0.45 }}>
+                    <Box component="span">{t(`fb_status_${st}`)}</Box>
+                    <Box component="span" sx={{ fontSize: 12, fontWeight: 600, opacity: counts[st] ? 1 : 0.45 }}>
                       {counts[st] || 0}
                     </Box>
-                  </Button>
+                  </Box>
                 );
               })}
-            </Box>
+            </Paper>
 
             {/* 工单列表（白底 · 内部滚动；状态已移到左侧按钮，这里不再分组） */}
             <Paper elevation={0} sx={{ ...CARD_SX, flex: 1, minWidth: 0, overflowY: 'auto' }}>
