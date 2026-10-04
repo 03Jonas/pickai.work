@@ -26,7 +26,7 @@ function admin() {
 }
 
 const TYPES = db.TICKET_TYPES;
-const TITLE_MAX = 80;
+const TITLE_MAX = 20;                 // 标题上限 20 字（用户填）；留空则取内容前 8 字 + …
 const CONTENT_MAX = 4000;
 const DAILY_QUOTA = 20; // 单用户每日提交上限（防刷）
 
@@ -352,9 +352,10 @@ function submitTicket(user, body = {}) {
   if (!TYPES.includes(type)) return { ok: false, status: 400, error: '请选择有效的工单类型' };
   if (!content) return { ok: false, status: 400, error: '请填写内容' };
   if (content.length > CONTENT_MAX) return { ok: false, status: 400, error: `内容最多 ${CONTENT_MAX} 字` };
-  // 标题字段已从用户端表单移除：由内容自动截取生成（保留该列以兼容中台列表与历史数据）
-  const title = String(body.title || '').trim()
-    || content.replace(/\s+/g, ' ').slice(0, TITLE_MAX);
+  // 标题（2026-10-04）：用户可填（≤20 字）；**留空则取内容前 8 字 + …**（不做 AI 生成）
+  const flat = content.replace(/\s+/g, ' ');
+  const title = String(body.title || '').trim().slice(0, TITLE_MAX)
+    || (flat.slice(0, 8) + (flat.length > 8 ? '…' : ''));
 
   try {
     const { level } = contentGuard.scanText(`${title}\n${content}`);

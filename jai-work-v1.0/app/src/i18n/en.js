@@ -392,4 +392,5 @@ export default {
   msg_pick: 'Select a message on the left',
   fb_search_ph: 'Search title / content',
   fb_status_all: 'All',
+  fb_title_hint: 'Up to {max} characters; blank uses the first 8 characters of the content',
 };

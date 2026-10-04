@@ -248,11 +248,22 @@ export default function TicketsPage({ onBack, onFeedback, brand, user }) {
                       {tk.unread && <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: 'warning.main', flexShrink: 0 }} />}
                       <Chip size="small" variant="outlined" label={t(`fb_type_${tk.type}`)} sx={{ height: 20, fontSize: 11 }} />
                     </Stack>
+                    {/* 标题（主）+ 正文摘要（次）——2026-10-04 工单带标题 */}
                     <Typography
                       variant="body2"
                       sx={{
-                        display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical',
-                        overflow: 'hidden', mb: 0.25,
+                        fontWeight: 600, mb: 0.25,
+                        overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {tk.title || tk.content}
+                    </Typography>
+                    <Typography
+                      variant="caption"
+                      color="text.secondary"
+                      sx={{
+                        display: 'block', mb: 0.25,
+                        overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                       }}
                     >
                       {tk.content}

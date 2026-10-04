@@ -402,4 +402,5 @@ export default {
   msg_pick: 'Sélectionnez un message à gauche',
   fb_search_ph: 'Rechercher titre / contenu',
   fb_status_all: 'Tous',
+  fb_title_hint: '{max} caractères max ; vide = les 8 premiers caractères du contenu',
 };

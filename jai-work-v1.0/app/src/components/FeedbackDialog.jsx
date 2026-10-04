@@ -23,12 +23,14 @@ import { api } from '../api';
 // 数组顺序即界面展示顺序：问题反馈 → 提需求 → 建议 → 其他
 const TYPES = ['bug', 'workflow', 'suggestion', 'other'];
 const CONTENT_MAX = 4000;
+const TITLE_MAX = 20;   // 与后端 ticket.cjs 的 TITLE_MAX 保持一致
 const ATT_MAX_COUNT = 3;
 const ATT_MAX_MB = 3;
 
 export default function FeedbackDialog({ open, onClose }) {
   const t = useT();
   const [type, setType] = useState('suggestion');
+  const [title, setTitle] = useState('');   // 标题（选填，≤20 字；留空由服务端取内容前 8 字）
   const [content, setContent] = useState('');
   const [files, setFiles] = useState([]);
   const [polishing, setPolishing] = useState(false);
@@ -36,7 +38,7 @@ export default function FeedbackDialog({ open, onClose }) {
   const [msg, setMsg] = useState(null); // { type: 'success' | 'error', text }
   const [done, setDone] = useState(false); // 提交成功弹窗（只有「好的」按钮）
 
-  const reset = () => { setContent(''); setFiles([]); setMsg(null); };
+  const reset = () => { setTitle(''); setContent(''); setFiles([]); setMsg(null); };
 
   /** AI 润色：用提交者自己的 BYOK Key（无 Key 由服务端明确报错） */
   const polish = async () => {
@@ -57,7 +59,7 @@ export default function FeedbackDialog({ open, onClose }) {
     if (!content.trim()) { setMsg({ type: 'error', text: t('fb_err_content') }); return; }
     setBusy(true); setMsg(null);
     try {
-      await api.submitTicket({ type, content: content.trim(), attachments: files });
+      await api.submitTicket({ type, title: title.trim(), content: content.trim(), attachments: files });
       reset();
       setDone(true);   // 弹出成功提示弹窗（只有「好的」）
       onClose();       // 反馈弹窗同步关闭
@@ -100,6 +102,15 @@ export default function FeedbackDialog({ open, onClose }) {
             );
           })}
         </Stack>
+
+        <TextField
+          fullWidth
+          label={t('fb_f_title')} placeholder={t('fb_f_title_ph')}
+          value={title} onChange={(e) => setTitle(e.target.value)}
+          inputProps={{ maxLength: TITLE_MAX }}
+          helperText={t('fb_title_hint', { max: TITLE_MAX })}
+          sx={{ mb: 2.5 }}
+        />
 
         <TextField
           fullWidth multiline

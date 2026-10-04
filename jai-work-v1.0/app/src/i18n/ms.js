@@ -402,4 +402,5 @@ export default {
   msg_pick: 'Pilih mesej di kiri',
   fb_search_ph: 'Cari tajuk / kandungan',
   fb_status_all: 'Semua',
+  fb_title_hint: 'Maksimum {max} aksara; kosong = 8 aksara pertama kandungan',
 };

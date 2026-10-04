@@ -250,11 +250,22 @@ export default function TicketsPage({ user }) {
                       <Chip size="small" variant="outlined" label={t(`tk_type_${row.type}`)} sx={{ height: 20, fontSize: 11 }} />
                       <Typography variant="caption" color="text.disabled" sx={{ ml: 'auto' }}>{row.username || '-'}</Typography>
                     </Stack>
+                    {/* 标题（主）+ 正文摘要（次）——2026-10-04 工单带标题 */}
                     <Typography
                       variant="body2"
                       sx={{
-                        display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical',
-                        overflow: 'hidden', mb: 0.25,
+                        fontWeight: 600, mb: 0.25,
+                        overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {row.title || row.content}
+                    </Typography>
+                    <Typography
+                      variant="caption"
+                      color="text.secondary"
+                      sx={{
+                        display: 'block', mb: 0.25,
+                        overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                       }}
                     >
                       {row.content}
