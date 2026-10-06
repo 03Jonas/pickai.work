@@ -82,7 +82,7 @@ function toAll(data) {
 function toAdmins(data) {
   if (!enabled() || !clients.size) return 0;
   const db = require('./db.cjs');
-  const ids = db.listUsers().filter((u) => u.role === 'admin').map((u) => u.id);
+  const ids = db.listConsoleAccounts().map((u) => u.id);
   return toUsers(ids, data);
 }
 

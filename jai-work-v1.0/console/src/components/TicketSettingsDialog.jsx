@@ -77,6 +77,7 @@ export default function TicketSettingsDialog({ open, onClose }) {
             <TextField
               label={t('tk_set_email')} size="small" fullWidth type="email"
               placeholder={t('tk_set_email_ph')}
+              name="tk_notify_email" autoComplete="off"
               value={settings.notifyEmail || ''}
               onChange={(e) => setSettings((s) => ({ ...s, notifyEmail: e.target.value }))}
               helperText={t('tk_set_email_desc')}

@@ -5,7 +5,7 @@
 import React, { useRef, useState } from 'react';
 import {
   Box, Typography, Table, TableHead, TableBody, TableRow, TableCell,
-  Chip, IconButton, Button, Alert, Stack,
+  Chip, IconButton, Button, Alert, Stack, Switch,
   TextField, Checkbox, FormControlLabel, Divider, Tooltip,
 } from '@mui/material';
 import RefreshIcon from '@mui/icons-material/Refresh';
@@ -62,6 +62,9 @@ function PermissionPicker({ value, onChange, menuDefs }) {
   );
 }
 
+// 工单类型（与后端 db.TICKET_TYPES 同源；label 走 i18n tk_type_*）
+const TICKET_TYPES = ['suggestion', 'workflow', 'bug', 'other'];
+
 export default function AccountsPage({ user, menus: menuDefs, menuSettings, onMenuSaved }) {
   const t = useT();
   const MENU_LIST = menuDefs && menuDefs.length ? menuDefs : MENUS;
@@ -77,7 +80,10 @@ export default function AccountsPage({ user, menus: menuDefs, menuSettings, onMe
 
   // 弹窗：add / edit
   const [dialog, setDialog] = useState(null); // { mode, account? }
-  const [form, setForm] = useState({ username: '', nickname: '', password: '', email: '', permissions: null });
+  const [form, setForm] = useState({
+    username: '', nickname: '', password: '', email: '', permissions: null,
+    isSupport: false, supportTypes: TICKET_TYPES.slice(), // 客服默认负责全部类型
+  });
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
   // 新选的头像（dataUrl）：null = 未改动，空串 = 清除头像（回到首字母兜底）
@@ -94,13 +100,16 @@ export default function AccountsPage({ user, menus: menuDefs, menuSettings, onMe
   const [pwdSaving, setPwdSaving] = useState(false);
 
   const openAdd = () => {
-    setForm({ username: '', nickname: '', password: '', email: '', permissions: null });
+    setForm({ username: '', nickname: '', password: '', email: '', permissions: null, isSupport: false, supportTypes: TICKET_TYPES.slice() });
     setNewAvatar(null);
     setFormError('');
     setDialog({ mode: 'add' });
   };
   const openEdit = (account) => {
-    setForm({ username: account.username, nickname: account.nickname || '', password: '', permissions: account.menuPermissions });
+    setForm({
+      username: account.username, nickname: account.nickname || '', password: '', permissions: account.menuPermissions,
+      isSupport: !!account.isSupport, supportTypes: account.supportTypes ? account.supportTypes.slice() : TICKET_TYPES.slice(),
+    });
     setNewAvatar(null);
     setFormError('');
     setDialog({ mode: 'edit', account });
@@ -114,10 +123,11 @@ export default function AccountsPage({ user, menus: menuDefs, menuSettings, onMe
         await api.createAccount({
           username: form.username.trim(), nickname: form.nickname.trim(),
           password: form.password, email: form.email.trim(), permissions: form.permissions,
+          isSupport: form.isSupport, supportTypes: form.supportTypes,
         });
         setNotice(t('accounts_created', { username: form.username.trim() }));
       } else {
-        const payload = { nickname: form.nickname.trim(), permissions: form.permissions };
+        const payload = { nickname: form.nickname.trim(), permissions: form.permissions, isSupport: form.isSupport, supportTypes: form.supportTypes };
         if (newAvatar !== null) payload.avatar = newAvatar; // 未改动则不传（后端不会覆盖原头像）
         await api.updateAccount(dialog.account.id, payload);
         setNotice(t('accounts_updated', { username: form.username }));
@@ -207,18 +217,25 @@ export default function AccountsPage({ user, menus: menuDefs, menuSettings, onMe
             onSubmit={submitDialog}
           >
             {dialog?.mode === 'add' ? (
-              <>
-                <TextField label={t('username')} size="small" fullWidth sx={{ mb: 2 }}
-                  value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} required />
-                <TextField label={t('accounts_f_pwd')} type="password" size="small" fullWidth sx={{ mb: 2 }}
-                  value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required />
-                <TextField label={t('email_required_field')} type="email" size="small" fullWidth sx={{ mb: 2 }}
+              /* autocomplete：浏览器会把「用户名 + 密码」识别成登录表单并自动填充（输入框变蓝底）。
+                 username 用 off + 非标准 name；密码用 new-password（Chrome 忽略 password 的 off）。
+                 mt: MUI 对「DialogTitle 紧邻 DialogContent」会把内容区 paddingTop 归零（见 MUI v5
+                 DialogContent 源码 `.DialogTitle-root + &` 规则），首个输入框若不带顶距，浮动标签
+                 上沿会越出滚动容器被裁（表现为标签缺一半）。全中台弹窗首元素统一 mt: 1。 */
+              <Stack spacing={2} sx={{ mt: 1 }}>
+                <TextField label={t('username')} size="small" fullWidth
+                  value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} required
+                  name="acc_username" autoComplete="off" />
+                <TextField label={t('accounts_f_pwd')} type="password" size="small" fullWidth
+                  value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required
+                  name="acc_init_pwd" autoComplete="new-password" />
+                <TextField label={t('email_required_field')} type="email" size="small" fullWidth
                   value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required
-                  helperText={t('email_helper')} />
-              </>
+                  helperText={t('email_helper')} name="acc_email" autoComplete="off" />
+              </Stack>
             ) : null}
             {dialog?.mode === 'edit' ? (
-              <Stack direction="row" spacing={2} alignItems="center" sx={{ mb: 2 }}>
+              <Stack direction="row" spacing={2} alignItems="center" sx={{ mb: 2, mt: 1 }}>
                 <Box
                   onClick={avatarPicker.open}
                   sx={{
@@ -258,6 +275,37 @@ export default function AccountsPage({ user, menus: menuDefs, menuSettings, onMe
             <TextField label={t('accounts_f_nick')} size="small" fullWidth sx={{ mb: 2 }}
               value={form.nickname} onChange={(e) => setForm({ ...form, nickname: e.target.value })} />
             <Divider sx={{ my: 1 }} />
+            {/* 客服（2026-10-05）：用户端提交工单时可选择；负责类型决定按类型过滤后是否出现 */}
+            <FormControlLabel sx={{ ml: 0, mb: 0.5 }}
+              control={<Switch size="small" checked={form.isSupport} onChange={(e) => setForm({ ...form, isSupport: e.target.checked })} />}
+              label={<Typography sx={{ fontSize: 13.5 }}>{t('accounts_f_is_support')}</Typography>} />
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: form.isSupport ? 1 : 0 }}>
+              {t('accounts_f_is_support_hint')}
+            </Typography>
+            {form.isSupport && (
+              <Box sx={{ mb: 1 }}>
+                <Typography sx={{ fontSize: 13, fontWeight: 700, mb: 0.5 }}>{t('accounts_f_support_types')}</Typography>
+                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                  {TICKET_TYPES.map((tp) => {
+                    const on = form.supportTypes.includes(tp);
+                    return (
+                      <Chip key={tp} size="small" clickable
+                        label={t(`tk_type_${tp}`)}
+                        color={on ? 'primary' : 'default'}
+                        variant={on ? 'filled' : 'outlined'}
+                        onClick={() => setForm({
+                          ...form,
+                          supportTypes: on ? form.supportTypes.filter((x) => x !== tp) : [...form.supportTypes, tp],
+                        })} />
+                    );
+                  })}
+                </Stack>
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+                  {t('accounts_f_support_types_hint')}
+                </Typography>
+              </Box>
+            )}
+            <Divider sx={{ my: 1 }} />
             <Typography sx={{ fontWeight: 700, fontSize: 14, mb: 1 }}>{t('accounts_f_perms')}</Typography>
             <PermissionPicker value={form.permissions} menuDefs={MENU_LIST} onChange={(permissions) => setForm({ ...form, permissions })} />
           </FormDialog>
@@ -270,12 +318,16 @@ export default function AccountsPage({ user, menus: menuDefs, menuSettings, onMe
             onSubmit={submitPwd}
           >
             <Stack spacing={2} sx={{ mt: 1 }}>
+              {/* 改密：旧密码 off、新密码 new-password（防浏览器把本弹窗当登录表单自动填充） */}
               <TextField label={t('pwd_f_old')} type="password" size="small" fullWidth
-                value={pwdForm.oldPassword} onChange={(e) => setPwdForm({ ...pwdForm, oldPassword: e.target.value })} required />
+                value={pwdForm.oldPassword} onChange={(e) => setPwdForm({ ...pwdForm, oldPassword: e.target.value })} required
+                name="acc_pwd_old" autoComplete="off" />
               <TextField label={t('pwd_f_new')} type="password" size="small" fullWidth
-                value={pwdForm.newPassword} onChange={(e) => setPwdForm({ ...pwdForm, newPassword: e.target.value })} required />
+                value={pwdForm.newPassword} onChange={(e) => setPwdForm({ ...pwdForm, newPassword: e.target.value })} required
+                name="acc_pwd_new" autoComplete="new-password" />
               <TextField label={t('pwd_f_confirm')} type="password" size="small" fullWidth
-                value={pwdForm.confirm} onChange={(e) => setPwdForm({ ...pwdForm, confirm: e.target.value })} required />
+                value={pwdForm.confirm} onChange={(e) => setPwdForm({ ...pwdForm, confirm: e.target.value })} required
+                name="acc_pwd_confirm" autoComplete="new-password" />
             </Stack>
           </FormDialog>
 
@@ -344,7 +396,13 @@ export default function AccountsPage({ user, menus: menuDefs, menuSettings, onMe
                 {a.id === user?.id && <Chip size="small" label={t('accounts_chip_current')} sx={{ ml: 1 }} />}
               </TableCell>
               <TableCell sx={{ fontSize: 12, color: 'text.secondary' }}>{a.email || '-'}</TableCell>
-              <TableCell>{a.nickname || '-'}</TableCell>
+              <TableCell>
+                {a.nickname || '-'}
+                {a.isSupport && (
+                  <Chip size="small" color="primary" variant="outlined" sx={{ ml: 1 }}
+                    label={a.supportTypes && a.supportTypes.length ? t('accounts_chip_support_n', { n: a.supportTypes.length }) : t('accounts_chip_support')} />
+                )}
+              </TableCell>
               <TableCell sx={{ maxWidth: 320 }}>{permSummary(a)}</TableCell>
               <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
                 {a.lastLoginAt ? fmtDateTime(a.lastLoginAt) : t('never_logged')}

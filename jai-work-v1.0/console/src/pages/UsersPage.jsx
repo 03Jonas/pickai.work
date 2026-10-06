@@ -21,6 +21,7 @@ import { api } from '../api';
 import PageToolbar from '@shared/components/PageToolbar';
 import PagedList from '../components/PagedList';
 import FilterChips from '@shared/components/FilterChips';
+import EmptyState from '@shared/components/EmptyState';
 import GroupSidebar from '../components/GroupSidebar';
 import FormDialog from '../components/FormDialog';
 import { useCrudList } from '@shared/hooks/useCrudList';
@@ -84,7 +85,7 @@ export default function UsersPage() {
       if (curGroup === GROUP_ALL) return true;
       return (u.groupId || GROUP_NONE) === curGroup;
     },
-    searchFn: (kw) => (u) => [u.username, u.nickname].some((s) => String(s || '').toLowerCase().includes(kw)),
+    searchFn: (kw) => (u) => String(u.username || '').toLowerCase().includes(kw),
   });
 
   useEffect(() => { loadGroups(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -129,7 +130,7 @@ export default function UsersPage() {
 
   // ---- 代开账号 ----
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ username: '', password: '', email: '', nickname: '', groupId: GROUP_NONE });
+  const [form, setForm] = useState({ username: '', password: '', email: '', groupId: GROUP_NONE });
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -144,11 +145,10 @@ export default function UsersPage() {
       await api.createUser({
         username: form.username.trim(), password: form.password,
         email: form.email.trim(),
-        nickname: form.nickname.trim() || form.username.trim(),
         group_id: form.groupId === GROUP_NONE ? '' : form.groupId,
       });
       setOpen(false);
-      setForm({ username: '', password: '', email: '', nickname: '', groupId: curGroup === GROUP_ALL ? GROUP_NONE : curGroup });
+      setForm({ username: '', password: '', email: '', groupId: curGroup === GROUP_ALL ? GROUP_NONE : curGroup });
       list.load();
       loadGroups(); // 分组计数变化
     } catch (err) {
@@ -222,7 +222,7 @@ export default function UsersPage() {
         primary={(
           <>
             <Button variant="contained" startIcon={<AddIcon />} onClick={() => {
-              setForm({ username: '', password: '', nickname: '', groupId: curGroup === GROUP_ALL ? GROUP_NONE : curGroup });
+              setForm({ username: '', password: '', email: '', groupId: curGroup === GROUP_ALL ? GROUP_NONE : curGroup });
               setFormError(''); setOpen(true);
             }}>
               {t('users_btn_add')}
@@ -302,7 +302,7 @@ export default function UsersPage() {
             onPageChange={list.setPage}
             onRowsPerPageChange={list.changeRowsPerPage}
           >
-            <Table size="small" stickyHeader>
+            <Table size="small" stickyHeader sx={{ minWidth: 1120 }}>
               <TableHead>
                 <TableRow>
                   <TableCell sx={{ whiteSpace: 'nowrap' }}>
@@ -315,7 +315,7 @@ export default function UsersPage() {
                   <TableCell sx={{ width: 56 }}>#</TableCell>
                   <TableCell>{t('col_status')}</TableCell>
                   <TableCell>{t('username')}</TableCell>
-                  <TableCell>{t('users_f_nick')}</TableCell>
+                  <TableCell>{t('users_col_id')}</TableCell>
                   <TableCell>{t('ugroup_col')}</TableCell>
                   <TableCell>{t('users_col_email')}</TableCell>
                   <TableCell>{t('col_last_login')}</TableCell>
@@ -324,9 +324,8 @@ export default function UsersPage() {
               </TableHead>
               <TableBody>
                 {list.total === 0 && !list.loading && (
-                  <TableRow><TableCell colSpan={9} align="center" sx={{ py: 5, color: 'text.secondary' }}>
-                    {list.rows.length === 0 ? t('users_empty') : t('users_no_match')}
-                  </TableCell></TableRow>
+                  <EmptyState variant="row" colSpan={9}
+                    title={list.rows.length === 0 ? t('users_empty') : t('users_no_match')} />
                 )}
                 {list.pagedRows.map((u, idx) => (
                   <TableRow key={u.id} hover>
@@ -362,7 +361,10 @@ export default function UsersPage() {
                         color={u.status === 'active' ? 'success' : 'error'} variant="outlined" />
                     </TableCell>
                     <TableCell sx={{ fontWeight: 600 }}>{u.username}</TableCell>
-                    <TableCell>{u.nickname || '-'}</TableCell>
+                    {/* 用户 ID：支持/排查时按它定位（等宽字体便于核对） */}
+                    <TableCell sx={{ fontFamily: 'monospace', fontSize: 12, color: 'text.secondary', whiteSpace: 'nowrap' }}>
+                      {u.id}
+                    </TableCell>
                     <TableCell>{groupNameById(u.groupId)}</TableCell>
                     <TableCell sx={{ fontSize: 12, color: 'text.secondary' }}>{u.email || '-'}</TableCell>
                     <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
@@ -436,11 +438,11 @@ export default function UsersPage() {
           <TextField label={t('users_f_username')} size="small" fullWidth
             value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} />
           <TextField label={t('users_f_email')} size="small" fullWidth
-            value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+            value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })}
+            name="u_new_email" autoComplete="off" />
           <TextField label={t('users_f_pwd')} type="password" size="small" fullWidth
-            value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
-          <TextField label={t('users_f_nick')} size="small" fullWidth
-            value={form.nickname} onChange={(e) => setForm({ ...form, nickname: e.target.value })} />
+            value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })}
+            name="u_new_pwd" autoComplete="new-password" />
           <TextField select size="small" fullWidth
             label={t('ugroup_col')}
             value={form.groupId}
@@ -461,13 +463,14 @@ export default function UsersPage() {
         onSubmit={doReset}
       >
         <Typography variant="body2" sx={{ mb: 2 }}>
-          {t('users_reset_for', { user: resetUser?.username || '', name: resetUser?.nickname || '' })}
+          {t('users_reset_for', { user: resetUser?.username || '' })}
         </Typography>
         {resetMsg && resetMsg.startsWith('✓') && (
           <Alert severity="success" sx={{ mb: 2 }}>{resetMsg}</Alert>
         )}
         <TextField label={t('users_f_new_pwd')} type="password" size="small" fullWidth autoFocus
-          value={resetPwd} onChange={(e) => setResetPwd(e.target.value)} />
+          value={resetPwd} onChange={(e) => setResetPwd(e.target.value)}
+          name="u_reset_pwd" autoComplete="new-password" />
       </FormDialog>
     </Box>
   );

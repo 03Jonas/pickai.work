@@ -20,6 +20,9 @@ export default function FormDialog({
   return (
     <Dialog open={open} onClose={onClose} maxWidth={maxWidth} fullWidth>
       <DialogTitle sx={{ fontWeight: 700 }}>{title}</DialogTitle>
+      {/* ⚠️ MUI v5 对「DialogTitle 紧邻 DialogContent」这组结构会把内容区 paddingTop 归零
+          （DialogContent 源码里 `.MuiDialogTitle-root + &` 规则）——所以 children 的**第一个元素
+          必须自带 mt: 1**，否则输入框的浮动标签上沿会越出滚动容器被裁掉，表现为标签「缺一半」。 */}
       <DialogContent>
         {!!error && <ErrorAlert error={error} sx={{ mt: 1 }} />}
         {children}

@@ -24,7 +24,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 
 export function useCrudList({
-  fetcher, filterFn, searchFn, initialFilter = 'all', pageSize = 10,
+  fetcher, filterFn, searchFn, initialFilter = 'all', pageSize = 50,
 } = {}) {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);

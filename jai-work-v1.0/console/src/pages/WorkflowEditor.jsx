@@ -11,7 +11,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Box, Paper, Typography, Button, IconButton, Stack, TextField, Tooltip,
-  FormControlLabel, Checkbox, Radio, Divider, Alert, Chip, Slider,
+  FormControlLabel, Checkbox, Radio, Divider, Alert, Chip, Slider, Switch,
   CircularProgress, useTheme,
   Dialog, DialogTitle, DialogContent, DialogActions,
 } from '@mui/material';
@@ -27,7 +27,7 @@ import AddIcon from '@mui/icons-material/Add';
 import RemoveIcon from '@mui/icons-material/Remove';
 import FitScreenOutlinedIcon from '@mui/icons-material/FitScreenOutlined';
 import CloseIcon from '@mui/icons-material/Close';
-import ChevronRightIcon from '@mui/icons-material/ChevronRight';
+import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import ChatBubbleOutlineIcon from '@mui/icons-material/ChatBubbleOutline';
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
 import HowToRegOutlinedIcon from '@mui/icons-material/HowToRegOutlined';
@@ -40,7 +40,7 @@ import { api } from '../api';
 import { useT } from '../i18n';
 import SkillPicker from '../components/SkillPicker';
 import AutoGrowTextField from '@shared/components/AutoGrowTextField';
-import { workflowStatusColor } from '../constants';
+import { workflowStatusColor, FLOW_PRESET } from '../constants';
 
 // 节点定义：kind=llm 可配提示词+skill；params 指定该节点承载的参数区块；outputs=只读产物字段
 const NODES = [
@@ -54,6 +54,9 @@ const NODES = [
 ];
 
 const LLM_NODE_KEYS = NODES.filter((n) => n.kind === 'llm').map((n) => n.key);
+// 节点级开关（v4）：可关闭的「可选环节」——判准是「关掉它流程还产得出东西吗」；
+// 只有 generate（需求锁定 / 加工）是必需环节，不给开关（显示锁图标）
+const CLOSABLE_NODES = ['chat', 'prd', 'confirm', 'probe', 'package'];
 const OPT_GOALS = [
   { key: 'prompt_pro', labelKey: 'wf_opt_goal_pro' },
   { key: 'prompt_lean', labelKey: 'wf_opt_goal_lean' },
@@ -147,6 +150,12 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
   // ---- v3 配置面：输入方式 / 产出物形态 / 元数据 ----
   const patchInput = (p) => commit({ ...config, input: { ...config.input, ...p } }, true);
   const patchAudience = (p) => commit({ ...config, audience: { ...config.audience, ...p } }, true);
+  /** 节点级开关（v4）：切换某个可选环节的启用状态（关闭后该环节不参与流程，卡片变暗但保留显示） */
+  const toggleNode = (key) => {
+    const cur = config.disabledNodes || [];
+    const next = cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key];
+    commit({ ...config, disabledNodes: next });
+  };
   // 用户分组（15-用户分组与工作流授权）：可见范围「按分组」勾选数据源
   const [userGroups, setUserGroups] = useState([]);
   useEffect(() => {
@@ -213,6 +222,9 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
   const nodeIcon = (n, size = 'small') => React.cloneElement(n.icon, { fontSize: size });
   const cur = NODES.find((n) => n.key === openNode);
 
+  // 保存。**返回是否成功**，供调用方决定后续动作（如设置弹窗保存成功即自动关闭）。
+  // 三个调用点各不相同：页面顶部保存、节点配置面板保存（关面板）、工作流设置弹窗保存（关弹窗），
+  // 所以关闭动作放在各自的 onClick 里，而不是写进本函数。
   const save = async () => {
     setBusy(true); setMsg(null);
     try {
@@ -220,8 +232,10 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
       applyConfig(r.config);
       setMsg({ type: 'success', text: t('wf_saved') });
       if (onSaved) onSaved(r);
+      return true;
     } catch (e) {
       setMsg({ type: 'error', text: e.message });
+      return false;
     } finally {
       setBusy(false);
     }
@@ -350,9 +364,6 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
         <Typography sx={{ fontWeight: 800, fontSize: 16, whiteSpace: 'nowrap' }}>
           {meta?.name || mode}
         </Typography>
-        <ChevronRightIcon sx={{ fontSize: 16, color: 'text.disabled' }} />
-        <Typography sx={{ fontSize: 13, color: 'text.secondary', whiteSpace: 'nowrap' }}>{t('wf_breadcrumb')}</Typography>
-        <Chip size="small" variant="outlined" label={t('wf_fixed_pipeline')} />
         <Chip size="small" variant="outlined" color={workflowStatusColor(config.status)}
           label={t(`wf_status_${config.status || 'active'}`)} />
         <Button size="small" variant="text" startIcon={<SettingsOutlinedIcon />} onClick={() => setMetaOpen(true)}>
@@ -399,10 +410,6 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
         {/* --- 左：画布 --- */}
         <Paper variant="outlined"
           sx={{ flex: 1, minWidth: 0, position: 'relative', display: 'flex', flexDirection: 'column', bgcolor: 'action.hover' }}>
-          <Typography variant="caption" color="text.secondary"
-            sx={{ px: 2, pt: 1.25, flexShrink: 0, display: 'block' }}>
-            {t('wf_graph_hint')}
-          </Typography>
           <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto', pt: 3, pb: 9, px: 2 }}>
             <Box style={{ zoom: zoom }} sx={{ width: '100%', maxWidth: 320, mx: 'auto' }}>
               <Chip size="small" label={t('wf_start_node')}
@@ -414,6 +421,7 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
                   ? (String(config.nodePrompts?.[n.key] || '').trim() || (config.nodeSkills?.[n.key] || []).length)
                   : (n.params || []).length;
                 const kindLabel = n.kind === 'llm' ? t('wf_kind_llm') : (n.kind === 'human' ? t('wf_kind_human') : t('wf_kind_fixed'));
+                const off = (config.disabledNodes || []).includes(n.key); // v4 节点级开关：该环节是否被关闭
                 return (
                   <Box key={n.key}>
                     {i > 0 && (
@@ -436,20 +444,40 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
                         '&:hover': { boxShadow: 2 },
                       }}>
                       <Stack direction="row" spacing={0.75} alignItems="center">
+                        {/* 关闭的环节整体变暗（保留占位与可读性，不从界面移除） */}
                         <Box sx={{
-                          width: 24, height: 24, borderRadius: '8px', flexShrink: 0,
-                          display: 'flex', alignItems: 'center', justifyContent: 'center',
-                          bgcolor: tone.bg, color: tone.text,
+                          display: 'flex', alignItems: 'center', gap: 0.75, flex: 1, minWidth: 0,
+                          opacity: off ? 0.45 : 1, transition: 'opacity .15s',
                         }}>
-                          {nodeIcon(n)}
+                          <Box sx={{
+                            width: 24, height: 24, borderRadius: '8px', flexShrink: 0,
+                            display: 'flex', alignItems: 'center', justifyContent: 'center',
+                            bgcolor: tone.bg, color: tone.text,
+                          }}>
+                            {nodeIcon(n)}
+                          </Box>
+                          <Typography sx={{ fontSize: 13.5, fontWeight: 700, flex: 1, minWidth: 0 }} noWrap>{t(n.labelKey)}</Typography>
+                          {!!hasCfg && !off && <Box sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: 'primary.main', flexShrink: 0 }} />}
                         </Box>
-                        <Typography sx={{ fontSize: 13.5, fontWeight: 700, flex: 1, minWidth: 0 }} noWrap>{t(n.labelKey)}</Typography>
-                        {!!hasCfg && <Box sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: 'primary.main', flexShrink: 0 }} />}
+                        {CLOSABLE_NODES.includes(n.key) ? (
+                          <Tooltip title={off ? t('wf_node_toggle_off') : t('wf_node_toggle_on')}>
+                            <Switch size="small" checked={!off} onClick={(e) => e.stopPropagation()}
+                              onChange={() => toggleNode(n.key)} />
+                          </Tooltip>
+                        ) : (
+                          <Tooltip title={t('wf_node_core_hint')}>
+                            <Box sx={{ display: 'flex', alignItems: 'center', pr: 0.25 }}>
+                              <LockOutlinedIcon sx={{ fontSize: 14, color: 'text.disabled' }} />
+                            </Box>
+                          </Tooltip>
+                        )}
                       </Stack>
-                      <Typography sx={{ fontSize: 11.5, color: 'text.secondary', mt: 0.6, lineHeight: 1.5 }}>
-                        {t(n.descKey)}
-                      </Typography>
-                      <Typography sx={{ fontSize: 10.5, color: tone.text, mt: 0.5, fontWeight: 600 }}>{kindLabel}</Typography>
+                      <Box sx={{ opacity: off ? 0.45 : 1, transition: 'opacity .15s' }}>
+                        <Typography sx={{ fontSize: 11.5, color: 'text.secondary', mt: 0.6, lineHeight: 1.5 }}>
+                          {t(n.descKey)}
+                        </Typography>
+                        <Typography sx={{ fontSize: 10.5, color: tone.text, mt: 0.5, fontWeight: 600 }}>{kindLabel}</Typography>
+                      </Box>
                     </Paper>
                   </Box>
                 );
@@ -782,6 +810,35 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
         <DialogTitle sx={{ fontWeight: 700 }}>{t('wf_settings')}</DialogTitle>
         <DialogContent>
           <Stack spacing={2.5} sx={{ mt: 1 }}>
+            {/* 工作形态（v4）：流程截断位 —— 决定用户端走哪套外壳（项目型 / 单次任务型 / 问答型） */}
+            <Box>
+              <Typography sx={{ fontSize: 13, fontWeight: 700, mb: 0.5 }}>{t('wf_flow')}</Typography>
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1, lineHeight: 1.5 }}>
+                {t('wf_flow_hint')}
+              </Typography>
+              <Stack spacing={1}>
+                {['full', 'result', 'answer'].map((k) => {
+                  const on = (config.flow || 'full') === k;
+                  return (
+                    <Box key={k} onClick={() => commit({ ...config, flow: k, disabledNodes: [...(FLOW_PRESET[k] || [])] })}
+                      sx={{
+                        p: 1.25, borderRadius: 2, cursor: 'pointer', border: '1px solid',
+                        borderColor: on ? 'primary.main' : 'divider',
+                        bgcolor: on ? 'action.selected' : 'transparent',
+                        '&:hover': { borderColor: on ? 'primary.main' : 'text.disabled' },
+                      }}>
+                      <Stack direction="row" spacing={1} alignItems="center">
+                        <Typography sx={{ fontSize: 13.5, fontWeight: 700 }}>{t(`wf_flow_${k}`)}</Typography>
+                        {on && <Chip size="small" color="primary" label={t('wf_flow_current')} />}
+                      </Stack>
+                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5, lineHeight: 1.5 }}>
+                        {t(`wf_flow_${k}_desc`)}
+                      </Typography>
+                    </Box>
+                  );
+                })}
+              </Stack>
+            </Box>
             <Box>
               <Typography sx={{ fontSize: 13, fontWeight: 700, mb: 0.5 }}>{t('wf_status')}</Typography>
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1, lineHeight: 1.5 }}>
@@ -853,7 +910,11 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setMetaOpen(false)}>{t('btn_close')}</Button>
-          <Button variant="contained" onClick={save} disabled={busy}>{t('save')}</Button>
+          {/* 确认（保存）成功 → 自动关闭设置弹窗；失败则留在弹窗内让用户看到错误并修改 */}
+          <Button variant="contained" disabled={busy}
+            onClick={async () => { if (await save()) setMetaOpen(false); }}>
+            {t('save')}
+          </Button>
         </DialogActions>
       </Dialog>
       {/* ---- AI 优化当前工作流 ---- */}

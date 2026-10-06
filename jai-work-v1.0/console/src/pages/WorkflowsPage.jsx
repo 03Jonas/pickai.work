@@ -9,13 +9,14 @@ import {
   Typography, Table, TableHead, TableBody, TableRow, TableCell,
   Button, Stack, Chip, Alert, Tooltip, IconButton,
   Dialog, DialogTitle, DialogContent, DialogActions, TextField, CircularProgress,
-  Checkbox, FormControlLabel,
+  Checkbox, FormControlLabel, Box,
 } from '@mui/material';
 import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import AddIcon from '@mui/icons-material/Add';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import AutoAwesomeOutlinedIcon from '@mui/icons-material/AutoAwesomeOutlined';
+import UploadOutlinedIcon from '@mui/icons-material/UploadOutlined';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import BlockOutlinedIcon from '@mui/icons-material/BlockOutlined';
@@ -25,15 +26,18 @@ import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import LockOpenOutlinedIcon from '@mui/icons-material/LockOpenOutlined';
+import ContentCopyOutlinedIcon from '@mui/icons-material/ContentCopyOutlined';
 import SortOutlinedIcon from '@mui/icons-material/SortOutlined';
 import AutoGrowTextField from '@shared/components/AutoGrowTextField';
-import { workflowStatusColor } from '../constants';
+import { fmtDateTime } from '@shared/utils/format';
+import { workflowStatusColor, workflowFlowColor, FLOW_PRESET, WORKFLOW_FLOWS, flowLabelKey, flowDescKey } from '../constants';
 import { api } from '../api';
 import { useT } from '../i18n';
 import CrudPage from '../components/CrudPage';
 import FilterChips from '@shared/components/FilterChips';
 import UnlockDialog from '../components/UnlockDialog';
 import WorkflowSortDialog from '../components/WorkflowSortDialog';
+import BatchWorkflowDialog from '../components/BatchWorkflowDialog';
 import { useCrudList } from '@shared/hooks/useCrudList';
 import WorkflowEditor from './WorkflowEditor';
 
@@ -61,6 +65,7 @@ export default function WorkflowsPage() {
   const [metaEdit, setMetaEdit] = useState(null); // 文案编辑弹窗 {mode, meta}
   const [saving, setSaving] = useState(false);
   const [createOpen, setCreateOpen] = useState(false); // 新建弹窗
+  const [batchOpen, setBatchOpen] = useState(false);   // 批量建工作流弹窗
   const [draft, setDraft] = useState(EMPTY_DRAFT);
   // v3：AI 生成草稿（scene = 场景描述；pendingDraft = AI 返回的完整配置，创建时一并提交）
   const [scene, setScene] = useState('');
@@ -68,10 +73,13 @@ export default function WorkflowsPage() {
   const [draftMsg, setDraftMsg] = useState(null);
   const [pendingDraft, setPendingDraft] = useState(null);
   const [autoSkills, setAutoSkills] = useState(true);  // 自动创建所需 skill（AI 识别 + 同名复用 + 挂载节点）
+  const [draftFlow, setDraftFlow] = useState('full');   // 新建工作流的形态（AI 建议 → 人工可覆盖）
+  const [flowEdited, setFlowEdited] = useState(false);  // 人工是否手动改过形态（改过则用形态预设覆盖 AI 的 disabledNodes）
   const [createMsg, setCreateMsg] = useState(null);   // 创建结果提示（含技能创建/复用/失败明细）
   const [delTarget, setDelTarget] = useState(null);    // 删除确认的目标模式
   const [sortOpen, setSortOpen] = useState(false);     // 排序弹窗（正常+锁定的工作流）
   const [unlockTarget, setUnlockTarget] = useState(null); // 解锁双重验证的目标模式
+  const [copying, setCopying] = useState(null);      // 正在复制的工作流（防重复点击）
 
   const saveMeta = async (meta) => {
     setSaving(true);
@@ -79,6 +87,43 @@ export default function WorkflowsPage() {
       const r = await api.saveMode(metaEdit.mode, { meta });
       crud.setRows((list) => list.map((m) => (m.mode === r.mode ? { ...m, ...r } : m)));
       setMetaEdit(null);
+    } catch (e) {
+      crud.setError(e.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  /** 封面图：上传即落库（独立接口，不与文案保存绑定）；预览与卡片一致用 objectFit:cover 等比裁剪 */
+  const doCoverUpload = async (file) => {
+    if (!file || !metaEdit) return;
+    if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) { crud.setError(t('wf_meta_cover_type')); return; }
+    if (file.size > 2 * 1024 * 1024) { crud.setError(t('wf_meta_cover_too_big')); return; }
+    setSaving(true);
+    try {
+      const dataUrl = await new Promise((res, rej) => {
+        const fr = new FileReader();
+        fr.onload = () => res(String(fr.result));
+        fr.onerror = () => rej(new Error('read fail'));
+        fr.readAsDataURL(file);
+      });
+      const r = await api.setWorkflowCover(metaEdit.mode, { dataUrl });
+      setMetaEdit((s) => ({ ...s, meta: { ...s.meta, cover: r.cover } }));
+      crud.load(); // modeMeta 已带 cover，重拉保证列表数据新鲜
+    } catch (e) {
+      crud.setError(e.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const doCoverRemove = async () => {
+    if (!metaEdit) return;
+    setSaving(true);
+    try {
+      await api.setWorkflowCover(metaEdit.mode, { cover: '' });
+      setMetaEdit((s) => ({ ...s, meta: { ...s.meta, cover: null } }));
+      crud.load();
     } catch (e) {
       crud.setError(e.message);
     } finally {
@@ -115,6 +160,50 @@ export default function WorkflowsPage() {
     }
   };
 
+  /**
+   * 复制工作流：副本命名「原名(1)」「原名(2)」递增且不与现存名称重复；
+   * 内容（提示词 / Skill / 知识库 / 输入方式 / 产出物 / 可见范围）与原工作流完全一致，
+   * 初始状态为草稿（不发布、不启用，用户端向导不展示），确认无误后在列表里点「启用」即可发布。
+   */
+  const doCopy = async (row) => {
+    setCopying(row.mode);
+    setCreateMsg(null);
+    try {
+      const r = await api.copyMode(row.mode);
+      setCreateMsg({ type: 'success', text: t('wf_copy_ok', { name: r.name }) });
+      crud.load(); // 顺序被重排 + 新增一行，直接重拉保证与服务端一致
+    } catch (e) {
+      setCreateMsg({ type: 'error', text: e.message });
+    } finally {
+      setCopying(null);
+    }
+  };
+  /**
+   * 批量建工作流完成回调：刷新列表 + 按「全成功 / 部分失败 / 全失败」给出结果反馈。
+   * 服务端返回 created[]（成功）与 failed[]（失败原因）；批量创建为部分成功不阻断。
+   */
+  const onBatchDone = (r) => {
+    const created = (r.created || []).length;
+    const failed = r.failed || [];
+    const sk = r.skills || { created: [], reused: [] };
+    // Skill 处理结果（新建 / 复用）附在成功提示后；批量建的工作流带提示词 + 领域知识包
+    const skText = (sk.created.length || sk.reused.length)
+      ? t('wf_batch_ok_skills', { created: sk.created.length, reused: sk.reused.length })
+      : '';
+    crud.load(); // 批量新增若干行 + 顺序重排，直接重拉保证与服务端一致
+    if (!failed.length) {
+      setCreateMsg({ type: 'success', text: t('wf_batch_ok', { created }) + skText });
+    } else if (created) {
+      setCreateMsg({
+        type: 'warning',
+        text: t('wf_batch_ok', { created }) + skText
+          + t('wf_batch_partial', { failed: failed.length, names: failed.map((x) => `${x.name}（${x.error}）`).join('、') }),
+      });
+    } else {
+      setCreateMsg({ type: 'error', text: t('wf_batch_all_failed', { names: failed.map((x) => `${x.name}（${x.error}）`).join('、') }) });
+    }
+  };
+
   /** 锁定 = 自由操作；解锁走 UnlockDialog 双重验证（密码 + 管理员邮箱验证码） */
   const doLock = async (row) => {
     try {
@@ -135,10 +224,13 @@ export default function WorkflowsPage() {
       const r = await api.draftWorkflow(scene.trim(), autoSkills);
       setDraft({ key: r.draft.key, name: r.draft.name, desc: r.draft.desc });
       setPendingDraft(r.draft);
+      setDraftFlow(r.draft.flow || 'full'); // AI 建议的形态（下方可人工覆盖）
+      setFlowEdited(false);
       const n = (r.draft.suggestedSkills || []).length;
       setDraftMsg({
         type: 'success',
         text: t('wf_ai_ok', { model: r.model || '-' })
+          + `（建议形态：${t(flowLabelKey(r.draft.flow || 'full'))}）`
           + (autoSkills && n ? t('wf_ai_skills_found', { n }) : ''),
       });
     } catch (e) {
@@ -159,6 +251,13 @@ export default function WorkflowsPage() {
           input: pendingDraft.input,
           outputs: pendingDraft.outputs,
           nodePrompts: pendingDraft.nodePrompts,
+          flow: draftFlow,
+          // 形态：人工改过 → 用形态预设；没改 → 尊重 AI 给的节点开关（AI 未给则按形态预设兜底）
+          disabledNodes: flowEdited
+            ? (FLOW_PRESET[draftFlow] || [])
+            : (pendingDraft.disabledNodes && pendingDraft.disabledNodes.length
+              ? pendingDraft.disabledNodes
+              : (FLOW_PRESET[draftFlow] || [])),
           ...(autoSkills && pendingDraft.suggestedSkills?.length ? { skills: pendingDraft.suggestedSkills } : {}),
         }
         : draft;
@@ -183,6 +282,8 @@ export default function WorkflowsPage() {
       setScene('');
       setPendingDraft(null);
       setDraftMsg(null);
+      setDraftFlow('full');
+      setFlowEdited(false);
       crud.load();
     } catch (e) {
       crud.setError(e.message);
@@ -228,8 +329,11 @@ export default function WorkflowsPage() {
       ) : null}
       primary={(
         <Stack direction="row" spacing={1} alignItems="center">
-          <Button variant="contained" startIcon={<AddIcon />} onClick={() => { setDraft(EMPTY_DRAFT); setCreateMsg(null); setCreateOpen(true); }}>
+          <Button variant="contained" startIcon={<AddIcon />} onClick={() => { setDraft(EMPTY_DRAFT); setDraftFlow('full'); setFlowEdited(false); setPendingDraft(null); setScene(''); setDraftMsg(null); setCreateMsg(null); setCreateOpen(true); }}>
             {t('wf_new')}
+          </Button>
+          <Button variant="outlined" startIcon={<AutoAwesomeOutlinedIcon />} onClick={() => { setCreateMsg(null); setBatchOpen(true); }}>
+            {t('wf_batch')}
           </Button>
           <Button variant="outlined" startIcon={<SortOutlinedIcon />} onClick={() => setSortOpen(true)}>
             {t('wf_sort')}
@@ -281,6 +385,30 @@ export default function WorkflowsPage() {
                 <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: -1, mb: 0.5 }}>
                   {t('wf_ai_autoskills_hint')}
                 </Typography>
+                {/* 工作形态（v4）：AI 会按场景给建议，这里可人工覆盖 */}
+                <Box>
+                  <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }}>
+                    <Typography sx={{ fontSize: 13, fontWeight: 700 }}>{t('wf_flow')}</Typography>
+                    {pendingDraft && !flowEdited && (
+                      <Chip size="small" variant="outlined" color="info" label={t('wf_ai_flow_suggested')} />
+                    )}
+                  </Stack>
+                  <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                    {WORKFLOW_FLOWS.map((k) => {
+                      const on = draftFlow === k;
+                      return (
+                        <Chip key={k} size="small" clickable
+                          label={t(flowLabelKey(k))}
+                          color={on ? workflowFlowColor(k) : 'default'}
+                          variant={on ? 'filled' : 'outlined'}
+                          onClick={() => { setDraftFlow(k); setFlowEdited(true); }} />
+                      );
+                    })}
+                  </Stack>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+                    {t(flowDescKey(draftFlow))}
+                  </Typography>
+                </Box>
                 {/* 模式标识由系统自动生成（wf-xxx），不再让用户填 —— 避免为命名格式纠结 */}
                 <TextField label={t('wf_new_name')} size="small" required value={draft.name}
                   onChange={(e) => setDraft((s) => ({ ...s, name: e.target.value }))} />
@@ -294,6 +422,13 @@ export default function WorkflowsPage() {
               <Button variant="contained" disabled={saving || !draft.key || !draft.name} onClick={doCreate}>{t('save')}</Button>
             </DialogActions>
           </Dialog>
+
+          {/* 批量建工作流（2026-10-05）：三项信息 → AI 拆分清单 → 勾选/改名 → 选可见范围 → 批量创建 */}
+          <BatchWorkflowDialog
+            open={batchOpen}
+            onClose={() => setBatchOpen(false)}
+            onDone={onBatchDone}
+          />
 
           {/* 删除确认（除「继续迭代」外均可删；锁定的行按钮已禁用） */}
           <Dialog open={!!delTarget} onClose={() => setDelTarget(null)} maxWidth="xs" fullWidth>
@@ -328,6 +463,35 @@ export default function WorkflowsPage() {
                     onChange={(e) => setMetaEdit((s) => ({ ...s, meta: { ...s.meta, name: e.target.value } }))} />
                   <TextField label={t('wf_meta_desc')} size="small" multiline minRows={2} value={metaEdit.meta.desc}
                     onChange={(e) => setMetaEdit((s) => ({ ...s, meta: { ...s.meta, desc: e.target.value } }))} />
+                  {/* 封面图：用户端「新工作」卡片封面；展示区 68×56（与默认文件夹图同位同尺寸） */}
+                  <Box>
+                    <Typography sx={{ fontSize: 13, fontWeight: 700, mb: 0.5 }}>{t('wf_meta_cover')}</Typography>
+                    <Stack direction="row" spacing={1.5} alignItems="flex-start">
+                      {metaEdit.meta.cover ? (
+                        <Box component="img" src={metaEdit.meta.cover} alt={t('wf_meta_cover')}
+                          sx={{ width: 102, height: 84, objectFit: 'cover', borderRadius: '10px',
+                            border: '1px solid', borderColor: 'divider', flexShrink: 0 }} />
+                      ) : (
+                        <Box sx={{ width: 102, height: 84, borderRadius: '10px', border: '1px dashed',
+                          borderColor: 'divider', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                          <Typography variant="caption" color="text.secondary">{t('wf_meta_cover_none')}</Typography>
+                        </Box>
+                      )}
+                      <Stack spacing={0.5} sx={{ minWidth: 0 }}>
+                        <Stack direction="row" spacing={1}>
+                          <Button size="small" variant="outlined" component="label" startIcon={<UploadOutlinedIcon />} disabled={saving} sx={{ whiteSpace: 'nowrap' }}>
+                            {t('wf_meta_cover_upload')}
+                            <input type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden
+                              onChange={(e) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; doCoverUpload(f); }} />
+                          </Button>
+                          {metaEdit.meta.cover && (
+                            <Button size="small" color="error" onClick={doCoverRemove} disabled={saving}>{t('wf_meta_cover_remove')}</Button>
+                          )}
+                        </Stack>
+                        <Typography variant="caption" color="text.secondary" sx={{ lineHeight: 1.6 }}>{t('wf_meta_cover_hint')}</Typography>
+                      </Stack>
+                    </Stack>
+                  </Box>
                   <Alert severity="info" sx={{ py: 0.5 }}>{t('wf_meta_sync_hint')}</Alert>
                 </Stack>
               )}
@@ -340,21 +504,24 @@ export default function WorkflowsPage() {
         </>
       )}
     >
-      <Table size="small" stickyHeader>
+      {/* minWidth：列较多时给表格一个下限宽度，窄屏由外层 TableContainer 横向滚动（左右滑动查看） */}
+      <Table size="small" stickyHeader sx={{ minWidth: 1280 }}>
         <TableHead>
           <TableRow>
             <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('col_op')}</TableCell>
             <TableCell sx={{ width: 56 }}>#</TableCell>
             <TableCell>{t('col_status')}</TableCell>
+            <TableCell>{t('wf_flow_col')}</TableCell>
             <TableCell>{t('wf_audience')}</TableCell>
             <TableCell>{t('wf_meta_name')}</TableCell>
             <TableCell>{t('wf_meta_desc')}</TableCell>
             <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('wf_max_fix')}</TableCell>
+            <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('col_created')}</TableCell>
           </TableRow>
         </TableHead>
         <TableBody>
           {crud.rows.length === 0 && !crud.loading && (
-            <TableRow><TableCell colSpan={7} align="center" sx={{ py: 4, color: 'text.secondary' }}>
+            <TableRow><TableCell colSpan={9} align="center" sx={{ py: 4, color: 'text.secondary' }}>
               {t('wf_empty')}
             </TableCell></TableRow>
           )}
@@ -373,6 +540,13 @@ export default function WorkflowsPage() {
                     <IconButton size="small" onClick={() => setMetaEdit({ mode: row.mode, meta: { ...row.meta } })}>
                       <EditOutlinedIcon fontSize="small" />
                     </IconButton>
+                  </Tooltip>
+                  <Tooltip title={t('wf_copy')}>
+                    <span>
+                      <IconButton size="small" disabled={copying === row.mode} onClick={() => doCopy(row)}>
+                        <ContentCopyOutlinedIcon fontSize="small" />
+                      </IconButton>
+                    </span>
                   </Tooltip>
                   <Tooltip title={row.config?.status === 'active' ? t('wf_disable') : t('wf_enable')}>
                     <IconButton size="small" color={row.config?.status === 'active' ? 'warning' : 'success'} onClick={() => toggleStatus(row)}>
@@ -402,6 +576,10 @@ export default function WorkflowsPage() {
                   <Chip size="small" variant="outlined" color={workflowStatusColor(row.config?.status)}
                     label={t(`wf_status_${row.config?.status || 'active'}`)} />
                 </TableCell>
+                <TableCell>
+                  <Chip size="small" variant="outlined" color={workflowFlowColor(row.config?.flow)}
+                    label={t(`wf_flow_${row.config?.flow || 'full'}`)} />
+                </TableCell>
                 <TableCell sx={{ whiteSpace: 'nowrap' }}>
                   <Typography variant="caption" color="text.secondary">{audienceLabel(row.config?.audience)}</Typography>
                 </TableCell>
@@ -412,6 +590,9 @@ export default function WorkflowsPage() {
                   <Tooltip title={row.meta.desc || ''}><span>{row.meta.desc}</span></Tooltip>
                 </TableCell>
                 <TableCell sx={{ whiteSpace: 'nowrap' }}>{row.config.maxFixAttempts}</TableCell>
+                <TableCell sx={{ whiteSpace: 'nowrap', fontSize: 12.5, color: 'text.secondary' }}>
+                  {row.createdAt ? fmtDateTime(row.createdAt) : '-'}
+                </TableCell>
               </TableRow>
             );
           })}

@@ -17,6 +17,7 @@ import FormDialog from '../components/FormDialog';
 import { useCrudList } from '@shared/hooks/useCrudList';
 import { useT } from '../i18n';
 import { fmtDateTime } from '@shared/utils/format';
+import EmptyState from '@shared/components/EmptyState';
 import { useConfirm } from '@shared/components/ConfirmDialog';
 
 const STATUS_FILTERS = [
@@ -141,9 +142,8 @@ export default function InvitesPage() {
         </TableHead>
         <TableBody>
           {list.total === 0 && !list.loading && (
-            <TableRow><TableCell colSpan={8} align="center" sx={{ py: 5, color: 'text.secondary' }}>
-              {list.rows.length === 0 ? t('invites_empty') : t('invites_no_match')}
-            </TableCell></TableRow>
+            <EmptyState variant="row" colSpan={8}
+              title={list.rows.length === 0 ? t('invites_empty') : t('invites_no_match')} />
           )}
           {list.pagedRows.map((iv, idx) => (
             <TableRow key={iv.code} hover>

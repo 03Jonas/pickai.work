@@ -9,9 +9,11 @@
  * 详情底部操作：保存备注（不动状态）｜关闭工单 / 重新打开。
  */
 import { fmtDateTime } from '@shared/utils/format';
+import EmptyState from '@shared/components/EmptyState';
+import ChatBubble from '@shared/components/ChatBubble';
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Box, Stack, Typography, Button, Paper, Chip, TextField, Alert, CircularProgress,
+  Box, Stack, Typography, Button, Paper, Chip, TextField, Alert, CircularProgress, Avatar,
   IconButton, Tooltip,
   Dialog, DialogTitle, DialogContent, DialogActions,
   Checkbox,
@@ -26,26 +28,23 @@ import { alpha } from '@mui/material/styles';
 import { useT } from '../i18n';
 import ChatBubbleOutlineRoundedIcon from '@mui/icons-material/ChatBubbleOutlineRounded';
 import AutoReplyDialog from '../components/AutoReplyDialog';
+import AutoAwesomeOutlinedIcon from '@mui/icons-material/AutoAwesomeOutlined';
 import CloseOutlinedIcon from '@mui/icons-material/CloseOutlined';
 import AttachmentPicker from '@shared/components/AttachmentPicker';
 import AttachmentList from '@shared/components/AttachmentList';
+// 工单常量 / 卡片样式已上提公共层（原为两端 TicketsPage 逐字重复的 5 个常量 + CARD_SX）
+import {
+  TICKET_TYPES as TYPES,
+  TICKET_STATUS_FILTERS as STATUS_FILTERS,
+  TICKET_DEFAULT_STATUS_FILTER as DEFAULT_STATUS_FILTER,
+  TICKET_ATT_MAX_COUNT as ATT_MAX_COUNT,
+  TICKET_ATT_MAX_MB as ATT_MAX_MB,
+} from '@shared/constants/tickets';
+import { CARD_SX } from '@shared/theme/styles';
 
-const TYPES = ['bug', 'workflow', 'suggestion', 'other'];
-const STATUS_FILTERS = ['all', 'unread', 'read', 'closed']; // 状态筛选（2026-10-04：未读/已读/关闭，按当前角色阅读视角）
-/** 默认状态筛选：**待处理**（每次进入工单页/刷新都回到待处理，不做持久化） */
-const DEFAULT_STATUS_FILTER = 'unread';
-const fmt = (s) => String(s || '').slice(0, 16).replace('T', ' ');
-
-// 附件上限（与后端 ticket.cjs 的 ATT_MAX_COUNT / ATT_MAX_BYTES 保持一致）
-const ATT_MAX_COUNT = 3;
-const ATT_MAX_MB = 3;
-
-const CARD_SX = {
-  borderRadius: '14px',
-  border: '1px solid',
-  borderColor: 'divider',
-  bgcolor: 'background.paper',
-};
+// 常量与 CARD_SX 见文件头 import。
+// 注：CARD_SX 圆角随公共层统一为 16px（原中台为 14px）；此处原有一个未被任何地方引用的
+//     本地 fmt（全文件实际都用 fmtDateTime），一并删除。
 
 export default function TicketsPage({ user, onPrefs }) {
   const t = useT();
@@ -135,6 +134,21 @@ export default function TicketsPage({ user, onPrefs }) {
   }, [activeId]);
   // 换工单时清空待发附件（防误发到别的工单）
   useEffect(() => { setAtt([]); }, [activeId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [aiBusy, setAiBusy] = useState(false); // AI 自动处理进行中
+  /** 提需求工单 → AI 自动建工作流（把用户第一段话交给兜底模型；生成后仅该用户可见） */
+  const doAutoProcess = async (id) => {
+    setAiBusy(true);
+    setError(null);
+    try {
+      const r = await api.autoProcessTicket(id);
+      setNotice(t('tk_ai_ok', { name: r.name || r.mode || '' }));
+      await load(true);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setAiBusy(false);
+    }
+  };
 
   /** 状态流转（关闭 / 重新打开）；不再手填处理备注 → 传空串，后端保留原备注
    *  （AI 自动处理写入的说明不会被清掉） */
@@ -235,6 +249,8 @@ export default function TicketsPage({ user, onPrefs }) {
         )}
       />
 
+      {/* 数据隔离：客服只看得到指派给自己的工单 */}
+      <Alert severity="info" sx={{ py: 0.25, mb: 1.5, flexShrink: 0 }}>{t('tk_scope_hint')}</Alert>
       {notice && <Alert severity="success" sx={{ mb: 2, flexShrink: 0 }} onClose={() => setNotice('')}>{notice}</Alert>}
       {err && <ErrorAlert error={err} sx={{ flexShrink: 0 }} onClose={() => setErr('')} />}
 
@@ -287,9 +303,7 @@ export default function TicketsPage({ user, onPrefs }) {
             {/* 工单列表（白底 · 内部滚动；状态已移到左侧按钮，这里不再分组） */}
             <Paper elevation={0} sx={{ ...CARD_SX, flex: 1, minWidth: 0, overflowY: 'auto' }}>
               {shown.length === 0 ? (
-                <Typography variant="body2" color="text.disabled" sx={{ p: 3, textAlign: 'center' }}>
-                  {rows.length === 0 ? t('tk_empty') : t('tk_no_match')}
-                </Typography>
+                <EmptyState sx={{ p: 3 }} title={rows.length === 0 ? t('tk_empty') : t('tk_no_match')} />
               ) : shown.map((row) => {
                 const on = row.id === activeId;
                 return (
@@ -307,6 +321,14 @@ export default function TicketsPage({ user, onPrefs }) {
                   >
                     <Stack direction="row" spacing={0.5} alignItems="center" sx={{ mb: 0.5, flexWrap: 'wrap' }}>
                       <Chip size="small" variant="outlined" label={t(`tk_type_${row.type}`)} sx={{ height: 20, fontSize: 11 }} />
+                      {/* 指派客服（用户下单时选定 / 服务端自动分配）——中台一眼看出这单归谁 */}
+                      <Tooltip title={t('tk_agent_hint')}>
+                        <Chip
+                          size="small" variant="outlined" sx={{ height: 20, fontSize: 11, maxWidth: 150 }}
+                          avatar={row.supportAvatarUrl ? <Avatar src={row.supportAvatarUrl} /> : undefined}
+                          label={row.supportName ? `${t('tk_agent')}：${row.supportName}` : t('tk_agent_none')}
+                        />
+                      </Tooltip>
                       <Typography variant="caption" color="text.disabled" sx={{ ml: 'auto' }}>{row.username || '-'}</Typography>
                     </Stack>
                     {/* 标题（主）+ 正文摘要（次）——2026-10-04 工单带标题 */}
@@ -345,6 +367,31 @@ export default function TicketsPage({ user, onPrefs }) {
               <>
                 <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.5, flexWrap: 'wrap', flexShrink: 0 }}>
                   <TypeTag label={t(`tk_type_${active.type}`)} />
+                  {/* 提需求工单：AI 自动处理（用户第一段话 → 专属工作流，仅提交者可见） */}
+                  {active.type === 'workflow' && (
+                    active.ai_result ? (
+                      <Tooltip title={t('tk_ai_done_hint')}>
+                        <Chip size="small" color="success" variant="outlined" label={t('tk_ai_done')} />
+                      </Tooltip>
+                    ) : (
+                      <Button size="small" variant="outlined" color="primary"
+                        startIcon={aiBusy ? <CircularProgress size={12} /> : <AutoAwesomeOutlinedIcon />}
+                        disabled={aiBusy}
+                        onClick={() => doAutoProcess(active.id)}>
+                        {aiBusy ? t('tk_ai_running') : t('tk_ai_btn')}
+                      </Button>
+                    )
+                  )}
+                  {active.supportName && (
+                    <Stack direction="row" spacing={0.5} alignItems="center">
+                      <Avatar src={active.supportAvatarUrl || undefined} sx={{ width: 20, height: 20, fontSize: 11 }}>
+                        {active.supportName.slice(0, 1)}
+                      </Avatar>
+                      <Typography sx={{ fontSize: 12.5, color: 'text.secondary' }}>
+                        {t('tk_agent')}：{active.supportName}
+                      </Typography>
+                    </Stack>
+                  )}
                   <Chip
                     size="small" variant="outlined"
                     color={active.status === 'closed' ? 'default' : (active.unread ? 'warning' : 'info')}
@@ -357,26 +404,27 @@ export default function TicketsPage({ user, onPrefs }) {
 
                 {/* 对话流（内部滚动） */}
                 <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', pr: 0.5 }}>
-                  <Bubble
-                    side="user"
+                  <ChatBubble
+                    side="user" self={false}
                     name={active.username || t('tk_reply_user')}
                     time={fmtDateTime(active.created_at)}
                     avatar={active.avatarUrl}
                   >
                     <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{active.content}</Typography>
                     <AttachmentList items={active.attachments} />
-                  </Bubble>
+                  </ChatBubble>
 
                   {active.admin_note && (
-                    <Bubble side="admin" name={active.handler || t('tk_reply_admin')} time={fmtDateTime(active.handled_at || active.updated_at)}>
+                    <ChatBubble side="admin" self name={active.handler || t('tk_reply_admin')} time={fmtDateTime(active.handled_at || active.updated_at)}>
                       <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{active.admin_note}</Typography>
-                    </Bubble>
+                    </ChatBubble>
                   )}
 
                   {(active.comments || []).map((c) => (
-                    <Bubble
+                    <ChatBubble
                       key={c.id}
                       side={c.author_role === 'admin' ? 'admin' : 'user'}
+                      self={c.author_role === 'admin'}
                       name={c.author_name || (c.author_role === 'admin' ? t('tk_reply_admin') : t('tk_reply_user'))}
                       time={fmtDateTime(c.created_at)}
                       avatar={c.avatarUrl}
@@ -385,7 +433,7 @@ export default function TicketsPage({ user, onPrefs }) {
                         <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{c.content}</Typography>
                       )}
                       <AttachmentList items={c.attachments} />
-                    </Bubble>
+                    </ChatBubble>
                   ))}
 
                   {(active.comments || []).length === 0 && !active.admin_note && (
@@ -516,58 +564,8 @@ function TypeTag({ label }) {
   );
 }
 
-/**
- * 对话气泡（中台视角）：**用户在左、平台回复在右**（与用户端相反）。
- * 有头像用头像，没有则用名字首字母兜底。
- */
-function Bubble({ side, name, time, avatar, children }) {
-  const right = side === 'admin'; // 中台：平台（管理员）回复靠右
-  return (
-    <Box
-      sx={{
-        display: 'flex', flexDirection: right ? 'row-reverse' : 'row',
-        alignItems: 'flex-start', gap: 1, mb: 1.5,
-      }}
-    >
-      {avatar ? (
-        <Box
-          component="img" src={avatar} alt=""
-          sx={{ width: 32, height: 32, flexShrink: 0, borderRadius: '50%', objectFit: 'cover', bgcolor: 'action.hover' }}
-        />
-      ) : (
-        <Box
-          sx={{
-            width: 32, height: 32, flexShrink: 0, borderRadius: '50%',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            fontSize: 12, fontWeight: 700,
-            bgcolor: right ? 'primary.main' : 'action.hover',
-            color: right ? 'primary.contrastText' : 'text.secondary',
-          }}
-        >
-          {String(name || '?').slice(0, 1).toUpperCase()}
-        </Box>
-      )}
-      <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: right ? 'flex-end' : 'flex-start', minWidth: 0, flex: 1 }}>
-        <Typography variant="caption" color="text.disabled" sx={{ mb: 0.25, px: 0.5 }}>
-          {name}{time ? ` · ${time}` : ''}
-        </Typography>
-        <Box
-          sx={(th) => ({
-            maxWidth: '86%', px: 1.5, py: 1,
-            borderRadius: right ? '14px 14px 4px 14px' : '14px 14px 14px 4px',
-            ...(right
-              ? (th.palette.mode === 'dark'
-                ? { bgcolor: '#232830', color: '#D1D5DB' }
-                : { bgcolor: '#F5F6F7', color: '#1F2937' })
-              : (th.palette.mode === 'dark'
-                ? { bgcolor: '#2E343D', color: '#E5E7EB' }
-                : { bgcolor: '#FEF3C7', color: '#1F2937' })),
-            wordBreak: 'break-word',
-          })}
-        >
-          {children}
-        </Box>
-      </Box>
-    </Box>
-  );
-}
+// 原先此处有一套「中台反视角」的自造气泡（用户在左 / 平台在右），
+// 与 @shared/components/ChatBubble 结构完全相同、仅方向相反。
+// 2026-10-05 已收编：改用 ChatBubble 并传 self（见文件内三处调用）。
+// 注：头像改用公共 UserAvatar —— 原自造版是「客服蓝底 / 用户灰底」的首字母块，
+//     统一后与用户端工单、问答页的头像观感一致。

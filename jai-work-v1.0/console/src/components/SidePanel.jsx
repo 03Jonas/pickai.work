@@ -192,7 +192,7 @@ export default function SidePanel({ user, onNavigate, tasks, onLogout }) {
                   secondary={
                     <Stack direction="row" spacing={0.5} sx={{ mt: 0.2 }}>
                       <Typography variant="caption" sx={{ fontSize: 11, color: 'text.secondary' }}>
-                        {row.nickname || t('never_logged')}
+                        {row.nickname || row.username || t('never_logged')}
                       </Typography>
                       <Typography variant="caption" sx={{ fontSize: 11, color: 'text.secondary' }}>·</Typography>
                       <Typography variant="caption" sx={{ fontSize: 11, color: 'text.secondary' }}>

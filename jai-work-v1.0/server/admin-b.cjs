@@ -27,7 +27,7 @@ function createInvite(note, customCode) {
 function listInvites() {
   return db.listInvites().map((r) => {
     // 使用人邮箱联查（used_by 存 username；用户已删除时为 null）
-    const usedEmail = r.used_by ? (db.findUserByUsername(r.used_by)?.email || null) : null;
+    const usedEmail = r.used_by ? (db.findEndUser(db.findUserByUsername(r.used_by)?.id)?.email || null) : null;
     return {
       code: r.code, note: r.note, used_by: r.used_by, used_email: usedEmail, used_at: r.used_at, created_at: r.created_at,
       status: r.used_by ? 'used' : 'unused',
@@ -40,7 +40,7 @@ function removeInvite(code) { db.deleteInvite(code); return true; }
 function getStats() {
   const tasks = db.loadTasks();
   // 只统计用户端用户（users 表共用，role=admin 是中台登录账号，不计入）
-  const users = db.listUsers().filter((u) => u.role !== 'admin');
+  const users = db.listEndUsers();
   const statusCount = {};
   const failReasons = {};    // 失败原因归类（取 error 主干）
   const typeCount = {};      // 按 projectType

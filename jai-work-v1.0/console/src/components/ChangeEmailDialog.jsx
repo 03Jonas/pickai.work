@@ -80,6 +80,7 @@ export default function ChangeEmailDialog({ open, account, onClose, onChanged })
         <TextField
           label={t('email_new')} type="email" size="small" fullWidth sx={{ mb: 2 }}
           value={email} onChange={(e) => setEmail(e.target.value)}
+          name="chg_email_new" autoComplete="off"
         />
         <Stack direction="row" spacing={1} alignItems="center">
           <TextField label={t('unlock_email_code')} size="small" fullWidth value={code}

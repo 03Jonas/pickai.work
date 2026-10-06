@@ -25,6 +25,7 @@ import UndoOutlinedIcon from '@mui/icons-material/UndoOutlined';
 import { api } from '../api';
 import { useT } from '../i18n';
 import { fmtDateTime } from '@shared/utils/format';
+import EmptyState from '@shared/components/EmptyState';
 import CrudPage from '../components/CrudPage';
 import FilterChips from '@shared/components/FilterChips';
 import BusyButton from '@shared/components/BusyButton';
@@ -120,14 +121,14 @@ export default function AnnouncementsPage() {
       const names = (row.targetIds?.groupIds || []).map((id) => (groups.find((g) => g.id === id) || {}).name || id);
       return `${t('an_scope_group')}：${names.join('、') || '-'}`;
     }
-    const names = (row.targetIds?.userIds || []).map((id) => (users.find((u) => u.id === id) || {}).nickname || id);
+    const names = (row.targetIds?.userIds || []).map((id) => (users.find((u) => u.id === id) || {}).username || id);
     return `${t('an_scope_user')}：${names.join('、') || '-'}`;
   };
 
   const filteredUsers = users.filter((u) => {
     if (!userQ.trim()) return true;
     const k = userQ.trim().toLowerCase();
-    return [u.nickname, u.username, u.id].some((v) => String(v || '').toLowerCase().includes(k));
+    return [u.username, u.id].some((v) => String(v || '').toLowerCase().includes(k));
   });
 
   const toggleIn = (key, id) => setDlg((d) => {
@@ -215,7 +216,7 @@ export default function AnnouncementsPage() {
                             <ListItemButton key={u.id} onClick={() => toggleIn('userIds', u.id)}>
                               <Checkbox size="small" checked={dlg.form.userIds.includes(u.id)} sx={{ p: 0.5, mr: 1 }} />
                               <ListItemText
-                                primary={u.nickname || u.username}
+                                primary={u.username}
                                 secondary={u.username}
                                 primaryTypographyProps={{ fontSize: 14 }}
                               />
@@ -260,9 +261,8 @@ export default function AnnouncementsPage() {
           </TableHead>
           <TableBody>
             {list.total === 0 && !list.loading && (
-              <TableRow><TableCell colSpan={8} align="center" sx={{ py: 5, color: 'text.secondary' }}>
-                {list.rows.length === 0 ? t('an_empty') : t('an_no_match')}
-              </TableCell></TableRow>
+              <EmptyState variant="row" colSpan={8}
+                title={list.rows.length === 0 ? t('an_empty') : t('an_no_match')} />
             )}
             {list.pagedRows.map((row, idx) => (
               <TableRow key={row.id} hover sx={{ opacity: row.status === 'retracted' ? 0.6 : 1 }}>

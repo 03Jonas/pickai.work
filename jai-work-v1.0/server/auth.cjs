@@ -190,7 +190,6 @@ function registerUser({ username, email, code, password, inviteCode }) {
     username: name,
     email: mail,
     password_hash: hashPassword(pwd),
-    nickname: name,
     role: 'user',
     status: 'active',
     created_at: new Date().toISOString(),

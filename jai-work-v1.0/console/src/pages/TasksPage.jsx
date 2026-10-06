@@ -14,6 +14,7 @@ import PagedList from '../components/PagedList';
 import { useT } from '../i18n';
 import { statusKey, statusColor, RUNNING } from '@shared/constants/taskStatus';
 import { fmtDateTime } from '@shared/utils/format';
+import EmptyState from '@shared/components/EmptyState';
 
 // 项目类型 → i18n key（后端存的是 site/portal/tool/doc/chat，原来是直接渲染英文 key）。
 // 中台新建的自定义模式没有对应词条 → 回退原样显示。
@@ -80,7 +81,7 @@ export default function TasksPage({ initialFilterReq }) {
 
   // 分页（先筛后分；数据收缩时防越界空页）
   const [pagerPage, setPagerPage] = useState(0);
-  const [rowsPerPage, setRowsPerPage] = useState(10);
+  const [rowsPerPage, setRowsPerPage] = useState(50);
   const maxPage = Math.max(0, Math.ceil(shown.length / rowsPerPage) - 1);
   const safePage = Math.min(pagerPage, maxPage);
   const pagedRows = shown.slice(safePage * rowsPerPage, safePage * rowsPerPage + rowsPerPage);
@@ -204,9 +205,8 @@ export default function TasksPage({ initialFilterReq }) {
           </TableHead>
           <TableBody>
             {shown.length === 0 && !loading && (
-              <TableRow><TableCell colSpan={9} align="center" sx={{ py: 5, color: 'text.secondary' }}>
-                {rows.length === 0 ? t('tasks_empty') : t('tasks_empty_filter')}
-              </TableCell></TableRow>
+              <EmptyState variant="row" colSpan={9}
+                title={rows.length === 0 ? t('tasks_empty') : t('tasks_empty_filter')} />
             )}
             {/* 注意：行变量必须叫 row —— 叫 t 会遮蔽 i18n 的 t 函数，渲染数据行时直接崩（09-30 白屏根因） */}
             {pagedRows.map((row, idx) => {
@@ -225,7 +225,7 @@ export default function TasksPage({ initialFilterReq }) {
                   <TableCell sx={{ fontFamily: 'monospace', fontSize: 12.5, whiteSpace: 'nowrap' }}>
                     {row.version || '—'}
                   </TableCell>
-                  <TableCell>{row.nickname}{row.username ? `（${row.username}）` : ''}</TableCell>
+                  <TableCell>{row.nickname || row.username || '-'}</TableCell>
                   <TableCell sx={{ whiteSpace: 'nowrap' }}>{typeText(row.projectType)}</TableCell>
                   <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
                     {row.createdAt ? fmtDateTime(row.createdAt) : '-'}
@@ -251,7 +251,7 @@ export default function TasksPage({ initialFilterReq }) {
               <DetailRow k={t('tasks_k_task_id')} v={detailData.taskId} mono />
               <DetailRow k={t('tasks_k_project')} v={`${detailData.projectName}（${detailData.projectType ? typeText(detailData.projectType) : t('tasks_unknown_type')}）`} />
               <DetailRow k={t('tasks_k_version')} v={detailData.version || '—'} mono />
-              <DetailRow k={t('tasks_k_user')} v={`${detailData.nickname || '-'}${detailData.username ? `（${detailData.username}）` : ''}`} />
+              <DetailRow k={t('tasks_k_user')} v={detailData.nickname || detailData.username || '-'} />
               <DetailRow k={t('col_status')} v={<Chip size="small" label={t(statusKey(detailData.status))} color={statusColor(detailData.status)} variant="outlined" />} />
               <DetailRow k={t('tasks_k_pages')} v={detailData.prdSummary ? `${t('tasks_pages_n', { n: detailData.prdSummary.pages })} / ${t('tasks_func_n', { n: detailData.prdSummary.features })}` : '-'} />
               <DetailRow k={t('tasks_k_created')} v={detailData.createdAt ? fmtDateTime(detailData.createdAt) : '-'} />

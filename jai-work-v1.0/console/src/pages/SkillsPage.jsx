@@ -21,6 +21,7 @@ import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import LockOpenOutlinedIcon from '@mui/icons-material/LockOpenOutlined';
 import AutoAwesomeOutlinedIcon from '@mui/icons-material/AutoAwesomeOutlined';
 import AutoGrowTextField from '@shared/components/AutoGrowTextField';
+import { fmtDateTime } from '@shared/utils/format';
 import { api } from '../api';
 import { useT } from '../i18n';
 import CrudPage from '../components/CrudPage';
@@ -81,11 +82,9 @@ export default function SkillsPage() {
   const save = async () => {
     setSaving(true);
     try {
-      const r = await api.saveSkill(editing);
-      crud.setRows((l) => {
-        const next = l.filter((x) => x.id !== r.skill.id);
-        return [r.skill, ...next];
-      });
+      await api.saveSkill(editing);
+      // 顺序由服务端决定（创建时间倒序）→ 重拉保证与列表一致（编辑旧 Skill 不会错误置顶）
+      crud.load();
       setEditing(null);
     } catch (e) {
       crud.setError(e.message);
@@ -239,7 +238,8 @@ export default function SkillsPage() {
         </>
       )}
     >
-      <Table size="small" stickyHeader>
+      {/* minWidth：列较多时给表格一个下限宽度，窄屏由外层 TableContainer 横向滚动 */}
+      <Table size="small" stickyHeader sx={{ minWidth: 1000 }}>
         <TableHead>
           <TableRow>
             <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('col_op')}</TableCell>
@@ -248,11 +248,13 @@ export default function SkillsPage() {
             <TableCell sx={{ minWidth: 140 }}>{t('sk_name')}</TableCell>
             <TableCell>{t('sk_col_desc')}</TableCell>
             <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('sk_col_size')}</TableCell>
+            <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('sk_col_mount')}</TableCell>
+            <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('col_created')}</TableCell>
           </TableRow>
         </TableHead>
         <TableBody>
           {crud.rows.length === 0 && !crud.loading && (
-            <TableRow><TableCell colSpan={6} align="center" sx={{ py: 4, color: 'text.secondary' }}>
+            <TableRow><TableCell colSpan={8} align="center" sx={{ py: 4, color: 'text.secondary' }}>
               {t('sk_empty')}
             </TableCell></TableRow>
           )}
@@ -292,6 +294,20 @@ export default function SkillsPage() {
                 </TableCell>
                 <TableCell sx={{ whiteSpace: 'nowrap', fontSize: 12, color: 'text.secondary' }}>
                   {t('sk_size', { n: (row.content || '').length })}
+                </TableCell>
+                {/* 挂载数量：被多少个「工作流节点」挂载（同一工作流挂多节点会算多）；悬停看明细 */}
+                <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                  {row.mountCount ? (
+                    <Tooltip title={(row.mounts || []).map((m) => `${m.name}（${t(`wf_node_${m.node}`)}）`).join('、')}>
+                      <Chip size="small" variant="outlined" color="primary"
+                        label={t('sk_mount_n', { n: row.mountCount })} />
+                    </Tooltip>
+                  ) : (
+                    <Typography variant="caption" color="text.secondary">{t('sk_mount_none')}</Typography>
+                  )}
+                </TableCell>
+                <TableCell sx={{ whiteSpace: 'nowrap', fontSize: 12.5, color: 'text.secondary' }}>
+                  {row.createdAt ? fmtDateTime(row.createdAt) : '-'}
                 </TableCell>
               </TableRow>
             );
