@@ -26,7 +26,7 @@ const db = require('./db.cjs');
 const auth = require('./auth.cjs');
 const admin = require('./admin-api.cjs');
 const adminB = require('./admin-b.cjs');
-const { createSession, handleAnswer, nextStep, undo } = require('./c1-mock.cjs');
+const { createSession, handleAnswer, nextStep, undo, buildAnswerJson } = require('./c1-mock.cjs');
 const llm = require('./llm.cjs');
 const docParse = require('./doc-parse.cjs');
 const build = require('./build-orchestrator.cjs');
@@ -219,6 +219,27 @@ function callerFor(meta, nodeKey) {
   }
 }
 
+/**
+ * 项目重名检查（同一用户维度）—— true = 该用户名下已存在同名项目。
+ *
+ * 为什么必须拦：项目身份在「版本号」体系里用的是 **项目名 + 用户** 而不是 taskId
+ * （`db.countTasksByName` / `version.cjs` 的 `buildVersionMap` 都按这个 key 分组），
+ * 所以两个**不同**的项目一旦同名，就会被当成「同一个项目的不同版本」：
+ * 版本号互相顶掉、项目列表里看起来像同一个项目的两版，用户视角就是「数据混在一起」。
+ * 与其事后区分，不如在创建时不允许同名（用户 2026-10-06 定盘）。
+ *
+ * 归属判定与 `/api/my/tasks` 同口径：优先 task.userId（权威），存量任务回退 sessionUsername。
+ */
+function projectNameTaken(name, user) {
+  const n = String(name || '').trim();
+  if (!n || !user) return false;
+  return db.loadTasks().some((t) => {
+    if (String(t.projectName || '') !== n) return false;
+    if (t.userId) return String(t.userId) === String(user.id);
+    return String(t.sessionUsername || '') === String(user.username || '');
+  });
+}
+
 /** 工单评论按 ticket_id 分组（列表页一次性取回再分组，避免逐条查询） */
 function groupCommentsByTicket() {
   const map = new Map();
@@ -369,13 +390,21 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, { ok: true, user: db.publicUser(db.findUserById(a.user.id)) });
     }
 
-    // POST /api/me/nickname 修改昵称（登录；body: { nickname } ≤20 字，空则恢复默认空）
-    if (p === '/me/nickname' && req.method === 'POST') {
+    // POST /api/me/username 修改用户名（登录；body: { username }）
+    // 2026-10-05 字段合并：用户名即展示名（原 nickname 已移除）。用户名同时是登录名与归属依据，
+    // 因此改名必须校验：2-20 字、字符集、**全局唯一**（跨用户端/中台两表查重）。
+    if (p === '/me/username' && req.method === 'POST') {
       const a = guard(req, res, 'auth');
       if (!a.ok) return;
       const meBody = await readBody(req);
-      const nickname = String(meBody.nickname || '').trim().slice(0, 20);
-      db.saveUser({ ...a.user, nickname: nickname || null });
+      const next = String(meBody.username || '').trim();
+      if (next.length < 2 || next.length > 20) return sendJson(res, { error: '用户名需 2-20 个字符' }, 400);
+      if (!/^[\w\u4e00-\u9fa5.@-]+$/.test(next)) return sendJson(res, { error: '用户名含不支持的字符（可用中英文、数字、. _ - @）' }, 400);
+      if (next !== a.user.username) {
+        const dup = db.findUserByUsername(next); // 跨「用户端 + 中台」两表查重
+        if (dup && String(dup.id) !== String(a.user.id)) return sendJson(res, { error: '该用户名已被占用' }, 409);
+      }
+      db.saveUser({ ...a.user, username: next });
       return sendJson(res, { ok: true, user: db.publicUser(db.findUserById(a.user.id)) });
     }
 
@@ -433,7 +462,7 @@ const server = http.createServer(async (req, res) => {
       const a = guard(req, res, 'admin');
       if (!a.ok) return;
       // 用户列表只显示用户端用户（role=admin 是中台账号，归账号管理页管）
-      return sendJson(res, { ok: true, users: db.listUsers().filter((u) => u.role !== 'admin').map(db.publicUser) });
+      return sendJson(res, { ok: true, users: db.listEndUsers().map(db.publicUser) });
     }
     // 注（2026-10-02 移除）：原 GET /api/admin/templates（模板库总览）随脚手架机制移除
     // GET /api/admin/industry-templates 行业模板（B4：向导第 2 步「你要做什么」的选项，可增删改）
@@ -565,7 +594,12 @@ const server = http.createServer(async (req, res) => {
       const entries = db.loadTasks()
         .map((t) => ({ t, s: t.sessionId ? db.loadSession(t.sessionId) : null }))
         // C-1：归属优先按服务端 userId 判定；存量会话（无 userId）回退 username 兼容
-        .filter(({ s }) => (s?.meta?.userId ? String(s.meta.userId) === String(a.user.id) : s?.meta?.username === a.user.username));
+        .filter(({ t, s }) => {
+          // 归属判定：① 任务自带 userId（问答型无会话）→ ② 会话 userId → ③ 存量会话回退 username
+          if (t.userId) return String(t.userId) === String(a.user.id);
+          if (s?.meta?.userId) return String(s.meta.userId) === String(a.user.id);
+          return s?.meta?.username === a.user.username;
+        });
       // 版本号与中台任务总览同口径：改造前的历史任务没有 t.version，按「同名同用户 + 创建时间升序」补算
       const versionOf = buildVersionMap(entries.map(({ t, s }) => ({ t, session: s })));
       const mine = entries
@@ -573,11 +607,11 @@ const server = http.createServer(async (req, res) => {
           taskId: t.taskId,
           sessionId: t.sessionId || null,
           projectName: t.projectName || '未命名',
-          description: s.meta.description || '',
-          // 「继续迭代」要用：同类型 / 同模板 / 同名再走一遍对话，产出下一版
-          type: s.meta.type || null,
-          typeName: s.meta.type_name || s.meta.type || null,
-          templateId: s.meta.template_id || null,
+          description: s?.meta?.description || t.description || '',
+          // 「继续迭代」要用：同类型 / 同模板 / 同名再走一遍对话，产出下一版（问答型 type = 工作流 mode）
+          type: t.mode || s?.meta?.type || null,
+          typeName: s?.meta?.type_name || t.typeName || s?.meta?.type || null,
+          templateId: s?.meta?.template_id || null,
           status: t.status,
           createdAt: t.startedAt || t.createdAt || null,
           acceptedAt: t.acceptedAt || null,
@@ -586,13 +620,31 @@ const server = http.createServer(async (req, res) => {
           packageName: t.packageName || (t.packagePath ? path.basename(t.packagePath) : null),
           // 继续迭代弹窗要判断「交付物是否跟随原项目格式」——需要 artifact（产出物 id）
           artifact: t.artifact || null,
+          // 问答型标识（flow='answer'）：前端据此显示「进入问答」而非开发进度/交付物
+          flow: t.flow || 'full',
+          // 工作流 key（问答型「开启新一轮对话」建新版本要用；构建型=任务的工作流）
+          mode: t.mode || null,
           version: t.version || versionOf.get(t.taskId) || null,
           comments: Array.isArray(t.comments) ? t.comments : [],
           note: t.note || null,
           error: t.error || null,
         }))
         .sort((x, y) => String(y.createdAt).localeCompare(String(x.createdAt) || ''));
-      return sendJson(res, { ok: true, tasks: mine });
+      // isLatest：同名项目里创建时间最新的那一条。
+      // 为什么需要：一卡 = 一个版本（此处不做聚合），同名项目会有多张卡，
+      // 而**新建版本的内容是从空开始的**（问答型迭代后 qaMessages 为空、构建型要重跑），
+      // 用户点开旧版本会以为「消息/产物没保存」。前端据此打「最新」标，避免点错。
+      // 注：mine 已按 createdAt 倒序，故每组第一条即最新。
+      const latestByProject = new Map();
+      for (const x of mine) {
+        if (!latestByProject.has(x.projectName)) latestByProject.set(x.projectName, x.taskId);
+      }
+      const withLatest = mine.map((x) => ({
+        ...x,
+        isLatest: latestByProject.get(x.projectName) === x.taskId,
+      }));
+      console.log('[myTasks] 用户', a.user.id, a.user.username, '→ 返回', withLatest.length, '条:', withLatest.map((x) => x.projectName).join(','));
+      return sendJson(res, { ok: true, tasks: withLatest });
     }
 
     // GET /api/build/:id（前端轮询）
@@ -798,11 +850,21 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, { error: '无权操作该任务' }, 403);
       }
       task.comments = (Array.isArray(task.comments) ? task.comments : []).filter((c) => c.id !== cmDel[2]);
-      db.saveTask(task);
+      build.saveTask(task); // 落库 + 同步缓存（避免 getTask 副本导致同进程读到旧数据）
       return sendJson(res, { ok: true, comments: task.comments });
     }
 
     // ---- 工单（tickets）----
+    // GET /api/support-agents?type=xxx 可用客服名单（用户端提交工单时选择；按类型过滤）
+    // ⚠️ 必须写在下方 `req.method !== 'POST'` 全局 405 守卫之前（项目硬规范）
+    if (p === '/support-agents' && req.method === 'GET') {
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
+      const type = String((req.url.split('?')[1] || '').replace(/^.*type=([^&]*).*$/, '$1') || '').trim();
+      const agents = db.listSupportAgents(/^[a-z_]+$/.test(type) ? type : null);
+      return sendJson(res, { ok: true, agents });
+    }
+
     // GET /api/tickets 我的工单（服务端按登录用户强制过滤，不信任前端传参）
     // ⚠️ 必须写在下方 `req.method !== 'POST'` 全局 405 守卫之前（项目硬规范，B 类坑）
     if (p === '/tickets' && req.method === 'GET') {
@@ -818,7 +880,14 @@ const server = http.createServer(async (req, res) => {
         ok: true,
         tickets: db.listTicketsByUser(a.user.id).map((tk) => {
           const comments = (byTicket.get(tk.id) || []).map((c) => ({ ...c, avatarUrl: avatarOf(c.author_id) }));
-          return { ...tk, comments, unread: hasUnreadReply(tk, comments) };
+          const sup = tk.support_id ? db.findUserById(String(tk.support_id)) : null;
+          return {
+            ...tk,
+            supportName: sup ? (sup.nickname || sup.username) : null,
+            supportAvatarUrl: sup ? (db.publicUser(sup).avatarUrl || null) : null,
+            comments,
+            unread: hasUnreadReply(tk, comments),
+          };
         }),
       });
     }
@@ -836,7 +905,17 @@ const server = http.createServer(async (req, res) => {
       }));
       // 本人查看即标记已读（顶栏「有新回复」橙点的依据）
       if (tk.user_id === a.user.id) db.saveTicket({ ...tk, user_read_at: new Date().toISOString() });
-      return sendJson(res, { ok: true, ticket: { ...tk, comments } });
+      // 所选客服（昵称/头像）：用户端详情展示「本次由谁跟进」
+      const supD = tk.support_id ? db.findUserById(String(tk.support_id)) : null;
+      return sendJson(res, {
+        ok: true,
+        ticket: {
+          ...tk,
+          supportName: supD ? (supD.nickname || supD.username) : null,
+          supportAvatarUrl: supD ? (db.publicUser(supD).avatarUrl || null) : null,
+          comments,
+        },
+      });
     }
     // GET /api/admin/tickets/settings 工单设置（自动处理开关 + 汇总邮箱）
     if (p === '/admin/tickets/settings' && req.method === 'GET') {
@@ -848,7 +927,8 @@ const server = http.createServer(async (req, res) => {
     if (p === '/admin/tickets/pending-count' && req.method === 'GET') {
       const a = guard(req, res, 'menu:tickets');
       if (!a.ok) return;
-      return sendJson(res, { ok: true, count: ticket.countUnread() }); // 未读工单数（2026-10-04 起）
+      // 未读数同样按可见范围（只看指派给自己的）——否则徽章数字与列表内容对不上
+      return sendJson(res, { ok: true, count: ticket.countUnread(a.user.id) });
     }
     // GET /api/admin/tickets/autoreply 当前登录后台账号的自动回复配置（按账号独立设置）——必须在 405 守卫之前
     if (p === '/admin/tickets/autoreply' && req.method === 'GET') {
@@ -867,18 +947,48 @@ const server = http.createServer(async (req, res) => {
         return cu ? db.publicUser(cu).avatarUrl : null;
       };
       // 附上提交者显示名（工单表只存 user_id；工单量小，逐个查即可）
-      const tickets = db.listTickets().map((tk) => {
+      // 数据隔离（2026-10-05）：只下发**指派给当前账号**的工单（未指派的例外——防无客服时的黑洞）
+      const tickets = ticket.listTicketsForAdmin(a.user.id).map((tk) => {
         const u = db.findUserById(tk.user_id);
         const comments = (byTicket.get(tk.id) || []).map((c) => ({ ...c, avatarUrl: avatarOf(c.author_id) }));
+        // 指派客服（用户下单时选定 / 服务端自动分配）——中台列表与详情据此显示「归谁」
+        const supM = tk.support_id ? db.findConsoleAccount(String(tk.support_id)) : null;
         return {
           ...tk,
-          username: u ? (u.nickname || u.username) : null,
+          supportName: supM ? (supM.nickname || supM.username) : null,
+          supportAvatarUrl: supM ? (supM.avatar || null) : null,
+          username: u ? u.username : null,
           avatarUrl: u ? db.publicUser(u).avatarUrl : null, // 中台对话里展示用户真实头像
           comments,
           unread: ticket.isUnreadForAdmin(tk, comments), // 未读（用户有新消息未看）
         };
       });
       return sendJson(res, { ok: true, tickets });
+    }
+
+    // GET /api/qa/messages?taskId=xxx —— 问答型项目的历史对话。
+    // 为什么需要：问答消息挂在 task.qaMessages（问答型不建 session），
+    // 原先 /api/qa 只把它当 LLM 上下文、返回里不带历史 → 问答页每次打开都是空白，
+    // 用户会以为「聊天记录没保存」。现在打开问答页由前端主动拉一次。
+    // ⚠️ 必须写在下方 `req.method !== 'POST'` 全局 405 守卫之前（项目硬规范）
+    if (p === '/qa/messages' && req.method === 'GET') {
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
+      const taskId = String(new URL(req.url, 'http://localhost').searchParams.get('taskId') || '').trim();
+      const task = build.getTask(taskId);
+      if (!task) return sendJson(res, { error: '项目不存在' }, 404);
+      if (!ownsTask(task, a.user) && !isAdminUser(a.user)) return sendJson(res, { error: '无权操作该项目' }, 403);
+      if (task.flow !== 'answer') return sendJson(res, { error: '该项目不是问答型' }, 400);
+      return sendJson(res, { ok: true, messages: task.qaMessages || [] });
+    }
+
+    // GET /api/project-name-check?name=xxx —— 向导第 3 步起名时实时校验重名（同用户维度）
+    // ⚠️ 必须写在下方 `req.method !== 'POST'` 全局 405 守卫之前（项目硬规范）
+    if (p === '/project-name-check' && req.method === 'GET') {
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
+      const name = String(new URL(req.url, 'http://localhost').searchParams.get('name') || '').trim();
+      return sendJson(res, { ok: true, taken: projectNameTaken(name, a.user) });
     }
 
     if (req.method !== 'POST') return sendJson(res, { error: `不支持的请求方法 ${req.method}` }, 405);
@@ -943,14 +1053,29 @@ const server = http.createServer(async (req, res) => {
     if (adminTicketReadM && req.method === 'POST') {
       const a = guard(req, res, 'menu:tickets');
       if (!a.ok) return;
-      const r = ticket.markReadByAdmin(decodeURIComponent(adminTicketReadM[1]));
+      const r = ticket.markReadByAdmin(decodeURIComponent(adminTicketReadM[1]), a.user.id);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
+    // POST /api/admin/tickets/:id/auto-process 手动触发「提需求」工单的 AI 自动建工作流（幂等：已处理返回 400）
+    const ticketAutoM = /^\/admin\/tickets\/([^/]+)\/auto-process$/.exec(p);
+    if (ticketAutoM && req.method === 'POST') {
+      const a = guard(req, res, 'menu:tickets');
+      if (!a.ok) return;
+      const tkA = db.getTicket(decodeURIComponent(ticketAutoM[1]));
+      if (!tkA) return sendJson(res, { error: '工单不存在' }, 404);
+      if (tkA.type !== 'workflow') return sendJson(res, { error: '仅「提需求」类型的工单支持 AI 自动处理' }, 400);
+      const r = await ticket.autoProcessTicket(tkA.id);
+      return sendJson(res, r && r.ok ? r : { ok: false, error: (r && r.error) || 'AI 自动处理未成功（详情见工单备注）' }, r && r.ok ? 200 : ((r && r.status) || 400));
+    }
+
     // POST /api/admin/tickets/:id/status 中台改状态 { status, note }
     const ticketStatusM = /^\/admin\/tickets\/([^/]+)\/status$/.exec(p);
     if (ticketStatusM && req.method === 'POST') {
       const a = guard(req, res, 'menu:tickets');
       if (!a.ok) return;
+      const tkS = db.getTicket(decodeURIComponent(ticketStatusM[1]));
+      if (!tkS) return sendJson(res, { error: '工单不存在' }, 404);
+      if (!ticket.visibleToAdmin(tkS, a.user.id)) return sendJson(res, { error: '该工单不属于你，无权操作' }, 403);
       const r = ticket.updateTicketStatus(a.user, decodeURIComponent(ticketStatusM[1]), body);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
@@ -959,6 +1084,9 @@ const server = http.createServer(async (req, res) => {
     if (adminTicketCommentM && req.method === 'POST') {
       const a = guard(req, res, 'menu:tickets');
       if (!a.ok) return;
+      const tkC = db.getTicket(decodeURIComponent(adminTicketCommentM[1]));
+      if (!tkC) return sendJson(res, { error: '工单不存在' }, 404);
+      if (!ticket.visibleToAdmin(tkC, a.user.id)) return sendJson(res, { error: '该工单不属于你，无权操作' }, 403);
       const r = ticket.addComment(a.user, decodeURIComponent(adminTicketCommentM[1]), body, true);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
@@ -1179,12 +1307,46 @@ const server = http.createServer(async (req, res) => {
       const r = await admin.draftWorkflow(body.prompt, body);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
+    // POST /api/admin/workflows/draft-batch 批量生成工作流清单 {goal, duty, requirement}
+    // （平台兜底 Key；AI 接口缺失时返回模拟清单 mocked:true；只回清单，不落库）
+    if (p === '/admin/workflows/draft-batch' && req.method === 'POST') {
+      const a = guard(req, res, 'menu:workflows');
+      if (!a.ok) return;
+      body.lang = db.getUserLang(a.user.id) || 'zh'; // 按账号语言生成
+      const r = await admin.draftWorkflowsBatch(body, body);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // POST /api/admin/workflows/create-batch 批量创建工作流 {items:[{name,desc,flow}], audience:{scope:'group',groupIds:[]}}
+    // （逐条复用 createMode；可见范围按分组必选；部分失败不阻断，返回 created/failed 明细）
+    if (p === '/admin/workflows/create-batch' && req.method === 'POST') {
+      const a = guard(req, res, 'menu:workflows');
+      if (!a.ok) return;
+      const r = admin.createModesBatch(body);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
     // POST /api/admin/workflows/optimize AI 优化现有工作流 {mode, goals[], note}（平台兜底 Key；只回草稿，不落库）
     if (p === '/admin/workflows/optimize' && req.method === 'POST') {
       const a = guard(req, res, 'menu:workflows');
       if (!a.ok) return;
       body.lang = db.getUserLang(a.user.id) || 'zh'; // 按账号语言生成
       const r = await admin.optimizeWorkflow(body.mode, body);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // POST /api/admin/modes/:mode/copy 复制工作流（副本为新自定义工作流，初始 status=draft：草稿态、不发布、用户端不可见）
+    const copyModeM = /^\/admin\/modes\/([^/]+)\/copy$/.exec(p);
+    if (copyModeM && req.method === 'POST') {
+      const a = guard(req, res, 'menu:workflows');
+      if (!a.ok) return;
+      const r = admin.copyMode(decodeURIComponent(copyModeM[1]));
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // POST /api/admin/modes/:mode/cover 工作流封面：{dataUrl} 上传并设置 / {cover:''} 清除（用户端「新工作」卡片封面）
+    // ⚠️ 补注册（2026-10-06）：此前 admin-api 已实现 setWorkflowCover、前端也在调，但漏了这条路由 → 前端收到「未知接口」
+    const coverModeM = /^\/admin\/modes\/([^/]+)\/cover$/.exec(p);
+    if (coverModeM && req.method === 'POST') {
+      const a = guard(req, res, 'menu:workflows');
+      if (!a.ok) return;
+      const r = admin.setWorkflowCover(decodeURIComponent(coverModeM[1]), body);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
     // POST /api/admin/modes/:mode/move 排序 {dir:'up'|'down'}（直接决定用户端向导卡片顺序）
@@ -1252,6 +1414,14 @@ const server = http.createServer(async (req, res) => {
       const r = admin.saveKnowledgeBase(body);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
+    // POST /api/admin/knowledge/docs/batch-delete 批量删除条目 {kb_id, ids:[]}（ids 必须属于该库，防跨库误删；单次上限 500）
+    if (p === '/admin/knowledge/docs/batch-delete' && req.method === 'POST') {
+      const a = guard(req, res, 'menu:knowledge');
+      if (!a.ok) return;
+      const r = admin.batchDeleteKnowledgeDocs(body.kb_id, body.ids);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+
     // POST /api/admin/knowledge/docs 新建/编辑条目（B13）{id?, kb_id, title, content, sort_order?}
     if (p === '/admin/knowledge/docs') {
       const a = guard(req, res, 'menu:knowledge');
@@ -1329,7 +1499,7 @@ const server = http.createServer(async (req, res) => {
       if (!a.ok) return;
       const username = String(body.username || '').trim();
       const password = String(body.password || '');
-      const nickname = String(body.nickname || username);
+      // 2026-10-05 字段合并：昵称已移除，用户名即展示名（不再接收 nickname 入参）
       const email = String(body.email || '').trim().toLowerCase();
       if (!username || password.length < 6) {
         return sendJson(res, { error: '用户名必填，密码至少 6 位' }, 400);
@@ -1350,7 +1520,6 @@ const server = http.createServer(async (req, res) => {
         username,
         email,
         password_hash: auth.hashPassword(password),
-        nickname,
         role: body.role === 'admin' ? 'admin' : 'user',
         status: 'active',
         created_at: new Date().toISOString(),
@@ -1377,8 +1546,7 @@ const server = http.createServer(async (req, res) => {
       }
       let moved = 0;
       for (const id of ids.slice(0, 500)) {
-        const target = db.findUserById(id);
-        if (!target || target.role === 'admin') continue; // 中台账号跳过
+        const target = db.findEndUser(id); // 用户端用户入口（中台账号天然取不到 → 自动跳过）
         db.saveUser({ ...target, group_id: groupId });
         moved++;
       }
@@ -1389,7 +1557,7 @@ const server = http.createServer(async (req, res) => {
     if (userToggle) {
       const a = guard(req, res, 'admin');
       if (!a.ok) return;
-      const target = db.findUserById(userToggle[1]);
+      const target = db.findEndUser(userToggle[1]);
       if (!target) return sendJson(res, { error: '用户不存在' }, 404);
       if (target.id === a.user.id) return sendJson(res, { error: '不能停用当前登录的账号自己' }, 400);
       if (target.username === 'admin' && a.user.username === 'admin') {
@@ -1404,7 +1572,7 @@ const server = http.createServer(async (req, res) => {
     if (userGroupSet) {
       const a = guard(req, res, 'admin');
       if (!a.ok) return;
-      const target = db.findUserById(userGroupSet[1]);
+      const target = db.findEndUser(userGroupSet[1]);
       if (!target) return sendJson(res, { error: '用户不存在' }, 404);
       let groupId = db.UNGROUPED_USER_GROUP_ID;
       if (body.group_id) {
@@ -1458,7 +1626,7 @@ const server = http.createServer(async (req, res) => {
     if (userReset) {
       const a = guard(req, res, 'admin');
       if (!a.ok) return;
-      const target = db.findUserById(userReset[1]);
+      const target = db.findEndUser(userReset[1]);
       if (!target) return sendJson(res, { error: '用户不存在' }, 404);
       const newPwd = String(body.password || '');
       if (newPwd.length < 6) return sendJson(res, { error: '新密码至少 6 位' }, 400);
@@ -1627,6 +1795,14 @@ const server = http.createServer(async (req, res) => {
       const meta = { ...(body.meta || {}) };
       meta.userId = String(a.user.id);
       meta.username = a.user.username;
+      // 项目重名拦截（权威校验；前端向导另有实时提示，此处兜底防绕过）。
+      // 「继续迭代」豁免：迭代本就要沿用原项目名，产出的下一版仍属于同一个项目。
+      if (meta.type !== build.ITERATE_MODE && projectNameTaken(meta.project_name, a.user)) {
+        return sendJson(res, {
+          error: `已存在同名项目「${String(meta.project_name).trim()}」，请换一个名字`,
+          code: 'PROJECT_NAME_TAKEN',
+        }, 409);
+      }
       // AI 出题模式（input.kind='ai'）：注入工作流的出题配置——题目由挂载的 Skill/知识库驱动生成；
       // 只传 ids（出题时按需加载内容），避免知识库全文随 session 反复落库膨胀
       if (meta.type && meta.type !== build.ITERATE_MODE) {
@@ -1636,6 +1812,9 @@ const server = http.createServer(async (req, res) => {
         meta.inputKind = wfCfg?.input?.kind || 'ai';
         meta.chatSkills = Array.isArray(wfCfg?.nodeSkills?.chat) ? wfCfg.nodeSkills.chat : [];
         meta.chatKnowledge = Array.isArray(wfCfg?.nodeKnowledge?.chat) ? wfCfg.nodeKnowledge.chat : [];
+        // v4 工作形态（T27）：形态与节点开关**快照进会话**——之后中台改配置不影响已建会话的走向
+        meta.flow = build.flowOf(wfKey);
+        meta.disabledNodes = Array.isArray(wfCfg?.disabledNodes) ? wfCfg.disabledNodes : [];
       }
       // 继续迭代：从原任务取上下文（原项目名 / 类型 / 答案基线 / 原项目摘要），
       // 让本轮只问「改什么」，且产物形态跟随原项目而不是固定 site
@@ -1673,10 +1852,104 @@ const server = http.createServer(async (req, res) => {
       }
       if (!meta.baseMode) meta.baseMode = build.resolveBaseMode(meta.type); // 自定义模式（中台新建）派生自哪个基础模式 → 决定出题
       const session = createSession(meta);
+      // v4 工作形态（T27）：createSession 只拷贝白名单字段，flow / disabledNodes 必须在此补进会话快照
+      // —— 快照的意义是「之后中台改配置不影响已建会话的走向」。
+      session.meta.flow = meta.flow || 'full';
+      session.meta.disabledNodes = Array.isArray(meta.disabledNodes) ? meta.disabledNodes : [];
       sessions.set(session.id, session);
       db.saveSession(session);
+      // 单次任务型（flow=result，T27.4）：**不做需求问答** —— 把用户提供的说明 / 上传素材直接当作需求，
+      // 建会话即收敛（done=true、answerJson 就绪），用户端随后依次走「生成需求书 → 确认 → 开工」。
+      // 注：F2 是 C2 白名单里的「核心功能」槽位，把用户输入并入它可确保内容真的进 PRD（不进则需求为空）。
+      if (meta.flow === 'result') {
+        const parts = [];
+        if (meta.description) parts.push(String(meta.description).trim());
+        if (meta.doc_text) parts.push(`【素材内容】\n${String(meta.doc_text).slice(0, 4000)}`);
+        session.answers.func.F2 = {
+          label: 'custom',
+          raw: parts.join('\n\n').slice(0, 5000)
+            || `按「${meta.type_name || meta.type}」工作流的既定规范，处理用户提交的内容。`,
+        };
+        session.done = true;
+        session.answerJson = buildAnswerJson(session);
+        db.saveSession(session);
+        return sendJson(res, { sessionId: session.id, kind: 'done', direct: true, answerJson: session.answerJson, progress: { total: 0, done: 0 } });
+      }
       const first = await nextStep(session, [], callerFor(session.meta, 'chat'));
       return sendJson(res, { sessionId: session.id, ...first });
+    }
+
+    // POST /api/qa 问答型（flow=answer，T27.6/T27.7）：用户提问 → 依据该工作流挂载的知识库作答
+    // 与「需求对话」的区别：那是立项阶段的澄清（AI 问 / 用户答，一次性）；这里是使用阶段的问答（用户问 / AI 答，持续）。
+    // 不走构建链路、不建项目：每次提问就是一次 LLM 调用（generate 节点的提示词 + 知识库作为系统提示）。
+    if (p === '/qa' && req.method === 'POST') {
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
+      // 2026-10-05：问答项目化——带 taskId 时历史取自项目（task.qaMessages），问答逐条落库；
+      // 不带 taskId 的一次性调用保持兼容（历史仍由前端传入）
+      let mode = String(body.mode || '').trim();
+      let task = null;
+      const qaTaskId = String(body.taskId || '').trim();
+      if (qaTaskId) {
+        task = build.getTask(qaTaskId);
+        if (!task) return sendJson(res, { error: '项目不存在' }, 404);
+        if (!ownsTask(task, a.user) && !isAdminUser(a.user)) return sendJson(res, { error: '无权操作该项目' }, 403);
+        if (task.flow !== 'answer') return sendJson(res, { error: '该项目不是问答型' }, 400);
+        mode = task.mode;
+      }
+      if (!mode || !build.allModes().some((x) => x.mode === mode)) return sendJson(res, { error: '未知工作流' }, 400);
+      if (build.flowOf(mode) !== 'answer') return sendJson(res, { error: '该工作流不是问答型' }, 400);
+      const q = String(body.question || '').trim().slice(0, 2000);
+      if (!q) return sendJson(res, { error: '请输入问题' }, 400);
+      // ★ meta 必须带 userId（服务端从 token 取，客户端不可伪造）——BYOK 靠它取当前用户的 Key
+      const caller = callerFor({ type: mode, userId: a.user.id }, 'generate');
+      if (!caller) return sendJson(res, { error: '还没有可用的模型 Key —— 请先在「我的账号」里配置你自己的 API Key' }, 503);
+      const hist = (task
+        ? (task.qaMessages || []).slice(-8)
+        : (Array.isArray(body.history) ? body.history : []).slice(-8))
+        .map((m) => `${m && m.role === 'user' ? '用户' : '助手'}：${String((m && m.content) || '').slice(0, 600)}`)
+        .filter(Boolean).join('\n');
+      // 用户在「告诉我你想做什么」页填的需求背景（有值才拼）
+      const descBg = String(body.description || '').trim().slice(0, 1000);
+      const prompt = [
+        descBg ? `## 用户背景（提问前填写的需求，供你理解场景）\n${descBg}\n` : '',
+        hist ? `以下是本次对话的上下文（仅供你参考，不必复述）：\n${hist}\n` : '',
+        `用户提问：${q}`,
+        '',
+        '要求：只依据上面的参考资料回答，不要编造；资料里没有的内容，直接说明暂时无法确认，并提示用户可以点「转人工」联系客服。'
+          + '回答用中文、口语、简洁，像客服说话。',
+      ].filter(Boolean).join('\n');
+      try {
+        const ans = await caller(prompt, { maxTokens: 1024, temperature: 0.3, timeout: 90000 });
+        const answer = String(ans || '').trim();
+        // 问答项目化：问/答逐条落库（挂 task.qaMessages，与版本评论同模式）
+        if (task) {
+          const now = new Date().toISOString();
+          task.qaMessages = [...(task.qaMessages || []),
+            { role: 'user', content: q, ts: now },
+            { role: 'assistant', content: answer, ts: new Date(Date.now() + 1).toISOString() }];
+          build.saveTask(task); // 落库 + 同步缓存（避免 getTask 副本导致同进程读到旧数据）
+        }
+        return sendJson(res, { ok: true, answer });
+      } catch (e) {
+        return sendJson(res, { ok: false, error: `回答失败：${e.message}` }, 502);
+      }
+    }
+
+    // POST /api/qa/project：问答型「创建项目」（向导确认后调用；继续迭代传 iterateOf → 版本号递增）
+    if (p === '/qa/project' && req.method === 'POST') {
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
+      const r = build.createQaTask({
+        user: a.user,
+        mode: String(body.mode || '').trim(),
+        projectName: body.project_name || body.projectName || '',
+        description: body.description || '',
+        typeName: body.type_name || body.typeName || '',
+        iterateOf: body.iterateOf || null,
+      });
+      if (!r.ok) return sendJson(res, { error: r.error }, 400);
+      return sendJson(res, { ok: true, taskId: r.task.taskId, version: r.task.version });
     }
 
     // POST /api/chat
@@ -1871,9 +2144,9 @@ const server = http.createServer(async (req, res) => {
       const text = String(body.text ?? '').trim().slice(0, 200);
       if (!text) return sendJson(res, { error: '评论内容不能为空' }, 400);
       task.comments = Array.isArray(task.comments) ? task.comments : [];
-      const c = { id: `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, user: a.user.nickname || a.user.username, avatar: a.user.avatarUrl || null, text, createdAt: new Date().toISOString() };
+      const c = { id: `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, user: a.user.username, avatar: a.user.avatarUrl || null, text, createdAt: new Date().toISOString() };
       task.comments.push(c);
-      db.saveTask(task);
+      build.saveTask(task); // 落库 + 同步缓存（避免 getTask 副本导致同进程读到旧数据）
       return sendJson(res, { ok: true, comment: c });
     }
 

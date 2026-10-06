@@ -115,6 +115,8 @@ export const api = {
   listKnowledgeDocs(kbId) { return get(`/admin/knowledge/${encodeURIComponent(kbId)}/docs`); },
   saveKnowledgeDoc(payload) { return post('/admin/knowledge/docs', payload); },
   deleteKnowledgeDoc(docId) { return del(`/admin/knowledge/docs/${encodeURIComponent(docId)}`); },
+  // 批量删除某库下的知识条目（ids 必须都属于该库，服务端校验防跨库误删；单次上限 500）
+  batchDeleteKnowledgeDocs(kbId, ids) { return post('/admin/knowledge/docs/batch-delete', { kb_id: kbId, ids }); },
   importKnowledgeMd(payload) { return post('/admin/knowledge/import', payload); },
   // ---- 工作流 v2（模式列表 + 节点提示词/skill 配置，保存即生效）----
   listModes() { return get('/admin/modes'); },
@@ -123,12 +125,22 @@ export const api = {
   deleteMode(mode) { return del(`/admin/modes/${encodeURIComponent(mode)}`); },
   lockMode(mode) { return post(`/admin/modes/${encodeURIComponent(mode)}/lock`, {}); },
   unlockMode(mode, payload) { return post(`/admin/modes/${encodeURIComponent(mode)}/unlock`, payload); },
+
+  // 工作流封面：{dataUrl} 上传并设置 / {cover:''} 清除（用户端「新工作」卡片封面）
+  setWorkflowCover(mode, payload) { return post(`/admin/modes/${encodeURIComponent(mode)}/cover`, payload); },
+
+  // 提需求工单 → AI 自动建工作流（仅提交者可见；幂等）
+  autoProcessTicket(id) { return post(`/admin/tickets/${encodeURIComponent(id)}/auto-process`); },
   moveMode(mode, dir) { return post(`/admin/modes/${encodeURIComponent(mode)}/move`, { dir }); },
+  copyMode(mode) { return post(`/admin/modes/${encodeURIComponent(mode)}/copy`, {}); }, // 复制工作流（副本初始为草稿）
   testWorkflow(mode) { return post('/admin/workflow/test', { mode }); },
   // ---- Skill 仓库（markdown 提示词片段，供工作流节点挂载）----
   listSkills() { return get('/admin/skills'); },
   listArtifacts() { return get('/admin/artifacts'); }, // v3 产出物形态清单（勾选框数据源）
   draftWorkflow(prompt, withSkills = true) { return post('/admin/workflows/draft', { prompt, withSkills }); }, // v3 AI 生成工作流草稿（withSkills：产出可自动创建的 Skill 清单）
+  // 批量建工作流：① AI 按「核心目标/职责/要求」拆分清单（只回清单，不落库）② 按清单批量创建（可见范围按分组必选）
+  draftWorkflowsBatch(payload) { return post('/admin/workflows/draft-batch', payload); },
+  createModesBatch(payload) { return post('/admin/workflows/create-batch', payload); },
   optimizeWorkflow(mode, goals, note, withSkills = false) { return post('/admin/workflows/optimize', { mode, goals, note, withSkills }); }, // AI 优化现有工作流（只回草稿）
   saveSkill(payload) { return post('/admin/skills', payload); },
   draftSkill(scene) { return post('/admin/skills/draft', { scene }); },

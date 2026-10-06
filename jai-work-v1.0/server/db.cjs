@@ -46,7 +46,6 @@ db.exec(`
     id            TEXT PRIMARY KEY,
     username      TEXT UNIQUE NOT NULL,
     password_hash TEXT NOT NULL,
-    nickname      TEXT,
     role          TEXT NOT NULL DEFAULT 'user',
     status        TEXT NOT NULL DEFAULT 'active',
     created_at    TEXT NOT NULL,
@@ -57,7 +56,9 @@ db.exec(`
     last_login_at TEXT,
     avatar TEXT,
     background TEXT,
-    bg_opacity TEXT
+    bg_opacity TEXT,
+    is_support INTEGER NOT NULL DEFAULT 0, -- 是否为客服（可被用户端选择为客户支持人员）
+    support_types TEXT                       -- 客服负责的工单类型（JSON 数组；NULL/空 = 全类型）
   );
   CREATE TABLE IF NOT EXISTS invite_codes (
     code        TEXT PRIMARY KEY,
@@ -124,7 +125,8 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS workflows (
     type       TEXT PRIMARY KEY,          -- site / content / form / booking / tool
     data       TEXT NOT NULL,             -- 工作流配置 JSON（生成器/修复次数/探测检查项/兜底开关）
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    created_at TEXT                       -- 创建时间（首次落库写入，之后保存不改；老库迁移回填 updated_at）
   );
   CREATE TABLE IF NOT EXISTS skills (
     id         TEXT PRIMARY KEY,
@@ -196,7 +198,8 @@ db.exec(`
     admin_read_at    TEXT,                             -- 中台上次查看时间（算「未读」用；2026-10-04 状态改为 未读/已读/关闭）
     created_at       TEXT NOT NULL,
     updated_at       TEXT NOT NULL,
-    handled_at       TEXT
+    handled_at       TEXT,
+    support_id       TEXT                              -- 分配/选择的客服（users.id，中台 is_support 账号）
   );
   CREATE INDEX IF NOT EXISTS idx_tickets_user ON tickets(user_id, created_at DESC);
   CREATE INDEX IF NOT EXISTS idx_tickets_status ON tickets(status, created_at DESC);
@@ -246,6 +249,8 @@ for (const migration of [
   'ALTER TABLE users ADD COLUMN last_login_at TEXT',
   'ALTER TABLE users ADD COLUMN email TEXT',
   'ALTER TABLE users ADD COLUMN avatar TEXT',
+  // 2026-10-05 字段合并：users.nickname 与 username 语义重复 → 移除 nickname（登录名即展示名）
+  'ALTER TABLE users DROP COLUMN nickname',
   'ALTER TABLE ticket_comments ADD COLUMN auto INTEGER NOT NULL DEFAULT 0',
   'ALTER TABLE users ADD COLUMN background TEXT',
   'ALTER TABLE users ADD COLUMN bg_opacity TEXT',
@@ -258,9 +263,16 @@ for (const migration of [
   'ALTER TABLE tickets ADD COLUMN user_read_at TEXT', // 用户上次查看时间（算「有新回复」用）
   'ALTER TABLE tickets ADD COLUMN admin_read_at TEXT', // 中台上次查看时间（算「未读」用）
   'ALTER TABLE ticket_comments ADD COLUMN attachments TEXT', // 工单回复附件（JSON 数组；2026-10-04）
+  'ALTER TABLE workflows ADD COLUMN created_at TEXT', // 工作流创建时间（2026-10-06；老库回填见下方 UPDATE）
 ]) {
   try { db.exec(migration); } catch { /* 列已存在，跳过 */ }
 }
+
+// 工作流创建时间回填（2026-10-06，幂等）：老库新加的 created_at 为空 → 用 updated_at 兜底
+// （存量工作流的真实创建时间已不可考，取「最后修改时间」作为最接近的近似值，至少不显示空）
+try {
+  db.exec("UPDATE workflows SET created_at = updated_at WHERE created_at IS NULL OR created_at = ''");
+} catch { /* 忽略 */ }
 
 // 数据迁移（2026-10-03）：用户端 AI 调用只走 BYOK（byokOnly，不消耗平台兜底 Key），
 // 未绑定 Key 的普通用户实际不可用。历史代开账号（byok_required=0 且无 Key）不会弹绑定门禁
@@ -368,12 +380,60 @@ function countTasksByName(projectName, username) {
 }
 
 // ---- 用户（users 表）----
+// ===== 账号物理分表（2026-10-05）=====
+// 中台账号独立成表：字段（菜单权限 / 是否客服 / 负责工单类型）与用户端用户零重叠，
+// 生命周期与权限模型完全不同。用户端 users 表结构保持不变（role 列保留作兼容标记，恒为 'user'）。
+db.exec(`
+  CREATE TABLE IF NOT EXISTS console_accounts (
+    id               TEXT PRIMARY KEY,
+    username         TEXT UNIQUE NOT NULL,
+    password_hash    TEXT NOT NULL,
+    nickname         TEXT,
+    email            TEXT,
+    avatar           TEXT,
+    status           TEXT NOT NULL DEFAULT 'active',
+    created_at       TEXT NOT NULL,
+    last_login_at    TEXT,
+    menu_permissions TEXT,
+    is_support       INTEGER NOT NULL DEFAULT 0,
+    support_types    TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_console_support ON console_accounts(is_support, status);
+`);
+
+// 迁移：users 里的中台账号（role='admin'）搬进 console_accounts，再从 users 删除。
+// 幂等：搬完 users 里就没有 role='admin' 了，重跑为空操作；INSERT OR IGNORE 防重复搬运。
+try {
+  const admins = db.prepare("SELECT * FROM users WHERE role = 'admin'").all();
+  const ins = db.prepare(`INSERT OR IGNORE INTO console_accounts
+    (id, username, password_hash, nickname, email, avatar, status, created_at, last_login_at, menu_permissions, is_support, support_types)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  for (const r of admins) {
+    ins.run(String(r.id), String(r.username), String(r.password_hash), r.nickname || null, r.email || null,
+      r.avatar || null, r.status || 'active', String(r.created_at), r.last_login_at || null,
+      r.menu_permissions || null, r.is_support ? 1 : 0, r.support_types || null);
+  }
+  if (admins.length) {
+    db.prepare("DELETE FROM users WHERE role = 'admin'").run();
+    console.log(`[db] 账号分表迁移：${admins.length} 个中台账号已迁移至 console_accounts`);
+  }
+} catch (e) { console.warn('[db] 账号分表迁移异常（可重跑）：' + e.message); }
+
+// 客服字段迁移（2026-10-05，幂等）：老库补 is_support / support_types 两列
+try {
+  const cols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+  if (!cols.includes('is_support')) db.exec('ALTER TABLE users ADD COLUMN is_support INTEGER NOT NULL DEFAULT 0');
+  if (!cols.includes('support_types')) db.exec('ALTER TABLE users ADD COLUMN support_types TEXT');
+  const tcols = db.prepare('PRAGMA table_info(tickets)').all().map((c) => c.name);
+  if (!tcols.includes('support_id')) db.exec('ALTER TABLE tickets ADD COLUMN support_id TEXT');
+} catch { /* 列已存在 / 并发迁移时忽略 */ }
+
 const upsertUser = db.prepare(`
-  INSERT INTO users (id, username, password_hash, nickname, role, status, created_at,
-                     byok_required, api_key, api_key_meta, menu_permissions, last_login_at, email, avatar, background, bg_opacity, group_id)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  INSERT INTO users (id, username, password_hash, role, status, created_at,
+                     byok_required, api_key, api_key_meta, menu_permissions, last_login_at, email, avatar, background, bg_opacity, group_id,
+                     is_support, support_types)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT(id) DO UPDATE SET password_hash = excluded.password_hash,
-                                nickname = excluded.nickname,
                                 role = excluded.role,
                                 status = excluded.status,
                                 byok_required = excluded.byok_required,
@@ -385,25 +445,85 @@ const upsertUser = db.prepare(`
                                 avatar = excluded.avatar,
                                 background = excluded.background,
                                 bg_opacity = excluded.bg_opacity,
-                                group_id = excluded.group_id
+                                group_id = excluded.group_id,
+                                is_support = excluded.is_support,
+                                support_types = excluded.support_types
 `);
+// 中台账号（console_accounts）
+const upsertConsoleRow = db.prepare(`
+  INSERT INTO console_accounts (id, username, password_hash, nickname, email, avatar, status, created_at,
+                                last_login_at, menu_permissions, is_support, support_types)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  ON CONFLICT(id) DO UPDATE SET username = excluded.username,
+                                password_hash = excluded.password_hash,
+                                nickname = excluded.nickname, -- 修复（2026-10-06）：原更新列表漏了 nickname，导致改昵称永不落库
+                                email = excluded.email,
+                                avatar = excluded.avatar,
+                                status = excluded.status,
+                                last_login_at = excluded.last_login_at,
+                                menu_permissions = excluded.menu_permissions,
+                                is_support = excluded.is_support,
+                                support_types = excluded.support_types
+`);
+const getConsoleById = db.prepare('SELECT * FROM console_accounts WHERE id = ?');
+const getConsoleByUsername = db.prepare('SELECT * FROM console_accounts WHERE username = ?');
+const getConsoleByEmail = db.prepare('SELECT * FROM console_accounts WHERE email = ?');
+const allConsoles = db.prepare('SELECT * FROM console_accounts ORDER BY created_at DESC');
+
+// 用户端用户（users）
 const getUserByUsername = db.prepare('SELECT * FROM users WHERE username = ?');
 const getUserByEmail = db.prepare('SELECT * FROM users WHERE email = ?');
 const getUserById = db.prepare('SELECT * FROM users WHERE id = ?');
 const allUsers = db.prepare('SELECT * FROM users ORDER BY created_at DESC');
 
+/** 中台账号行：补齐 publicUser 期望的字段（BYOK / 背景等中台账号没有 → 给中性默认） */
+function decConsole(row) {
+  if (!row) return null;
+  return { ...row, role: 'admin', byok_required: 0, api_key: null, api_key_meta: null, background: null, bg_opacity: null, group_id: null };
+}
+
 function saveUser(user) {
   if (!user || !user.id) return;
+  // 物理分表后按角色分流：中台账号写 console_accounts，用户端用户写 users
+  // 防御（2026-10-06）：console_accounts 无 role 列，从该表读出的记录（改昵称/邮箱）不带 role ——
+  // 若只认 user.role==='admin'，这类记录会走用户端分支被静默写错表。故 id 已存在于中台账号表时一律按中台账号写回。
+  const isConsole = user.role === 'admin' || !!getConsoleById.get(String(user.id));
+  if (isConsole) {
+    const permsC = user.menu_permissions == null ? null
+      : (typeof user.menu_permissions === 'string' ? user.menu_permissions : JSON.stringify(user.menu_permissions));
+    const stC = user.support_types == null ? null
+      : (typeof user.support_types === 'string' ? user.support_types : JSON.stringify(user.support_types));
+    upsertConsoleRow.run(String(user.id), String(user.username), user.password_hash,
+      user.nickname || null, user.email || null, user.avatar || null, user.status || 'active',
+      user.created_at || now(), user.last_login_at || null, permsC,
+      user.is_support ? 1 : 0, stC);
+    return;
+  }
   const meta = user.api_key_meta == null ? null
     : (typeof user.api_key_meta === 'string' ? user.api_key_meta : JSON.stringify(user.api_key_meta));
   const perms = user.menu_permissions == null ? null
     : (typeof user.menu_permissions === 'string' ? user.menu_permissions : JSON.stringify(user.menu_permissions));
   // BYOK Key 加密落库（AES-256-GCM，密钥派生自 data/.secret）；空值/已密文原样处理
+  const supportTypes = user.support_types == null ? null
+    : (typeof user.support_types === 'string' ? user.support_types : JSON.stringify(user.support_types));
   upsertUser.run(String(user.id), String(user.username), user.password_hash,
-    user.nickname || null, user.role || 'user', user.status || 'active', user.created_at || now(),
+    user.role || 'user', user.status || 'active', user.created_at || now(),
     user.byok_required ? 1 : 0, user.api_key ? keyvault.encrypt(user.api_key) : null, meta, perms, user.last_login_at || null,
     user.email || null, user.avatar || null, user.background || null, user.bg_opacity || null,
-    user.group_id || null);
+    user.group_id || null, user.is_support ? 1 : 0, supportTypes);
+}
+
+/** 中台账号语义写入（与 listConsoleAccounts/findConsoleAccount 对称）：不做 role 判断，直接 upsert console_accounts */
+function saveConsoleAccount(user) {
+  if (!user || !user.id) return;
+  const permsC = user.menu_permissions == null ? null
+    : (typeof user.menu_permissions === 'string' ? user.menu_permissions : JSON.stringify(user.menu_permissions));
+  const stC = user.support_types == null ? null
+    : (typeof user.support_types === 'string' ? user.support_types : JSON.stringify(user.support_types));
+  upsertConsoleRow.run(String(user.id), String(user.username), user.password_hash,
+    user.nickname || null, user.email || null, user.avatar || null, user.status || 'active',
+    user.created_at || now(), user.last_login_at || null, permsC,
+    user.is_support ? 1 : 0, stC);
 }
 
 // 读出的 api_key 为密文 → 解密后返回，对上层（publicUser / llm.cjs）透明
@@ -413,20 +533,51 @@ function decUser(row) {
 }
 
 function findUserByUsername(username) {
-  return decUser(getUserByUsername.get(String(username)) || null);
+  // 跨两张表：登录、注册查重都靠它（用户名/邮箱保持全局唯一 → 登录入口无歧义）
+  return decUser(getUserByUsername.get(String(username)) || null)
+    || decConsole(getConsoleByUsername.get(String(username)) || null);
 }
 
 function findUserByEmail(email) {
   const e = String(email || '').trim().toLowerCase();
-  return e ? decUser(getUserByEmail.get(e) || null) : null;
+  if (!e) return null;
+  return decUser(getUserByEmail.get(e) || null) || decConsole(getConsoleByEmail.get(e) || null);
 }
 
 function findUserById(id) {
-  return decUser(getUserById.get(String(id)) || null);
+  // 跨两张表：token 里的 uid 不区分端（先查用户端——量更大，再查中台）
+  return decUser(getUserById.get(String(id)) || null)
+    || decConsole(getConsoleById.get(String(id)) || null);
 }
 
+/**
+ * ⚠️ 通用用户查询（**跨两类账号**）：登录鉴权、工单评论作者、按 id 反查等场景用。
+ * 业务侧要"取哪一类账号"请用下面的语义入口（listConsoleAccounts / listEndUsers），
+ * 不要在业务代码里手写 role 过滤 —— 散落各处必然漏，这是 2026-10-05 收口的动因。
+ */
 function listUsers() {
-  return allUsers.all().map(decUser);
+  return [...allUsers.all().map(decUser), ...allConsoles.all().map(decConsole)];
+}
+
+// ---- 账号逻辑分表 · 语义入口（2026-10-05）----
+// 中台账号与用户端用户职责完全不同：前者面向运营/客服（菜单权限、是否客服、负责工单类型、
+// 自动回复、汇总邮件收件人），后者是业务使用者（BYOK、所属分组、上传配额、工单提交者）。
+// 物理上仍是同一张 users 表（role 区分）—— 登录/验证码/改密等共用链路零改动；
+// 但**上层只认这两个入口**，语义上等价于两张表。将来若要拆物理表（分库/独立演进），
+// 只需把这两个入口的实现换成另一张表，业务代码一行不用动。
+/** 中台账号（role=admin）：账号管理 / 客服名单 / 自动回复 / 汇总收件人的**唯一取数入口** */
+function listConsoleAccounts() {
+  return allConsoles.all().map(decConsole); // 直查 console_accounts
+}
+function findConsoleAccount(id) {
+  return decConsole(getConsoleById.get(String(id)) || null);
+}
+/** 用户端用户（role≠admin）：公告受众 / 用户分组 / 用户管理列表的**唯一取数入口** */
+function listEndUsers() {
+  return allUsers.all().map(decUser); // users 表现已只含用户端用户
+}
+function findEndUser(id) {
+  return decUser(getUserById.get(String(id)) || null);
 }
 
 // 对外字段裁剪（绝不带 password_hash 与明文 api_key；BYOK 只回掩码与校验状态）
@@ -434,6 +585,32 @@ function maskKey(key) {
   const s = String(key);
   return s.length <= 8 ? `${s.slice(0, 2)}***` : `${s.slice(0, 4)}***${s.slice(-4)}`;
 }
+/** 客服负责类型解析：NULL/空/非法 → null（表示全类型） */
+function parseSupportTypes(raw) {
+  if (raw == null) return null;
+  try {
+    const arr = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    return Array.isArray(arr) && arr.length ? arr.map(String) : null;
+  } catch { return null; }
+}
+
+/** 列出可作为工单客服的中台账号（启用中 + is_support），可选按工单类型过滤 */
+function listSupportAgents(type) {
+  return listConsoleAccounts()
+    .filter((u) => u.status === 'active' && u.is_support)
+    .filter((u) => {
+      if (!type) return true;
+      const ts = parseSupportTypes(u.support_types);
+      return !ts || ts.includes(String(type)); // 未配置 = 全部类型
+    })
+    .map((u) => ({
+      id: u.id,
+      username: u.username,
+      avatarUrl: u.avatar || null,
+      supportTypes: parseSupportTypes(u.support_types),
+    }));
+}
+
 function publicUser(row) {
   if (!row) return null;
   let meta = null;
@@ -441,7 +618,8 @@ function publicUser(row) {
   let menuPermissions = null;
   try { menuPermissions = row.menu_permissions ? JSON.parse(row.menu_permissions) : null; } catch { /* 损坏按全权限 */ }
   return {
-    id: row.id, username: row.username, nickname: row.nickname, role: row.role, status: row.status, created_at: row.created_at,
+    id: row.id, username: row.username, role: row.role, status: row.status, created_at: row.created_at,
+    nickname: row.nickname || null, // 中台账号昵称（修复 2026-10-06：拆表时漏出 → 编辑弹窗取不到值、改完列表看不到）
     email: row.email || null,
     avatarUrl: row.avatar || null,
     backgroundUrl: row.background && row.background !== 'none' ? row.background : null,
@@ -454,6 +632,8 @@ function publicUser(row) {
     menuPermissions, // null = 不限制（全部菜单）；数组 = 仅可访问列出的菜单 key
     groupId: row.group_id || null, // 用户分组（15-用户分组与工作流授权；空 = 未分组）
     lastLoginAt: row.last_login_at || null,
+    isSupport: !!row.is_support,                       // 是否为客服（用户端提交工单时可选）
+    supportTypes: parseSupportTypes(row.support_types), // 客服负责的工单类型；null = 全部类型
   };
 }
 
@@ -531,18 +711,20 @@ function loadMenuSettings() {
 }
 
 // ---- 工作流配置（workflows：按产品类型存一份配置 JSON；无存档的类型由编排层用内置默认兜底）----
+// created_at 只在**首次插入**时写入；ON CONFLICT 不更新它 → 后续保存保留最初创建时间
 const upsertWorkflow = db.prepare(`
-  INSERT INTO workflows (type, data, updated_at) VALUES (?, ?, ?)
+  INSERT INTO workflows (type, data, updated_at, created_at) VALUES (?, ?, ?, ?)
   ON CONFLICT(type) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at
 `);
-const getWorkflowStmt = db.prepare('SELECT type, data, updated_at FROM workflows WHERE type = ?');
-const allWorkflowsStmt = db.prepare('SELECT type, data, updated_at FROM workflows');
+const getWorkflowStmt = db.prepare('SELECT type, data, updated_at, created_at FROM workflows WHERE type = ?');
+const allWorkflowsStmt = db.prepare('SELECT type, data, updated_at, created_at FROM workflows');
 const delWorkflowStmt = db.prepare('DELETE FROM workflows WHERE type = ?');
 
 /** 保存某模式的工作流配置（v2：{baseMode, sortOrder, maxFixAttempts, checks, nodePrompts, nodeSkills, pages?, meta?}） */
 function saveWorkflow(type, config) {
   if (!type) return;
-  upsertWorkflow.run(String(type), JSON.stringify(config || {}), now());
+  const t = now();
+  upsertWorkflow.run(String(type), JSON.stringify(config || {}), t, t); // 第 4 个参数仅首次插入生效
 }
 
 /** 读取某类型工作流配置（无存档/损坏 → null，由编排层回退内置默认） */
@@ -557,7 +739,7 @@ function listWorkflows() {
   return allWorkflowsStmt.all().map((row) => {
     let config = null;
     try { config = JSON.parse(row.data); } catch { /* 损坏按默认兜底 */ }
-    return { type: row.type, config, updatedAt: row.updated_at };
+    return { type: row.type, config, updatedAt: row.updated_at, createdAt: row.created_at || null };
   });
 }
 
@@ -574,7 +756,7 @@ const upsertSkill = db.prepare(`
   ON CONFLICT(id) DO UPDATE SET name = excluded.name, description = excluded.description,
     content = excluded.content, enabled = excluded.enabled, updated_at = excluded.updated_at
 `);
-const allSkillsStmt = db.prepare('SELECT * FROM skills ORDER BY builtin DESC, updated_at DESC');
+const allSkillsStmt = db.prepare('SELECT * FROM skills ORDER BY created_at DESC, rowid DESC'); // 全站列表统一：创建时间倒序（最新在最上）；rowid 兜同毫秒批量创建
 
 function publicSkill(row) {
   return {
@@ -631,9 +813,8 @@ function setSkillLocked(id, locked) {
   return { ok: true, skill: publicSkill(getSkillRaw(id)) };
 }
 
-/** 播种内置模板 Skill：**仅首次**（kv 标记 seed_skills_v1）——之后删除不复活，由管理员自行重建 */
+/** 播种内置模板 Skill：每次启动幂等补种（builtin=1 不可删；缺失即补回，已存在的不覆盖中台修改） */
 function seedBuiltinSkills() {
-  if (kvGet('seed_skills_v1')) return;
   const ts = now();
   for (const s of BUILTIN_SKILLS) {
     if (getSkillRaw(s.id)) continue;
@@ -757,7 +938,7 @@ const insModel = db.prepare(`
   INSERT OR REPLACE INTO model_configs (id, provider, model, display_name, api_base, api_key, is_default, status, note, created_at, updated_at)
   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
 const getModel = db.prepare('SELECT * FROM model_configs WHERE id = ?');
-const allModels = db.prepare('SELECT * FROM model_configs ORDER BY is_default DESC, created_at DESC');
+const allModels = db.prepare('SELECT * FROM model_configs ORDER BY created_at DESC, rowid DESC'); // 全站列表统一：创建时间倒序（不再把默认模型置顶）
 const setModelDefault = db.prepare('UPDATE model_configs SET is_default = ?, updated_at = ? WHERE id = ?');
 const delModel = db.prepare('DELETE FROM model_configs WHERE id = ?');
 const getDefaultModel = db.prepare("SELECT * FROM model_configs WHERE is_default = 1 AND status = 'active' LIMIT 1");
@@ -803,7 +984,7 @@ const insWord = db.prepare(`
   INSERT OR REPLACE INTO sensitive_words (id, level, word, category, group_id, enabled, note, created_at)
   VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
 const getWord = db.prepare('SELECT * FROM sensitive_words WHERE id = ?');
-const allWords = db.prepare('SELECT * FROM sensitive_words ORDER BY level, created_at DESC');
+const allWords = db.prepare('SELECT * FROM sensitive_words ORDER BY created_at DESC, rowid DESC'); // 全站列表统一：创建时间倒序（不再按违规等级分组）
 const updWord = db.prepare('UPDATE sensitive_words SET level = ?, category = ?, group_id = ?, enabled = ?, note = ? WHERE id = ?');
 const delWord = db.prepare('DELETE FROM sensitive_words WHERE id = ?');
 const wordByText = db.prepare('SELECT * FROM sensitive_words WHERE word = ?');
@@ -914,7 +1095,7 @@ const insUserGroup = db.prepare('INSERT INTO user_groups (id, name, parent_id, s
 const getUserGroup = db.prepare('SELECT * FROM user_groups WHERE id = ?');
 const getUserGroupByName = db.prepare('SELECT * FROM user_groups WHERE name = ?');
 const allUserGroups = db.prepare(`
-  SELECT g.*, (SELECT COUNT(*) FROM users u WHERE u.group_id = g.id AND u.role != 'admin') AS count
+  SELECT g.*, (SELECT COUNT(*) FROM users u WHERE u.group_id = g.id) AS count
   FROM user_groups g ORDER BY g.system DESC, g.sort, g.created_at`);
 const updUserGroupRow = db.prepare('UPDATE user_groups SET name = ?, parent_id = ?, sort = ? WHERE id = ?');
 const delUserGroupRow = db.prepare('DELETE FROM user_groups WHERE id = ?');
@@ -1153,6 +1334,16 @@ function saveKnowledgeDoc(doc) {
   return findKnowledgeDoc(doc.id);
 }
 function deleteKnowledgeDoc(id) { delKbDocStmt.run(String(id)); return true; }
+
+/** 批量删除某库下的条目（ids 必须属于该 kb，防跨库误删）；返回实际删除条数（单次上限 500） */
+const delKbDocInKbStmt = db.prepare('DELETE FROM knowledge_docs WHERE kb_id = ? AND id = ?');
+function deleteKnowledgeDocsBatch(kbId, ids) {
+  const clean = (Array.isArray(ids) ? ids : []).map(String).filter(Boolean).slice(0, 500);
+  if (!String(kbId || '').trim() || !clean.length) return 0;
+  let n = 0;
+  for (const id of clean) n += delKbDocInKbStmt.run(String(kbId), id).changes;
+  return n;
+}
 function countKnowledgeDocs(kbId) { return Number(cntDocsByKbStmt.get(String(kbId)).n) || 0; }
 
 /** 知识库注入上限（与设计 §3.2 一致） */
@@ -1217,17 +1408,17 @@ try {
 try {
   db.exec(`
     UPDATE tickets
-       SET handler = (SELECT COALESCE(NULLIF(u.nickname, ''), u.username) FROM users u WHERE u.username = tickets.handler)
+       SET handler = (SELECT COALESCE(NULLIF(a.nickname, ''), a.username) FROM console_accounts a WHERE a.username = tickets.handler)
      WHERE handler IS NOT NULL
-       AND EXISTS (SELECT 1 FROM users u WHERE u.username = tickets.handler AND u.nickname IS NOT NULL AND u.nickname <> '')
+       AND EXISTS (SELECT 1 FROM console_accounts a WHERE a.username = tickets.handler AND a.nickname IS NOT NULL AND a.nickname <> '')
   `);
 } catch { /* 忽略 */ }
 
 const upsertTicket = db.prepare(`
   INSERT INTO tickets (id, user_id, type, title, content, content_polished, status, ai_result,
                        rule_hit, handler, admin_note, digest_at, attachments, user_read_at, admin_read_at,
-                       created_at, updated_at, handled_at)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                       created_at, updated_at, handled_at, support_id)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT(id) DO UPDATE SET type = excluded.type,
                                 title = excluded.title,
                                 content = excluded.content,
@@ -1236,6 +1427,7 @@ const upsertTicket = db.prepare(`
                                 ai_result = excluded.ai_result,
                                 rule_hit = excluded.rule_hit,
                                 handler = excluded.handler,
+                                support_id = excluded.support_id,
                                 admin_note = excluded.admin_note,
                                 digest_at = excluded.digest_at,
                                 attachments = excluded.attachments,
@@ -1271,6 +1463,7 @@ function saveTicket(t) {
     t.rule_hit || null, t.handler || null, t.admin_note || null, t.digest_at || null, att,
     t.user_read_at || null, t.admin_read_at || null,
     t.created_at || now(), t.updated_at || now(), t.handled_at || null,
+    t.support_id || null,
   );
 }
 function getTicket(id) { return decTicket(getTicketStmt.get(String(id)) || null); }
@@ -1358,6 +1551,8 @@ module.exports = {
   saveAnnouncement, listAnnouncements, getAnnouncement, retractAnnouncement, deleteAnnouncement,
   markAnnouncementRead, readAnnouncementIds,
   TICKET_TYPES, TICKET_STATUS,
+  listConsoleAccounts, findConsoleAccount, saveConsoleAccount, listEndUsers, findEndUser,
+  listSupportAgents, parseSupportTypes,
   listUserGroups, findUserGroupById, saveUserGroup, updateUserGroup, deleteUserGroup,
   expandGroupsWithDescendants, userGroupChain, UNGROUPED_USER_GROUP_ID,
   createInvite, listInvites, consumeInvite, consumeInvitePrecheck, deleteInvite,
@@ -1374,7 +1569,7 @@ module.exports = {
   listIndustryTemplates, findIndustryTemplate, saveIndustryTemplate, deleteIndustryTemplate,
   countIndustryTemplates, groupIndustryTemplates, seedIndustryTemplatesIfEmpty,
   listKnowledgeBases, findKnowledgeBase, saveKnowledgeBase, deleteKnowledgeBase, countKnowledgeBases,
-  listKnowledgeDocs, findKnowledgeDoc, saveKnowledgeDoc, deleteKnowledgeDoc, countKnowledgeDocs,
+  listKnowledgeDocs, findKnowledgeDoc, saveKnowledgeDoc, deleteKnowledgeDoc, deleteKnowledgeDocsBatch, countKnowledgeDocs,
   loadKnowledgeText, KB_ITEM_MAX_CHARS, KB_BUDGET_CHARS,
   saveSkill, loadSkill, listSkills, deleteSkill, setSkillLocked, seedBuiltinSkills,
   db,

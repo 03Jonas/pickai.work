@@ -12,12 +12,14 @@ import React, { useState } from 'react';
 import {
   Table, TableHead, TableBody, TableRow, TableCell, Button, IconButton, Typography,
   Stack, TextField, Dialog, DialogTitle, DialogContent, DialogActions, Chip, Alert,
-  Tooltip, Box, Divider,
+  Tooltip, Box, Divider, Checkbox,
 } from '@mui/material';
 import ErrorAlert from '@shared/components/ErrorAlert';
+import { fmtDateTime } from '@shared/utils/format';
 import AddIcon from '@mui/icons-material/Add';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
+import DeleteSweepOutlinedIcon from '@mui/icons-material/DeleteSweepOutlined';
 import BlockOutlinedIcon from '@mui/icons-material/BlockOutlined';
 import PlayCircleOutlineIcon from '@mui/icons-material/PlayCircleOutline';
 import UploadOutlinedIcon from '@mui/icons-material/UploadOutlined';
@@ -33,6 +35,7 @@ import FilterChips from '@shared/components/FilterChips';
 import FormDialog from '../components/FormDialog';
 import { useCrudList } from '@shared/hooks/useCrudList';
 import { useFilePicker } from '@shared/hooks/useFilePicker';
+import { useConfirm } from '@shared/components/ConfirmDialog';
 
 const EMPTY_KB = { id: '', name: '', description: '', enabled: true };
 const EMPTY_DOC = { id: '', kb_id: '', title: '', content: '' };
@@ -194,11 +197,12 @@ function KnowledgeList({ onOpen }) {
             <TableCell>{t('kb_col_desc')}</TableCell>
             <TableCell align="center">{t('kb_col_docs')}</TableCell>
             <TableCell>{t('kb_col_usage')}</TableCell>
+            <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('col_created')}</TableCell>
           </TableRow>
         </TableHead>
         <TableBody>
           {crud.total === 0 && !crud.loading && (
-            <TableRow><TableCell colSpan={7} align="center" sx={{ py: 5, color: 'text.secondary' }}>
+            <TableRow><TableCell colSpan={8} align="center" sx={{ py: 5, color: 'text.secondary' }}>
               {t('kb_empty_hint')}
             </TableCell></TableRow>
           )}
@@ -239,6 +243,9 @@ function KnowledgeList({ onOpen }) {
               <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
                 {row.usage?.length ? t('kb_usage_n', { n: row.usage.length }) : t('kb_usage_none')}
               </TableCell>
+              <TableCell sx={{ whiteSpace: 'nowrap', fontSize: 12.5, color: 'text.secondary' }}>
+                {row.created_at ? fmtDateTime(row.created_at) : '-'}
+              </TableCell>
             </TableRow>
           ))}
         </TableBody>
@@ -262,6 +269,53 @@ function KnowledgeDetail({ kb, onBack }) {
   const [importOpen, setImportOpen] = useState(false);
   const [specOpen, setSpecOpen] = useState(false);
   const [confirmDel, setConfirmDel] = useState(null);
+
+  // ---- 批量删除（UsersPage 范式：工具行进按钮 → 列表勾选 → 确认弹窗一次删）----
+  const [batchMode, setBatchMode] = useState(false);
+  const [selected, setSelected] = useState(() => new Set());
+  const [confirmBatch, setConfirmBatch] = useState(false);
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [confirmDialog, confirm] = useConfirm();
+
+  const toggleRow = (id) => setSelected((s) => {
+    const n = new Set(s);
+    if (n.has(id)) n.delete(id); else n.add(id);
+    return n;
+  });
+  const allChecked = crud.rows.length > 0 && crud.rows.every((d) => selected.has(d.id));
+  const someChecked = crud.rows.some((d) => selected.has(d.id));
+  const toggleAll = () => setSelected((s) => {
+    const n = new Set(s);
+    if (allChecked) crud.rows.forEach((d) => n.delete(d.id));
+    else crud.rows.forEach((d) => n.add(d.id));
+    return n;
+  });
+  const exitBatch = () => { setBatchMode(false); setSelected(new Set()); };
+
+  const doBatchDelete = async () => {
+    setBatchBusy(true);
+    try {
+      await api.batchDeleteKnowledgeDocs(kb.id, [...selected]);
+      crud.load(); // 删除后数据收缩，页码钳位交给 safePage
+      setConfirmBatch(false);
+      exitBatch();
+    } catch (e) {
+      crud.setError(e.message);
+      setConfirmBatch(false);
+    } finally {
+      setBatchBusy(false);
+    }
+  };
+
+  const askBatchDelete = async () => {
+    const okGo = await confirm({
+      title: t('kb_batch_del'),
+      message: t('kb_batch_del_confirm', { n: selected.size }),
+      danger: true,
+      confirmLabel: t('delete'),
+    });
+    if (okGo) doBatchDelete();
+  };
 
   const save = async () => {
     setSaving(true);
@@ -288,25 +342,47 @@ function KnowledgeDetail({ kb, onBack }) {
   };
 
   return (
-    <CrudPage
+    <>
+      {confirmDialog}
+      <CrudPage
       list={crud}
       primary={(
         <>
           <Button variant="outlined" startIcon={<ArrowBackIcon />} onClick={onBack}>
             {t('kb_back')}
           </Button>
-          <Button variant="contained" startIcon={<AddIcon />}
-            onClick={() => setEditing({ ...EMPTY_DOC, kb_id: kb.id })}>
-            {t('kb_doc_new')}
-          </Button>
-          <Button variant="outlined" startIcon={<UploadOutlinedIcon />} onClick={() => setImportOpen(true)}>
-            {t('kb_import_md')}
-          </Button>
-          <Button variant="text" size="small" startIcon={<HelpOutlineIcon />} onClick={() => setSpecOpen(true)}>
-            {t('kb_spec_btn')}
-          </Button>
+          {batchMode ? (
+            <>
+              <Button variant="contained" color="error" startIcon={<DeleteOutlineIcon />}
+                disabled={batchBusy || selected.size === 0} onClick={askBatchDelete}>
+                {t('kb_batch_del')}
+              </Button>
+              <Button variant="text" onClick={exitBatch} disabled={batchBusy}>{t('btn_cancel')}</Button>
+            </>
+          ) : (
+            <>
+              <Button variant="contained" startIcon={<AddIcon />}
+                onClick={() => setEditing({ ...EMPTY_DOC, kb_id: kb.id })}>
+                {t('kb_doc_new')}
+              </Button>
+              <Button variant="outlined" startIcon={<UploadOutlinedIcon />} onClick={() => setImportOpen(true)}>
+                {t('kb_import_md')}
+              </Button>
+              <Button variant="outlined" color="error" startIcon={<DeleteSweepOutlinedIcon />}
+                disabled={crud.rows.length === 0}
+                onClick={() => { setBatchMode(true); setSelected(new Set()); }}>
+                {t('kb_batch_del')}
+              </Button>
+              <Button variant="text" size="small" startIcon={<HelpOutlineIcon />} onClick={() => setSpecOpen(true)}>
+                {t('kb_spec_btn')}
+              </Button>
+            </>
+          )}
         </>
       )}
+      banners={batchMode ? (
+        <Alert severity="info" sx={{ mb: 2, flexShrink: 0 }}>{t('kb_batch_selected', { n: selected.size })}</Alert>
+      ) : null}
       searchPlaceholder={t('kb_doc_search_ph')}
       right={(
         <Tooltip title={t('btn_refresh')}>
@@ -353,7 +429,16 @@ function KnowledgeDetail({ kb, onBack }) {
       <Table stickyHeader size="small">
         <TableHead>
           <TableRow>
-            <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('col_op')}</TableCell>
+            <TableCell sx={{ whiteSpace: 'nowrap' }}>
+              {batchMode ? (
+                <Checkbox
+                  size="small" sx={{ p: 0 }}
+                  checked={allChecked}
+                  indeterminate={!allChecked && someChecked}
+                  onChange={toggleAll}
+                />
+              ) : t('col_op')}
+            </TableCell>
             <TableCell sx={{ width: 56 }}>#</TableCell>
             <TableCell>{t('kb_doc_title')}</TableCell>
             <TableCell sx={{ width: 90 }} align="center">{t('kb_col_chars')}</TableCell>
@@ -369,16 +454,26 @@ function KnowledgeDetail({ kb, onBack }) {
           {crud.pagedRows.map((row, idx) => (
             <TableRow key={row.id} hover>
               <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                <Tooltip title={t('btn_edit')}>
-                  <IconButton size="small" onClick={() => setEditing({ ...row })}>
-                    <EditOutlinedIcon fontSize="small" />
-                  </IconButton>
-                </Tooltip>
-                <Tooltip title={t('btn_del')}>
-                  <IconButton size="small" color="error" onClick={() => setConfirmDel(row)}>
-                    <DeleteOutlineIcon fontSize="small" />
-                  </IconButton>
-                </Tooltip>
+                {batchMode ? (
+                  <Checkbox
+                    size="small" sx={{ p: 0.5 }}
+                    checked={selected.has(row.id)}
+                    onChange={() => toggleRow(row.id)}
+                  />
+                ) : (
+                  <>
+                    <Tooltip title={t('btn_edit')}>
+                      <IconButton size="small" onClick={() => setEditing({ ...row })}>
+                        <EditOutlinedIcon fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
+                    <Tooltip title={t('btn_del')}>
+                      <IconButton size="small" color="error" onClick={() => setConfirmDel(row)}>
+                        <DeleteOutlineIcon fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
+                  </>
+                )}
               </TableCell>
               <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>{crud.page * crud.rowsPerPage + idx + 1}</TableCell>
               <TableCell sx={{ fontWeight: 600, maxWidth: 220, ...ellipsis }}>{row.title}</TableCell>
@@ -391,6 +486,7 @@ function KnowledgeDetail({ kb, onBack }) {
         </TableBody>
       </Table>
     </CrudPage>
+    </>
   );
 }
 
