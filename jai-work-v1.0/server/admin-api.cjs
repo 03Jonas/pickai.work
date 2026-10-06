@@ -1051,8 +1051,18 @@ function mockBatchWorkflows(input) {
   ];
 }
 
-/** 批量拆分的提示词：纪律与单个「AI 生成草稿」一致（名称必须提炼、不得照抄） */
+/**
+ * 批量拆分的提示词：纪律与单个「AI 生成草稿」一致（名称必须提炼、不得照抄）。
+ * `input.count` = 管理员**期望的工作流数量**（可选，1~BATCH_WF_MAX）—— 定位是**参考值而非硬指标**：
+ * 有值时优先贴近该数量（允许 ±1 浮动），但仍以业务场景边界为准，禁止为凑数硬拆。
+ * （导出仅供测试断言，业务调用请走 draftWorkflowsBatch）
+ */
 function buildBatchDraftPrompt(input) {
+  const want = Number.parseInt(input && input.count, 10);
+  const wanted = Number.isInteger(want) && want >= 1 && want <= BATCH_WF_MAX ? want : 0;
+  const countRule = wanted
+    ? [`- **管理员期望拆成 ${wanted} 个**：请优先按这个数量拆分（可在 ±1 内浮动）；若信息里确实只有更少的独立场景，就按实际数量给，**不要为凑数硬拆**；`]
+    : [];
   return [
     '你是 JAI-work 的业务中台助手。管理员要**批量创建**若干条工作流。',
     '请根据下面三项信息，判断应该拆分成几个工作流（每条对应一类可独立交付的业务场景），',
@@ -1060,6 +1070,7 @@ function buildBatchDraftPrompt(input) {
     '',
     '## 拆分规则',
     '- 先数清信息背后有几类**互不相同的业务场景 / 交付物**：一个场景 = 一个工作流；',
+    ...countRule,
     `- 数量控制在 1~${BATCH_WF_MAX} 条；宁可少而准，不要把同一场景硬拆成多条；`,
     '- 每条工作流的职责边界要清晰、彼此不重叠；确实只适合一个工作流时就只给一条。',
     '',
@@ -1151,6 +1162,11 @@ async function draftWorkflowsBatch(input, body) {
   if (!goal || !duty || !requirement) {
     return { ok: false, status: 400, error: '请完整填写「核心目标 / 主要职责或工作内容 / 要求」三项' };
   }
+  // 期望数量（可选）：留空 = 交给 AI 判断；填了必须合法 —— 非法直接拦，避免「填了却没生效」的静默失败
+  const rawCount = String((input && input.count) ?? '').trim();
+  if (rawCount !== '' && !(/^\d+$/.test(rawCount) && Number(rawCount) >= 1 && Number(rawCount) <= BATCH_WF_MAX)) {
+    return { ok: false, status: 400, error: `期望数量需为 1~${BATCH_WF_MAX} 的整数（留空则由 AI 判断）` };
+  }
 
   const caller = llm.makeCaller(null, { byokOnly: false }); // 平台兜底模型
   if (!caller) {
@@ -1160,7 +1176,7 @@ async function draftWorkflowsBatch(input, body) {
 
   let raw = '';
   try {
-    raw = await caller(langLine(body && body.lang) + buildBatchDraftPrompt({ goal, duty, requirement }), { maxTokens: 4096, temperature: 0.3, json: true, timeout: 90000 });
+    raw = await caller(langLine(body && body.lang) + buildBatchDraftPrompt({ goal, duty, requirement, count: rawCount }), { maxTokens: 4096, temperature: 0.3, json: true, timeout: 90000 });
   } catch (e) {
     return { ok: false, status: 502, error: `模型调用失败：${e.message}` };
   }
@@ -1769,6 +1785,6 @@ module.exports = {
   setModeLocked, sendUnlockCode, verifyUnlockCredentials, requestEmailChange, confirmEmailChange,
   listSkills, saveSkill, deleteSkill, draftSkill,
   listArtifacts, draftWorkflow, optimizeWorkflow,
-  draftWorkflowsBatch, createModesBatch,
+  draftWorkflowsBatch, createModesBatch, buildBatchDraftPrompt,
   testWorkflow,
 };
