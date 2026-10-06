@@ -614,7 +614,7 @@ async function genReceipt(session, caller, raw) {
       `用户${session.meta.nickname}刚刚在需求对话里自由输入了一段话：`,
       `「${raw.slice(0, 500)}」`,
       '',
-      '请用一句不超过 40 字的中文回执确认收到，并自然地点出其中的关键意图。',
+      '请用一句不超过 40 字、**与用户这段话相同语言**的回执确认收到，并自然地点出其中的关键意图。',
       '要求：亲切口语、不复述原句、不提问、不要任何前后缀。直接输出这一句话。',
     ].join('\n');
     const text = await caller(prompt, { maxTokens: 100, temperature: 0.6, timeout: 15000 });
@@ -657,7 +657,7 @@ async function genSummaryView(session, caller) {
     '1. 按 Skill 的格式规范组织分节（没有格式规范时按业务逻辑自行分 3-5 节）；',
     '2. 每节一个 title，节内 2-8 个条目（label = 条目名，value = 内容）；',
     '3. value 只能来自上面收集到的信息，禁止编造；',
-    '4. 全部使用中文口语，label 不超过 8 字；',
+    '4. 语言与收集到的需求信息一致（中文就用简体中文，English 就用 English）、口语；label 不超过 8 字；',
     '5. 只输出 JSON，格式：{"sections":[{"title":"分区标题","items":[{"label":"条目名","value":"内容"}]}]}',
   ].filter(Boolean).join('\n');
   const raw = await caller(prompt, { maxTokens: 800, temperature: 0.5, timeout: 30000, json: true });

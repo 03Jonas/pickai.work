@@ -303,7 +303,7 @@ function validateFileTree(files, { runtime = 'static' } = {}) {
 
 // ---- Prompt 组装 ----
 
-const SYSTEM_PROMPT = '你是 JAI-work 平台的静态网站生成引擎。只输出符合要求的 JSON，不输出解释性文字。全程简体中文内容，代码规范整洁，适配手机端。';
+const SYSTEM_PROMPT = '你是 JAI-work 平台的静态网站生成引擎。只输出符合要求的 JSON，不输出解释性文字。产物文案使用与需求内容相同的语言（需求是中文就用简体中文，是 English 就用 English，其它同理；代码与标识符除外），代码规范整洁，适配手机端。';
 
 /** T11：带后端产物（runtime=node）的额外硬性要求，拼进锚点提示词 */
 const NODE_RULES = [
