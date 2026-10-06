@@ -7,7 +7,7 @@
  *
  * 默认字号按尺寸推算（size × 0.4），需要精确复刻既有视觉时用 fontSize 覆盖。
  *
- * @param {object} user      用户对象（取 avatarUrl / nickname / username）
+ * @param {object} user      用户对象（取 avatarUrl / username）
  * @param {string} name      显式首字母来源（评论场景传评论者名；不传则取 user 的昵称/用户名）
  * @param {string} src       显式头像地址（优先于 user.avatarUrl）
  * @param {number} size      边长（px，默认 30）
@@ -27,7 +27,7 @@ export default function UserAvatar({
   ...rest
 }) {
   const url = src || user?.avatarUrl || undefined;
-  const label = name ?? user?.nickname ?? user?.username ?? '?';
+  const label = name ?? user?.username ?? '?';
   return (
     <Avatar
       src={url}

@@ -5,7 +5,11 @@
  * 头像逻辑（用户决策 2026-10-04）：**真实头像 → 首字母回退**——不再使用平台 logo。
  *
  * @param {object}   props
- * @param {'user'|'admin'} [props.side='user']  user=消息靠右，admin=靠左
+ * @param {'user'|'admin'} [props.side='user'] 发言方：user=用户，admin=客服/平台/AI
+ * @param {boolean}  [props.self]    是否「本视角自己发的」→ 靠右显示。
+ *   不传 = 沿用用户端视角（side='user' 即自己）。
+ *   **中台工单是反视角**（客服看自己发的靠右、用户发的靠左）→ 传 `self={side === 'admin'}`。
+ *   有了这个参数，中台原先自造的那套「方向相反」的气泡实现即可删掉。
  * @param {string}   [props.name]    显示名（也是首字母回退来源）
  * @param {string}   [props.time]    时间文案（已格式化）
  * @param {string}   [props.avatar]  作者真实头像（URL/dataURL）；空 → 首字母
@@ -16,8 +20,8 @@ import React from 'react';
 import { Box, Typography } from '@mui/material';
 import UserAvatar from './UserAvatar';
 
-export default function ChatBubble({ side = 'user', name, time, avatar, children, sx }) {
-  const mine = side === 'user';
+export default function ChatBubble({ side = 'user', self, name, time, avatar, children, sx }) {
+  const mine = self === undefined ? side === 'user' : !!self;
   const label = name || '?';
   return (
     <Box

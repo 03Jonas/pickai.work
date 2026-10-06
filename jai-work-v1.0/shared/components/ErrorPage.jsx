@@ -10,6 +10,7 @@ import { Box, Typography, Button, Stack, Paper } from '@mui/material';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import HomeOutlinedIcon from '@mui/icons-material/HomeOutlined';
 import { useT } from '@shared/i18n';
+import { MONO_FAMILY } from '@shared/theme';
 
 export default function ErrorPage({
   status = '500', code = 'ERR-RENDER',
@@ -40,7 +41,7 @@ export default function ErrorPage({
               {desc || t('err_render_desc')}
             </Typography>
             <Typography component="span" variant="caption" sx={{
-              fontFamily: 'monospace', color: 'text.secondary', bgcolor: 'action.hover',
+              fontFamily: MONO_FAMILY, color: 'text.secondary', bgcolor: 'action.hover',
               px: 0.75, py: 0.3, borderRadius: 1,
             }}>
               {t('err_code')}: {code}
@@ -51,7 +52,7 @@ export default function ErrorPage({
         {detail && (
           <Box sx={{
             mt: 2.5, p: 1.5, borderRadius: 2, bgcolor: 'action.hover', maxHeight: 168,
-            overflow: 'auto', fontSize: 12, fontFamily: 'monospace',
+            overflow: 'auto', fontSize: 12, fontFamily: MONO_FAMILY,
             whiteSpace: 'pre-wrap', wordBreak: 'break-all',
           }}>
             {detail}
