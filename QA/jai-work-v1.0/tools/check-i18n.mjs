@@ -9,6 +9,7 @@
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const BASE = 'zh';
@@ -16,6 +17,9 @@ const targets = [
   { name: 'console', dir: resolve(root, 'jai-work-v1.0/console/src/i18n') },
   { name: 'app', dir: resolve(root, 'jai-work-v1.0/app/src/i18n') },
 ];
+
+// esbuild 复用 console 的依赖：仅用于 i18n 文件语法校验（正则提 key 无法发现语法错误）
+const esbuild = createRequire(import.meta.url)(resolve(root, 'jai-work-v1.0/console/node_modules/esbuild'));
 
 let failed = false;
 for (const { name, dir } of targets) {
@@ -30,8 +34,17 @@ for (const { name, dir } of targets) {
     continue;
   }
   const load = (code) => {
-    // 简易解析：抓 export default { ... } 里的 key（值为字符串字面量）；足够对齐检查用
     const src = readFileSync(resolve(dir, `${code}.js`), 'utf8');
+    // ⚠️ 先做**语法校验**：下面是「正则提 key」的盲解析，未转义引号这类语法错误它根本发现不了。
+    // 真实踩坑（2026-10-05）：法语 wf_node_chat_desc 里 L'IA / qu'il 的单引号未转义 → 字符串提前截断
+    // → Vite 直接报 "content contains invalid JS syntax"，中台白屏。check-i18n 当时显示「五语对齐」放过了。
+    try {
+      esbuild.transformSync(src, { loader: 'js' });
+    } catch (e) {
+      failed = true;
+      const err = (e.errors || [])[0] || {};
+      console.error(`✗ ${name}/${code}.js 语法错误：${err.text || e.message}${err.location ? ' @L' + err.location.line : ''}`);
+    }
     const keys = [...src.matchAll(/^\s{2}([A-Za-z_$][\w$]*)\s*:/gm)].map((m) => m[1]);
     return new Set(keys);
   };

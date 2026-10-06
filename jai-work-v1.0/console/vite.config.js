@@ -2,8 +2,12 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'node:path';
 
+// 生产部署基础路径：默认 /（本地开发）；部署到子路径（如 /jaios）时由 deploy.sh 注入 VITE_BASE
+const BASE = process.env.VITE_BASE || '/';
+
 export default defineConfig({
   plugins: [react()],
+  base: BASE,
   // 公共层：与用户端共享的组件 / hooks / 工厂（见 shared/README.md）
   resolve: {
     alias: { '@shared': path.resolve(import.meta.dirname, '../shared') },

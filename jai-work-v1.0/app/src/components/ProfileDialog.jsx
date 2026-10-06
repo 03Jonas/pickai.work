@@ -1,7 +1,7 @@
 /**
- * JAI-work · 个人中心弹窗（头像 + 昵称）
+ * JAI-work · 个人中心弹窗（头像 + 用户名）
  * 头像默认 = 首字母；上传新头像（png/jpg/webp/gif ≤2MB）→ POST /api/me/avatar → 全局生效
- * 昵称 ≤20 字，留空恢复默认；保存时两者有改动才分别提交
+ * 用户名 = 登录名 = 展示名（2-20 字，全局唯一；2026-10-05 起昵称字段已移除，与用户名合并）
  * （界面背景已拆到独立的 BackgroundDialog，顶栏头像菜单「界面背景」进入）
  */
 import React, { useEffect, useState } from 'react';
@@ -19,7 +19,7 @@ import { ErrorAlert } from './ui';
 export default function ProfileDialog({ open, user, onClose, onSaved }) {
   const t = useT();
   const [preview, setPreview] = useState(null);       // dataUrl（选完即预览）
-  const [nickname, setNickname] = useState('');       // 昵称草稿
+  const [uname, setUname] = useState('');             // 用户名草稿
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
 
@@ -27,11 +27,11 @@ export default function ProfileDialog({ open, user, onClose, onSaved }) {
   useEffect(() => {
     if (open) {
       setPreview(null);
-      setNickname(user?.nickname || '');
+      setUname(user?.username || '');
       setBusy(false);
       setError(null);
     }
-  }, [open, user?.nickname]);
+  }, [open, user?.username]);
 
   const close = () => { onClose(); };
 
@@ -43,15 +43,15 @@ export default function ProfileDialog({ open, user, onClose, onSaved }) {
   });
 
   const dirtyAvatar = !!preview;
-  const dirtyNickname = (nickname.trim() || '') !== (user?.nickname || '');
-  const canSave = (dirtyAvatar || dirtyNickname) && !busy;
+  const dirtyUsername = (uname.trim() || '') !== (user?.username || '');
+  const canSave = (dirtyAvatar || dirtyUsername) && !busy;
 
   const save = async () => {
     setBusy(true);
     setError(null);
     try {
       let u = null;
-      if (dirtyNickname) u = (await api.updateNickname(nickname.trim())).user;
+      if (dirtyUsername) u = (await api.updateUsername(uname.trim())).user;
       if (dirtyAvatar) u = (await api.updateAvatar(preview)).user;
       if (u) onSaved(u);
       onClose();
@@ -61,7 +61,7 @@ export default function ProfileDialog({ open, user, onClose, onSaved }) {
     }
   };
 
-  const initial = (nickname.trim() || user?.nickname || user?.username || '友').slice(0, 1);
+  const initial = (uname.trim() || user?.username || '友').slice(0, 1);
   const currentAvatar = preview || user?.avatarUrl || null;
 
   return (
@@ -96,14 +96,17 @@ export default function ProfileDialog({ open, user, onClose, onSaved }) {
           <TextField
             size="small"
             fullWidth
-            label={t('profile_nickname')}
-            placeholder={t('profile_nickname_ph')}
-            value={nickname}
+            label={t('profile_username')}
+            placeholder={t('profile_username_ph')}
+            value={uname}
             disabled={busy}
             inputProps={{ maxLength: 20 }}
-            onChange={(e) => setNickname(e.target.value)}
+            onChange={(e) => setUname(e.target.value)}
             sx={{ mt: 1 }}
           />
+          <Typography variant="caption" color="text.secondary" sx={{ alignSelf: 'flex-start' }}>
+            {t('profile_username_hint')}
+          </Typography>
           <input {...picker.inputProps} />
 
           <ErrorAlert error={error} onClose={() => setError(null)} />

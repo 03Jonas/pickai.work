@@ -32,25 +32,17 @@ import AttachmentList from '@shared/components/AttachmentList';
 import PageToolbar from '@shared/components/PageToolbar';
 import FilterChips from '@shared/components/FilterChips';
 import RefreshIcon from '@mui/icons-material/Refresh';
-
-const TYPES = ['bug', 'workflow', 'suggestion', 'other'];
-const FILTERS = ['all', ...TYPES];
-// 左侧列表按状态分组展示（顺序固定：待处理 → 已回复 → 关闭）
-const STATUS_FILTERS = ['all', 'unread', 'read', 'closed']; // 状态筛选（2026-10-04：未读/已读/关闭，按当前角色阅读视角）
-/** 默认状态筛选：**待处理**（每次进入工单页/刷新都回到待处理，不做持久化） */
-const DEFAULT_STATUS_FILTER = 'unread';
-
-// 附件上限（与后端 ticket.cjs 的 ATT_MAX_COUNT / ATT_MAX_BYTES 保持一致）
-const ATT_MAX_COUNT = 3;
-const ATT_MAX_MB = 3;
-
-const CARD_SX = {
-  // 圆角必须写明确 px：MUI sx 里的裸数字会乘 theme.shape.borderRadius（12），写 2 会变成 24px
-  borderRadius: '16px',
-  border: '1px solid',
-  borderColor: 'divider',
-  bgcolor: 'background.paper',
-};
+// 工单常量 / 卡片样式已上提公共层：原为两端 TicketsPage 逐字重复的 5 个常量 + CARD_SX，
+// 且 ATT_MAX_* 与后端 ticket.cjs 是契约关系，散着写任一处漏改即「前端放行、后端 400」。
+import {
+  TICKET_TYPES as TYPES,
+  TICKET_TYPE_FILTERS as FILTERS,
+  TICKET_STATUS_FILTERS as STATUS_FILTERS,
+  TICKET_DEFAULT_STATUS_FILTER as DEFAULT_STATUS_FILTER,
+  TICKET_ATT_MAX_COUNT as ATT_MAX_COUNT,
+  TICKET_ATT_MAX_MB as ATT_MAX_MB,
+} from '@shared/constants/tickets';
+import { CARD_SX } from '@shared/theme/styles';
 
 export default function TicketsPage({ onBack, onFeedback, brand, user, onPrefs }) {
   const t = useT();
@@ -344,7 +336,7 @@ export default function TicketsPage({ onBack, onFeedback, brand, user, onPrefs }
           >
             {active ? (
               <>
-                {/* 头部：类型 + 状态（不随对话滚动） */}
+                {/* 头部：类型 + 状态 + 跟进客服（不随对话滚动） */}
                 <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.5, flexWrap: 'wrap', flexShrink: 0 }}>
                   <TypeTag label={t(`fb_type_${active.type}`)} />
                   <Chip
@@ -352,6 +344,19 @@ export default function TicketsPage({ onBack, onFeedback, brand, user, onPrefs }
                     color={active.status === 'closed' ? 'default' : (active.unread ? 'warning' : 'info')}
                     label={t(active.status === 'closed' ? 'fb_status_closed' : (active.unread ? 'fb_status_unread' : 'fb_status_read'))}
                   />
+                  {/* 本次跟进客服（提交时选定 / 服务端自动分配；未分配则不显示） */}
+                  {active.supportName && (
+                    <Stack direction="row" spacing={0.75} alignItems="center">
+                      <UserAvatar
+                        name={active.supportName}
+                        src={active.supportAvatarUrl || undefined}
+                        size={22}
+                      />
+                      <Typography sx={{ fontSize: 12.5, color: 'text.secondary' }}>
+                        {t('tk_agent')}：{active.supportName}
+                      </Typography>
+                    </Stack>
+                  )}
                 </Stack>
 
                 {/* 对话流（内部滚动） */}
@@ -359,7 +364,7 @@ export default function TicketsPage({ onBack, onFeedback, brand, user, onPrefs }
                   {/* ① 工单正文 = 用户的第一条消息 */}
                   <ChatBubble
                     side="user"
-                    name={user?.nickname || user?.username || t('fb_me')}
+                    name={user?.username || t('fb_me')}
                     time={fmtDateTime(active.created_at)}
                     avatar={user?.avatarUrl}
                     brand={brand} user={user}

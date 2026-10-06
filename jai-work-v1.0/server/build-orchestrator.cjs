@@ -48,7 +48,7 @@ const DEFAULT_MAX_ATTEMPTS = 3;
 //   无可用 Key → 抛 NO_LLM_KEY，用户端引导去绑定自有 Key（不消耗平台兜底）。
 // nodePrompts: 4 个 LLM 节点的提示词覆盖（空串=用内置；D4 语义：整体替换 system 提示词）
 // nodeSkills:  4 个 LLM 节点挂载的 skill id 数组（执行时拼接注入）
-const CONFIG_VERSION = 3; // v3：可配置工作流框架（input 输入方式 / outputs 产出物形态 / status 生命周期 / audience 可见范围）
+const CONFIG_VERSION = 4; // v4：+ flow 工作形态（截断位）；v3 = input 输入方式 / outputs 产出物形态 / status 生命周期 / audience 可见范围
 // 内置 5 模式（用户端向导初始入口）。管理员可在中台「新建工作流」派生细分领域模式（自定义 key）。
 const BUILTIN_MODES = ['site', 'portal', 'tool', 'doc', 'chat'];
 // 兼容别名：旧的按产品类型存的配置（content/form/booking）映射到对应模式
@@ -83,6 +83,26 @@ const MODE_TEMPLATE_SKILL = {
 
 const DEFAULT_CHECKS = { content: true, placeholder: true, assets: true };
 const NODE_KEYS = ['chat', 'prd', 'generate', 'fix'];
+
+// ---- 工作形态（v4 · 2026-10-05）：流程「截断位」----
+// 骨架：输入 → [澄清] → 加工 → [校验] → [确认] → [留档]，截断位决定走到哪一步为止：
+//   full   全流程  ：全部走完（项目型 / 现有行为 / 默认）
+//   result 到出结果 ：输入 → 澄清 → 加工 → 校验，不做验收、不留档（单次任务型：上传或填表 → 出结果）
+//   answer 到回答   ：输入 → 加工，不做澄清/校验/验收/留档（问答型：基于知识库持续问答）
+// ⚠️ 刻意用「1 个枚举」而非「3 个独立布尔」：布尔有 8 种组合、多数画不出对应界面；
+//    枚举天然保证流程是「连续前缀」，杜绝「跳过校验却保留确认」这类无法渲染的组合。
+const WORKFLOW_FLOWS = ['full', 'result', 'answer'];
+const DEFAULT_FLOW = 'full';
+// 可关闭的环节（v4 · 2026-10-05）：节点级细粒度开关，存 disabledNodes 数组（默认空 = 全开）。
+// 判准是「关掉它，这条流程还产得出东西吗」——只有 generate 过不了这一关：
+//   chat     立项澄清（关掉 = 不做需求问答，直接拿用户提供的输入开工 → 单次任务型 / 问答型）
+//   prd      需求生成（关掉 = 不产出结构化需求书，加工直接吃原始输入）
+//   confirm  用户确认（关掉 = 跳过人工确认，生成完直接交付）
+//   probe    试跑探测（关掉 = 不做质量探测 → 问答型这种非交付型不需要）
+//   package  打包交付（关掉 = 不归档 zip，结果直接给用户 → 问答型 / 直出结果的场景）
+// generate 需求锁定（加工）**唯一必需**，关掉就产不出东西，因此不开放关闭；
+// fix 自动修复由 maxFixAttempts 控制（0 = 不修复），故不在此列，避免双开关冲突。
+const NODE_TOGGLES = ['chat', 'prd', 'confirm', 'probe', 'package'];
 const defCfg = (base) => ({
   v: CONFIG_VERSION,
   baseMode: base,
@@ -223,6 +243,10 @@ function normalizeWorkflowConfig(mode, input) {
     outputs: [artifacts.DEFAULT_ID],                       // 配置面 4：产出物形态（多选，用户端选一种交付）
     targetPlatform: null,                                  // 仅含编译型产出物时有效（本期暂缓）
     runtime: (input && input.runtime === 'node') ? 'node' : 'static', // T11：运行时（static 静态站 / node 带后端）
+    // 工作形态（v4）：截断位；默认 full = 现有全流程行为
+    flow: DEFAULT_FLOW,
+    // 节点级开关（v4）：被关闭的环节（默认空 = 全部开启）
+    disabledNodes: [],
   };
   // 旧存档（v1：generator/fallback 时代，或更早的 content/form/booking 时代）：
   // generate 节点没有挂内置模板 skill → 迁移时补上（管理员显式保存过 v2 配置后不再补）
@@ -280,6 +304,9 @@ function normalizeWorkflowConfig(mode, input) {
     for (const k of ['name', 'desc', 'type_name']) {
       if (typeof input.meta[k] === 'string' && input.meta[k].trim()) meta[k] = input.meta[k].trim().slice(0, 200);
     }
+    // 封面（2026-10-05）：仅接受站内 uploads 相对 URL（防外链注入）；空/非法不写入 → 用户端回退默认文件夹图
+    const cv = String(input.meta.cover || '').trim();
+    if (/^\/api\/uploads\/[a-z0-9_-]+\.(png|jpg|jpeg|gif|webp)$/i.test(cv)) meta.cover = cv.slice(0, 200);
     if (Object.keys(meta).length) cfg.meta = meta;
   }
   // ---- v3：配置面归一化（旧存档按 baseMode 推断，保证与 v2 行为一致）----
@@ -308,6 +335,13 @@ function normalizeWorkflowConfig(mode, input) {
   // 生命周期
   const st = String(input.status || '');
   if (['draft', 'active', 'disabled'].includes(st)) cfg.status = st;
+  // 工作形态（v4）：截断位枚举；非法值忽略（保持默认 full = 现有行为）
+  const fl = String(input.flow || '');
+  if (WORKFLOW_FLOWS.includes(fl)) cfg.flow = fl;
+  // 节点级开关（v4）：只收可关闭白名单内的 key，去重；非法项忽略（不会把核心环节关掉）
+  if (Array.isArray(input.disabledNodes)) {
+    cfg.disabledNodes = [...new Set(input.disabledNodes.filter((k) => NODE_TOGGLES.includes(k)))];
+  }
   // 可见范围（15-用户分组与工作流授权）：public | group（groupIds）| user（userIds）
   // 存量 scope='role' 已废弃 → 归一化为 public（role 只有两值，实际无人配置过）
   if (input.audience && typeof input.audience === 'object') {
@@ -338,6 +372,12 @@ function normalizeWorkflowConfig(mode, input) {
 function getWorkflowConfig(mode) {
   const key = normalizeModeKey(mode);
   return normalizeWorkflowConfig(key, db.loadWorkflow(key));
+}
+
+/** 工作形态判定（v4）：mode → 截断位 key；老配置缺字段一律 full（现有行为） */
+function flowOf(mode) {
+  const f = String(getWorkflowConfig(mode).flow || '');
+  return WORKFLOW_FLOWS.includes(f) ? f : DEFAULT_FLOW;
 }
 
 /**
@@ -381,6 +421,7 @@ function llmNodeExtras(nodeKey, workflow) {
 
 // 状态常量
 const STATUS = {
+  ACTIVE: 'ACTIVE', // 问答型项目：创建即「进行中」，聊天即交付（无构建/验收环节）
   DRAFTING: 'DRAFTING',
   PRD_READY: 'PRD_READY',
   BUILDING: 'BUILDING',
@@ -432,6 +473,61 @@ function persist(task) {
 }
 
 /** 取任务：缓存 miss → db 惰性加载回填 */
+/**
+ * 问答型工作流：创建项目（2026-10-05）。聊天即交付——不走 C2/构建链路，
+ * 直接建一条 ACTIVE 任务；聊天记录逐条存 task.qaMessages（与版本评论同模式）。
+ * iterateOf 传原任务 id = 「继续迭代」→ 版本号递增，对话内容按版本区分。
+ */
+function createQaTask({ user, mode, projectName, description, iterateOf, typeName }) {
+  if (!user || !user.id) return { ok: false, error: '未登录' };
+  if (!mode || !allModes().some((x) => x.mode === mode)) return { ok: false, error: '未知工作流' };
+  if (flowOf(mode) !== 'answer') return { ok: false, error: '该工作流不是问答型' };
+  const name = String(projectName || '未命名').trim().slice(0, 40) || '未命名';
+  const taskId = `t_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  const task = {
+    taskId,
+    sessionId: null,
+    projectId: null,
+    projectName: name,
+    description: String(description || '').trim().slice(0, 100),
+    version: computeVersion(name, user.username),
+    status: STATUS.ACTIVE,
+    stages: [],
+    currentStage: null,
+    prd: null,
+    answerJson: null,
+    sessionUsername: user.username,
+    userId: user.id,
+    mode,
+    typeName: String(typeName || mode).slice(0, 40),
+    artifact: null,
+    runtime: null,
+    material: null,
+    baseMode: null,
+    attempt: 0,
+    buildSource: 'qa',
+    prevFiles: [],
+    lastErrors: [],
+    workflow: null,
+    c3Result: null,
+    previewUrl: null,
+    testReport: [],
+    packagePath: null,
+    packageName: null,
+    error: null,
+    startedAt: new Date().toISOString(),
+    logs: [],
+    genFiles: [],
+    acceptedAt: null,
+    flow: 'answer',
+    iterateOf: iterateOf || null,
+    qaMessages: [],
+  };
+  db.saveTask(task);
+  tasks.set(taskId, task);
+  return { ok: true, task };
+}
+
 function getTaskRaw(taskId) {
   if (tasks.has(taskId)) return tasks.get(taskId);
   const t = db.loadTask(taskId);
@@ -1257,6 +1353,20 @@ function acceptBuild(taskId) {
   return { ok: true, taskId, status: task.status };
 }
 
+/**
+ * 落库任务并**同步进程内缓存**（2026-10-06）。
+ * ⚠️ getTask() 返回浅拷贝副本：直接改副本再 db.saveTask 只更新库，缓存 Map 仍旧对象 ——
+ * 同一进程后续读取（回读历史/列表）命中旧缓存 → 表现为「改完不生效 / 聊天记录丢失」，
+ * 而重启服务后又"恢复"（缓存清空）。凡「读任务→改字段→落库」一律用本函数。
+ * @returns {boolean} 是否已落库
+ */
+function saveTask(task) {
+  if (!task || !task.taskId) return false;
+  tasks.set(String(task.taskId), task); // 用最新副本替换缓存条目 → 缓存与库一致
+  db.saveTask(task);
+  return true;
+}
+
 /** 查任务（对外；轻量：剥离 prd/answerJson/prevFiles 大对象） */
 function getTask(taskId) {
   const task = getTaskRaw(taskId);
@@ -1378,5 +1488,5 @@ for (const w of db.listWorkflows()) {
   }
 }
 
-module.exports = { STATUS, STAGES, startBuild, stopBuild, acceptBuild, getTask, getTaskBySession, deleteProject, runPackage, computeVersion, sanitizeFileName, ITERATE_MODE, CHAT_MODE, baseModeOf, tasks, WORKFLOW_MODES: BUILTIN_MODES, BUILTIN_MODES, WORKFLOW_DEFAULTS, NODE_KEYS, MODE_TO_C2_TYPE, MODE_PAGES, MODE_TEMPLATE_SKILL, CONFIG_VERSION, normalizeWorkflowConfig, getWorkflowConfig, llmNodeExtras, isBuiltinMode, isValidModeKey, normalizeModeKey, customModes, allModes, nextSortOrder, sortOrderOf, resolveBaseMode, modePages, c2TypeOf, pickRuntime,
+module.exports = { createQaTask, STATUS, STAGES, startBuild, stopBuild, acceptBuild, getTask, saveTask, getTaskBySession, deleteProject, runPackage, computeVersion, sanitizeFileName, ITERATE_MODE, CHAT_MODE, baseModeOf, tasks, WORKFLOW_MODES: BUILTIN_MODES, BUILTIN_MODES, WORKFLOW_DEFAULTS, NODE_KEYS, WORKFLOW_FLOWS, DEFAULT_FLOW, flowOf, NODE_TOGGLES, MODE_TO_C2_TYPE, MODE_PAGES, MODE_TEMPLATE_SKILL, CONFIG_VERSION, normalizeWorkflowConfig, getWorkflowConfig, llmNodeExtras, isBuiltinMode, isValidModeKey, normalizeModeKey, customModes, allModes, nextSortOrder, sortOrderOf, resolveBaseMode, modePages, c2TypeOf, pickRuntime,
   __setLlmCallerResolver: (fn) => { llmCallerResolver = fn; } };

@@ -264,6 +264,8 @@ export default function App({ mode = 'light', onToggleMode }) {
           width: DRAWER_W, boxSizing: 'border-box',
           bgcolor: 'sidebar.bg', color: 'sidebar.text',
           borderRight: 'none',
+          // 侧栏纵向三段式：品牌（固定）+ 菜单（独立滚动）+ 底部入口（固定）
+          display: 'flex', flexDirection: 'column', overflow: 'hidden',
         },
       }}>
         {/* 品牌（标题/logo 来自品牌管理配置，未配置用默认） */}
@@ -281,8 +283,8 @@ export default function App({ mode = 'light', onToggleMode }) {
         </Toolbar>
         <Divider sx={{ borderColor: 'sidebar.border' }} />
 
-        {/* 菜单（按账号权限过滤） */}
-        <List sx={{ pt: 1.5, px: 1 }}>
+        {/* 菜单（按账号权限过滤）：独占剩余高度并**独立滚动**，品牌与底部入口固定不动 */}
+        <List sx={{ pt: 1.5, px: 1, flex: 1, minHeight: 0, overflowY: 'auto' }}>
           {menus.map((m) => {
             const active = page === m.key;
             return (

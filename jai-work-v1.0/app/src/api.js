@@ -63,9 +63,9 @@ export const api = {
     setUser(data.user);
     return data;
   },
-  // 修改昵称：POST /api/me/nickname → 成功后同步本地缓存 user
-  async updateNickname(nickname) {
-    const data = await post('/me/nickname', { nickname });
+  // 修改用户名（登录名 = 展示名；2026-10-05 与昵称合并）：POST /api/me/username → 成功后同步本地缓存 user
+  async updateUsername(username) {
+    const data = await post('/me/username', { username });
     setUser(data.user);
     return data;
   },
@@ -91,6 +91,8 @@ export const api = {
     return data;
   },
   // 我的历史任务：GET /api/my/tasks
+  // 问答型「创建项目」（向导确认后调用；继续迭代传 iterateOf → 版本号递增）
+  createQaProject(payload) { return post('/qa/project', payload); },
   myTasks() { return get('/my/tasks'); },
   // 修改项目描述：POST /api/my/tasks/:taskId/description（存量项目补录描述用）
   updateTaskDescription(taskId, description) {
@@ -111,6 +113,11 @@ export const api = {
   // POST /api/wizard/parse-doc：上传文档解析（{ name, dataBase64 } → 抽取文本）
   parseDoc(name, dataBase64) {
     return post('/wizard/parse-doc', { name, dataBase64 });
+  },
+  // GET /api/project-name-check?name=xxx：向导起名时校验项目重名（同用户维度）
+  // 项目身份在版本号体系里按「项目名 + 用户」分组，同名会让两个项目被当成同一项目的不同版本
+  checkProjectName(name) {
+    return get(`/project-name-check?name=${encodeURIComponent(name)}`);
   },
   // POST /api/session：创建对话会话（归属账号由服务端从登录 token 写入，前端无需传 username）
   createSession(meta) {
@@ -215,7 +222,12 @@ export const api = {
 
   // ---- 工单（tickets）----
   // POST /api/tickets 提交工单 { type, title, content }
+  // 问答型（flow=answer）：直接提问 → 依据该工作流挂载的知识库作答（不走构建链路）
+  askQa(payload) { return post('/qa', payload); },
+  // GET /api/qa/messages?taskId=xxx：打开问答页时拉取该版本的历史对话（消息挂在 task.qaMessages）
+  qaMessages(taskId) { return get(`/qa/messages?taskId=${encodeURIComponent(taskId)}`); },
   submitTicket(payload) { return post('/tickets', payload); },
+  supportAgents(type) { return get('/support-agents' + (type ? `?type=${encodeURIComponent(type)}` : '')); }, // 可用客服名单（按工单类型过滤）
   // GET /api/tickets 我的工单列表（服务端按登录用户强制过滤，前端不做任何筛选兜底）
   myTickets() { return get('/tickets'); },
   // 用户查看工单 → 记为已读（清「有新回复」；2026-10-04 状态改为 未读/已读/关闭）

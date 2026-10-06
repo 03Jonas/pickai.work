@@ -25,7 +25,7 @@ function parseTargets(row) {
 
 /** 目标用户 id 列表（SSE 定向推送用） */
 function targetUserIds(row) {
-  const users = db.listUsers().filter((u) => u.role !== 'admin'); // 公告面向用户端
+  const users = db.listEndUsers(); // 公告面向用户端
   if (row.scope === 'public') return users.map((u) => u.id);
   const t = parseTargets(row);
   if (row.scope === 'group') {

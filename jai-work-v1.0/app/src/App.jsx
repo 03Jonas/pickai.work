@@ -42,6 +42,8 @@ import PrdPage from './pages/PrdPage';
 import TicketsPage from './pages/TicketsPage';
 import BuildPage from './pages/BuildPage';
 import ProjectPage from './pages/ProjectPage';
+import TaskPage from './pages/TaskPage';
+import QaPage from './pages/QaPage';
 
 const STEPS = [
   { labelKey: 'step1', phase: 'wizard' },
@@ -353,11 +355,50 @@ export default function App({ mode = 'light', onToggleMode }) {
     clearFlowArtifacts();
     if (w?.type !== 'iterate') setProjectRow(null);
     setWizard(w);
+    // v4 工作形态分流：项目型走原有向导流程；单次任务型进任务页；问答型进问答页
+    const flow = w?.flow || 'full';
+    if (flow === 'answer') {
+      // 问答型：创建/迭代问答项目 → 带 taskId 进问答页（聊天记录挂项目，按版本区分）
+      api.createQaProject({
+        mode: w.type,
+        project_name: w.project_name || w.projectName || '',
+        description: w.description || '',
+        type_name: w.typeName || w.type_name || '',
+        iterateOf: w.iterateOf || null,
+      }).then((r) => {
+        if (!r.ok) { setError(r.error || '创建失败'); return; }
+        setWizard({ ...w, taskId: r.taskId, version: r.version });
+        setPhase('qa');
+      }).catch((e) => setError(e.message));
+      return;
+    }
+    if (flow === 'result') { setPhase('task'); return; }
     setPhase('chat');
   };
 
   // 我的项目 → 项目详情
   const openProject = (row) => { setProjectRow(row); setPhase('project'); };
+
+  // 项目详情 → 进入问答（问答型项目；newRound=true 先创建新版本）
+  const openQa = (row, newRound = false) => {
+    const doOpen = (taskId) => {
+      setWizard({
+        type: row.mode, typeName: row.typeName || row.mode,
+        project_name: row.projectName, description: row.description || '',
+        taskId, flow: 'answer',
+        nickname: user?.username || '',
+      });
+      setPhase('qa');
+    };
+    if (!newRound) { doOpen(row.taskId); return; }
+    api.createQaProject({
+      mode: row.mode || row.type, project_name: row.projectName,
+      description: row.description || '', iterateOf: row.taskId,
+    }).then((r) => {
+      if (!r.ok) { setError(r.error || '创建失败'); return; }
+      doOpen(r.taskId);
+    }).catch((e) => setError(e.message));
+  };
 
   // 项目详情 → 查看开发进度（进行中/待验收的任务）
   const openProjectBuild = (taskId) => { setBuildTaskId(taskId); setPhase('build'); };
@@ -366,6 +407,15 @@ export default function App({ mode = 'light', onToggleMode }) {
   // 原项目名 / 类型 / 需求基线由服务端按 iterateOf 注入，本轮只问「这一轮改什么」；
   // 用户在弹窗里撰写或上传的需求随会话携带（docText），服务端会直接当作本轮改动答案。
   const startIterate = (row, request) => {
+    // 问答型项目：「继续迭代」= 开启新一轮对话（新版本），不走需求流程
+    if (row.flow === 'answer') {
+      startChat({
+        type: 'iterate', typeName: t('qa_new_round'), flow: 'answer',
+        project_name: row.projectName, description: row.description || '',
+        iterateOf: row.taskId, nickname: user?.username || '',
+      });
+      return;
+    }
     const text = String(request || '').trim();
     startChat({
       type: 'iterate',
@@ -375,7 +425,7 @@ export default function App({ mode = 'light', onToggleMode }) {
       description: row.description || '',
       iterateOf: row.taskId,
       ...(text ? { docText: text, docName: t('proj_request_doc') } : {}),
-      nickname: user?.nickname || user?.username || '',
+      nickname: user?.username || '',
     });
   };
 
@@ -526,15 +576,15 @@ export default function App({ mode = 'light', onToggleMode }) {
             </IconButton>
           </Tooltip>
           {/* ⚠️ 这里必须包 `!!user`：未登录 / 退出登录后 user 为 null，而下面直接读 user.nickname
-              会抛 "Cannot read properties of null (reading 'nickname')"（2026-10-05 用户报障，条件被误删） */}
+              会抛 "Cannot read properties of null (reading 'username')"（2026-10-05 用户报障，条件被误删） */}
           {!!user && (
             <>
               <IconButton onClick={(e) => setUserMenu(e.currentTarget)}>
-                <UserAvatar user={user} size={30} fontSize={14} name={user.nickname || user.username || '友'} sx={{ fontWeight: 400 }} />
+                <UserAvatar user={user} size={30} fontSize={14} name={user.username || '友'} sx={{ fontWeight: 400 }} />
               </IconButton>
               <Menu anchorEl={userMenu} open={!!userMenu} onClose={() => setUserMenu(null)}>
                 <MenuItem disabled sx={{ minWidth: 160 }}>
-                  {user.nickname || user.username}（{user.username}）
+                  {user.username}
                 </MenuItem>
                 <MenuItem onClick={() => { setUserMenu(null); setProfileOpen(true); }}>
                   <ListItemIcon><ManageAccountsOutlinedIcon fontSize="small" /></ListItemIcon>
@@ -594,7 +644,25 @@ export default function App({ mode = 'light', onToggleMode }) {
             user={user}
             onBack={() => { switchWtTab('projects'); setProjectRow(null); setPhase('wizard'); }}
             onIterate={startIterate}
+            onOpenQa={openQa}
             onOpenBuild={openProjectBuild}
+          />
+        )}
+        {phase === 'task' && (
+          <TaskPage
+            wizard={wizard}
+            user={user}
+            onBack={() => setPhase('wizard')}
+            onDone={(taskId) => { setBuildTaskId(taskId); setPhase('build'); }}
+          />
+        )}
+        {phase === 'qa' && (
+          <QaPage
+            wizard={wizard}
+            brand={brand}
+            user={user}
+            onBack={() => setPhase('wizard')}
+            onFeedback={() => setFbOpen(true)}
           />
         )}
         {phase === 'chat' && (

@@ -25,7 +25,7 @@ export default function PagedList({ page, rowsPerPage, count, onPageChange, onRo
         rowsPerPage={rowsPerPage}
         onPageChange={(e, p) => onPageChange(p)}
         onRowsPerPageChange={(e) => onRowsPerPageChange(parseInt(e.target.value, 10))}
-        rowsPerPageOptions={[10, 20, 50]}
+        rowsPerPageOptions={[20, 50, 100, 200]}
         labelRowsPerPage={t('per_page')}
         labelDisplayedRows={({ from, to, count: c }) => t('pager_info', { from, to, n: c })}
         sx={{

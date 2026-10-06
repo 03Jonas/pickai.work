@@ -12,6 +12,7 @@ import {
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
 import { api } from '../api';
 import { useT } from '../i18n';
+import EmptyState from '@shared/components/EmptyState';
 import { ErrorAlert, PageLoading, ellipsisSx } from '../components/ui';
 
 // 构建进行中的状态：不提供删除入口（须先停止，服务端同样拦截）
@@ -83,6 +84,7 @@ export default function HomePage({ onOpenProject }) {
 
   // 项目状态 → i18n key / Chip 颜色（与项目页同一套 key；就绪类青色、失败红、进行中描边）
   const ST_KEY = {
+    ACTIVE: 'st_active',
     DRAFTING: 'st_drafting', PRD_READY: 'st_prd_ready', BUILDING: 'st_building',
     TESTING: 'st_testing', PACKAGING: 'st_packaging', READY_FOR_REVIEW: 'st_review',
     DELIVERED: 'st_delivered', FAILED: 'st_failed', STOPPED: 'st_stopped',
@@ -114,9 +116,7 @@ export default function HomePage({ onOpenProject }) {
       <ErrorAlert error={error} />
 
       {rows.length === 0 ? (
-        <Box sx={{ py: 7, textAlign: 'center', color: 'text.secondary' }}>
-          <Typography>{t('wt_projects_empty')}</Typography>
-        </Box>
+        <EmptyState title={t('wt_projects_empty')} />
       ) : (
         <Box sx={{ mt: 3, display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(3, 1fr)' }, gap: 3 }}>
           {/* 项目卡片：名称 + 描述（点击进入项目，可继续迭代）；蓝色文件夹 = 历史项目，与新工作的黄色区分
@@ -161,7 +161,8 @@ export default function HomePage({ onOpenProject }) {
               <Typography variant="h6" sx={{ mt: 2, fontWeight: 700, fontSize: 16 }}>
                 {p.projectName}
               </Typography>
-              {/* 最新版本号 + 状态（该卡代表的是最新一版） */}
+              {/* 版本号 + 状态。**一卡 = 一个版本**（同名项目会有多张卡），
+                  新的版本内容是从空开始的，所以标出哪张是「最新」，避免用户点开旧版本以为内容丢了。 */}
               <Stack direction="row" spacing={0.75} alignItems="center" justifyContent="center" sx={{ mt: 0.75 }}>
                 <Chip
                   size="small"
@@ -171,6 +172,14 @@ export default function HomePage({ onOpenProject }) {
                     bgcolor: 'action.hover', color: 'text.secondary',
                   }}
                 />
+                {p.isLatest && (
+                  <Chip
+                    size="small"
+                    label={t('proj_latest')}
+                    color="primary"
+                    sx={{ height: 20, fontSize: 11, fontWeight: 700 }}
+                  />
+                )}
                 {ST_KEY[p.status] && (
                   <Chip
                     size="small"

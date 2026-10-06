@@ -22,6 +22,10 @@ export default function WizardPage({ onStart, user, listMode = false, listNode =
   //   material 上传素材      → 多一个上传步（accept 由配置决定）
   const inputOf = (tp) => (tp && tp.input) || { kind: 'ai', accept: ['.md', '.docx', '.pdf', '.xlsx', '.csv'] };
   const isMaterial = (tp) => inputOf(tp).kind === 'material';
+  // 是否需要「上传素材」这一步：素材型 **且非问答型**。
+  // ⚠️ 与原来的步骤路由保持一致：`pickType` 里 `flow === 'answer'` 的优先级**高于** `isMaterial`
+  // （问答型即使配成 material 也跳过上传）—— 判断上传区显隐必须用这个，别直接用 isMaterial。
+  const needsUpload = (tp) => isMaterial(tp) && (tp?.flow || 'full') !== 'answer';
   // 产出物形态：用户在起名页选一种交付（只有 1 种时不显示选择；html 是网站，不是"文件格式"）
   const outputsOf = (tp) => (tp?.outputs || []).filter((id) => id && id !== 'html');
   const t = useT();
@@ -33,14 +37,15 @@ export default function WizardPage({ onStart, user, listMode = false, listNode =
   const [projectName, setProjectName] = useState('');
   const [description, setDescription] = useState('');
   // 称呼默认带登录用户的昵称/用户名（可改；提交时空值回退默认文案）
-  const [nickname, setNickname] = useState(user?.nickname || user?.username || '');
+  const [nickname, setNickname] = useState(user?.username || '');
   // 登录发生在向导挂载之后（用户名在登录前取不到）→ user 就绪后补填；用户已手填则不覆盖
   useEffect(() => {
-    const fallback = user?.nickname || user?.username || '';
+    const fallback = user?.username || '';
     if (fallback && !nickname) setNickname(fallback);
   }, [user]); // eslint-disable-line react-hooks/exhaustive-deps
   // 项目名称上限（用户定盘：50 字）
   const NAME_MAX = 50;
+  const [nameTaken, setNameTaken] = useState(false); // 同用户下已存在同名项目 → 不允许开始
   const [error, setError] = useState(null);
   const [doc, setDoc] = useState(null);        // 上传文档解析结果 {name, chars, text, truncated}
   const [docBusy, setDocBusy] = useState(false);
@@ -50,11 +55,29 @@ export default function WizardPage({ onStart, user, listMode = false, listNode =
     api.meta().then(setMeta).catch((e) => setError(e.message));
   }, []);
 
+  // 项目重名实时校验（防抖 400ms）。
+  // 为什么必须拦：项目身份在版本号体系里用的是「项目名 + 用户」而非 taskId，
+  // 两个不同项目一旦同名就会被当成「同一项目的不同版本」——版本号互相顶掉、列表里像同一个项目，
+  // 用户视角就是「数据混在一起」。服务端 /api/session 另有权威拦截兜底。
+  useEffect(() => {
+    const n = projectName.trim();
+    setNameTaken(false);
+    if (!n) return undefined;
+    const timer = setTimeout(() => {
+      api.checkProjectName(n)
+        .then((r) => setNameTaken(!!r.taken))
+        .catch(() => setNameTaken(false)); // 校验接口异常时不阻断用户（服务端仍会兜底）
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [projectName]);
+
   if (!meta) {
     return <PageLoading />;
   }
 
-  const canStart = step === 3 && projectName.trim().length > 0;
+  // 起名与上传已合并为同一步（2026-10-06）：需要上传的工作流必须上传完成后才能开始
+  const canStart = step === 2 && projectName.trim().length > 0 && !nameTaken
+    && (!needsUpload(type) || !!doc);
   // 产出物 id → 中文名（映射由 GET /api/meta 的 artifacts 字段下发，两端共用一份权威源）
   const labelOf = (id) => (meta.artifacts || []).find((a) => a.id === id)?.label || id;
 
@@ -65,20 +88,28 @@ export default function WizardPage({ onStart, user, listMode = false, listNode =
       typeName: type.type_name,
       template_id: null, // 行业模板体系已废弃（2026-10-02）；server 端 null 落 'none'
       project_name: projectName.trim(),
+      // v4 工作形态：用户端据此决定进哪套外壳（项目型向导 / 单次任务页 / 问答页）
+      flow: type.flow || 'full',
       description: description.trim(),
       nickname: nickname.trim() || t('w_default_nick'),
-      // 上传素材：抽取文本随会话携带（input.kind = 'material'）
-      ...(isMaterial(type) && doc ? { docText: doc.text, docName: doc.name } : {}),
+      // 上传素材：抽取文本随会话携带（仅「素材型且非问答型」会有 doc）
+      ...(needsUpload(type) && doc ? { docText: doc.text, docName: doc.name } : {}),
       // 产出物形态：用户选定的交付格式（只有一种时不传，由服务端按 outputs[0] 兜底）
       ...(output ? { output } : {}),
     });
   };
 
-  // 卡片点击路由：doc → 上传步；有模板 → 模板步；无模板（chat）直接起名
+  // 卡片点击：**统一进第 2 步**（上传 + 起名 合并步）。
+  // 需要素材的在该步上传，不需要的直接填名字 —— 步骤流转不再有分叉。
+  //
+  // 为什么改：原先「问答型」跳过上传步直接到起名步，而起名步的返回写的是
+  // `setStep(isMaterial(type) ? 2 : 1)` → 问答型点返回会落进**从未经历过的上传页**。
+  // 现在第 1 步是所有工作流的固定起点、第 2 步是唯一的「填信息」步，返回永远是 2 → 1。
   const pickType = (tp) => {
     setType(tp);
     setOutput(outputsOf(tp)[0] || null); // 默认选中第一种产出物
-    setStep(isMaterial(tp) ? 2 : 3);
+    setDoc(null);                        // 换类型时清掉上一份素材
+    setStep(2);
   };
 
   // 文件选择 → base64 → 服务端解析
@@ -168,7 +199,16 @@ export default function WizardPage({ onStart, user, listMode = false, listNode =
                   },
                 }}
               >
-                {/* 大文件夹图标（双色拟物） */}
+                {/* 封面：工作流配了封面图 → 用图（objectFit:cover 等比裁剪，同位同尺寸保持卡片节奏）；否则默认双色文件夹 */}
+                {tp.cover ? (
+                  <Box
+                    className="folder-big"
+                    component="img"
+                    src={tp.cover}
+                    alt={tp.name}
+                    sx={{ width: 68, height: 56, objectFit: 'cover', borderRadius: '10px', transition: 'transform 0.2s ease' }}
+                  />
+                ) : (
                 <Box
                   className="folder-big"
                   component="svg"
@@ -186,6 +226,7 @@ export default function WizardPage({ onStart, user, listMode = false, listNode =
                     fill={dark ? '#FF7A3D' : '#FFC46B'}
                   />
                 </Box>
+                )}
                 <Typography variant="h6" sx={{ mt: 2, fontWeight: 700, fontSize: 16 }}>
                   {tp.name}
                 </Typography>
@@ -201,71 +242,66 @@ export default function WizardPage({ onStart, user, listMode = false, listNode =
         </>
       )}
 
-      {/* 第 2 步 A：上传文档（doc 入口专用） */}
-      {step === 2 && isMaterial(type) && (
-        <StepCard>
-          <StepTitle title={t('w_doc_title')} desc={t('w_doc_desc')} />
-          <input
-            type="file"
-            accept={(inputOf(type).accept || []).join(',')}
-            style={{ display: 'none' }}
-            id="wizard-doc-input"
-            onChange={(e) => { const f = e.target.files?.[0]; if (f) pickDocFile(f); e.target.value = ''; }}
-          />
-          <Box
-            onClick={() => !docBusy && document.getElementById('wizard-doc-input')?.click()}
-            sx={{
-              mt: 3, p: 5, textAlign: 'center', cursor: docBusy ? 'wait' : 'pointer',
-              border: '1.5px dashed', borderColor: docBusy ? 'divider' : 'primary.main',
-              borderRadius: '12px', bgcolor: dark ? 'rgba(255,102,51,0.05)' : '#FFF8F5',
-              transition: 'all 0.2s ease',
-              '&:hover': { bgcolor: dark ? 'rgba(255,102,51,0.1)' : '#FFF1EB' },
-            }}
-          >
-            {docBusy ? (
-              <>
-                <CircularProgress size={28} sx={{ mb: 1 }} />
-                <Typography variant="body1">{t('w_doc_reading')}</Typography>
-              </>
-            ) : (
-              <>
-                <UploadFileRoundedIcon color="primary" sx={{ fontSize: 40, mb: 1 }} />
-                <Typography variant="body1" sx={{ fontWeight: 600 }}>{t('w_doc_choose')}</Typography>
-                <Typography variant="caption" color="text.secondary">{t('w_doc_types')}</Typography>
-              </>
-            )}
-          </Box>
-          {doc && (
-            <Box sx={{ mt: 2, p: 2, border: '1px solid', borderColor: 'divider', borderRadius: '12px' }}>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
-                <DescriptionOutlinedIcon fontSize="small" color="primary" />
-                <Typography variant="body2" sx={{ fontWeight: 600 }}>{doc.name}</Typography>
-                <Typography variant="caption" color="text.secondary">
-                  {t('w_doc_read_ok', { chars: doc.chars })}{doc.truncated ? t('w_doc_truncated') : ''}
-                </Typography>
-              </Box>
-              <Paper variant="outlined" sx={{ p: 1.5, maxHeight: 160, overflow: 'auto', bgcolor: 'background.default' }}>
-                <Typography variant="caption" sx={{ whiteSpace: 'pre-wrap', color: 'text.secondary' }}>
-                  {doc.text.slice(0, 800)}
-                </Typography>
-              </Paper>
-            </Box>
-          )}
-          <BackNextBar
-            onBack={() => { setStep(1); setDoc(null); }}
-            backLabel={t('w_back')}
-            onNext={() => setStep(3)}
-            nextLabel={t('w_doc_continue')}
-            nextDisabled={!doc}
-          />
-        </StepCard>
-      )}
-
-
-      {/* 第 3 步：起名 + 一句话描述 */}
-      {step === 3 && (
+      {/* 第 2 步：上传素材（仅需要素材的工作流）+ 起名 + 一句话描述 —— 2026-10-06 由「上传」「起名」两步合并。
+          这样第 1 步是所有工作流的固定起点、第 2 步是唯一的「填信息」步，返回永远是 2 → 1，
+          不会再出现「问答型点返回跳进从未经历过的上传页」。 */}
+      {step === 2 && (
         <StepCard>
           <StepTitle title={t('w_s3_title')} desc={t('w_s3_desc')} />
+
+          {/* 上传素材：与起名同一步。**按工作流配置出现** —— 仅「素材型且非问答型」才有
+              （问答型流程里没有上传这一步）；未上传时「开始」按钮禁用。 */}
+          {needsUpload(type) && (
+            <Box sx={{ mt: 3 }}>
+              <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>{t('w_doc_title')}</Typography>
+              <input
+                type="file"
+                accept={(inputOf(type).accept || []).join(',')}
+                style={{ display: 'none' }}
+                id="wizard-doc-input"
+                onChange={(e) => { const f = e.target.files?.[0]; if (f) pickDocFile(f); e.target.value = ''; }}
+              />
+              <Box
+                onClick={() => !docBusy && document.getElementById('wizard-doc-input')?.click()}
+                sx={{
+                  mt: 2, p: 4, textAlign: 'center', cursor: docBusy ? 'wait' : 'pointer',
+                  border: '1.5px dashed', borderColor: docBusy ? 'divider' : 'primary.main',
+                  borderRadius: '12px', bgcolor: dark ? 'rgba(255,102,51,0.05)' : '#FFF8F5',
+                  transition: 'all 0.2s ease',
+                  '&:hover': { bgcolor: dark ? 'rgba(255,102,51,0.1)' : '#FFF1EB' },
+                }}
+              >
+                {docBusy ? (
+                  <>
+                    <CircularProgress size={28} sx={{ mb: 1 }} />
+                    <Typography variant="body1">{t('w_doc_reading')}</Typography>
+                  </>
+                ) : (
+                  <>
+                    <UploadFileRoundedIcon color="primary" sx={{ fontSize: 40, mb: 1 }} />
+                    <Typography variant="body1" sx={{ fontWeight: 600 }}>{t('w_doc_choose')}</Typography>
+                    <Typography variant="caption" color="text.secondary">{t('w_doc_types')}</Typography>
+                  </>
+                )}
+              </Box>
+              {doc && (
+                <Box sx={{ mt: 2, p: 2, border: '1px solid', borderColor: 'divider', borderRadius: '12px' }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
+                    <DescriptionOutlinedIcon fontSize="small" color="primary" />
+                    <Typography variant="body2" sx={{ fontWeight: 600 }}>{doc.name}</Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      {t('w_doc_read_ok', { chars: doc.chars })}{doc.truncated ? t('w_doc_truncated') : ''}
+                    </Typography>
+                  </Box>
+                  <Paper variant="outlined" sx={{ p: 1.5, maxHeight: 160, overflow: 'auto', bgcolor: 'background.default' }}>
+                    <Typography variant="caption" sx={{ whiteSpace: 'pre-wrap', color: 'text.secondary' }}>
+                      {doc.text.slice(0, 800)}
+                    </Typography>
+                  </Paper>
+                </Box>
+              )}
+            </Box>
+          )}
           {/* 产出物形态：只有一个时没有选择意义，不显示（多个才出现） */}
           {outputsOf(type).length > 1 && (
             <Box sx={{ mt: 2.5 }}>
@@ -293,8 +329,11 @@ export default function WizardPage({ onStart, user, listMode = false, listNode =
               value={projectName}
               onChange={(e) => setProjectName(e.target.value.slice(0, NAME_MAX))}
               fullWidth
+              error={nameTaken}
               inputProps={{ maxLength: NAME_MAX }}
-              helperText={`${t('w_f_name_max', { n: NAME_MAX })}  ${projectName.length}/${NAME_MAX}`}
+              helperText={nameTaken
+                ? t('w_name_taken')
+                : `${t('w_f_name_max', { n: NAME_MAX })}  ${projectName.length}/${NAME_MAX}`}
             />
             <TextField
               label={t('w_f_desc')}
@@ -317,7 +356,9 @@ export default function WizardPage({ onStart, user, listMode = false, listNode =
             />
           </Stack>
           <BackNextBar
-            onBack={() => setStep(isMaterial(type) ? 2 : 1)}
+            // 固定回第 1 步（「告诉我你想做什么」）：它现在是所有工作流的起点，
+            // 不再按类型猜去向 —— 原先的 `isMaterial(type) ? 2 : 1` 会让问答型落进没经历过的上传页
+            onBack={() => setStep(1)}
             backLabel={t('w_back')}
             onNext={start}
             nextLabel={t('w_start')}

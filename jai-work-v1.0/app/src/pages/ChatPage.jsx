@@ -10,6 +10,7 @@ import {
 import UndoRounded from '@mui/icons-material/UndoRounded';
 import RefreshRounded from '@mui/icons-material/RefreshRounded';
 import UserAvatar from '@shared/components/UserAvatar';
+import CurrentProjectPanel from '../components/CurrentProjectPanel';
 import { api } from '../api';
 import { useT } from '../i18n';
 import { ErrorAlert } from '../components/ui';
@@ -166,23 +167,42 @@ export default function ChatPage({ wizard, brand, user, onDone, onBack }) {
   // 重新开始（清空会话，回向导）
   const restart = () => onBack();
 
+  // 左栏只展示「当前正在对话的这一个项目」（名称 + 描述），不列其他项目
+
   const canUndo = messages.some((m) => m.role === 'user');
 
+  const curName = wizard.project_name || wizard.projectName || '';
+  const CARD = (t) => ({
+    bgcolor: 'background.paper',
+    border: '1px solid',
+    borderColor: t.palette.mode === 'dark' ? '#343A45' : '#EDF0F5',
+    borderRadius: '16px',
+  });
+
   return (
-    // 整块白卡（与向导页 StepCard 同风格），灰底上居中，内部为对话流
-    <Paper
-      elevation={0}
-      sx={(t) => ({
-        bgcolor: 'background.paper',
-        border: '1px solid',
-        borderColor: t.palette.mode === 'dark' ? '#343A45' : '#EDF0F5',
-        borderRadius: '16px',
-        p: { xs: 2, md: 3.5 },
-        minHeight: 560,
-        display: 'flex',
-        flexDirection: 'column',
-      })}
-    >
+    // 两栏（同工单页骨架）：左=项目列表（名称+描述，当前项目高亮），右=聊天对话框
+    <Box sx={{ display: 'flex', gap: 2, alignItems: 'stretch', flexDirection: { xs: 'column', md: 'row' } }}>
+      {/* 左：当前项目（工单风条目） */}
+      <CurrentProjectPanel
+        title={t('chat_cur_project')}
+        name={curName || t('new_project')}
+        description={wizard.description || t('home_no_desc')}
+        badge={t('chat_now')}
+      />
+
+      {/* 右：聊天对话框（原白卡，撑满剩余宽度） */}
+      <Paper
+        elevation={0}
+        sx={(t) => ({
+          ...CARD(t),
+          flex: 1, minWidth: 0,
+          p: { xs: 2, md: 3 },
+          height: { xs: 'auto', md: 'calc(100vh - 200px)' }, minHeight: 420,
+          display: 'flex',
+          flexDirection: 'column',
+          overflow: 'hidden',
+        })}
+      >
       {/* 进度区（融进白卡，去边框） */}
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
         <Typography variant="body2" color="text.secondary">
@@ -231,7 +251,8 @@ export default function ChatPage({ wizard, brand, user, onDone, onBack }) {
         {/* AI 响应可能较慢：给明确的「思考中」反馈，避免用户以为卡住 */}
         {busy && <ThinkingBubble brand={brand} />}
       </Box>
-    </Paper>
+      </Paper>
+    </Box>
   );
 }
 
@@ -253,7 +274,7 @@ function describeAnswer(t, q, value, raw) {
 function ChatAvatar({ side, brand, user }) {
   if (side === 'user') {
     return (
-      <UserAvatar user={user} size={32} fontSize={13} name={user?.nickname || user?.username || '友'} sx={{ fontWeight: 400 }} />
+      <UserAvatar user={user} size={32} fontSize={13} name={user?.username || '友'} sx={{ fontWeight: 400 }} />
     );
   }
   return (

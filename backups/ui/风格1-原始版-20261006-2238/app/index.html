@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/png" href="/api/uploads/logo.png" />
+    <title>JAI · work</title>
+  </head>
+  <body>
+    <!-- 启动占位 + 失败兜底（同中台）：React 挂载成功即清空，否则给出带错误码的提示而非空白 -->
+    <div id="root">
+      <div id="jai-boot" style="min-height:100vh;display:flex;align-items:center;justify-content:center;font-family:-apple-system,'Segoe UI','Microsoft YaHei',sans-serif;font-size:13px;color:#8a8580;background:#FAF7F1">
+        正在加载…
+      </div>
+    </div>
+    <script>
+      (function () {
+        var failed = false;
+        function fail(code, detail) {
+          if (failed) return;
+          var el = document.getElementById('jai-boot');
+          if (!el) return;
+          failed = true;
+          el.style.display = 'flex';
+          el.style.flexDirection = 'column';
+          el.style.gap = '12px';
+          el.innerHTML = '<div style="font-size:56px;font-weight:900;line-height:1;color:#D6D1C8">500</div>'
+            + '<div style="font-size:18px;font-weight:700;color:#3D3833">页面加载失败</div>'
+            + '<div style="font-size:13px;max-width:440px;text-align:center;line-height:1.7">前端资源未能正常加载。请确认服务已启动、网络正常，然后刷新重试。</div>'
+            + '<div style="font-family:monospace;font-size:12px;background:#EFEAE0;padding:3px 8px;border-radius:6px">错误码: ' + code + '</div>'
+            + '<div style="font-family:monospace;font-size:11px;color:#A39D95;max-width:560px;word-break:break-all;text-align:center">' + detail + '</div>'
+            + '<a href="javascript:location.reload()" style="margin-top:6px;background:#F97316;color:#fff;text-decoration:none;padding:8px 18px;border-radius:8px;font-size:13px;font-weight:600">刷新页面</a>';
+        }
+        window.addEventListener('error', function (e) {
+          var t = e.target;
+          if (t && (t.tagName === 'SCRIPT' || t.tagName === 'LINK')) {
+            fail('ERR-BOOT-RESOURCE', String(t.src || t.href || ''));
+          }
+        }, true);
+        setTimeout(function () {
+          if (document.getElementById('jai-boot')) {
+            fail('ERR-BOOT-TIMEOUT', '前端脚本未在 12 秒内完成挂载（可能服务未启动或模块加载失败）');
+          }
+        }, 12000);
+      })();
+    </script>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>
