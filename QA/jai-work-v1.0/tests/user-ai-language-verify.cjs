@@ -28,7 +28,7 @@ ok(read('server/llm.cjs').includes('${LANG_FOLLOW}'), 'DEFAULT_SYSTEM 复用 LAN
 
 console.log('\n② 各文件：新措辞到位 / 旧硬编码清除');
 const cases = [
-  ['server/llm.cjs', ['语言要求：始终使用与用户输入相同的语言'], ['全程用简体中文']],
+  ['server/llm.cjs', ['语言要求（最高优先级）：始终使用与用户输入相同的语言'], ['全程用简体中文']],
   ['server/index.cjs', ['与用户提问相同的语言', '语言与用户原话一致'], ['回答用中文', '全文中文']],
   ['server/c1-mock.cjs', ['与用户这段话相同语言', '语言与收集到的需求信息一致'], ['40 字的中文', '全部使用中文口语']],
   ['engines/c5-generate/src/index.js', ['与需求内容相同的语言'], ['全程简体中文']],
@@ -50,7 +50,7 @@ ok(bad.length === 0, `库内已无「简体中文」硬要求（违规：${bad.m
 
 console.log('\n④ 回归：中台 langLine 仍是「跟随输入内容」（T32）');
 const admin = require(path.join(ROOT, 'server/admin-api.cjs'));
-ok(admin.langLine('en').includes('与「输入内容」相同的语言'), '中台 langLine 语义未回退');
+ok(admin.langLine('en', '').includes('输出语言只由「输入内容」决定'), '中台 langLine 语义未回退');
 
 console.log(`\n结果：${pass} 通过 / ${fail} 失败`);
 process.exit(fail === 0 ? 0 : 1);

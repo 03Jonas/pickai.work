@@ -870,19 +870,31 @@ function setWorkflowCover(mode, body) {
 // ---- 生成语言（2026-10-07 调整）：AI 生成工作流/Skill 时**跟随「输入内容」的语言** ----
 const LANG_NAME = { zh: '简体中文', en: 'English', fr: 'Français', ms: 'Bahasa Melayu', th: 'ไทย' };
 /**
- * 拼在 prompt 最前面的语言要求。
- * 语义（2026-10-07 按用户要求调整）：**产出语言跟随表单里「输入内容」的语言** ——
- * 填中文 → 简体中文，填英文 → English，其它同理；参数 `lang`（账号语言）**仅作兜底**，
- * 只在输入内容的语言无法判断时（全是数字 / 符号 / 专有名词）才使用。
- * 目的：把「界面语言」与「AI 产出语言」解耦 —— 切英文界面不会再把中文需求建成英文工作流。
+ * 拼在 prompt 最前面的语言要求（最高优先级）。
+ * 语义（2026-10-07 按用户要求调整）：**产出语言跟随表单里「输入内容」的语言**；账号语言 `lang` 仅作兜底。
+ *
+ * ⚠️ 实战教训：只写"跟随输入内容"**不够** —— 提示词主体是中文，模型会跟着**指令语言**走
+ *    （实测：用英文填需求照样产出中文工作流/Skill）。所以必须双管齐下：
+ *    ① 显式声明「本提示词是中文写成，那不代表输出语言」；
+ *    ② 把**输入内容的语言判定**直接告诉模型（含汉字 = 中文；不含汉字 = 明确要求「不要输出中文」）。
+ * @param {string} lang 账号语言（仅在输入无法判定时兜底）
+ * @param {string} sample 管理员填写的输入内容（用于判定输入语言）
  */
-function langLine(lang) {
+function langLine(lang, sample) {
   const fallback = LANG_NAME[String(lang || 'zh')] || LANG_NAME.zh;
+  const s = String(sample || '').trim();
+  let verdict = `本次输入内容无法判定语言，此时使用 ${fallback}。`;
+  if (s) {
+    verdict = /[\u4e00-\u9fff]/.test(s)
+      ? '本次输入内容使用的是**中文**，因此输出用简体中文。'
+      : '本次输入内容**没有使用中文**（用的是其它语言）—— 输出必须使用与输入内容相同的语言，**绝对不要输出中文**。';
+  }
   return [
-    '【语言要求】**本次输出必须使用与「输入内容」相同的语言**（输入是中文 → 简体中文；输入是 English → English；其它同理）。',
-    `仅当输入内容的语言无法判断时（例如只有数字、符号或专有名词），才使用 ${fallback}。`,
-    '界面语言 / 账号语言**不得**影响输出语言；不要夹杂其它语言（专有名词与代码标识符除外）。',
-    '上述语言要求适用于全部字段：name / description / 节点提示词 / Skill 正文 / 所有说明文字与示例。',
+    '【语言要求（最高优先级）】**输出语言只由「输入内容」决定**，与其它一切无关。',
+    '⚠️ 本提示词本身是用中文写成的（其中的中文字段说明、JSON 示例同理）—— 那只是提示词的语言，**不代表你的输出语言**。',
+    verdict,
+    '不要夹杂其它语言（专有名词、代码标识符与 JSON 字段名除外）。',
+    '上述要求适用于全部字段：name / description / 节点提示词 / Skill 正文 / 所有说明文字与示例。',
     '',
   ].join('\n');
 }
@@ -974,7 +986,7 @@ async function draftWorkflow(scene, body) {
 
   let raw = '';
   try {
-    raw = await caller(langLine(body && body.lang) + buildDraftPrompt(text, withSkills), { maxTokens: 4096, temperature: 0.3, json: true, timeout: 90000 });
+    raw = await caller(langLine(body && body.lang, text) + buildDraftPrompt(text, withSkills), { maxTokens: 4096, temperature: 0.3, json: true, timeout: 90000 });
   } catch (e) {
     return { ok: false, status: 502, error: `模型调用失败：${e.message}` };
   }
@@ -1213,7 +1225,7 @@ async function draftWorkflowsBatch(input, body) {
 
   let raw = '';
   try {
-    raw = await caller(langLine(body && body.lang) + buildBatchDraftPrompt({ goal, duty, requirement, count: rawCount }), { maxTokens: 4096, temperature: 0.3, json: true, timeout: 90000 });
+    raw = await caller(langLine(body && body.lang, [goal, duty, requirement].join('\n')) + buildBatchDraftPrompt({ goal, duty, requirement, count: rawCount }), { maxTokens: 4096, temperature: 0.3, json: true, timeout: 90000 });
   } catch (e) {
     return { ok: false, status: 502, error: `模型调用失败：${e.message}` };
   }
@@ -1384,9 +1396,15 @@ async function optimizeWorkflow(mode, body) {
   const caller = llm.makeCaller(null, { byokOnly: false }); // 平台兜底模型
   if (!caller) return { ok: false, status: 503, error: '平台未配置可用模型，无法优化（请先到「模型管理」启用一个）' };
 
+  // 语言判定样本 = 现有节点提示词（应保持其原语言）+ 管理员备注
+  const langSample = [
+    ...build.NODE_KEYS.map((k) => (wf.nodePrompts && wf.nodePrompts[k]) || ''),
+    note,
+  ].filter(Boolean).join('\n').slice(0, 2000);
+
   let raw = '';
   try {
-    raw = await caller(langLine(body && body.lang) + buildOptimizePrompt(m, wf, goals, note, withSkills), { maxTokens: 8000, temperature: 0.3, json: true, timeout: 120000 });
+    raw = await caller(langLine(body && body.lang, langSample) + buildOptimizePrompt(m, wf, goals, note, withSkills), { maxTokens: 8000, temperature: 0.3, json: true, timeout: 120000 });
   } catch (e) {
     return { ok: false, status: 502, error: `模型调用失败：${e.message}` };
   }
@@ -1522,7 +1540,7 @@ async function draftSkill(scene, body = {}) {
 
   let raw = '';
   try {
-    raw = await caller(langLine(body.lang) + buildSkillDraftPrompt(text), { maxTokens: 4096, temperature: 0.3, json: true, timeout: 90000 });
+    raw = await caller(langLine(body.lang, text) + buildSkillDraftPrompt(text), { maxTokens: 4096, temperature: 0.3, json: true, timeout: 90000 });
   } catch (e) {
     return { ok: false, status: 502, error: `模型调用失败：${e.message}` };
   }

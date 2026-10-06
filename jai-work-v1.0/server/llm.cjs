@@ -47,8 +47,10 @@ function resolveConfig(userId, byokOnly = false) {
 
 // ---- 单次调用：prompt → string | null ----
 // 语言要求（2026-10-07 调整）：AI 产出**跟随用户输入内容的语言**，不再硬编码中文。
-// 供 server 层各 prompt 复用；中台 admin-api 的 langLine 是同语义的另一份实现（表单输入场景）。
-const LANG_FOLLOW = '语言要求：始终使用与用户输入相同的语言（用户用中文就用简体中文，用 English 就用 English，其它同理）；代码、JSON 字段名与专有名词除外。';
+// ⚠️ 只说"跟随输入"不够：提示词主体是中文，模型会跟着指令语言走 —— 故显式声明
+//    「本提示词的语言不代表输出语言」。供 server 层各 prompt 复用；
+//    中台 admin-api 的 langLine 是同语义的另一份实现（额外带输入语言判定）。
+const LANG_FOLLOW = '语言要求（最高优先级）：始终使用与用户输入相同的语言（用户用中文就用简体中文，用 English 就用 English，其它同理）。注意：本提示词是中文写成的，那只是提示词自身的语言，**不代表输出语言**；代码、JSON 字段名与专有名词除外。';
 const DEFAULT_SYSTEM = `你是 JAI-work 平台的 AI 助手，面向不懂技术的普通用户，说话亲切自然、不堆术语。${LANG_FOLLOW}`;
 async function chat(config, prompt, opts = {}, fetchImpl = fetch) {
   if (!config || !prompt) return null;
