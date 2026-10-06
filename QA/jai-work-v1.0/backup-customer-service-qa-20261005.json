@@ -1,0 +1,62 @@
+{
+  "v": 4,
+  "baseMode": "site",
+  "sortOrder": 80,
+  "maxFixAttempts": 3,
+  "checks": {
+    "content": true,
+    "placeholder": true,
+    "assets": true
+  },
+  "nodePrompts": {
+    "chat": "本流程为纯问答型，关闭需求对话环节。若系统强制调用此节点，请提示用户：当前模式不支持多轮需求澄清，请直接上传知识库素材或输入具体问题。",
+    "prd": "本流程关闭结论生成环节。不进行需求结构化，直接进入素材解析阶段。",
+    "generate": "你是一个资深客服专家。请基于用户上传的素材（产品手册、FAQ、政策文档）处理用户的问题。执行步骤：1. 检索素材中与问题相关的条款、参数或案例；2. 结合上下文判断用户意图（咨询/投诉/操作指引）；3. 生成简洁、礼貌、专业的回复，包含解决方案及注意事项；4. 若素材未覆盖，明确说明“暂无确切信息”，并提供转人工或查阅官方网站的建议，严禁臆造事实。输出格式：【回复正文】+【参考依据】（列出引用的素材章节或文件）。",
+    "fix": "针对上一轮生成中出现的错误（如引用错误、语气不当、信息缺失），仅修正特定部分。保持已验证正确的逻辑不变，重新核对素材来源，确保引用的准确性。若素材确实缺失，维持“暂无确切信息”的诚实回应，不要为了填补空白而编造内容。"
+  },
+  "nodeSkills": {
+    "chat": [],
+    "prd": [],
+    "generate": [
+      "builtin-tpl-site"
+    ],
+    "fix": []
+  },
+  "nodeKnowledge": {
+    "chat": [],
+    "prd": [],
+    "generate": [],
+    "fix": []
+  },
+  "status": "active",
+  "audience": {
+    "scope": "user",
+    "groupIds": [],
+    "userIds": [
+      "u_mur96viyi7jh"
+    ]
+  },
+  "input": {
+    "kind": "material",
+    "cardSkill": null,
+    "accept": [
+      ".pdf",
+      ".docx",
+      ".txt",
+      ".md"
+    ],
+    "multiple": false,
+    "hint": ""
+  },
+  "outputs": [
+    "md"
+  ],
+  "targetPlatform": null,
+  "runtime": "static",
+  "flow": "full",
+  "disabledNodes": [],
+  "meta": {
+    "name": "做一个客服AI",
+    "type_name": "做一个客服AI"
+  }
+}
