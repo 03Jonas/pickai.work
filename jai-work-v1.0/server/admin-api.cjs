@@ -471,6 +471,18 @@ function genModeKey() {
   return '';
 }
 
+/** 基础形态归一（必填位）：取合法内置形态（大小写 / 空白容错），非法回退 site */
+function normBaseMode(v) {
+  const s = String(v || '').trim().toLowerCase();
+  return build.isBuiltinMode(s) ? s : 'site';
+}
+
+/** 基础形态（可选透传位）：非法返回 undefined，交给下游 createMode / 归一化统一兜底 */
+function optBaseMode(v) {
+  const s = String(v || '').trim().toLowerCase();
+  return build.isBuiltinMode(s) ? s : undefined;
+}
+
 function createMode(body) {
   const b = body || {};
   let key = String(b.key || '').trim().toLowerCase();
@@ -488,7 +500,7 @@ function createMode(body) {
 
   const name = String(b.name || '').trim().slice(0, 40);
   if (!name) return { ok: false, status: 400, error: '请填写模式名称' };
-  const baseMode = build.isBuiltinMode(b.baseMode) ? b.baseMode : 'site';
+  const baseMode = normBaseMode(b.baseMode);
 
   const cfg = build.normalizeWorkflowConfig(key, {
     v: build.CONFIG_VERSION,
@@ -910,6 +922,16 @@ function buildDraftPrompt(scene, withSkills) {
     '另外给出 disabledNodes（要关闭的环节，可选值仅 chat/prd/confirm/probe/package；不关就给空数组）：',
     '- 单次任务型常用 ["chat","prd","confirm"]（不问需求、不验收，保留探测与打包）',
     '- 问答型常用 ["chat","prd","confirm","probe","package"]（只留 输入 → 加工，每次问答即一次运行）',
+    '',
+    '## 基础形态（baseMode，五选一 —— **必填，你必须根据场景判断给出**）',
+    '决定这条工作流派生自哪个内置形态，从而继承对应的页面骨架与领域知识包（产出网页时尤其关键）：',
+    '- site：官网 / 落地页（对外的门面，5 页：首页 + 关于 + 服务 + 联系 + 动态）',
+    '- portal：信息展示站（内容多、要分类浏览，3 页：首页 + 列表 + 详情）',
+    '- tool：简单业务工具（填表 → 出结果的小工具，3 页：首页 + 表单 + 结果）',
+    '- doc：上传文档型（以上传素材为输入，AI 基于素材产出结果）',
+    '- chat：问答 / 头脑风暴（不产出网页，纯对话）',
+    '判断顺序：产出「给人看的网页」→ 门面选 site、内容列表选 portal；「填完就出结果」→ tool；',
+    '「以上传素材为输入」→ doc；根本不产出网页、只要回答 → chat。',
     skillSection,
     '',
     '## 场景描述',
@@ -917,6 +939,7 @@ function buildDraftPrompt(scene, withSkills) {
     '',
     '## 输出（只输出 JSON，不要任何解释文字）',
     '{"key":"小写字母开头的短标识","name":"工作流名称","desc":"一句话说明",',
+    ' "baseMode":"site|portal|tool|doc|chat",',
     ' "input":{"kind":"qa|card|material","accept":[".xlsx"]},',
     ' "outputs":["xlsx"],',
     ' "flow":"full|result|answer",',
@@ -964,7 +987,9 @@ async function draftWorkflow(scene, body) {
   // ★ 过一遍归一化：非法输入方式 / 产出物 / 超长提示词都会被兜住
   const cfg = build.normalizeWorkflowConfig(key, {
     v: build.CONFIG_VERSION,
-    baseMode: 'site',
+    // 基础形态由 AI 判断（site/portal/tool/doc/chat）—— 决定默认挂载的模板 Skill 与页面清单；
+    // 缺失 / 非法一律兜底 site（normBaseMode 已做大小写容错）
+    baseMode: normBaseMode(o.baseMode),
     status: 'draft',
     input: o.input,
     outputs: o.outputs,
@@ -996,6 +1021,7 @@ async function draftWorkflow(scene, body) {
       key,
       name: cfg.meta.name,
       desc: cfg.meta.desc,
+      baseMode: cfg.baseMode,
       input: cfg.input,
       outputs: cfg.outputs,
       nodePrompts: cfg.nodePrompts,
@@ -1031,6 +1057,8 @@ function normalizeBatchWorkflows(list) {
       return {
         name,
         desc: String((x && x.desc) || '').trim().slice(0, 200),
+        // 基础形态：仅透传合法的内置形态（缺省留给下游 createMode 兜底 site）
+        baseMode: optBaseMode(x && x.baseMode),
         flow: BATCH_WF_FLOWS.includes(x && x.flow) ? x.flow : 'full',
       };
     })
@@ -1045,9 +1073,9 @@ function normalizeBatchWorkflows(list) {
 function mockBatchWorkflows(input) {
   const g = String(input.goal || '').trim().slice(0, 14) || '业务';
   return [
-    { name: `${g}·总览`, desc: `围绕「${g}」的整体推进与交付工作流（模拟数据：平台未配置模型）`, flow: 'full' },
-    { name: `${g}·执行`, desc: `承接「${input.duty || '日常工作'}」的标准化执行工作流（模拟数据）`, flow: 'result' },
-    { name: `${g}·规范`, desc: `按「${input.requirement || '既定要求'}」做结果校验的问答工作流（模拟数据）`, flow: 'answer' },
+    { name: `${g}·总览`, desc: `围绕「${g}」的整体推进与交付工作流（模拟数据：平台未配置模型）`, baseMode: 'portal', flow: 'full' },
+    { name: `${g}·执行`, desc: `承接「${input.duty || '日常工作'}」的标准化执行工作流（模拟数据）`, baseMode: 'tool', flow: 'result' },
+    { name: `${g}·规范`, desc: `按「${input.requirement || '既定要求'}」做结果校验的问答工作流（模拟数据）`, baseMode: 'chat', flow: 'answer' },
   ];
 }
 
@@ -1129,6 +1157,7 @@ async function enrichBatchWorkflows(workflows, ctx, opts) {
         items[i] = {
           name: w.name,
           desc: w.desc,
+          baseMode: d.baseMode,
           flow: d.flow || w.flow,
           disabledNodes: d.disabledNodes || [],
           input: d.input,
@@ -1218,6 +1247,8 @@ function createModesBatch(body) {
     .map((x) => ({
       name: String((x && x.name) || '').trim().slice(0, 40),
       desc: String((x && x.desc) || '').trim().slice(0, 200),
+      // 基础形态（AI 判定）：决定默认挂载的模板 Skill 与页面清单；缺省 → createMode 兜底 site
+      baseMode: optBaseMode(x && x.baseMode),
       flow: BATCH_WF_FLOWS.includes(x && x.flow) ? x.flow : undefined,
       // AI 生成的完整配置面（缺失 → createMode 走归一化默认，不会报错）
       input: x && x.input,
@@ -1246,7 +1277,7 @@ function createModesBatch(body) {
     try {
       // 与单个「新建工作流」完全同一套创建逻辑（归一化 / 自动 key / 默认继承领域知识包 / skills 建挂）
       const r = createMode({
-        name: it.name, desc: it.desc, flow: it.flow,
+        name: it.name, desc: it.desc, baseMode: it.baseMode, flow: it.flow,
         input: it.input, outputs: it.outputs, nodePrompts: it.nodePrompts,
         disabledNodes: it.disabledNodes, skills: it.skills,
         audience: aud, ...(b.status ? { status: b.status } : {}),
@@ -1786,5 +1817,7 @@ module.exports = {
   listSkills, saveSkill, deleteSkill, draftSkill,
   listArtifacts, draftWorkflow, optimizeWorkflow,
   draftWorkflowsBatch, createModesBatch, buildBatchDraftPrompt,
+  // ⚠️ 以下导出仅供 QA 断言（含基础形态判定的提示词与归一化工具）
+  buildDraftPrompt, normBaseMode, optBaseMode,
   testWorkflow,
 };
