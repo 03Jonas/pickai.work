@@ -1,36 +1,65 @@
 /**
- * JAI-work · 项目详情页
+ * JAI-work · 项目详情页（二级页面，双栏：左版本列表 + 右版本详情）
+ *
  * 从「我的项目」列表点进来：看项目概况（描述 / 状态 / 版本 / 项目文件 / 版本历史），
  * 并作为「继续迭代」入口 —— 用户撰写或上传本轮修改需求 → 走中台「继续迭代」工作流
  * （mode=iterate，原项目上下文由服务端按 iterateOf 注入）→ 产出下一版（版本号 +0.1）。
+ *
+ * 布局（2026-10-06 双栏改版，与消息中心 / 我的工单同一套结构）：
+ *   页头全宽（返回 + 项目名 + 状态 + 项目级动作，内含可编辑的项目描述）
+ *   └─ 双栏：左 340px 版本列表（可选中，内部滚动）/ 右 flex:1 选中版本详情（交付物 + 评论）
+ *
+ * 选中联动：点左栏任一行 → 右栏整块切到该版本（交付物、评论、三个动作按钮全部跟随），
+ * 没有展开动作。选中键用 **taskId（稳定主键）**，不用数组下标 —— 下标在列表重排/新增版本后会指错人。
+ * 列表显式按 createdAt 倒序（服务端返回顺序不受约束，不排则顺序不可控）。
+ *
+ * 版本评论的草稿由本页持有，**切版本时重置** —— 否则在 A 版本打了一半的字会跑到 B 版本。
  */
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert, Box, Paper, Typography, Chip, Stack, Button, TextField, IconButton, Tooltip,
   Dialog, DialogTitle, DialogContent, DialogActions, Divider, CircularProgress,
-  Accordion, AccordionSummary, AccordionDetails,
 } from '@mui/material';
-import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
+import { alpha } from '@mui/material/styles';
 import ArrowBackIosNewRoundedIcon from '@mui/icons-material/ArrowBackIosNewRounded';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded';
-import OpenInNewRoundedIcon from '@mui/icons-material/OpenInNewRounded';
 import AutorenewRoundedIcon from '@mui/icons-material/AutorenewRounded';
 import TimelineRoundedIcon from '@mui/icons-material/TimelineRounded';
 import UploadFileRoundedIcon from '@mui/icons-material/UploadFileRounded';
+import HistoryRoundedIcon from '@mui/icons-material/HistoryRounded';
 import { statusKey, ACTIVE } from '@shared/constants/taskStatus';
+import { CARD_SX } from '@shared/theme/styles';
 import ArtifactRow from '../components/ArtifactRow';
 import VersionComments from '../components/VersionComments';
-import DeliveryHeader from '../components/DeliveryHeader';
 import { api } from '../api';
 import { useT } from '../i18n';
 import { ErrorAlert, PROJECT_DESC_MAX } from '../components/ui';
-import { fmtDateTime } from '@shared/utils/format';
+import { fmtDateTime, fmtMsgTime } from '@shared/utils/format';
 
-/** 压缩包文件名：后端统一下发 packageName（绝对路径已不对外返回，服务端用 basename 兜底） */
-const pkgFileName = (row) => row.packageName || '';
+/** 列表行：预留 3px 透明左条 → 选中时换成品牌橙，文字不会横向跳动（与消息中心 ROW_SX 同款） */
+const ROW_SX = {
+  display: 'flex',
+  alignItems: 'flex-start',
+  gap: 1.25,
+  px: 1.75,
+  py: 1.5,
+  cursor: 'pointer',
+  borderLeft: '3px solid transparent',
+  borderBottom: '1px solid',
+  borderBottomColor: 'divider',
+  '&:last-child': { borderBottom: 'none' },
+};
 
-export default function ProjectPage({ row, user, onBack, onIterate, onOpenBuild }) {
+/** 选中行底色（品牌橙 6%，深浅模式同一套 alpha） */
+const selBg = (theme) => alpha(theme.palette.primary.main, 0.06);
+
+/** 色块里只放主次版本号（36px 装不下三段；完整版本号在右侧文字行） */
+const shortVer = (v) => String(v || '—').replace(/^v/i, '').split('.').slice(0, 2).join('.');
+
+const byNewest = (a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
+
+export default function ProjectPage({ row, user, onBack, onIterate, onOpenBuild , onOpenQa }) {
   const t = useT();
   const [desc, setDesc] = useState(row.description || '');
   const [draft, setDraft] = useState(row.description || '');
@@ -40,13 +69,12 @@ export default function ProjectPage({ row, user, onBack, onIterate, onOpenBuild 
 
   // 版本历史：同名项目的历次任务（版本号由服务端按同名同用户递增推导）
   const [history, setHistory] = useState(null);
-  // 折叠块：默认展开最新版本（createdAt 最大），点击切换展开/收起
-  const [expandedId, setExpandedId] = useState(null);
-  // 选中的历史版本（默认最新）：头部「查看开发进度」等操作跟随选中版本，旧版本也能查看/验收
-  const [selectedIdx, setSelectedIdx] = useState(0);
+  // 选中的版本（稳定主键，默认落最新版本）：右栏内容与头部操作全部跟随它
+  const [selectedTaskId, setSelectedTaskId] = useState(null);
   // 版本评论：多条追加，头像+用户名+时间+内容，可删除（cmTaskId = 正在输入评论的 taskId）
   const [cmTaskId, setCmTaskId] = useState(null);
   const [cmDraft, setCmDraft] = useState('');
+
   const addComment = async (taskId, text) => {
     setBusy(true); setError(null);
     try {
@@ -67,24 +95,41 @@ export default function ProjectPage({ row, user, onBack, onIterate, onOpenBuild 
     } catch (e) { setError(e?.message || String(e)); }
     finally { setBusy(false); }
   };
+
   useEffect(() => {
     let alive = true;
+    setHistory(null);
     api.myTasks()
       .then((d) => {
         if (!alive) return;
         const hist = (d.tasks || []).filter((x) => x.projectName === row.projectName);
         setHistory(hist);
-        // 默认展开最新版本
-        if (hist.length) {
-          const latest = hist.reduce((a, b) => (new Date(b.createdAt || 0) > new Date(a.createdAt || 0) ? b : a));
-          setExpandedId(latest.taskId);
-        }
+        // 默认选中当前任务（找不到时退最新版本）
+        const sorted = [...hist].sort(byNewest);
+        const init = sorted.find((x) => x.taskId === row.taskId) || sorted[0];
+        setSelectedTaskId(init ? init.taskId : null);
       })
-      .catch(() => { if (alive) setHistory([]); });
+      .catch(() => { if (alive) { setHistory([]); setSelectedTaskId(null); } });
     return () => { alive = false; };
-  }, [row.projectName]);
-  // 选中版本（history 加载中/为空时回退当前任务）
-  const selectedRow = (history && history[selectedIdx]) || row;
+  }, [row.projectName, row.taskId]);
+
+  // 列表固定倒序；选中版本由 taskId 派生（列表整体为空时回退当前任务，保证右栏不空）
+  const sorted = useMemo(() => [...(history || [])].sort(byNewest), [history]);
+  const selected = useMemo(() => {
+    if (history === null) return null;
+    const found = sorted.find((x) => x.taskId === selectedTaskId);
+    if (found) return found;
+    if (sorted.length === 0) return row ? { ...row, comments: row.comments || [] } : null;
+    return sorted[0];
+  }, [history, sorted, selectedTaskId, row]);
+
+  /** 切版本：只改选中键 + 清评论草稿（右栏其余内容全部由 selected 派生） */
+  const pickVersion = (taskId) => {
+    if (taskId === selectedTaskId) return;
+    setSelectedTaskId(taskId);
+    setCmTaskId(null);
+    setCmDraft('');
+  };
 
   // 继续迭代弹窗：用户撰写 or 上传本轮修改需求
   const [iterOpen, setIterOpen] = useState(false);
@@ -137,14 +182,31 @@ export default function ProjectPage({ row, user, onBack, onIterate, onOpenBuild 
     onIterate(row, text);
   };
 
+  /** 交付物动作（跟随选中版本）：问答型进问答，其余在流转中可看开发进度 */
+  const artifactActions = (h) => (<>
+    <Button size="small" startIcon={<DownloadRoundedIcon />}
+      onClick={() => download(h.taskId, h.packageName)}>
+      {t('proj_download')}
+    </Button>
+    {h.flow === 'answer' ? (
+      <Button size="small" variant="contained" onClick={() => onOpenQa(h)}>
+        {t('qa_enter')}
+      </Button>
+    ) : ACTIVE.has(h.status) ? (
+      <Button size="small" startIcon={<TimelineRoundedIcon />} onClick={() => onOpenBuild(h.taskId)}>
+        {t('proj_open_build')}
+      </Button>
+    ) : null}
+  </>);
+
   return (
-    <Box sx={{ maxWidth: 860, mx: 'auto' }}>
+    <Box sx={{ maxWidth: 1100, mx: 'auto' }}>
       <ErrorAlert error={error} onClose={() => setError(null)} />
 
-      {/* 头部：返回 + 标题/元信息 + 状态徽章（与开发页头部同构） */}
-      <Paper elevation={0} sx={{ p: 3, mb: 2, bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider', borderRadius: '16px' }}>
+      {/* 页头（全宽）：返回 + 标题/状态 + 项目级动作，下方承载可编辑的项目描述 */}
+      <Paper elevation={0} sx={{ ...CARD_SX, p: 3, mb: 2 }}>
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={{ xs: 1.5, md: 2 }} alignItems={{ md: 'center' }} justifyContent="space-between">
-          <Stack direction="row" spacing={1} alignItems="center">
+          <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0 }}>
             <Tooltip title={t('proj_back')}>
               <IconButton onClick={onBack} size="small" sx={{ border: '1px solid', borderColor: 'divider' }}>
                 <ArrowBackIosNewRoundedIcon sx={{ fontSize: 14 }} />
@@ -166,24 +228,31 @@ export default function ProjectPage({ row, user, onBack, onIterate, onOpenBuild 
               </Stack>
               <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
                 {[
-                  desc || t('proj_desc_empty'),
                   row.createdAt && `${t('proj_created')}${fmtDateTime(row.createdAt)}`,
                   row.version && `${t('proj_version')}${row.version}`,
+                  history && `${t('proj_history_t')} ${history.length}`,
                 ].filter(Boolean).join(' · ')}
               </Typography>
             </Box>
           </Stack>
           <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
-            <Button variant="contained" startIcon={<AutorenewRoundedIcon />}
-              onClick={() => { setIterText(''); setDocInfo(null); setError(null); setIterOpen(true); }}>
-              {t('proj_iterate')}
-            </Button>
+            {row.flow === 'answer' ? (
+              <Button variant="contained" startIcon={<AutorenewRoundedIcon />}
+                onClick={() => onOpenQa(row, true)}>
+                {t('qa_new_round')}
+              </Button>
+            ) : (
+              <Button variant="contained" startIcon={<AutorenewRoundedIcon />}
+                onClick={() => { setIterText(''); setDocInfo(null); setError(null); setIterOpen(true); }}>
+                {t('proj_iterate')}
+              </Button>
+            )}
           </Stack>
         </Stack>
-      </Paper>
 
-      {/* 项目描述（可编辑） */}
-      <Paper elevation={0} sx={{ p: 3, mb: 2, bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider', borderRadius: '16px' }}>
+        <Divider sx={{ my: 2 }} />
+
+        {/* 项目描述（可编辑）：项目级字段，不属于任何版本，留在页头全宽 */}
         <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1 }}>
           <Typography variant="subtitle2" color="primary">{t('proj_desc_t')}</Typography>
           {!editing && (
@@ -218,102 +287,152 @@ export default function ProjectPage({ row, user, onBack, onIterate, onOpenBuild 
         )}
       </Paper>
 
-      {/* 版本历史：同一项目每迭代一次 +0.1（行式列表，与开发页测试报告同风格） */}
-      <Paper elevation={0} sx={{ p: 3, bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider', borderRadius: '16px' }}>
-        <Typography variant="subtitle2" color="primary" sx={{ mb: 1.5, display: 'block' }}>{t('proj_history_t')}</Typography>
-        {!history ? (
-          <Box sx={{ py: 2, display: 'flex', justifyContent: 'center' }}><CircularProgress size={20} /></Box>
-        ) : history.length === 0 ? (
-          <Typography variant="body2" color="text.secondary">{t('proj_desc_empty')}</Typography>
-        ) : (
-          <Stack sx={{ gap: 1.25 }}>
-            {history.map((h, i) => {
-              const isCur = h.taskId === row.taskId;
-              const open = expandedId === h.taskId;
-              const selected = i === selectedIdx;
-              return (
-                <Accordion
-                  key={h.taskId}
-                  expanded={open}
-                  onChange={() => { setExpandedId(open ? null : h.taskId); setSelectedIdx(i); }}
-                  disableGutters
-                  elevation={0}
-                  sx={{
-                    border: '1px solid', borderColor: selected ? '#33CCCC' : 'divider', borderRadius: '10px',
-                    bgcolor: 'background.paper', overflow: 'hidden', '&:before': { display: 'none' },
-                    // 间距由容器 gap 提供；MUI 的 expanded margin 必须清零（否则展开时额外撑开/覆盖上间距）
-                    margin: '0 !important',
-                  }}
-                >
-                  <AccordionSummary
-                    expandIcon={<ExpandMoreRoundedIcon fontSize="small" />}
-                    sx={{ px: 1.5, minHeight: 48, '& .MuiAccordionSummary-content': { my: 0.75, alignItems: 'center', flexWrap: 'wrap', gap: 1 } }}
-                  >
-                    <DeliveryHeader
-                      current={isCur}
-                      time={h.createdAt ? fmtDateTime(h.createdAt) : ''}
-                      icon={false}
-                      sx={{ px: 0, py: 0, width: '100%' }}
-                    >
-                      <Typography sx={{
-                        fontFamily: 'monospace', fontWeight: selected ? 800 : 700, fontSize: 13, minWidth: 62,
-                        color: selected ? '#33CCCC' : 'text.primary',
-                      }}>
-                        {h.version || '—'}
-                      </Typography>
-                      <Chip
-                        size="small" variant="outlined"
-                        color={h.status === 'FAILED' ? 'error' : 'default'}
-                        label={t(statusKey(h.status))}
-                      />
-                    </DeliveryHeader>
-                  </AccordionSummary>
-                  <AccordionDetails sx={{ px: 2, pt: 0.5, pb: 2, bgcolor: 'rgba(51,204,204,0.05)', borderTop: '1px dashed', borderColor: 'divider' }}>
-                    {/* 交付物文件行：彩色格式色块 + 文件名 + 下载 */}
-                    {h.packageName ? (
-                      <ArtifactRow name={h.packageName} extra={<>
-                        <Button size="small" startIcon={<DownloadRoundedIcon />}
-                          onClick={() => download(h.taskId, h.packageName)}>
-                          {t('proj_download')}
-                        </Button>
-                        {ACTIVE.has(h.status) && (
-                          <Button size="small" startIcon={<TimelineRoundedIcon />}
-                            onClick={() => onOpenBuild(h.taskId)}>
-                            {t('proj_open_build')}
-                          </Button>
-                        )}
-                      </>} />
-                    ) : (
-                      <Stack direction="row" alignItems="center" spacing={1.5} sx={{ mt: 1.5, mb: 1.5 }}>
-                        <Typography variant="body2" color="text.secondary">{t('proj_files_empty')}</Typography>
-                        {ACTIVE.has(h.status) && (
-                          <Button size="small" startIcon={<TimelineRoundedIcon />}
-                            onClick={() => onOpenBuild(h.taskId)}>
-                            {t('proj_open_build')}
-                          </Button>
-                        )}
-                      </Stack>
-                    )}
-                    <Divider sx={{ mb: 1.5, borderStyle: 'dashed' }} />
+      {/* 双栏：左版本列表 / 右所选版本详情（与消息中心同款结构，两栏各自内滚） */}
+      <Box sx={{ display: 'flex', gap: 2, alignItems: 'stretch', flexDirection: { xs: 'column', md: 'row' } }}>
+        {/* 左：版本列表（按 createdAt 倒序，选中高亮 = 3px 橙左条 + 浅橙底） */}
+        <Paper
+          elevation={0}
+          sx={{ ...CARD_SX, width: { xs: '100%', md: 340 }, flexShrink: 0, height: { xs: 420, md: 'calc(100vh - 380px)' }, minHeight: 420, overflowY: 'auto' }}
+        >
+          {!history ? (
+            <Box sx={{ py: 3, display: 'flex', justifyContent: 'center' }}><CircularProgress size={20} /></Box>
+          ) : sorted.length === 0 ? (
+            <Box sx={{ p: 2 }}>
+              <Typography variant="body2" color="text.secondary">{t('proj_files_empty')}</Typography>
+            </Box>
+          ) : sorted.map((h) => {
+            const on = h.taskId === selectedTaskId;
+            const isCur = h.taskId === row.taskId;
+            return (
+              <Box
+                key={h.taskId}
+                onClick={() => pickVersion(h.taskId)}
+                sx={{
+                  ...ROW_SX,
+                  bgcolor: on ? selBg : 'transparent',
+                  borderLeftColor: on ? 'primary.main' : 'transparent',
+                  '&:hover': { bgcolor: on ? selBg : 'action.hover' },
+                }}
+              >
+                {/* 版本色块：当前版本品牌橙实心，历史版本降灰（未读/已读同一套语言） */}
+                <Box sx={{
+                  width: 36, height: 36, borderRadius: '10px', flexShrink: 0,
+                  display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                  fontFamily: 'monospace', fontSize: 12, fontWeight: 700,
+                  bgcolor: isCur ? 'primary.main' : 'action.disabledBackground',
+                  color: isCur ? '#fff' : 'text.secondary',
+                }}>
+                  {shortVer(h.version)}
+                </Box>
 
-                    {/* 版本评论（与开发进度页同款，见 VersionComments） */}
-                    <VersionComments
-                      comments={h.comments || []}
-                      user={user}
-                      busy={busy}
-                      draft={cmTaskId === h.taskId ? cmDraft : ''}
-                      onDraftChange={(text) => { setCmTaskId(h.taskId); setCmDraft(text); }}
-                      onDraftFocus={() => setCmTaskId(h.taskId)}
-                      onSend={() => addComment(h.taskId, cmDraft.trim())}
-                      onDelete={(id) => delComment(h.taskId, id)}
+                <Box sx={{ flex: 1, minWidth: 0 }}>
+                  <Stack direction="row" alignItems="baseline" spacing={1}>
+                    <Typography
+                      variant="body2" noWrap
+                      sx={{ flex: 1, minWidth: 0, fontFamily: 'monospace', fontWeight: on ? 700 : 400 }}
+                    >
+                      {h.version || '—'}
+                    </Typography>
+                    <Typography sx={{ fontSize: 11, color: 'text.disabled', whiteSpace: 'nowrap', flexShrink: 0 }}>
+                      {h.createdAt ? fmtMsgTime(h.createdAt) : ''}
+                    </Typography>
+                  </Stack>
+                  <Stack direction="row" alignItems="center" spacing={0.75} sx={{ mt: 0.5 }}>
+                    <Chip
+                      size="small" variant="outlined"
+                      color={h.status === 'FAILED' ? 'error' : 'default'}
+                      label={t(statusKey(h.status))}
+                      sx={{ height: 20, fontSize: 11 }}
                     />
-                  </AccordionDetails>
-                </Accordion>
-              );
-            })}
-          </Stack>
-        )}
-      </Paper>
+                    {isCur && (
+                      <Typography sx={{ fontSize: 11, fontWeight: 700, color: 'primary.main' }}>
+                        {t('proj_row_current')}
+                      </Typography>
+                    )}
+                  </Stack>
+                </Box>
+              </Box>
+            );
+          })}
+        </Paper>
+
+        {/* 右：所选版本详情（交付物 + 版本评论） */}
+        <Paper
+          elevation={0}
+          sx={{ ...CARD_SX, flex: 1, minWidth: 0, minHeight: 420, p: 2.5, height: { xs: 'auto', md: 'calc(100vh - 380px)' }, overflowY: 'auto' }}
+        >
+          {!selected ? (
+            <Stack alignItems="center" justifyContent="center" spacing={1.25} sx={{ height: '100%', minHeight: 320 }}>
+              <Box sx={{
+                width: 56, height: 56, borderRadius: '50%',
+                bgcolor: (th) => alpha(th.palette.primary.main, 0.08),
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+              }}>
+                <HistoryRoundedIcon sx={{ fontSize: 26, color: 'primary.main' }} />
+              </Box>
+              <Typography variant="body2" sx={{ fontWeight: 600 }}>{t('proj_pick')}</Typography>
+              <Typography variant="caption" color="text.disabled">{t('proj_pick_sub')}</Typography>
+            </Stack>
+          ) : (
+            <>
+              {/* 版本头 */}
+              <Stack direction="row" alignItems="center" spacing={1} flexWrap="wrap" useFlexGap>
+                <Typography sx={{ fontFamily: 'monospace', fontWeight: 700, fontSize: 16 }}>
+                  {selected.version || '—'}
+                </Typography>
+                <Chip
+                  size="small" variant="outlined"
+                  color={selected.status === 'FAILED' ? 'error' : 'default'}
+                  label={t(statusKey(selected.status))}
+                />
+                {selected.taskId === row.taskId && (
+                  <Chip size="small" label={t('proj_row_current')} sx={{ bgcolor: 'primary.main', color: '#fff' }} />
+                )}
+                <Box sx={{ flex: 1 }} />
+                <Typography variant="caption" color="text.disabled" sx={{ whiteSpace: 'nowrap' }}>
+                  {selected.createdAt ? fmtDateTime(selected.createdAt) : ''}
+                </Typography>
+              </Stack>
+
+              <Divider sx={{ my: 2 }} />
+
+              {/* 交付物文件行（格式色块 + 文件名 + 动作） */}
+              {selected.packageName ? (
+                <ArtifactRow name={selected.packageName} extra={artifactActions(selected)} />
+              ) : (
+                <Stack direction="row" alignItems="center" spacing={1.5} flexWrap="wrap" useFlexGap sx={{ py: 1 }}>
+                  <Typography variant="body2" color="text.secondary">{t('proj_files_empty')}</Typography>
+                  {selected.flow !== 'answer' && ACTIVE.has(selected.status) && (
+                    <Button size="small" startIcon={<TimelineRoundedIcon />}
+                      onClick={() => onOpenBuild(selected.taskId)}>
+                      {t('proj_open_build')}
+                    </Button>
+                  )}
+                  {selected.flow === 'answer' && (
+                    <Button size="small" variant="contained" onClick={() => onOpenQa(selected)}>
+                      {t('qa_enter')}
+                    </Button>
+                  )}
+                </Stack>
+              )}
+
+              <Divider sx={{ my: 2, borderStyle: 'dashed' }} />
+
+              {/* 版本评论（与开发进度页同款，见 VersionComments；草稿按 taskId 分桶，切版本已重置） */}
+              <VersionComments
+                comments={selected.comments || []}
+                user={user}
+                busy={busy}
+                draft={cmTaskId === selected.taskId ? cmDraft : ''}
+                onDraftChange={(text) => { setCmTaskId(selected.taskId); setCmDraft(text); }}
+                onDraftFocus={() => setCmTaskId(selected.taskId)}
+                onSend={() => addComment(selected.taskId, cmDraft.trim())}
+                onDelete={(id) => delComment(selected.taskId, id)}
+              />
+            </>
+          )}
+        </Paper>
+      </Box>
 
       {/* 继续迭代：撰写 / 上传本轮修改需求 */}
       <Dialog open={iterOpen} onClose={() => setIterOpen(false)} maxWidth="sm" fullWidth>
