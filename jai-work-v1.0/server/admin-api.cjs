@@ -867,14 +867,22 @@ function setWorkflowCover(mode, body) {
 }
 
 /** 「AI 生成工作流」提示词：内联可选输入方式 / 产出物及适用场景 / 四节点职责（见设计文档 §7.7） */
-// ---- 生成语言（2026-10-04）：AI 生成工作流/Skill 时按**账号选择的语言**输出 ----
+// ---- 生成语言（2026-10-07 调整）：AI 生成工作流/Skill 时**跟随「输入内容」的语言** ----
 const LANG_NAME = { zh: '简体中文', en: 'English', fr: 'Français', ms: 'Bahasa Melayu', th: 'ไทย' };
-/** 拼在 prompt 最前面的语言硬要求；lang 缺省 = 简体中文（与界面默认一致） */
+/**
+ * 拼在 prompt 最前面的语言要求。
+ * 语义（2026-10-07 按用户要求调整）：**产出语言跟随表单里「输入内容」的语言** ——
+ * 填中文 → 简体中文，填英文 → English，其它同理；参数 `lang`（账号语言）**仅作兜底**，
+ * 只在输入内容的语言无法判断时（全是数字 / 符号 / 专有名词）才使用。
+ * 目的：把「界面语言」与「AI 产出语言」解耦 —— 切英文界面不会再把中文需求建成英文工作流。
+ */
 function langLine(lang) {
-  const name = LANG_NAME[String(lang || 'zh')] || LANG_NAME.zh;
+  const fallback = LANG_NAME[String(lang || 'zh')] || LANG_NAME.zh;
   return [
-    `【语言要求】本次输出的一切内容都必须使用 ${name}，包括 name / description / 节点提示词 / Skill 正文 /`,
-    '所有说明文字与示例；**不要夹杂其它语言**（专有名词与代码标识符除外）。',
+    '【语言要求】**本次输出必须使用与「输入内容」相同的语言**（输入是中文 → 简体中文；输入是 English → English；其它同理）。',
+    `仅当输入内容的语言无法判断时（例如只有数字、符号或专有名词），才使用 ${fallback}。`,
+    '界面语言 / 账号语言**不得**影响输出语言；不要夹杂其它语言（专有名词与代码标识符除外）。',
+    '上述语言要求适用于全部字段：name / description / 节点提示词 / Skill 正文 / 所有说明文字与示例。',
     '',
   ].join('\n');
 }
@@ -1817,7 +1825,7 @@ module.exports = {
   listSkills, saveSkill, deleteSkill, draftSkill,
   listArtifacts, draftWorkflow, optimizeWorkflow,
   draftWorkflowsBatch, createModesBatch, buildBatchDraftPrompt,
-  // ⚠️ 以下导出仅供 QA 断言（含基础形态判定的提示词与归一化工具）
-  buildDraftPrompt, normBaseMode, optBaseMode,
+  // ⚠️ 以下导出仅供 QA 断言（含基础形态判定的提示词、归一化工具与语言要求）
+  buildDraftPrompt, normBaseMode, optBaseMode, langLine,
   testWorkflow,
 };

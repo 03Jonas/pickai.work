@@ -1315,7 +1315,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/admin/workflows/draft' && req.method === 'POST') {
       const a = guard(req, res, 'menu:workflows');
       if (!a.ok) return;
-      body.lang = db.getUserLang(a.user.id) || 'zh'; // 按账号语言生成
+      body.lang = db.getUserLang(a.user.id) || 'zh'; // 兜底语言（产出语言优先跟随输入内容的语言，见 admin-api#langLine）
       const r = await admin.draftWorkflow(body.prompt, body);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
@@ -1324,7 +1324,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/admin/workflows/draft-batch' && req.method === 'POST') {
       const a = guard(req, res, 'menu:workflows');
       if (!a.ok) return;
-      body.lang = db.getUserLang(a.user.id) || 'zh'; // 按账号语言生成
+      body.lang = db.getUserLang(a.user.id) || 'zh'; // 兜底语言（产出语言优先跟随输入内容的语言，见 admin-api#langLine）
       const r = await admin.draftWorkflowsBatch(body, body);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
@@ -1340,7 +1340,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/admin/workflows/optimize' && req.method === 'POST') {
       const a = guard(req, res, 'menu:workflows');
       if (!a.ok) return;
-      body.lang = db.getUserLang(a.user.id) || 'zh'; // 按账号语言生成
+      body.lang = db.getUserLang(a.user.id) || 'zh'; // 兜底语言（产出语言优先跟随输入内容的语言，见 admin-api#langLine）
       const r = await admin.optimizeWorkflow(body.mode, body);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
@@ -1397,7 +1397,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/admin/skills/draft' && req.method === 'POST') {
       const a = guard(req, res, 'menu:skills');
       if (!a.ok) return;
-      body.lang = db.getUserLang(a.user.id) || 'zh'; // 按账号语言生成
+      body.lang = db.getUserLang(a.user.id) || 'zh'; // 兜底语言（产出语言优先跟随输入内容的语言，见 admin-api#langLine）
       const r = await admin.draftSkill(body.scene, body);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
