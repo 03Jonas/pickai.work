@@ -18,6 +18,20 @@ const FONT_FAMILY = [
 ].join(',');
 
 /**
+ * 等宽字体栈：版本号 / taskId / 日志 / 演示口令这类「要对齐、要好认」的字符用。
+ *
+ * ⚠️ 不要只写 `monospace` —— 那等于把具体字体交给**浏览器默认等宽字体**决定：
+ *    Windows 上随浏览器与用户设置可能是 Courier New（老式衬线等宽、笔画细），观感最差，且本地不可控。
+ *    这里显式列出**系统预装**字体族：Windows → Consolas；macOS → SF Mono / Menlo；Linux → Liberation / DejaVu。
+ *    全程零 webfont 依赖 —— 私有化部署常在无外网环境，不能指望 @font-face。
+ *    取值与中台 WorkflowEditor 的 MONO 常量同源，后续统一以本常量为准。
+ */
+export const MONO_FAMILY = [
+  'Consolas', '"Cascadia Mono"', 'ui-monospace', '"SF Mono"', 'Menlo',
+  '"Liberation Mono"', '"DejaVu Sans Mono"', 'monospace',
+].join(',');
+
+/**
  * 明暗模式持久化（两端只差 storageKey）。
  * @param {string} storageKey 如 'jai_app_mode' / 'jai_console_mode'
  */

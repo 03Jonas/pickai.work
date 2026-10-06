@@ -485,6 +485,24 @@ function buildAnswerJson(session) {
   }
   for (const k of ['I1', 'I2', 'I3', 'I4']) delete func[k];
 
+  // 收敛兜底（2026-10-05）：跳过完整问答的流程（单次任务「建会话即收敛」/ 基线缺失的迭代 /
+  // AI 出题漏答）收敛时必填槽可能不满 → C2 必填校验直接拒掉（表现为「内容理解失败」）。
+  // 按题库选项填中性默认，保证 PRD 管线可跑；用户在对话中明确回答过的槽位不会被覆盖。
+  const NEUTRAL_DEFAULTS = {
+    F1: 'display', F3: 'home', F4: 'provide_once',
+    U1: 'customer', U2: 'tiny', U3: 'normal', U4: 'both', U5: 'simple',
+    T1: 'hosted', T2: 'none', T4: 'asap', T5: 'none',
+  };
+  for (const [sec, fields] of Object.entries(REQUIRED_FIELDS)) {
+    if (sec === 'meta') continue;
+    const target = sec === 'func' ? func : (session.answers[sec] || {});
+    for (const f of fields) {
+      if (!target[f] && NEUTRAL_DEFAULTS[f] !== undefined) {
+        target[f] = { label: '默认', raw: NEUTRAL_DEFAULTS[f] };
+      }
+    }
+  }
+
   return {
     meta: { ...session.meta },
     func,

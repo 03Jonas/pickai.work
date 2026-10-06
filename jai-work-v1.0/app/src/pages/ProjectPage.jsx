@@ -1,37 +1,50 @@
 /**
- * JAI-work · 项目管理中心（风格2 · 三栏）
+ * JAI-work · 首页 · 项目管理中心（风格2 · 三栏）
  *
- * 左栏「我的项目」：搜索 + 新建（加号）+ 项目列表（可选中）
+ * 左栏「我的项目」：搜索 + 新建（加号）+ 项目列表（可选中，hover 出删除）
  * 中栏「版本」    ：增加版本（加号）+ 该项目的全部版本（createdAt 倒序，可选中）
  * 右栏「版本详情」：版本标识 / 项目描述 / 交付物 / 版本评论
- * 新建态          ：中栏收起，右栏整块切换为「新建项目」表单（项目名 / 想做什么 / 选工作流）
+ * 新建态          ：中栏收起，右栏整块切换为「新建项目」两步 ——
+ *                   ① 选工作流：沿用原「新工作」首页的工作流卡片（白卡 + 双色文件夹封面，一排 4~5 个）
+ *                   ② 填信息  ：起名 / 一句话描述 / 称呼 / 素材上传 / 产出物（即原向导第 2 步）
+ *                   选完工作流即按原流程走：项目型进对话 → 摘要 → 需求书 → 开发；单次型进任务页；问答型进问答页。
  *
  * 选中联动：点项目 → 中栏换成该项目的版本列表 + 右栏跳该项目最新版本；点版本 → 右栏整块切换。
  * 选中键一律用**稳定主键**（项目名 / taskId），不用数组下标 —— 下标在列表重排/新增后会指错人。
  * 数据源：api.myTasks() 一次拉全，前端按 projectName 分组 —— 切项目 / 切版本**零请求**。
+ *
+ * 2026-10-06：本页由「项目详情页」升级为**用户端首页**（替换原向导首屏 + 我的项目卡片网格）。
+ * 为不丢原首页能力，补齐三件事：新建时可上传素材 / 选产出物形态；项目可删除（同名全版本，输入项目名二次确认）。
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Box, Paper, Typography, Chip, Stack, Button, TextField, IconButton, Tooltip,
   Dialog, DialogTitle, DialogContent, DialogActions, Divider, CircularProgress, Alert,
 } from '@mui/material';
-import { alpha } from '@mui/material/styles';
+import { alpha, useTheme } from '@mui/material/styles';
 import AddRoundedIcon from '@mui/icons-material/AddRounded';
 import SearchRoundedIcon from '@mui/icons-material/SearchRounded';
-import FolderRoundedIcon from '@mui/icons-material/FolderRounded';
 import HistoryRoundedIcon from '@mui/icons-material/HistoryRounded';
 import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded';
 import TimelineRoundedIcon from '@mui/icons-material/TimelineRounded';
 import UploadFileRoundedIcon from '@mui/icons-material/UploadFileRounded';
+import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
+import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
 import { statusKey, ACTIVE } from '@shared/constants/taskStatus';
-import { CARD_SX } from '@shared/theme/styles';
+import { CARD_SX, CARD_SHADOW } from '@shared/theme/styles';
+import { MONO_FAMILY } from '@shared/theme';
 import ArtifactRow from '../components/ArtifactRow';
 import VersionComments from '../components/VersionComments';
+import QaPanel from '../components/QaPanel';
+import WorkflowCards from '../components/WorkflowCards';
 import { api } from '../api';
 import { useT } from '../i18n';
 import { ErrorAlert, PROJECT_DESC_MAX } from '../components/ui';
 import { fmtDateTime, fmtMsgTime } from '@shared/utils/format';
+
+/** 构建进行中的状态：这些版本不允许被删除（须先停止，服务端同样拦截） */
+const BUSY_STATES = new Set(['BUILDING', 'TESTING', 'PACKAGING']);
 
 /** 列表行：预留 3px 透明左条 → 选中时换成品牌橙，文字不会横向跳动（与消息中心 ROW_SX 同款） */
 const ROW_SX = {
@@ -41,30 +54,68 @@ const ROW_SX = {
   px: 1.5,
   py: 1.25,
   cursor: 'pointer',
+  position: 'relative',
   borderLeft: '3px solid transparent',
   borderBottom: '1px solid',
   borderBottomColor: 'divider',
   '&:last-of-type': { borderBottom: 'none' },
 };
 
-/** 栏标题行里的方形图标按钮（浅灰底，与搜索图标同款；仅颜色区分语义） */
-const ICON_BTN = {
+/** 栏标题行里的方形实色按钮（新建项目 / 增加版本共用）：彩色实底 + 白色图标 */
+const SOLID_BTN = (color) => ({
   width: 26, height: 26, borderRadius: '8px', flexShrink: 0,
-  bgcolor: 'action.hover',
-  border: '1px solid', borderColor: 'divider',
-  '&:hover': { bgcolor: 'action.selected' },
+  bgcolor: `${color}.main`,
+  color: '#fff',
+  '&:hover': { bgcolor: `${color}.dark` },
+  '&.Mui-disabled': { bgcolor: 'action.disabledBackground', color: 'action.disabled' },
+});
+
+/** 搜索按钮：无外框纯图标，hover 才浮出浅底 */
+const GHOST_BTN = {
+  width: 26, height: 26, borderRadius: '8px', flexShrink: 0,
+  color: 'text.secondary',
+  '&:hover': { bgcolor: 'action.hover' },
 };
 
-/** 选中行底色（品牌橙 6%） */
-const selBg = (theme) => alpha(theme.palette.primary.main, 0.06);
+/**
+ * 栏底色：白纸按不透明度 p 铺开（p = 1 即纯白；p < 1 则整栏一起透出界面背景）。
+ * p 由用户在「界面背景 → 栏位不透明度」里自调，服务端存 0-100、缺省 = 100（不透明）。
+ * ⚠️ 整栏「一处设置、整块生效」—— 标题栏与选中行都不得另铺实色纸，
+ *    否则调低透明度时会出现「这块透、那块实」的割裂感。
+ */
+const barBg = (p) => (th) => alpha(th.palette.background.paper, p);
 
-/** 色块里只放主次版本号（装不下三段；完整版本号在文字行） */
-const shortVer = (v) => String(v || '—').replace(/^v/i, '').split('.').slice(0, 2).join('.');
+/**
+ * 选中行底色：一层品牌橙 6% 压在同为 p 的白纸之上。
+ * 两层共用同一个 p，所以选中行的背景透出程度与整栏一致，只是多了一层橙调，不会比周围更透或更实。
+ * ⚠️ 多背景只能走 `background`，走 `bgcolor`（background-color）会被上层的纸层盖住。
+ */
+const selBg = (p) => (th) => (
+  `linear-gradient(0deg, ${alpha(th.palette.primary.main, 0.06)}, ${alpha(th.palette.primary.main, 0.06)}), `
+  + alpha(th.palette.background.paper, p)
+);
+
+/**
+ * 首页三栏卡片：在共用白卡（CARD_SX）基础上加柔和投影，让白卡从浅灰底上浮起来。
+ * 浅色下去掉可见边线 —— 1px divider 会与投影边缘叠成一圈「黑描边」，参考稿是无边白卡；
+ * 这里用 `transparent` 而非 `border: none`，仍占住 1px，卡片尺寸不变、不会跳版。
+ * 暗色下 divider 是浅色低透明（起发光线作用）→ 保留，去掉反而糊成一团。
+ */
+const RAISED_SX = {
+  boxShadow: CARD_SHADOW,
+  borderColor: (th) => (th.palette.mode === 'dark' ? th.palette.divider : 'transparent'),
+};
 
 const byNewest = (a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
 
-export default function ProjectPage({ row, user, onBack, onIterate, onOpenBuild, onOpenQa, onNewProject }) {
+export default function ProjectPage({
+  user, brand, barOpacity, versOpacity, onIterate, onOpenBuild, onOpenQa, onPickType, onFeedback,
+}) {
   const t = useT();
+  const dark = useTheme().palette.mode === 'dark';
+  // 两栏底色的透明度（0-1，由 App 从 user.barOpacity / user.versOpacity 换算后传入；缺省 1 = 不透明）
+  const barP = Number.isFinite(barOpacity) ? barOpacity : 1;
+  const versP = Number.isFinite(versOpacity) ? versOpacity : 1;
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
 
@@ -72,21 +123,21 @@ export default function ProjectPage({ row, user, onBack, onIterate, onOpenBuild,
   const [tasks, setTasks] = useState(null);   // null = 加载中
   const [meta, setMeta] = useState(null);     // { appTypes, artifacts }
   // ---- 选中（稳定主键）----
-  const [selProject, setSelProject] = useState(row?.projectName || null);
-  const [selTaskId, setSelTaskId] = useState(row?.taskId || null);
+  const [selProject, setSelProject] = useState(null);
+  const [selTaskId, setSelTaskId] = useState(null);
   // ---- 左栏搜索 ----
   const [qOpen, setQOpen] = useState(false);
   const [q, setQ] = useState('');
-  // ---- 新建态 ----
+  // ---- 新建态：右栏出工作流卡片列表，点卡片交给新建向导页（风格1 流程 UI）----
   const [creating, setCreating] = useState(false);
-  const [fName, setFName] = useState('');
-  const [fDesc, setFDesc] = useState('');
-  const [fType, setFType] = useState(null);
-  const [nameTaken, setNameTaken] = useState(false);
   // ---- 描述编辑 ----
   const [descDraft, setDescDraft] = useState(null); // null = 非编辑态
   // ---- 版本评论 ----
   const [cmDraft, setCmDraft] = useState('');
+  // ---- 删除项目 ----
+  const [delTarget, setDelTarget] = useState(null); // 待确认删除的项目分组
+  const [delName, setDelName] = useState('');       // 手动输入项目名（一致才能删）
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -113,7 +164,7 @@ export default function ProjectPage({ row, user, onBack, onIterate, onOpenBuild,
     return [...m.values()]
       .map((g) => {
         const versions = [...g.versions].sort(byNewest);
-        return { ...g, versions, latest: versions[0] };
+        return { ...g, versions, latest: versions[0], busy: versions.some((v) => BUSY_STATES.has(v.status)) };
       })
       .sort((a, b) => new Date(b.latest?.createdAt || 0) - new Date(a.latest?.createdAt || 0));
   }, [tasks]);
@@ -145,23 +196,8 @@ export default function ProjectPage({ row, user, onBack, onIterate, onOpenBuild,
     if (!proj.versions.some((v) => v.taskId === selTaskId)) setSelTaskId(proj.versions[0].taskId);
   }, [proj, selTaskId]);
 
-  // 新建表单：可用的工作流（排除「继续迭代」——它是版本栏的事，不能当新建入口）
+  // 新建时可用的工作流（排除「继续迭代」——它是版本栏的事，不能当新建入口）
   const newTypes = useMemo(() => (meta?.appTypes || []).filter((tp) => tp.key !== 'iterate'), [meta]);
-
-  // 新建态下的重名校验（防抖 400ms；服务端另有权威拦截兜底）
-  useEffect(() => {
-    if (!creating) return undefined;
-    const n = fName.trim();
-    setNameTaken(false);
-    if (!n || groups.some((g) => g.name === n)) {   // 本地已有同名 → 直接判定占用
-      if (n) setNameTaken(true);
-      return undefined;
-    }
-    const timer = setTimeout(() => {
-      api.checkProjectName(n).then((r) => setNameTaken(!!r.taken)).catch(() => setNameTaken(false));
-    }, 400);
-    return () => clearTimeout(timer);
-  }, [fName, creating, groups]);
 
   // ---- 交互 ----
   const pickProject = (name) => {
@@ -176,41 +212,42 @@ export default function ProjectPage({ row, user, onBack, onIterate, onOpenBuild,
     setDescDraft(null);
     setCmDraft('');
   };
-  const startCreate = () => {
-    setCreating(true);
-    setFName('');
-    setFDesc('');
-    setFType(newTypes[0] || null);
-    setNameTaken(false);
-    setError(null);
-  };
+  /** 点「新建项目」：右栏切换为工作流卡片列表（点哪张卡片由用户决定） */
+  const startCreate = () => { setCreating(true); setError(null); };
   const cancelCreate = () => { setCreating(false); setError(null); };
-  const submitCreate = () => {
-    const name = fName.trim();
-    if (!name || nameTaken || !fType || !onNewProject) return;
-    onNewProject({
-      type: fType.key,
-      typeName: fType.type_name,
-      template_id: null,                       // 模板体系已废弃，服务端 null 落 'none'
-      project_name: name,
-      description: fDesc.trim(),
-      flow: fType.flow || 'full',
-      nickname: (user?.nickname || user?.username || '').trim() || t('w_default_nick'),
-    });
+
+  // ---- 删除项目（物理删除，同名一次清掉全部版本；串行，SQLite 写并发限制）----
+  const doDelete = async () => {
+    if (!delTarget) return;
+    setDeleting(true);
+    setError(null);
+    try {
+      for (const v of delTarget.versions) {
+        const r = await api.deleteProject(v.taskId);
+        if (!r.ok) throw new Error(r.error || t('proj_delete_fail'));
+      }
+      setTasks((list) => (list || []).filter((x) => x.projectName !== delTarget.name));
+      setDelTarget(null);
+    } catch (e) {
+      setError(e?.message || String(e));
+    } finally {
+      setDeleting(false);
+    }
   };
 
   // ---- 项目描述（跟随选中版本）----
   const curDesc = ver?.description || '';
-  const saveDesc = async () => {
-    if (!ver) return;
+  /** 保存描述；返回是否成功 —— 问答型面板据此决定「保存后退出编辑态」还是「留在编辑态让用户改」 */
+  const saveDesc = async (text) => {
+    if (!ver) return false;
     setBusy(true); setError(null);
     try {
-      const r = await api.updateTaskDescription(ver.taskId, String(descDraft ?? '').trim());
+      const r = await api.updateTaskDescription(ver.taskId, String(text ?? '').trim());
       if (!r.ok) throw new Error(r.error || t('proj_save'));
       const next = r.description || '';
       setTasks((list) => (list || []).map((x) => (x.taskId === ver.taskId ? { ...x, description: next } : x)));
-      setDescDraft(null);
-    } catch (e) { setError(e?.message || String(e)); }
+      return true;
+    } catch (e) { setError(e?.message || String(e)); return false; }
     finally { setBusy(false); }
   };
 
@@ -242,12 +279,41 @@ export default function ProjectPage({ row, user, onBack, onIterate, onOpenBuild,
     catch (e) { setError(e?.message || String(e)); }
   };
 
-  // ---- 继续迭代弹窗（由中栏加号触发，作用于选中版本）----
+  // ---- 增加版本（中栏加号）：项目型 → 弹窗写本轮需求；问答型 → 直接开新一轮（新版本）----
   const [iterOpen, setIterOpen] = useState(false);
   const [iterText, setIterText] = useState('');
   const [docBusy, setDocBusy] = useState(false);
   const [docInfo, setDocInfo] = useState(null);
+  const [roundBusy, setRoundBusy] = useState(false); // 问答型「开启新一轮对话」进行中（防重复点击）
+  /**
+   * 问答型：**就地**开启新一轮对话（= 新版本）—— 不跳页，建好后重拉列表并直接定位到新版本。
+   * ⚠️ mode 必须传**原项目自己的工作流 mode**，不能传 'iterate'：
+   *    /api/qa/project 会校验该 mode 的形态必须是 answer，传 'iterate' 必被判「该工作流不是问答型」。
+   * ⚠️ 用 `v0` 快照：await 期间用户可能切了项目/版本，不能让结果落到别的项目头上。
+   */
+  const newQaRound = async () => {
+    if (!ver || roundBusy) return;
+    const v0 = ver;
+    setRoundBusy(true); setError(null);
+    try {
+      const r = await api.createQaProject({
+        mode: v0.mode || v0.type,
+        project_name: v0.projectName,
+        description: v0.description || '',
+        iterateOf: v0.taskId,
+      });
+      if (!r.ok) throw new Error(r.error || t('qa_new_round_fail'));
+      const d = await api.myTasks();   // 新版本要出现在中栏列表里，必须重拉
+      setTasks(d.tasks || []);
+      setSelProject(v0.projectName);   // 留在当前项目
+      setSelTaskId(r.taskId);          // 直接定位到新版本
+      setDescDraft(null); setCmDraft('');
+    } catch (e) { setError(e?.message || String(e)); }
+    finally { setRoundBusy(false); }
+  };
   const openIterate = () => {
+    if (!ver) return;
+    if (ver.flow === 'answer') { newQaRound(); return; } // 问答型：新一轮对话即新版本，就地开、不跳页
     setIterText(''); setDocInfo(null); setError(null); setIterOpen(true);
   };
   const pickDoc = (file) => {
@@ -288,8 +354,10 @@ export default function ProjectPage({ row, user, onBack, onIterate, onOpenBuild,
     ) : null}
   </>);
 
-  const panelH = { xs: 'auto', md: 'calc(100vh - 220px)' };
+  const panelH = { xs: 'auto', md: 'calc(100vh - 150px)' };
   const loading = tasks === null;
+  // 问答型版本：右栏整体换成对话面板（点版本即见对话，不用再跳问答页）
+  const isQa = !creating && ver?.flow === 'answer';
 
   return (
     <Box sx={{ maxWidth: 1280, mx: 'auto' }}>
@@ -300,44 +368,53 @@ export default function ProjectPage({ row, user, onBack, onIterate, onOpenBuild,
         <Paper
           elevation={0}
           sx={{
-            ...CARD_SX, width: { xs: '100%', md: 236 }, flexShrink: 0,
+            ...CARD_SX, ...RAISED_SX, bgcolor: barBg(barP), width: { xs: '100%', md: 236 }, flexShrink: 0,
             display: 'flex', flexDirection: 'column', overflow: 'hidden',
             height: { xs: 'auto', md: panelH.md }, maxHeight: { xs: 420, md: 'none' }, minHeight: { md: 460 },
           }}
         >
+          {/* 标题栏不再单独铺实白底：整栏一处透明度、整块一起透（否则调低时这块会显得「没坐实」） */}
           <Box sx={{ px: 1.5, pt: 1.5, pb: 1 }}>
-            {qOpen ? (
+            {/* 标题行常驻：点搜索图标后**不替换标题**，搜索框另起一行插在标题与列表之间 */}
+            <Stack direction="row" alignItems="center" spacing={0.5}>
+              <Typography variant="subtitle2" color="primary" sx={{ flex: 1, minWidth: 0, fontWeight: 700 }} noWrap>
+                {t('home_title')}
+              </Typography>
+              {/* 搜索：无外框纯图标（与「新建」对调，搜索紧贴标题）；已展开时点击收起 */}
+              <Tooltip title={t('proj_search')}>
+                <IconButton
+                  size="small"
+                  onClick={() => {
+                    if (qOpen) { setQOpen(false); setQ(''); } else { setQOpen(true); }
+                  }}
+                  sx={{ ...GHOST_BTN, ...(qOpen ? { bgcolor: 'action.selected', color: 'primary.main' } : {}) }}
+                >
+                  <SearchRoundedIcon sx={{ fontSize: 18 }} />
+                </IconButton>
+              </Tooltip>
+              {/* 新建项目：橙实底 + 白色加号；处于新建态时加一圈浅橙环做提示 */}
+              <Tooltip title={t('proj_new_project')}>
+                <IconButton
+                  size="small" onClick={startCreate} data-jai-new-project
+                  sx={{
+                    ...SOLID_BTN('primary'),
+                    ...(creating ? { boxShadow: (th) => `0 0 0 3px ${alpha(th.palette.primary.main, 0.18)}` } : {}),
+                  }}
+                >
+                  <AddRoundedIcon sx={{ fontSize: 18 }} />
+                </IconButton>
+              </Tooltip>
+            </Stack>
+
+            {/* 搜索框：展开后把下方项目列表整体往下顶（标题不动） */}
+            {qOpen && (
               <TextField
                 autoFocus size="small" fullWidth value={q}
                 placeholder={t('proj_search_ph')}
                 onChange={(e) => setQ(e.target.value)}
                 onBlur={() => { if (!q.trim()) { setQOpen(false); setQ(''); } }}
+                sx={{ mt: 1 }}
               />
-            ) : (
-              <Stack direction="row" alignItems="center" spacing={0.5}>
-                <Typography variant="subtitle2" sx={{ flex: 1, minWidth: 0, fontWeight: 700 }} noWrap>
-                  {t('home_title')}
-                </Typography>
-                <Tooltip title={t('proj_new_project')}>
-                  <IconButton
-                    size="small" onClick={startCreate} data-jai-new-project
-                    sx={{
-                      ...ICON_BTN,
-                      bgcolor: creating ? 'primary.main' : 'action.hover',
-                      borderColor: creating ? 'primary.main' : 'divider',
-                      color: creating ? '#fff' : 'primary.main',
-                      '&:hover': { bgcolor: creating ? 'primary.main' : 'action.selected' },
-                    }}
-                  >
-                    <AddRoundedIcon sx={{ fontSize: 18 }} />
-                  </IconButton>
-                </Tooltip>
-                <Tooltip title={t('proj_search')}>
-                  <IconButton size="small" onClick={() => setQOpen(true)} sx={{ ...ICON_BTN, color: 'text.secondary' }}>
-                    <SearchRoundedIcon sx={{ fontSize: 17 }} />
-                  </IconButton>
-                </Tooltip>
-              </Stack>
             )}
           </Box>
 
@@ -358,18 +435,23 @@ export default function ProjectPage({ row, user, onBack, onIterate, onOpenBuild,
                   onClick={() => pickProject(g.name)}
                   sx={{
                     ...ROW_SX,
-                    bgcolor: on ? selBg : 'transparent',
+                    background: on ? selBg(barP) : 'transparent',
                     borderLeftColor: on ? 'primary.main' : 'transparent',
-                    '&:hover': { bgcolor: on ? selBg : 'action.hover' },
+                    '&:hover': on ? {} : { bgcolor: 'action.hover' },
                   }}
                 >
-                  <Box sx={{
-                    width: 34, height: 34, borderRadius: '10px', flexShrink: 0,
-                    display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-                    bgcolor: on ? 'primary.main' : 'action.disabledBackground',
-                    color: on ? '#fff' : 'text.secondary',
-                  }}>
-                    <FolderRoundedIcon sx={{ fontSize: 19 }} />
+                  {/* 项目图标：双色拟物黄色文件夹（与风格1 向导首屏「新工作」的创建卡同款配色） */}
+                  <Box component="svg" viewBox="0 0 64 52" sx={{ width: 34, height: 28, flexShrink: 0, mt: 0.25 }}>
+                    {/* 后盖（深一档） */}
+                    <path
+                      d="M4 8 C4 5.8 5.8 4 8 4 H24 L30 11 H56 C58.2 11 60 12.8 60 15 V44 C60 46.2 58.2 48 56 48 H8 C5.8 48 4 46.2 4 44 Z"
+                      fill={dark ? '#B84A1A' : '#F5A623'}
+                    />
+                    {/* 前盖（亮一档，圆角） */}
+                    <path
+                      d="M4 18 C4 15.8 5.8 14 8 14 H56 C58.2 14 60 15.8 60 18 V44 C60 46.2 58.2 48 56 48 H8 C5.8 48 4 46.2 4 44 Z"
+                      fill={dark ? '#FF7A3D' : '#FFC46B'}
+                    />
                   </Box>
                   <Box sx={{ flex: 1, minWidth: 0 }}>
                     <Typography variant="body2" noWrap sx={{ fontWeight: on ? 700 : 500 }}>
@@ -380,6 +462,23 @@ export default function ProjectPage({ row, user, onBack, onIterate, onOpenBuild,
                       {g.latest?.createdAt ? ` · ${fmtMsgTime(g.latest.createdAt)}` : ''}
                     </Typography>
                   </Box>
+                  {/* 删除项目：常显（浅灰，hover 转红）；构建进行中的不给入口（须先停止） */}
+                  {!g.busy && (
+                    <Tooltip title={t('proj_delete')}>
+                      <IconButton
+                        size="small"
+                        aria-label={t('proj_delete')}
+                        onClick={(e) => { e.stopPropagation(); setDelName(''); setDelTarget(g); }}
+                        sx={{
+                          alignSelf: 'center', flexShrink: 0,
+                          color: 'text.disabled',
+                          '&:hover': { color: 'error.main', bgcolor: 'action.hover' },
+                        }}
+                      >
+                        <DeleteOutlineRoundedIcon sx={{ fontSize: 17 }} />
+                      </IconButton>
+                    </Tooltip>
+                  )}
                 </Box>
               );
             })}
@@ -391,22 +490,24 @@ export default function ProjectPage({ row, user, onBack, onIterate, onOpenBuild,
           <Paper
             elevation={0}
             sx={{
-              ...CARD_SX, width: { xs: '100%', md: 196 }, flexShrink: 0,
+              ...CARD_SX, ...RAISED_SX, bgcolor: barBg(versP), width: { xs: '100%', md: 196 }, flexShrink: 0,
               display: 'flex', flexDirection: 'column', overflow: 'hidden',
               height: { xs: 'auto', md: panelH.md }, maxHeight: { xs: 420, md: 'none' }, minHeight: { md: 460 },
             }}
           >
+            {/* 标题栏同样不再单独铺实白底：与左栏保持一致——整栏一起透 */}
             <Stack direction="row" alignItems="center" spacing={0.5} sx={{ px: 1.5, pt: 1.5, pb: 1 }}>
-              <Typography variant="subtitle2" sx={{ flex: 1, minWidth: 0, fontWeight: 700 }} noWrap>
+              <Typography variant="subtitle2" color="primary" sx={{ flex: 1, minWidth: 0, fontWeight: 700 }} noWrap>
                 {t('proj_vers_t')}
               </Typography>
-              <Tooltip title={t('proj_add_version')}>
+              {/* 增加版本：青绿实底 + 白色加号 */}
+              <Tooltip title={ver?.flow === 'answer' ? t('qa_new_round') : t('proj_add_version')}>
                 <span>
                   <IconButton
                     size="small" data-jai-add-version
-                    disabled={!ver || ver.flow === 'answer'}
+                    disabled={!ver || roundBusy}
                     onClick={openIterate}
-                    sx={{ ...ICON_BTN, color: 'secondary.main' }}
+                    sx={SOLID_BTN('secondary')}
                   >
                     <AddRoundedIcon sx={{ fontSize: 18 }} />
                   </IconButton>
@@ -423,29 +524,19 @@ export default function ProjectPage({ row, user, onBack, onIterate, onOpenBuild,
                 </Box>
               ) : proj.versions.map((h) => {
                 const on = h.taskId === ver?.taskId;
-                const isCur = h.taskId === proj.latest?.taskId;
                 return (
                   <Box
                     key={h.taskId}
                     onClick={() => pickVersion(h.taskId)}
                     sx={{
                       ...ROW_SX,
-                      bgcolor: on ? selBg : 'transparent',
+                      background: on ? selBg(versP) : 'transparent',
                       borderLeftColor: on ? 'primary.main' : 'transparent',
-                      '&:hover': { bgcolor: on ? selBg : 'action.hover' },
+                      '&:hover': on ? {} : { bgcolor: 'action.hover' },
                     }}
                   >
-                    <Box sx={{
-                      width: 32, height: 32, borderRadius: '9px', flexShrink: 0,
-                      display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-                      fontFamily: 'monospace', fontSize: 11, fontWeight: 700,
-                      bgcolor: isCur ? 'primary.main' : 'action.disabledBackground',
-                      color: isCur ? '#fff' : 'text.secondary',
-                    }}>
-                      {shortVer(h.version)}
-                    </Box>
                     <Box sx={{ flex: 1, minWidth: 0 }}>
-                      <Typography variant="body2" noWrap sx={{ fontFamily: 'monospace', fontWeight: on ? 700 : 400 }}>
+                      <Typography variant="body2" noWrap sx={{ fontFamily: MONO_FAMILY, fontWeight: on ? 700 : 400 }}>
                         {h.version || '—'}
                       </Typography>
                       <Stack direction="row" alignItems="center" spacing={0.5} sx={{ mt: 0.25 }}>
@@ -469,75 +560,57 @@ export default function ProjectPage({ row, user, onBack, onIterate, onOpenBuild,
         <Paper
           elevation={0}
           sx={{
-            ...CARD_SX, flex: 1, minWidth: 0, p: { xs: 2, md: 2.5 },
-            height: { xs: 'auto', md: panelH.md }, overflowY: 'auto', minHeight: { md: 460 },
+            ...CARD_SX, ...RAISED_SX, flex: 1, minWidth: 0,
+            // 问答型：右栏整块交给对话面板（面板自带头部与内滚，外层不能再补内边距）
+            p: isQa ? 0 : { xs: 2, md: 2.5 },
+            height: { xs: 'auto', md: panelH.md }, minHeight: { md: 460 },
+            display: 'flex', flexDirection: 'column',
+            overflow: isQa ? 'hidden' : 'auto',
           }}
         >
           {creating ? (
-            /* ---------- 新建项目表单 ---------- */
-            <Box sx={{ maxWidth: 560, mx: 'auto', py: 1 }}>
-              <Typography variant="h6" sx={{ fontWeight: 700, mb: 0.5 }}>{t('proj_new_project')}</Typography>
-              <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5 }}>
-                {t('proj_new_desc')}
-              </Typography>
+            /* ---------- 新建项目：只出工作流卡片，点卡片交给新建向导页（风格1 流程 UI）---------- */
+            <Box sx={{ py: 1 }}>
+                <Stack direction="row" alignItems="center" spacing={1} sx={{ ml: -0.75 }}>
+                  {/* 取消新建：标题左侧的方形底色关闭图标（原先在右下角的按钮移到这里） */}
+                  <Tooltip title={t('proj_cancel')}>
+                    <IconButton
+                      size="small" onClick={cancelCreate} data-jai-new-cancel
+                      sx={{
+                        width: 26, height: 26, borderRadius: '8px', flexShrink: 0,
+                        bgcolor: 'action.hover', color: 'text.secondary',
+                        '&:hover': { bgcolor: 'action.selected' },
+                      }}
+                    >
+                      <CloseRoundedIcon sx={{ fontSize: 18 }} />
+                    </IconButton>
+                  </Tooltip>
+                  <Typography variant="h6" sx={{ fontWeight: 700 }}>{t('proj_new_project')}</Typography>
+                </Stack>
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5 }}>
+                  {t('w_s1_desc')}
+                </Typography>
 
-              <TextField
-                size="small" fullWidth required
-                label={t('proj_f_name')}
-                placeholder={t('proj_f_name_ph')}
-                value={fName}
-                onChange={(e) => setFName(e.target.value.slice(0, 50))}
-                error={nameTaken}
-                helperText={nameTaken ? t('proj_name_taken') : ' '}
-                sx={{ mb: 1 }}
-              />
-              <TextField
-                size="small" fullWidth multiline minRows={2}
-                label={t('proj_f_desc')}
-                placeholder={t('proj_f_desc_ph')}
-                value={fDesc}
-                onChange={(e) => setFDesc(e.target.value)}
-                sx={{ mb: 2.5 }}
-              />
-
-              <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1 }}>{t('proj_f_type')}</Typography>
-              {newTypes.length === 0 ? (
-                <Typography variant="body2" color="text.secondary">{t('proj_f_type_empty')}</Typography>
-              ) : (
-                <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)' } }}>
-                  {newTypes.map((tp) => {
-                    const on = fType?.key === tp.key;
-                    return (
-                      <Box
-                        key={tp.key}
-                        onClick={() => setFType(tp)}
-                        sx={{
-                          px: 1.5, py: 1.25, borderRadius: '10px', cursor: 'pointer',
-                          border: '1.5px solid', borderColor: on ? 'primary.main' : 'divider',
-                          bgcolor: on ? selBg : 'transparent',
-                          transition: 'all 0.15s ease',
-                          '&:hover': { borderColor: on ? 'primary.main' : 'text.disabled' },
-                        }}
-                      >
-                        <Typography variant="body2" sx={{ fontWeight: on ? 700 : 500 }}>{tp.type_name}</Typography>
-                      </Box>
-                    );
-                  })}
-                </Box>
-              )}
-
-              <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ mt: 3 }}>
-                <Button onClick={cancelCreate}>{t('proj_cancel')}</Button>
-                <Button
-                  variant="contained"
-                  onClick={submitCreate}
-                  disabled={!fName.trim() || nameTaken || !fType}
-                  data-jai-new-submit
-                >
-                  {t('proj_f_start')}
-                </Button>
-              </Stack>
-            </Box>
+                {newTypes.length === 0 ? (
+                  <Typography variant="body2" color="text.secondary">{t('proj_f_type_empty')}</Typography>
+                ) : (
+                  <WorkflowCards types={newTypes} onPick={onPickType} />
+                )}
+              </Box>
+          ) : isQa ? (
+            /* ---------- 问答型版本：直接摊开对话（可就地继续提问，与独立问答页同一份实现）
+                 头部用 headerMode="desc"：工作流名 / 形态 / 版本号在左中栏已可见，换成项目描述 ---------- */
+            <QaPanel
+              taskId={ver.taskId}
+              mode={ver.mode || ver.type}
+              typeName={ver.typeName || ver.mode}
+              description={ver.description || ''}
+              brand={brand}
+              user={user}
+              onFeedback={onFeedback}
+              headerMode="desc"
+              onSaveDescription={saveDesc}
+            />
           ) : !ver ? (
             /* ---------- 空态 ---------- */
             <Stack alignItems="center" justifyContent="center" spacing={1.25} sx={{ height: '100%', minHeight: 320 }}>
@@ -550,13 +623,19 @@ export default function ProjectPage({ row, user, onBack, onIterate, onOpenBuild,
               </Box>
               <Typography variant="body2" sx={{ fontWeight: 600 }}>{t('proj_pick')}</Typography>
               <Typography variant="caption" color="text.disabled">{t('proj_pick_sub')}</Typography>
+              {/* 一个项目都没有时，右栏直接给「新建项目」入口（左栏加号之外的第二条路） */}
+              {!loading && groups.length === 0 && (
+                <Button variant="contained" startIcon={<AddRoundedIcon />} onClick={startCreate} sx={{ mt: 1 }}>
+                  {t('proj_new_project')}
+                </Button>
+              )}
             </Stack>
           ) : (
             /* ---------- 版本详情 ---------- */
             <>
               {/* 版本标识行（项目名已在左栏高亮，这里只标版本） */}
               <Stack direction="row" alignItems="center" spacing={1} flexWrap="wrap" useFlexGap>
-                <Typography sx={{ fontFamily: 'monospace', fontWeight: 700, fontSize: 16 }}>
+                <Typography sx={{ fontFamily: MONO_FAMILY, fontWeight: 700, fontSize: 16 }}>
                   {ver.version || '—'}
                 </Typography>
                 <Chip
@@ -597,7 +676,8 @@ export default function ProjectPage({ row, user, onBack, onIterate, onOpenBuild,
                     helperText={`${t('proj_desc_max', { n: PROJECT_DESC_MAX })}  ${descDraft.length}/${PROJECT_DESC_MAX}`}
                   />
                   <Stack direction="row" spacing={1} sx={{ mt: 1.5 }}>
-                    <Button size="small" variant="contained" disabled={busy} onClick={saveDesc}>{t('proj_save')}</Button>
+                    <Button size="small" variant="contained" disabled={busy}
+                      onClick={async () => { if (await saveDesc(descDraft)) setDescDraft(null); }}>{t('proj_save')}</Button>
                     <Button size="small" variant="outlined" disabled={busy} onClick={() => setDescDraft(null)}>{t('proj_cancel')}</Button>
                   </Stack>
                 </>
@@ -686,6 +766,34 @@ export default function ProjectPage({ row, user, onBack, onIterate, onOpenBuild,
           <Button onClick={() => setIterOpen(false)}>{t('proj_cancel')}</Button>
           <Button variant="contained" onClick={startIterate} disabled={!iterText.trim() || docBusy}>
             {t('proj_start_iterate')}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* 删除项目确认：物理删除风险提示（会话/PRD/构建记录/交付文件一并删除，不可恢复） */}
+      <Dialog open={!!delTarget} onClose={() => { if (!deleting) setDelTarget(null); }} maxWidth="xs" fullWidth>
+        <DialogTitle sx={{ fontWeight: 700 }}>
+          {t('proj_delete_title', { name: delTarget?.name || '' })}
+        </DialogTitle>
+        <DialogContent>
+          <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', lineHeight: 1.8 }}>
+            {t('proj_delete_risk')}
+          </Typography>
+          {/* 防误操作：手动输入项目名称，完全一致才能确认删除 */}
+          <TextField
+            size="small" fullWidth sx={{ mt: 2 }}
+            label={t('proj_delete_input')}
+            placeholder={t('proj_delete_input_ph', { name: delTarget?.name || '' })}
+            value={delName}
+            onChange={(e) => setDelName(e.target.value)}
+          />
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2.5 }}>
+          <Button onClick={() => setDelTarget(null)} disabled={deleting}>{t('proj_cancel')}</Button>
+          <Button onClick={doDelete} color="error" variant="contained"
+            disabled={deleting || delName.trim() !== (delTarget?.name || '')}
+            startIcon={deleting ? <CircularProgress size={16} color="inherit" /> : null}>
+            {t('proj_delete_confirm')}
           </Button>
         </DialogActions>
       </Dialog>

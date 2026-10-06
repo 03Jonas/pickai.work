@@ -21,6 +21,7 @@ import { api } from '../api';
 import { useT } from '../i18n';
 import { ErrorAlert } from '../components/ui';
 import { fmtDateTime } from '@shared/utils/format';
+import { MONO_FAMILY } from '@shared/theme';
 
 /** 压缩包文件名：后端统一下发 packageName（绝对路径 packagePath 已不对外返回，服务端用 basename 兜底） */
 const pkgFileName = (task) => task?.packageName || '';
@@ -188,7 +189,7 @@ export default function BuildPage({ taskId, user, onRestart, onBindKey, onBack, 
             expanded={delivOpen}
             onToggle={() => setDelivOpen((v) => !v)}
           >
-            <Chip size="small" label={task.version || '—'} sx={{ height: 20, fontSize: 11, fontFamily: 'monospace', fontWeight: 700, bgcolor: 'action.hover', color: 'text.secondary' }} />
+            <Chip size="small" label={task.version || '—'} sx={{ height: 20, fontSize: 11, fontFamily: MONO_FAMILY, fontWeight: 700, bgcolor: 'action.hover', color: 'text.secondary' }} />
             <Chip size="small" label={t('st_delivered')} sx={{ height: 20, fontSize: 11, bgcolor: '#33CCCC', color: '#fff' }} />
           </DeliveryHeader>
 
@@ -347,7 +348,7 @@ export default function BuildPage({ taskId, user, onRestart, onBindKey, onBack, 
             ref={logRef}
             sx={{
               bgcolor: '#0F172A', color: '#CBD5E1', borderRadius: '16px', p: 1.5,
-              fontFamily: '"JetBrains Mono", "Cascadia Code", Consolas, monospace',
+              fontFamily: MONO_FAMILY,
               fontSize: 12, lineHeight: 1.7, height: 260, overflowY: 'auto',
             }}
           >

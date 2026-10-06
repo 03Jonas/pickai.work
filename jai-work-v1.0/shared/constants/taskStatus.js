@@ -11,12 +11,14 @@
 
 // 全量状态（顺序即生命周期顺序）
 export const TASK_STATUS = [
+  'ACTIVE', // 历史状态：问答型早期创建时用（现为创建即 DELIVERED），保留以兼容存量数据
   'DRAFTING', 'PRD_READY', 'BUILDING', 'TESTING', 'PACKAGING',
   'READY_FOR_REVIEW', 'DELIVERED', 'FAILED', 'STOPPED',
 ];
 
 // 状态 → i18n key（注意 READY_FOR_REVIEW → st_review 特例）
 export const STATUS_I18N = {
+  ACTIVE: 'st_active',
   DRAFTING: 'st_drafting',
   PRD_READY: 'st_prd_ready',
   BUILDING: 'st_building',
@@ -30,6 +32,7 @@ export const STATUS_I18N = {
 
 // 状态 → MUI Chip color
 export const STATUS_COLOR = {
+  ACTIVE: 'primary',
   DRAFTING: 'default',
   PRD_READY: 'info',
   BUILDING: 'primary',

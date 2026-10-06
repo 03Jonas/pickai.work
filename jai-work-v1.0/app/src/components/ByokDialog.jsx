@@ -137,7 +137,11 @@ export default function ByokDialog({ open, mode = 'gate', user, onSaved, onClose
             {/* autoComplete：本表单填的是服务商凭证，不是站点账号密码——显式声明防止浏览器密码管理器按
                 「相邻文本字段 + password 字段 = 用户名/密码」启发式自动填充（Chrome 对 password 字段忽略 off，
                 必须用 new-password） */}
-            <Box component="form" autoComplete="off" onSubmit={(e) => { e.preventDefault(); if (!busy) submit(); }}>
+            {/* mt：上方几个 Alert 都是条件渲染，全为假时这个表单就是第一个元素、紧贴内容区上沿——
+                MUI 对「DialogTitle 紧邻 DialogContent」会把 paddingTop 归零，浮动标签上沿会被裁掉一半。
+                有 Alert 在上时其自带 mb:2，无需再补（条件式保证任何组合下间距都不变）。 */}
+            <Box component="form" autoComplete="off" sx={{ mt: (isGate || bound || error || busy) ? 0 : 1 }}
+              onSubmit={(e) => { e.preventDefault(); if (!busy) submit(); }}>
               <TextField
                 select label={t('byok_f_provider')} size="small" fullWidth sx={{ mb: 2 }}
                 value={provider} onChange={(e) => pickProvider(e.target.value)} disabled={busy}

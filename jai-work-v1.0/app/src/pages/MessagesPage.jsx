@@ -28,13 +28,10 @@ import { api } from '../api';
 import { useT } from '../i18n';
 import { fmtDateTime, fmtMsgTime } from '@shared/utils/format';
 import ErrorAlert from '@shared/components/ErrorAlert';
+import { CARD_SX } from '@shared/theme/styles';
+import EmptyState from '@shared/components/EmptyState';
 
-const CARD_SX = {
-  borderRadius: '16px',
-  border: '1px solid',
-  borderColor: 'divider',
-  bgcolor: 'background.paper',
-};
+// 卡片样式已上提公共层（shared/theme/styles），与工单页共用同一份
 
 /** 列表行：预留 3px 透明左条 → 选中时换成品牌橙，文字不会横向跳动 */
 const ROW_SX = {
@@ -170,7 +167,7 @@ export default function MessagesPage({ onBack, onGoTickets }) {
       {loading ? (
         <Box sx={{ textAlign: 'center', py: 6 }}><CircularProgress size={24} /></Box>
       ) : feed.length === 0 ? (
-        <Typography variant="body2" color="text.disabled" sx={{ py: 6, textAlign: 'center' }}>{t('msg_empty')}</Typography>
+        <EmptyState title={t('msg_empty')} />
       ) : (
         <Box sx={{ display: 'flex', gap: 2, alignItems: 'stretch', flexDirection: { xs: 'column', md: 'row' } }}>
           {/* 左：消息列表（与工单页同款：白底 · 固定高度 · 内部滚动） */}

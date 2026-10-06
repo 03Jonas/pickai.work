@@ -408,10 +408,13 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, { ok: true, user: db.publicUser(db.findUserById(a.user.id)) });
     }
 
-    // POST /api/me/background 自定义界面背景（登录；body: { dataUrl?, opacity?, none? }）
+    // POST /api/me/background 自定义界面背景（登录；body: { dataUrl?, opacity?, barOpacity?, versOpacity?, none? })
     //   none=true：明确不使用背景图（存哨兵 'none'，优先级高于平台默认）
     //   dataUrl 字段存在：有值=上传新图，空串/null=清除背景（回平台默认）；字段不存在=背景不动
-    //   opacity 字段存在：0-100 数字/字符串（钳位存储），null=清除个人透明度；字段不存在=不动
+    //   opacity / barOpacity / versOpacity 字段存在：0-100 数字/字符串（钳位存储），null=恢复默认；字段不存在=不动
+    //     · opacity     = 背景图本身的不透明度
+    //     · barOpacity  = 首页「我的项目」栏底色不透明度
+    //     · versOpacity = 首页「版本」栏底色不透明度（两者空 = 100 即不透明）
     if (p === '/me/background' && req.method === 'POST') {
       const a = guard(req, res, 'auth');
       if (!a.ok) return;
@@ -427,17 +430,26 @@ const server = http.createServer(async (req, res) => {
           url = up.url;
         }
       }
-      let op = a.user.bg_opacity || null;
-      if (Object.prototype.hasOwnProperty.call(meBody, 'opacity')) {
-        if (meBody.opacity == null || meBody.opacity === '') {
-          op = null;
-        } else {
-          const n = Math.round(Number(meBody.opacity));
-          if (!Number.isFinite(n)) return sendJson(res, { error: '透明度格式不正确（0-100）' }, 400);
-          op = String(Math.min(100, Math.max(0, n)));
-        }
-      }
-      db.saveUser({ ...a.user, background: url, bg_opacity: op });
+      // 三个透明度字段走同一套解析：不存在=不动；null/''=清回默认；数字=钳位 0-100 存字符串
+      const readPct = (key) => {
+        if (!Object.prototype.hasOwnProperty.call(meBody, key)) return { has: false, val: undefined };
+        const raw = meBody[key];
+        if (raw == null || raw === '') return { has: true, val: null };
+        const n = Math.round(Number(raw));
+        if (!Number.isFinite(n)) return { has: true, bad: true };
+        return { has: true, val: String(Math.min(100, Math.max(0, n))) };
+      };
+      const opR = readPct('opacity');
+      const barR = readPct('barOpacity');
+      const versR = readPct('versOpacity');
+      if (opR.bad || barR.bad || versR.bad) return sendJson(res, { error: '透明度格式不正确（0-100）' }, 400);
+      db.saveUser({
+        ...a.user,
+        background: url,
+        bg_opacity: opR.has ? opR.val : (a.user.bg_opacity || null),
+        bar_opacity: barR.has ? barR.val : (a.user.bar_opacity || null),
+        vers_opacity: versR.has ? versR.val : (a.user.vers_opacity || null),
+      });
       return sendJson(res, { ok: true, user: db.publicUser(db.findUserById(a.user.id)) });
     }
 

@@ -4,11 +4,13 @@
  *   默认背景   → 跟随中台品牌管理配置（清个人背景+透明度）
  *   自定义背景 → 上传个人图片 + 个人透明度滑杆（默认 15%，拖动结束提交）
  *   无背景     → 不使用背景图，界面纯主题色
+ * 弹窗底部另有「栏位不透明度」：首页左栏（我的项目）/ 中栏（版本）的白底可各自调透明，
+ * 默认 100%（不透明）；与背景图来源无关，故独立于三个选项卡，任何模式下都可调。
  */
 import React, { useEffect, useState } from 'react';
 import {
   Dialog, DialogTitle, DialogContent, DialogActions, Button, Stack, Typography,
-  Box, Slider, CircularProgress, ToggleButton, ToggleButtonGroup,
+  Box, Slider, CircularProgress, ToggleButton, ToggleButtonGroup, Divider,
 } from '@mui/material';
 import WallpaperRounded from '@mui/icons-material/WallpaperRounded';
 import { useImagePicker } from '@shared/hooks/useImagePicker';
@@ -17,12 +19,16 @@ import { useT } from '../i18n';
 import { ErrorAlert } from './ui';
 
 const DEF_OPACITY = 15;
+/** 栏位底色不透明度的缺省值：100 = 完全不透明（与后端「空值 = 100」语义一致） */
+const DEF_BAR_OPACITY = 100;
 
 export default function BackgroundDialog({ open, user, defaultBg, onClose, onSaved }) {
   const t = useT();
   const [bgBusy, setBgBusy] = useState(false);
   const [mode, setMode] = useState('default');            // default | custom | none
   const [opacityDraft, setOpacityDraft] = useState(DEF_OPACITY); // 拖动中只改草稿，松手提交
+  const [barDraft, setBarDraft] = useState(DEF_BAR_OPACITY);     // 我的项目栏
+  const [versDraft, setVersDraft] = useState(DEF_BAR_OPACITY);   // 版本栏
   const [error, setError] = useState(null);
 
   // 打开时根据当前用户状态定位选项卡
@@ -31,9 +37,11 @@ export default function BackgroundDialog({ open, user, defaultBg, onClose, onSav
       setBgBusy(false);
       setMode(user?.bgNone ? 'none' : user?.backgroundUrl ? 'custom' : 'default');
       setOpacityDraft(user?.bgOpacity != null && user.bgOpacity !== '' ? Number(user.bgOpacity) : DEF_OPACITY);
+      setBarDraft(user?.barOpacity != null && user.barOpacity !== '' ? Number(user.barOpacity) : DEF_BAR_OPACITY);
+      setVersDraft(user?.versOpacity != null && user.versOpacity !== '' ? Number(user.versOpacity) : DEF_BAR_OPACITY);
       setError(null);
     }
-  }, [open, user?.bgNone, user?.backgroundUrl, user?.bgOpacity]);
+  }, [open, user?.bgNone, user?.backgroundUrl, user?.bgOpacity, user?.barOpacity, user?.versOpacity]);
 
   const close = () => { onClose(); };
 
@@ -61,6 +69,8 @@ export default function BackgroundDialog({ open, user, defaultBg, onClose, onSav
 
   const submitBg = (dataUrl) => applyChange(() => api.updateBackground(dataUrl));
   const submitOpacity = (v) => applyChange(() => api.updateBgOpacity(v));
+  const submitBarOpacity = (v) => applyChange(() => api.updateBarOpacity(v));
+  const submitVersOpacity = (v) => applyChange(() => api.updateVersOpacity(v));
 
   // 选图（类型/体积校验与 dataUrl 读取由公共层 useImagePicker 统一处理）
   const bgPicker = useImagePicker({
@@ -134,12 +144,40 @@ export default function BackgroundDialog({ open, user, defaultBg, onClose, onSav
             </Box>
           )}
 
+          {/* 栏位不透明度：首页左栏 / 中栏的白底可各自调透明（默认 100% 不透明）。
+              与背景图来源无关 → 不放在三个选项卡内，任何模式下都能调 */}
+          <Divider sx={{ mt: 0.5 }} />
+          <Box sx={{ pr: 1 }}>
+            <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>{t('profile_layout_opacity')}</Typography>
+            <Typography variant="caption" color="text.secondary">{t('profile_layout_opacity_hint')}</Typography>
+            {[
+              { key: 'bar', label: t('profile_bar_opacity'), value: barDraft, set: setBarDraft, submit: submitBarOpacity, testid: 'bg-opacity-bar' },
+              { key: 'vers', label: t('profile_vers_opacity'), value: versDraft, set: setVersDraft, submit: submitVersOpacity, testid: 'bg-opacity-vers' },
+            ].map((row) => (
+              <Stack key={row.key} direction="row" alignItems="center" spacing={1.5} sx={{ mt: row.key === 'bar' ? 1 : 0.5 }}>
+                <Typography variant="body2" noWrap sx={{ fontWeight: 600, flexShrink: 0, minWidth: 72 }}>
+                  {row.label}
+                </Typography>
+                <Slider size="small" min={0} max={100} step={5} sx={{ mx: 1 }}
+                  value={Number.isFinite(row.value) ? row.value : DEF_BAR_OPACITY}
+                  disabled={bgBusy}
+                  data-jai={row.testid}
+                  onChange={(e, v) => row.set(v)}
+                  onChangeCommitted={(e, v) => row.submit(v)} />
+                <Typography variant="body2" color="text.secondary" sx={{ width: 40, textAlign: 'right', flexShrink: 0 }}>
+                  {Number.isFinite(row.value) ? row.value : DEF_BAR_OPACITY}%
+                </Typography>
+              </Stack>
+            ))}
+          </Box>
+
           <input {...bgPicker.inputProps} />
           <ErrorAlert error={error} onClose={() => setError(null)} />
         </Stack>
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2 }}>
-        <Button onClick={close} disabled={bgBusy} sx={{ color: 'text.secondary' }}>{t('profile_cancel')}</Button>
+        {/* 底部只有关闭：弹窗内所有改动都是即时生效，没有「取消」语义 */}
+        <Button onClick={close} disabled={bgBusy} sx={{ color: 'text.secondary' }}>{t('profile_close')}</Button>
       </DialogActions>
     </Dialog>
   );

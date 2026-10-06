@@ -59,7 +59,7 @@ export default function VersionComments({
         </Stack>
       )}
       <Stack direction="row" spacing={1.25} alignItems="center">
-        <UserAvatar user={user} size={30} name={user?.nickname || user?.username || '?'} />
+        <UserAvatar user={user} size={30} name={user?.username || '?'} />
         <AutoGrowTextField
           value={draft}
           onChange={(e) => onDraftChange(e.target.value.slice(0, 200))}

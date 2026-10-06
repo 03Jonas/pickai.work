@@ -14,7 +14,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   Box, Paper, Typography, TextField, Button, Alert, CircularProgress, Tabs, Tab,
-  IconButton, Tooltip, InputAdornment, Stack, Menu, ListItemButton, ListItemIcon, ListItemText,
+  IconButton, Tooltip, Stack, Menu, ListItemButton, ListItemIcon, ListItemText,
   Checkbox, Link, Dialog, DialogContent, DialogActions,
   ToggleButton, ToggleButtonGroup,
 } from '@mui/material';
@@ -25,7 +25,9 @@ import CheckIcon from '@mui/icons-material/Check';
 import { api } from '../api';
 import { LANGS, useT, getLang, setLang } from '../i18n';
 import FlagIcon from '@shared/components/FlagIcon';
-import SendCodeButton from '@shared/components/SendCodeButton';
+import CaptchaField from '@shared/components/CaptchaField';
+import EmailCodeField from '@shared/components/EmailCodeField';
+import useCountdown from '@shared/hooks/useCountdown';
 import { ErrorAlert } from '../components/ui';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -34,16 +36,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const DEF_COPYRIGHT = '© 2026-现在 JAI-work.com 版权所有';
 const DEF_ICP = '粤ICP备20260930123456号';
 
-/** 验证码倒计时（注册 / 登录码 / 忘记密码三处发码共用） */
-function useCountdown() {
-  const [n, setN] = useState(0);
-  useEffect(() => {
-    if (n <= 0) return undefined;
-    const timer = setInterval(() => setN((v) => v - 1), 1000);
-    return () => clearInterval(timer);
-  }, [n]);
-  return [n, setN];
-}
+// 验证码倒计时已上提公共层（@shared/hooks/useCountdown）——两端原本各写一份**逐字相同**的实现
 
 /** 语言切换按钮（右上角，主题切换旁；登录背景图上图标用白色 + 投影保证可读） */
 function LangSwitch() {
@@ -285,41 +278,22 @@ export default function LoginPage({ brand, onLogin, mode = 'light', onToggleMode
                 value={username} onChange={(e) => setUsername(e.target.value)} autoFocus required />
               <TextField label={t('password')} type="password" size="small" fullWidth sx={{ mb: 2 }} autoComplete="current-password"
                 value={password} onChange={(e) => setPassword(e.target.value)} required />
-              <Stack direction="row" spacing={1.5} alignItems="center" sx={{ mb: 3 }}>
-                <TextField label={t('captcha')} size="small" fullWidth required autoComplete="off"
-                  placeholder={t('captcha_ph')}
-                  value={captchaInput} onChange={(e) => setCaptchaInput(e.target.value)}
-                  inputProps={{ maxLength: 4, autoCapitalize: 'characters' }} />
-                <Tooltip title={t('captcha_refresh')}>
-                  <Box onClick={loadCaptcha} sx={{
-                    flexShrink: 0, width: 128, height: 44, borderRadius: '8px', cursor: 'pointer',
-                    overflow: 'hidden', bgcolor: '#EEF1F5',
-                    '&:hover': { opacity: 0.85 }, transition: 'opacity 0.15s',
-                  }}>
-                    {captcha?.svg && (
-                      <Box component="img"
-                        src={`data:image/svg+xml;utf8,${encodeURIComponent(captcha.svg)}`}
-                        alt={t('captcha')} sx={{ width: '100%', height: '100%', display: 'block' }} />
-                    )}
-                  </Box>
-                </Tooltip>
-              </Stack>
+              <CaptchaField
+                value={captchaInput} onChange={(e) => setCaptchaInput(e.target.value)}
+                svg={captcha?.svg} onRefresh={loadCaptcha}
+                label={t('captcha')} placeholder={t('captcha_ph')} refreshTitle={t('captcha_refresh')} />
             </>
           )}
 
           {/* ---- ② 邮箱验证码登录 ---- */}
           {tab === 0 && loginMode === 'code' && (
             <>
-              <TextField label={t('email')} type="email" size="small" fullWidth sx={{ mb: 2 }} required autoComplete="email"
-                value={lcEmail} onChange={(e) => setLcEmail(e.target.value)}
-                InputProps={{
-                  endAdornment: (
-                    <InputAdornment position="end">
-                      <SendCodeButton size="small" sending={lcSending} cooldown={lcCountdown} onSend={sendLoginCode}
-                        labelSend={t('send_code')} labelResend={(s) => t('resend_in', { s })} sx={{ minWidth: 96 }} />
-                    </InputAdornment>
-                  ),
-                }} />
+              <EmailCodeField
+                value={lcEmail} onValueChange={(e) => setLcEmail(e.target.value)}
+                sending={lcSending} cooldown={lcCountdown} onSend={sendLoginCode}
+                labelEmail={t('email')} labelSend={t('send_code')} labelResend={(s) => t('resend_in', { s })}
+                emailProps={{ required: true, autoComplete: 'email' }}
+                sendProps={{ sx: { minWidth: 96 } }} />
               <TextField label={t('email_code')} size="small" fullWidth sx={{ mb: 3 }} required autoComplete="one-time-code"
                 value={lcCode} onChange={(e) => setLcCode(e.target.value)}
                 inputProps={{ inputMode: 'numeric', maxLength: 6 }} />
@@ -331,16 +305,12 @@ export default function LoginPage({ brand, onLogin, mode = 'light', onToggleMode
             <>
               <TextField label={t('username')} size="small" fullWidth sx={{ mb: 2 }} autoComplete="off"
                 value={username} onChange={(e) => setUsername(e.target.value)} autoFocus required />
-              <TextField label={t('email')} type="email" size="small" fullWidth sx={{ mb: 2 }} required autoComplete="off"
-                value={email} onChange={(e) => setEmail(e.target.value)}
-                InputProps={{
-                  endAdornment: (
-                    <InputAdornment position="end">
-                      <SendCodeButton size="small" sending={sending} cooldown={countdown} onSend={sendCode}
-                        labelSend={t('send_code')} labelResend={(s) => t('resend_in', { s })} sx={{ minWidth: 96 }} />
-                    </InputAdornment>
-                  ),
-                }} />
+              <EmailCodeField
+                value={email} onValueChange={(e) => setEmail(e.target.value)}
+                sending={sending} cooldown={countdown} onSend={sendCode}
+                labelEmail={t('email')} labelSend={t('send_code')} labelResend={(s) => t('resend_in', { s })}
+                emailProps={{ required: true, autoComplete: 'off' }}
+                sendProps={{ sx: { minWidth: 96 } }} />
               <TextField label={t('email_code')} size="small" fullWidth sx={{ mb: 2 }} required autoComplete="one-time-code"
                 value={emailCode} onChange={(e) => setEmailCode(e.target.value)}
                 inputProps={{ inputMode: 'numeric', maxLength: 6 }} />
@@ -396,16 +366,12 @@ export default function LoginPage({ brand, onLogin, mode = 'light', onToggleMode
             <Box sx={{ mt: 2 }}>
               {fgHint && <Alert severity={fgHint.severity} sx={{ mb: 2 }}>{fgHint.text}</Alert>}
               {fgErr && <ErrorAlert error={fgErr} />}
-              <TextField label={t('email')} type="email" size="small" fullWidth sx={{ mb: 2 }} required autoComplete="off"
-                value={fgEmail} onChange={(e) => setFgEmail(e.target.value)}
-                InputProps={{
-                  endAdornment: (
-                    <InputAdornment position="end">
-                      <SendCodeButton size="small" sending={fgSending} cooldown={fgCountdown} onSend={sendFgCode}
-                        labelSend={t('send_code')} labelResend={(s) => t('resend_in', { s })} sx={{ minWidth: 96 }} />
-                    </InputAdornment>
-                  ),
-                }} />
+              <EmailCodeField
+                value={fgEmail} onValueChange={(e) => setFgEmail(e.target.value)}
+                sending={fgSending} cooldown={fgCountdown} onSend={sendFgCode}
+                labelEmail={t('email')} labelSend={t('send_code')} labelResend={(s) => t('resend_in', { s })}
+                emailProps={{ required: true, autoComplete: 'off' }}
+                sendProps={{ sx: { minWidth: 96 } }} />
               <TextField label={t('email_code')} size="small" fullWidth sx={{ mb: 2 }} required autoComplete="one-time-code"
                 value={fgCode} onChange={(e) => setFgCode(e.target.value)}
                 inputProps={{ inputMode: 'numeric', maxLength: 6 }} />

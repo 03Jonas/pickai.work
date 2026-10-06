@@ -34,32 +34,27 @@ import BackgroundDialog from './components/BackgroundDialog';
 import FeedbackDialog from './components/FeedbackDialog';
 import MessagesPage from './pages/MessagesPage';
 import LoginPage from './pages/LoginPage';
-import HomePage from './pages/HomePage';
-import WizardPage from './pages/WizardPage';
 import ChatPage from './pages/ChatPage';
 import SummaryPage from './pages/SummaryPage';
 import PrdPage from './pages/PrdPage';
 import TicketsPage from './pages/TicketsPage';
 import BuildPage from './pages/BuildPage';
 import ProjectPage from './pages/ProjectPage';
+import WizardPage from './pages/WizardPage';
+import TaskPage from './pages/TaskPage';
+import QaPage from './pages/QaPage';
 
 const STEPS = [
-  { labelKey: 'step1', phase: 'wizard' },
+  { labelKey: 'step1', phase: 'newProject' },
   { labelKey: 'step2', phase: 'chat' },
   { labelKey: 'step3', phase: 'summary' },
   { labelKey: 'step4', phase: 'prd' },
   { labelKey: 'step5', phase: 'build' },
 ];
 
-// 工作台两个标签：新工作（向导）/ 我的项目（历史项目列表）；退出时选中的标签持久化，登录后停在上次的位置
-const WT_TAB_KEY = 'jai_wt_tab';
-const readWtTab = () => {
-  try { return localStorage.getItem(WT_TAB_KEY) === 'projects' ? 'projects' : 'new'; } catch { return 'new'; }
-};
-
-// 显示向导步骤条的页面（流程内）：wizard 首屏 + 对话/需求书/摘要/构建；
-// 独立二级页（project 项目详情 / tickets 我的工单 / messages 消息中心）不显示
-const STEPPER_PHASES = ['wizard', 'chat', 'prd', 'summary', 'build'];
+// 显示向导步骤条的页面（流程内）：新建向导 / 对话 / 需求书 / 摘要 / 构建；
+// 首页（项目管理中心）与独立二级页（tickets 我的工单 / messages 消息中心）不显示
+const STEPPER_PHASES = ['newProject', 'chat', 'prd', 'summary', 'build'];
 
 /** 自定义步骤圆点：当前=主色渐变+光晕；已完成=主色+对勾；未到=浅灰圆 */
 function WizardStepIcon({ active, completed, icon }) {
@@ -156,10 +151,10 @@ function WizardStepper({ activeStep }) {
 export default function App({ mode = 'light', onToggleMode }) {
   const t = useT();
   const dark = mode === 'dark';
-  // 登录落地：进向导第 1 步「今天想做点什么？」（新工作标签）
+  // 登录落地：进首页「项目管理中心」（三栏：我的项目 / 版本 / 版本详情；风格2，2026-10-06 替换原向导首屏）
   // 当前页面：刷新后**停留在上次的独立页面**（wizard/tickets/messages）。
-  // ⚠️ 向导流程内部页（chat/prd/summary/build/project）依赖中间状态，不能裸恢复——白名单过滤后回向导首屏。
-  const RESTORABLE_PHASES = ['wizard', 'tickets', 'messages'];
+  // ⚠️ 向导流程内部页（chat/prd/summary/build）依赖中间状态，不能裸恢复——白名单过滤后回首页。
+  const RESTORABLE_PHASES = ['wizard', 'newProject', 'tickets', 'messages'];
   const [phase, setPhase] = useState(() => {
     try {
       const saved = localStorage.getItem('jai_app_phase');
@@ -167,8 +162,8 @@ export default function App({ mode = 'light', onToggleMode }) {
       return loggedIn && RESTORABLE_PHASES.includes(saved) ? saved : 'wizard';
     } catch { return 'wizard'; }
   });
-  const [wtTab, setWtTab] = useState(readWtTab); // 工作台标签（记忆上次选择）
   const [wizard, setWizard] = useState(null);       // 向导数据
+  const [seedType, setSeedType] = useState(null);   // 新建向导：首页选中并带过来的工作流（有它则直接落在第 2 步）
   const [sessionId, setSessionId] = useState(null); // 对话会话
   const [answerJson, setAnswerJson] = useState(null); // 收敛后的答案字典
   const [summaryView, setSummaryView] = useState(null); // AI 出题模式：按 Skill 生成的摘要结构（null = 固定格式）
@@ -177,7 +172,6 @@ export default function App({ mode = 'light', onToggleMode }) {
   const [prdData, setPrdData] = useState(null);     // { prd, userFacingText }
   const [confirmInfo, setConfirmInfo] = useState(null); // 确认锁定结果
   const [buildTaskId, setBuildTaskId] = useState(null); // 开发任务 ID（A5）
-  const [projectRow, setProjectRow] = useState(null);   // 我的项目 → 项目详情页选中的项目
   const [error, setError] = useState(null);
   const [chatSeq, setChatSeq] = useState(0);        // 对话页重置令牌
   // 登录态（强制登录：未登录只显示登录/注册页）
@@ -217,11 +211,7 @@ export default function App({ mode = 'light', onToggleMode }) {
     setPhase('wizard'); // 登录后第一页 = 向导「今天想做点什么？」
   };
 
-  // 工作台标签切换（新工作 / 我的项目）：只刷新标题下方列表区，页面框架不动；选择持久化
-  const switchWtTab = (t) => {
-    setWtTab(t);
-    try { localStorage.setItem(WT_TAB_KEY, t); } catch { /* 忽略 */ }
-  };
+  // 工作台标签已随风格2 首页下线（项目管理中心自带项目列表）：此处不再有标签切换逻辑
 
   const handleAuthed = (u) => enterWithPush(() => finishAuth(u));
 
@@ -308,7 +298,7 @@ export default function App({ mode = 'light', onToggleMode }) {
     clearAuth(); // 内含工单状态筛选记忆的清理（退出登录 → 下次进来回到「未读」）
     clearFlowArtifacts(); // 防串号：下一个登录者不该看到上一位的流程残留
     setWizard(null);
-    setProjectRow(null);
+    setSeedType(null);
     setUser(null);
     setPhase('wizard'); // 页面复位：防下一个登录者落到上一位停留的页面（与 clearFlowArtifacts 同意图）
     setUserMenu(null);
@@ -345,19 +335,65 @@ export default function App({ mode = 'light', onToggleMode }) {
     return Math.min(1, Math.max(0, n / 100));
   })();
 
-  // 开始新一轮（新工作 / 继续迭代）：先清上一轮产物，再带上本轮向导数据进对话页
-  // projectRow 决定「开工页返回」去哪：只有「继续迭代」是从项目详情页发起的，
-  // 需保留它以便完成后回到该项目；「新工作」与之前浏览过哪个项目无关，必须清空，
-  // 否则开工页返回会跳到上一个浏览过的旧项目（B-126）。
+  // 0-100 的配置值 → 0-1 的 alpha（空/非法 = 缺省值）
+  const toAlpha = (raw, def) => {
+    if (raw == null || raw === '') return def;
+    const n = Number(raw);
+    return Number.isFinite(n) ? Math.min(1, Math.max(0, n / 100)) : def;
+  };
+
+  // 首页两栏底色的不透明度：用户在「界面背景」里自调，空 = 1（不透明，默认）
+  const barAlpha = toAlpha(user?.barOpacity, 1);   // 左栏「我的项目」
+  const versAlpha = toAlpha(user?.versOpacity, 1); // 中栏「版本」
+
+  // 开始新一轮（新建项目 / 继续迭代 / 开启新一轮问答）：先清上一轮产物，再带上本轮向导数据进对应外壳
   const startChat = (w) => {
     clearFlowArtifacts();
-    if (w?.type !== 'iterate') setProjectRow(null);
     setWizard(w);
+    // v4 工作形态分流：项目型走原有向导流程；单次任务型进任务页；问答型进问答页
+    const flow = w?.flow || 'full';
+    if (flow === 'answer') {
+      // 问答型：创建/迭代问答项目 → 带 taskId 进问答页（聊天记录挂项目，按版本区分）
+      api.createQaProject({
+        mode: w.type,
+        project_name: w.project_name || w.projectName || '',
+        description: w.description || '',
+        type_name: w.typeName || w.type_name || '',
+        iterateOf: w.iterateOf || null,
+      }).then((r) => {
+        if (!r.ok) { setError(r.error || '创建失败'); return; }
+        setWizard({ ...w, taskId: r.taskId, version: r.version });
+        setPhase('qa');
+      }).catch((e) => setError(e.message));
+      return;
+    }
+    if (flow === 'result') { setPhase('task'); return; }
     setPhase('chat');
   };
 
-  // 我的项目 → 项目详情
-  const openProject = (row) => { setProjectRow(row); setPhase('project'); };
+  // 项目详情 → 进入问答（问答型项目；newRound=true 先创建新版本）
+  const openQa = (row, newRound = false) => {
+    const doOpen = (taskId) => {
+      setWizard({
+        type: row.mode, typeName: row.typeName || row.mode,
+        project_name: row.projectName, description: row.description || '',
+        taskId, flow: 'answer',
+        nickname: user?.username || '',
+      });
+      setPhase('qa');
+    };
+    if (!newRound) { doOpen(row.taskId); return; }
+    api.createQaProject({
+      mode: row.mode || row.type, project_name: row.projectName,
+      description: row.description || '', iterateOf: row.taskId,
+    }).then((r) => {
+      if (!r.ok) { setError(r.error || '创建失败'); return; }
+      doOpen(r.taskId);
+    }).catch((e) => setError(e.message));
+  };
+
+  // 首页 → 新建项目向导（风格1 流程 UI）：带上用户点的那张工作流卡片，直接落在向导第 2 步
+  const startNewProject = (tp) => { setSeedType(tp || null); setPhase('newProject'); };
 
   // 项目详情 → 查看开发进度（进行中/待验收的任务）
   const openProjectBuild = (taskId) => { setBuildTaskId(taskId); setPhase('build'); };
@@ -366,6 +402,21 @@ export default function App({ mode = 'light', onToggleMode }) {
   // 原项目名 / 类型 / 需求基线由服务端按 iterateOf 注入，本轮只问「这一轮改什么」；
   // 用户在弹窗里撰写或上传的需求随会话携带（docText），服务端会直接当作本轮改动答案。
   const startIterate = (row, request) => {
+    // 问答型项目：首页中栏「＋（开启新一轮对话）」已由 ProjectPage 就地处理
+    // （建新版本后留在首页并直接定位，见 ProjectPage#newQaRound），正常不会再走到这里；
+    // 保留此分支作兜底：万一从别处调用，仍按「原项目工作流 mode」建新版本并进问答页。
+    if (row.flow === 'answer') {
+      // ⚠️ type 必须传**原项目的工作流 mode**，不能传 'iterate'：
+      //    /api/qa/project 会校验该 mode 的形态必须是 answer，传 'iterate' 必被判「该工作流不是问答型」。
+      //    /api/my/tasks 已下发 mode（见 index.cjs 注释「问答型开启新一轮对话建新版本要用」）。
+      startChat({
+        type: row.mode || row.type, typeName: row.typeName || row.mode || row.type,
+        flow: 'answer',
+        project_name: row.projectName, description: row.description || '',
+        iterateOf: row.taskId, nickname: user?.username || '',
+      });
+      return;
+    }
     const text = String(request || '').trim();
     startChat({
       type: 'iterate',
@@ -375,7 +426,7 @@ export default function App({ mode = 'light', onToggleMode }) {
       description: row.description || '',
       iterateOf: row.taskId,
       ...(text ? { docText: text, docName: t('proj_request_doc') } : {}),
-      nickname: user?.nickname || user?.username || '',
+      nickname: user?.username || '',
     });
   };
 
@@ -445,15 +496,14 @@ export default function App({ mode = 'light', onToggleMode }) {
     }
   };
 
-  // 重新开始 / 首次开发返回：回工作台「新工作」标签，从「今天想做点什么？」再进向导
+  // 重新开始 / 返回首页：回首页「项目管理中心」（新建项目走左栏加号，或点首页右栏空态按钮）
   // ⚠️ 必须显式 setPhase('wizard')：否则 phase 仍停在 'build'，而 buildTaskId 已被清空，
   //    BuildPage 会拿 null 去轮询 /api/build/:id → 报「任务不存在」（B-124）
   const restart = () => {
     clearFlowArtifacts();
     setWizard(null);
-    setProjectRow(null);
-    switchWtTab('new');
-    setPhase('wizard');
+    setSeedType(null);
+    setPhase('wizard'); // 回首页即项目管理中心：刚跑完的项目/新版本会立刻出现在列表里
   };
 
   return (
@@ -469,7 +519,9 @@ export default function App({ mode = 'light', onToggleMode }) {
         },
       } : {}),
     }}>
-      <AppBar position="static" color="transparent" elevation={0} sx={{ borderBottom: '1px solid', borderColor: 'divider', bgcolor: 'background.paper' }}>
+      {/* position="sticky"：页面纵向滚动时顶栏固定在视口顶部（不脱离文档流，无需给内容补 padding）。
+          祖先链上没有任何 overflow 非 visible 的容器，且 body 是滚动容器，故 sticky 正常生效。 */}
+      <AppBar position="sticky" color="transparent" elevation={0} sx={{ borderBottom: '1px solid', borderColor: 'divider', bgcolor: 'background.paper' }}>
         <Toolbar sx={{ px: { xs: 2, md: 4 } }}>
           <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1 }}>
             <Box component="img" src={brand?.app_logo || '/api/uploads/logo.png'} alt="logo"
@@ -526,15 +578,15 @@ export default function App({ mode = 'light', onToggleMode }) {
             </IconButton>
           </Tooltip>
           {/* ⚠️ 这里必须包 `!!user`：未登录 / 退出登录后 user 为 null，而下面直接读 user.nickname
-              会抛 "Cannot read properties of null (reading 'nickname')"（2026-10-05 用户报障，条件被误删） */}
+              会抛 "Cannot read properties of null (reading 'username')"（2026-10-05 用户报障，条件被误删） */}
           {!!user && (
             <>
               <IconButton onClick={(e) => setUserMenu(e.currentTarget)}>
-                <UserAvatar user={user} size={30} fontSize={14} name={user.nickname || user.username || '友'} sx={{ fontWeight: 400 }} />
+                <UserAvatar user={user} size={30} fontSize={14} name={user.username || '友'} sx={{ fontWeight: 400 }} />
               </IconButton>
               <Menu anchorEl={userMenu} open={!!userMenu} onClose={() => setUserMenu(null)}>
                 <MenuItem disabled sx={{ minWidth: 160 }}>
-                  {user.nickname || user.username}（{user.username}）
+                  {user.username}
                 </MenuItem>
                 <MenuItem onClick={() => { setUserMenu(null); setProfileOpen(true); }}>
                   <ListItemIcon><ManageAccountsOutlinedIcon fontSize="small" /></ListItemIcon>
@@ -556,7 +608,8 @@ export default function App({ mode = 'light', onToggleMode }) {
               </Menu>
             </>
           )}
-          {wizard && (
+          {/* 当前项目 chip：只在流程内页面显示（首页的项目由左栏高亮标记，不再重复） */}
+          {wizard && STEPPER_PHASES.includes(phase) && (
             <Chip
               size="small"
               // 向导/继续迭代传的都是 project_name（下划线）；这里兼容驼峰，避免恒显示「新项目」
@@ -568,6 +621,14 @@ export default function App({ mode = 'light', onToggleMode }) {
       </AppBar>
 
       <Container maxWidth="lg" sx={{ py: { xs: 2, md: 3 } }}>
+        {/* 全局错误条：固定放在页面最上方（顶栏之下、内容之前）。
+            放到内容之后会随页面高度沉到最底部 —— 首页三栏是整屏高，错误提示就跑出视野了。 */}
+        {error && (
+          <Alert severity="error" sx={{ maxWidth: 900, mx: 'auto', mb: 2 }} onClose={() => setError(null)}>
+            {error}
+          </Alert>
+        )}
+
         {/* 步骤条只在「向导流程内」显示（白名单，避免新增独立页时误显示） */}
         {STEPPER_PHASES.includes(phase) && <WizardStepper activeStep={activeStep} />}
 
@@ -575,26 +636,48 @@ export default function App({ mode = 'light', onToggleMode }) {
           onPrefs={(patch) => setUser((u) => (u ? { ...u, prefs: { ...(u.prefs || {}), ...patch } } : u))} />}
         {phase === 'messages' && <MessagesPage onBack={() => setPhase('wizard')} onGoTickets={() => setPhase('tickets')} />}
 
+        {/* 首页：项目管理中心（风格2 · 三栏）。原向导首屏「今天想做点什么？」+「我的项目」卡片网格
+            已由本页统一承载：新建项目 = 左栏加号 / 右栏空态按钮，项目与版本在左右栏联动查看 */}
         {phase === 'wizard' && (
-          <WizardPage onStart={startChat} user={user}
-            tab={wtTab} onTabChange={switchWtTab}
-            listMode={wtTab === 'projects'}
-            listNode={<HomePage onOpenProject={openProject} />} />
-        )}
-
-        {error && (
-          <Alert severity="error" sx={{ maxWidth: 900, mx: 'auto', mb: 2 }} onClose={() => setError(null)}>
-            {error}
-          </Alert>
-        )}
-
-        {phase === 'project' && projectRow && (
           <ProjectPage
-            row={projectRow}
             user={user}
-            onBack={() => { switchWtTab('projects'); setProjectRow(null); setPhase('wizard'); }}
+            brand={brand}
+            barOpacity={barAlpha}
+            versOpacity={versAlpha}
             onIterate={startIterate}
+            onOpenQa={openQa}
             onOpenBuild={openProjectBuild}
+            onPickType={startNewProject}
+            onFeedback={() => setFbOpen(true)}
+          />
+        )}
+
+        {/* 新建项目向导（风格1 流程 UI）：从首页的工作流卡片进来，带 seedType 直接落在第 2 步；
+            之后的对话 / 摘要 / 需求书 / 构建也都是风格1 这套页面 */}
+        {phase === 'newProject' && (
+          <WizardPage
+            user={user}
+            seedType={seedType}
+            onStart={startChat}
+            onBack={() => { setSeedType(null); setPhase('wizard'); }}
+          />
+        )}
+
+        {phase === 'task' && (
+          <TaskPage
+            wizard={wizard}
+            user={user}
+            onBack={restart}
+            onDone={(taskId) => { setBuildTaskId(taskId); setPhase('build'); }}
+          />
+        )}
+        {phase === 'qa' && (
+          <QaPage
+            wizard={wizard}
+            brand={brand}
+            user={user}
+            onBack={restart}
+            onFeedback={() => setFbOpen(true)}
           />
         )}
         {phase === 'chat' && (
@@ -604,7 +687,7 @@ export default function App({ mode = 'light', onToggleMode }) {
             brand={brand}
             user={user}
             onDone={onChatDone}
-            onBack={() => setPhase('wizard')}
+            onBack={restart}
           />
         )}
         {phase === 'summary' && (
@@ -633,8 +716,7 @@ export default function App({ mode = 'light', onToggleMode }) {
             user={user}
             onRestart={restart}
             onBindKey={() => { setByokMode('manage'); setByokOpen(true); }}
-            onBack={projectRow ? () => setPhase('project') : restart}
-            backIsProject={!!projectRow}
+            onBack={restart}
           />
         )}
       </Container>

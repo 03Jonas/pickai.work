@@ -10,24 +10,26 @@
  *
  * 布局说明：弹窗高度由内容决定（不再 minHeight + flex:1 拉伸，避免底部留大片空白）。
  */
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Dialog, DialogTitle, DialogContent, DialogActions, Button, Stack, TextField,
-  Typography, Alert, CircularProgress, Chip, Box,
+  Typography, Alert, CircularProgress, Chip, Box, Avatar,
 } from '@mui/material';
 import AutoFixHighRoundedIcon from '@mui/icons-material/AutoFixHighRounded';
 import AttachmentPicker from '@shared/components/AttachmentPicker';
 import { useT } from '../i18n';
 import { api } from '../api';
+import {
+  TICKET_TYPES as TYPES,
+  TICKET_ATT_MAX_COUNT as ATT_MAX_COUNT,
+  TICKET_ATT_MAX_MB as ATT_MAX_MB,
+} from '@shared/constants/tickets';
 
-// 数组顺序即界面展示顺序：问题反馈 → 提需求 → 建议 → 其他
-const TYPES = ['bug', 'workflow', 'suggestion', 'other'];
+// TYPES / 附件上限已上提公共层（shared/constants/tickets）——与工单页共用同一份，避免与后端契约漂移
 const CONTENT_MAX = 4000;
 const TITLE_MAX = 20;   // 与后端 ticket.cjs 的 TITLE_MAX 保持一致
-const ATT_MAX_COUNT = 3;
-const ATT_MAX_MB = 3;
 
-export default function FeedbackDialog({ open, onClose }) {
+export default function FeedbackDialog({ open, onClose, onSubmitted }) {
   const t = useT();
   const [type, setType] = useState('suggestion');
   const [title, setTitle] = useState('');   // 标题（选填，≤20 字；留空由服务端取内容前 8 字）
@@ -37,6 +39,23 @@ export default function FeedbackDialog({ open, onClose }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(null); // { type: 'success' | 'error', text }
   const [done, setDone] = useState(false); // 提交成功弹窗（只有「好的」按钮）
+  // 客服选择（2026-10-05）：按当前工单类型拉可用客服；**可用客服 ≤1 时不显示选择项**（服务端自动分配）
+  const [agents, setAgents] = useState([]);
+  const [supportId, setSupportId] = useState('');
+
+  useEffect(() => {
+    if (!open) return undefined;
+    let alive = true;
+    api.supportAgents(type)
+      .then((d) => {
+        if (!alive) return;
+        const list = d.agents || [];
+        setAgents(list);
+        setSupportId(list.length > 1 ? list[0].id : ''); // >1 默认选第一位；≤1 交给服务端自动分配
+      })
+      .catch(() => { if (alive) { setAgents([]); setSupportId(''); } });
+    return () => { alive = false; };
+  }, [open, type]);
 
   const reset = () => { setTitle(''); setContent(''); setFiles([]); setMsg(null); };
 
@@ -59,8 +78,10 @@ export default function FeedbackDialog({ open, onClose }) {
     if (!content.trim()) { setMsg({ type: 'error', text: t('fb_err_content') }); return; }
     setBusy(true); setMsg(null);
     try {
-      await api.submitTicket({ type, title: title.trim(), content: content.trim(), attachments: files });
+      await api.submitTicket({ type, title: title.trim(), content: content.trim(), attachments: files, supportId: supportId || undefined });
       reset();
+      onSubmitted?.(); // 通知父级（显式回调）
+      window.dispatchEvent(new Event('jai:ticket')); // 广播工单刷新事件 → 我的工单页即时刷新新单
       setDone(true);   // 弹出成功提示弹窗（只有「好的」）
       onClose();       // 反馈弹窗同步关闭
     } catch (e) {
@@ -102,6 +123,37 @@ export default function FeedbackDialog({ open, onClose }) {
             );
           })}
         </Stack>
+
+        {agents.length > 1 && (
+          <>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>{t('fb_choose_agent')}</Typography>
+            <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2.5 }}>
+              {agents.map((ag) => {
+                const on = supportId === ag.id;
+                return (
+                  <Stack
+                    key={ag.id}
+                    direction="row"
+                    spacing={1}
+                    alignItems="center"
+                    onClick={() => setSupportId(ag.id)}
+                    sx={{
+                      cursor: 'pointer', px: 1.5, py: 1, borderRadius: 2,
+                      border: '1px solid', borderColor: on ? 'primary.main' : 'divider',
+                      bgcolor: on ? 'action.selected' : 'transparent',
+                      '&:hover': { borderColor: 'primary.light' },
+                    }}
+                  >
+                    <Avatar src={ag.avatarUrl || undefined} sx={{ width: 32, height: 32, fontSize: 14 }}>
+                      {(ag.username || '?').slice(0, 1)}
+                    </Avatar>
+                    <Typography sx={{ fontSize: 14, fontWeight: on ? 700 : 500 }}>{ag.username}</Typography>
+                  </Stack>
+                );
+              })}
+            </Stack>
+          </>
+        )}
 
         <TextField
           fullWidth
