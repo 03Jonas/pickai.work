@@ -80,24 +80,27 @@ async function verifyKey({ provider, model, apiKey, apiBase }, fetchImpl = fetch
   }
 
   if (res.ok) return { ok: true, provider: String(provider).toLowerCase(), model: modelName, apiBase: base };
+  // 429：不再判为「Key 有效」（安全 H-4 残留修复）。
+  // 原实现 429 → ok:true 可被利用：把 apiBase 指向恒返回 429 的攻击者主机 → 任意 Key「验证通过」并落库，
+  // 此后 llm.chat 持续向该主机发请求，形成稳定出站通道。429 本身无法证明 Key 有效，故按失败处理。
   if (res.status === 429) {
-    // 429 = 已通过鉴权但触发限流 → Key 本身有效，判验证通过
-    return { ok: true, provider: String(provider).toLowerCase(), model: modelName, apiBase: base };
+    return { ok: false, status: 429, error: '服务返回限流（HTTP 429），暂时无法确认 Key 有效性，请稍后重试' };
   }
 
+  // 远端错误细节**只写服务端日志，不回显给客户端**（防借报错逐字段外带内网/元数据响应，H-4）
   let detail = '';
   try {
     const body = await res.json();
     detail = body?.error?.message || body?.message || '';
   } catch { /* 非 JSON 响应，忽略 */ }
+  if (detail) console.warn(`[byok] 校验未通过 provider=${provider} status=${res.status}：${String(detail).slice(0, 300)}`);
   const mapped = {
     401: 'API Key 无效或已过期（鉴权失败），请核对后重新输入',
     403: '该 Key 无权访问此模型或服务（权限不足）',
     404: '模型不存在或接口路径不对，请检查模型名拼写与 API 地址（一般以 /v1 结尾）',
     422: '请求参数被拒绝，请检查模型名是否正确',
   };
-  const error = mapped[res.status]
-    || `服务返回错误（HTTP ${res.status}）${detail ? `：${detail}` : ''}，请检查 Key、模型名与 API 地址`;
+  const error = mapped[res.status] || `服务返回错误（HTTP ${res.status}），请检查 Key、模型名与 API 地址`;
   return { ok: false, status: res.status, error };
 }
 

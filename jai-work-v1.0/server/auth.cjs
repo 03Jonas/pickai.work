@@ -87,25 +87,40 @@ function requireAuth(req) {
  * 默认 admin/<weak-default-pwd> 仅用于本地开发。
  */
 /**
+ * 出厂占位符口令（部署模板 `jai-work-server.service` 的默认值）。
+ * 这些值「非空」但显然不是真实口令 —— 必须当作**未设置**处理，
+ * 否则运维漏改时管理员口令就是一个写在仓库里、公开已知的值（安全 P0 · H-6 残留）。
+ */
+const PLACEHOLDER_PASSWORD_RE = /^(change[_-]?me|placeholder|todo|your[_-]?password|__.+__|<.+>)/i;
+
+function isPlaceholderPassword(v) {
+  const s = String(v || '').trim();
+  if (!s) return false;
+  return PLACEHOLDER_PASSWORD_RE.test(s) || /CHANGE_ME/i.test(s);
+}
+
+/**
  * 解析种子管理员口令（安全 P0 · H-6）。
  * 生产环境（NODE_ENV=production / JAI_PROD=1）**绝不回落**到 <weak-default-pwd>：
- * 未设 JAI_ADMIN_PASS 时随机生成 20 位强口令；开发环境保留 <weak-default-pwd> 便于本地联调。
+ * 未设 JAI_ADMIN_PASS、或设的是**占位符**（如 CHANGE_ME_STRONG_PASSWORD）→ 随机生成 20 位强口令；
+ * 开发环境保留 <weak-default-pwd> 便于本地联调。
  * 抽成纯函数便于测试。
  * @param {{isProd?:boolean, envPass?:string}} args
- * @returns {{password:string, generated:boolean}}
+ * @returns {{password:string, generated:boolean, placeholder:boolean}}
  */
 function resolveSeedPassword({ isProd = false, envPass = '' } = {}) {
   const given = String(envPass || '');
-  if (given) return { password: given, generated: false };
-  if (isProd) return { password: crypto.randomBytes(15).toString('base64url'), generated: true };
-  return { password: '<weak-default-pwd>', generated: false };
+  const placeholder = isPlaceholderPassword(given);
+  if (given && !placeholder) return { password: given, generated: false, placeholder: false };
+  if (isProd) return { password: crypto.randomBytes(15).toString('base64url'), generated: true, placeholder };
+  return { password: '<weak-default-pwd>', generated: false, placeholder };
 }
 
 function ensureAdminSeed() {
   if (db.listUsers().length > 0) return;
   const username = process.env.JAI_ADMIN_USER || 'admin';
   const isProd = process.env.NODE_ENV === 'production' || process.env.JAI_PROD === '1';
-  const { password, generated } = resolveSeedPassword({ isProd, envPass: process.env.JAI_ADMIN_PASS });
+  const { password, generated, placeholder } = resolveSeedPassword({ isProd, envPass: process.env.JAI_ADMIN_PASS });
   db.saveUser({
     id: `u_${Date.now().toString(36)}`,
     username,
@@ -118,7 +133,10 @@ function ensureAdminSeed() {
   });
   if (generated) {
     console.log('[auth] ============================================================');
-    console.log('[auth] ⚠️ 生产模式未设置 JAI_ADMIN_PASS，已生成随机管理员口令：');
+    if (placeholder) {
+      console.log('[auth] ⚠️ JAI_ADMIN_PASS 是部署模板占位符（如 CHANGE_ME_STRONG_PASSWORD），已按「未设置」处理。');
+    }
+    console.log('[auth] ⚠️ 生产模式未设置有效 JAI_ADMIN_PASS，已生成随机管理员口令：');
     console.log(`[auth]      账号：${username}`);
     console.log(`[auth]      密码：${password}`);
     console.log('[auth]    请立即登录中台修改，或在下次启动前设置 JAI_ADMIN_PASS。');
@@ -259,6 +277,6 @@ function optionalUser(req) {
 
 module.exports = {
   hashPassword, verifyPassword, createToken, verifyToken,
-  requireAuth, optionalUser, ensureAdminSeed, ensureAdminEmail, resolveSeedPassword,
+  requireAuth, optionalUser, ensureAdminSeed, ensureAdminEmail, resolveSeedPassword, isPlaceholderPassword,
   registerUser, checkPasswordStrength, changePassword, resetPasswordByEmail, db,
 };

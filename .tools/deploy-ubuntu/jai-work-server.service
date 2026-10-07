@@ -10,7 +10,10 @@ WorkingDirectory=/opt/jai-work/jai-work-v1.0/server
 ExecStart=/usr/bin/node /opt/jai-work/jai-work-v1.0/server/index.cjs
 
 Environment=JAI_SERVER_PORT=3101
-# 务必改成强密码；仅在 users 表为空时作为种子管理员生效
+# 务必改成强密码；仅在 users 表为空时作为种子管理员生效。
+# 安全 P0 · H-6：下面这行是**占位符** —— 未改动时后端会识别为占位符并按「未设置」处理
+# （生产模式随机生成 20 位口令并在启动日志打印一次），因此不会留下公开的已知口令。
+# 但请仍显式改成自己的强密码，便于运维掌控。
 Environment=JAI_ADMIN_PASS=CHANGE_ME_STRONG_PASSWORD
 # 跨域白名单（前端走同源反代时可留空，多端分离域名时填写）
 Environment=JAI_CORS_ORIGINS=https://app.example.com,https://admin.example.com
@@ -20,6 +23,10 @@ Environment=JAI_TRUST_PROXY=1
 Environment=JAI_DEMO_DELAY=0
 # 同时进行的构建任务上限（超出的排队），按服务器 CPU/内存与 LLM 配额调整
 Environment=JAI_MAX_CONCURRENT_BUILDS=2
+# 产物自动清理：超过该小时数未改动的构建产物（源码目录 / 交付 zip）会被定时删除（R-2）
+Environment=JAI_ARTIFACT_TTL_HOURS=72
+# 单用户产物配额（MB）：超出后拒绝新构建；0 = 不限
+Environment=JAI_USER_QUOTA_MB=1024
 
 # ---- 安全 P0 · H-7：systemd 沙箱加固（降低被攻破后的影响面）----
 # 禁止通过 setuid/setgid 提权、禁止创建 setuid/setgid 文件

@@ -27,6 +27,8 @@ function loadSecret() {
 }
 
 const KEY = crypto.scryptSync(loadSecret(), 'jai-keyvault-v1', 32);
+// URL 签名密钥（与加密密钥做域分离，避免同一密钥跨用途）
+const SIGN_KEY = crypto.scryptSync(loadSecret(), 'jai-url-sign-v1', 32);
 
 function isEncrypted(v) {
   return typeof v === 'string' && v.startsWith(PREFIX);
@@ -62,4 +64,24 @@ function decrypt(stored) {
   }
 }
 
-module.exports = { encrypt, decrypt, isEncrypted };
+/**
+ * 为「不可枚举资源名」生成签名（HMAC-SHA256 → base64url 前 32 字符）。
+ *
+ * 用途（安全 N-1）：工单附件与品牌图片共用公开静态目录 `/api/uploads`，无法整体加鉴权
+ * （前端以 `<a href>` / `<img src>` 直链引用，带不了 Authorization 头）。改为「签名放行」：
+ * 服务端签发 URL 时附 `?sig=`，读取时校验 —— 未持有签名者（含未登录枚举文件名）一律拒绝。
+ * 签名与时间无关（长期有效）：分享完整 URL 即等同分享该文件，符合工单附件语义。
+ */
+function signName(name) {
+  return crypto.createHmac('sha256', SIGN_KEY).update(String(name)).digest('base64url').slice(0, 32);
+}
+
+/** 恒定时间校验签名（长度不符直接 false，避免 timingSafeEqual 抛错） */
+function verifyName(name, sig) {
+  const expect = signName(name);
+  const got = String(sig || '');
+  if (got.length !== expect.length) return false;
+  try { return crypto.timingSafeEqual(Buffer.from(expect), Buffer.from(got)); } catch { return false; }
+}
+
+module.exports = { encrypt, decrypt, isEncrypted, signName, verifyName };

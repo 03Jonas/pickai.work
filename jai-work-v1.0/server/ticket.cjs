@@ -11,9 +11,11 @@
  *   P2：12 小时汇总邮件（固定锚点 9:00 / 21:00）
  *   P3：workflow 类自动建工作流（草稿 → 落库，audience 仅提交者可见）
  */
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const db = require('./db.cjs');
+const keyvault = require('./keyvault.cjs'); // 安全 N-1：附件 URL 签名（不可枚举）
 const sse = require('./sse.cjs'); // SSE 推送（传输层；失败静默不影响业务）
 const llm = require('./llm.cjs');
 const contentGuard = require('./content-guard.cjs');
@@ -474,7 +476,31 @@ async function autoProcessTicket(ticketId) {
 }
 
 /**
- * 上传工单附件：data URL（base64）→ server/data/uploads/，返回可公开访问的 URL。
+ * 工单附件 URL（安全 N-1）：`/api/uploads/<file>?sig=<HMAC>`。
+ * 附件目录同时承载品牌图片等**公开**资源，故不能整体加鉴权；改为「签名放行」——
+ * 未持有签名的请求（含未登录枚举文件名）一律 404。前端 href 直链因此无需带 Authorization 头。
+ */
+function signedAttachmentUrl(file) {
+  return `/api/uploads/${file}?sig=${keyvault.signName(file)}`;
+}
+
+/**
+ * 给附件数组补签名 —— 对外返回工单 / 评论时统一调用（服务端为唯一签发方）。
+ * 存量工单的 URL 未带签名 → 在此动态补上，**无需数据迁移**。
+ * 非工单文件（品牌图片等）原样返回。
+ */
+function signAttachments(list) {
+  if (!Array.isArray(list)) return [];
+  return list.map((a) => {
+    if (!a || typeof a.url !== 'string') return a;
+    const m = /^\/api\/uploads\/([a-z0-9_.-]+)/i.exec(a.url);
+    if (!m || !m[1].startsWith('ticket-')) return a;
+    return { ...a, url: signedAttachmentUrl(m[1]) };
+  });
+}
+
+/**
+ * 上传工单附件：data URL（base64）→ server/data/uploads/，返回带签名的 URL。
  * 扩展名白名单刻意不含 svg / html / js —— 这些内容同源直出会造成存储型 XSS。
  */
 function uploadAttachment(dataUrl, originalName) {
@@ -491,22 +517,27 @@ function uploadAttachment(dataUrl, originalName) {
     return { ok: false, status: 400, error: `单个附件不能超过 ${Math.round(ATT_MAX_BYTES / 1024 / 1024)}MB` };
   }
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-  const file = `ticket-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}.${ext}`;
+  // 文件名随机位：4 位 base36 → 12 字节 hex（96 bit），使「枚举文件名」不可行（纵深防御，主防线是签名）
+  const file = `ticket-${Date.now().toString(36)}-${crypto.randomBytes(12).toString('hex')}.${ext}`;
   fs.writeFileSync(path.join(UPLOADS_DIR, file), buf);
-  return { ok: true, file: { name: name.slice(0, 120), url: `/api/uploads/${file}`, size: buf.length } };
+  return { ok: true, file: { name: name.slice(0, 120), url: signedAttachmentUrl(file), size: buf.length } };
 }
 
 /** 归一化提交上来的附件数组（只认服务端签发的 /api/uploads/ 地址，防外链注入） */
 function normalizeAttachments(input) {
   if (!Array.isArray(input)) return [];
   return input
-    .filter((a) => a && typeof a.url === 'string' && /^\/api\/uploads\/[a-z0-9_.-]+$/i.test(a.url))
+    // 允许带 ?sig= 查询串（前端回传签名 URL）；落库只存裸路径，签名在对外返回时动态补
+    .filter((a) => a && typeof a.url === 'string' && /^\/api\/uploads\/[a-z0-9_.-]+(\?[^\s]*)?$/i.test(a.url))
     .slice(0, ATT_MAX_COUNT)
-    .map((a) => ({
-      name: String(a.name || '附件').slice(0, 120),
-      url: String(a.url),
-      size: Number(a.size) || 0,
-    }));
+    .map((a) => {
+      const m = /^(\/api\/uploads\/[a-z0-9_.-]+)/i.exec(String(a.url));
+      return {
+        name: String(a.name || '附件').slice(0, 120),
+        url: m ? m[1] : String(a.url),
+        size: Number(a.size) || 0,
+      };
+    });
 }
 
 /**
@@ -651,7 +682,7 @@ function addComment(user, ticketId, body = {}, opts = {}) {
 }
 
 module.exports = {
-  submitTicket, updateTicketStatus, addComment, uploadAttachment, polishTicket,
+  submitTicket, updateTicketStatus, addComment, uploadAttachment, polishTicket, signAttachments, normalizeAttachments,
   isAutoProcessOn, setAutoProcess, autoProcessTicket,
   getSettings, saveSettings, countPending, countUnread, isUnreadForAdmin,
   markReadByAdmin, markReadByUser, sendDigest, sendAgentDigests, listUnreadTickets, startDigestScheduler,

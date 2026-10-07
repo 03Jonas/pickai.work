@@ -1,13 +1,14 @@
 /**
  * JAI-work · 安全加固回归（2026-10-01 · P1 批）
  * 覆盖安全审计的 7 项整改：
- *   H-6  生产环境禁用默认管理员口令
+ *   H-6  生产环境禁用默认管理员口令（+ 2026-10-07 补：识别部署模板占位符口令）
  *   H-7  数据目录权限收紧（Linux chmod 0600）
  *   C-3  平台兜底 Key 加密落库
  *   H-2  禁止 SVG 上传 + 静态响应安全头
- *   H-3  产物预览 iframe 加 sandbox
- *   H-4  用户可控 apiBase 的出站 SSRF 守卫
+ *   H-3  产物预览 iframe 加 sandbox（+ 2026-10-07 补：不给 allow-same-origin）
+ *   H-4  用户可控 apiBase 的出站 SSRF 守卫（+ 2026-10-07 补：429 不判有效、不回显远端 body）
  *   H-5  Nginx 请求体大小限制
+ *   N-1  工单附件签名（2026-10-07 复审新发现：防未登录枚举读取）
  *
  * 运行：node QA/jai-work-v1.0/tests/security-hardening.test.js（自包含，不依赖 dev server）
  * 收尾：删除测试写入的 model_configs 行与上传文件。
@@ -70,6 +71,21 @@ const createdFiles = [];
     const r = auth.resolveSeedPassword({ isProd: false });
     assert.strictEqual(r.password, '<weak-default-pwd>');
     assert.strictEqual(r.generated, false);
+  });
+  // H-6 残留（2026-10-07 复审修复）：部署模板占位符口令必须当作「未设置」
+  await check('生产模式 + 占位符口令 → 随机生成，绝不采信占位符', () => {
+    const r = auth.resolveSeedPassword({ isProd: true, envPass: 'CHANGE_ME_STRONG_PASSWORD' });
+    assert.notStrictEqual(r.password, 'CHANGE_ME_STRONG_PASSWORD');
+    assert.strictEqual(r.generated, true);
+    assert.strictEqual(r.placeholder, true);
+  });
+  await check('isPlaceholderPassword 识别常见占位符且不误伤真实口令', () => {
+    for (const p of ['CHANGE_ME_STRONG_PASSWORD', 'changeme', '__PASSWORD__', '<your password>']) {
+      assert.strictEqual(auth.isPlaceholderPassword(p), true, `${p} 应判为占位符`);
+    }
+    for (const p of ['RealPass123', '<weak-default-pwd>', '']) {
+      assert.strictEqual(auth.isPlaceholderPassword(p), false, `${p} 不应判为占位符`);
+    }
   });
 
   // ---------------- H-7 ----------------
@@ -143,7 +159,7 @@ const createdFiles = [];
 
   // ---------------- H-3 ----------------
   console.log('\n== H-3 预览 iframe 沙箱 ==');
-  await check('BuildPage 预览 iframe 带 sandbox 且未开放顶层导航', () => {
+  await check('BuildPage 预览 iframe 带 sandbox、未开顶层导航、不给 allow-same-origin', () => {
     const src = fs.readFileSync(path.join(ROOT, 'app', 'src', 'pages', 'BuildPage.jsx'), 'utf8');
     const m = /sandbox="([^"]*)"/.exec(src);
     assert.ok(m, 'iframe 应带 sandbox 属性');
@@ -151,6 +167,9 @@ const createdFiles = [];
     assert.ok(tokens.includes('allow-scripts'), `应保留脚本能力（预览不失真）：${m[1]}`);
     assert.ok(!tokens.includes('allow-top-navigation'), `不应开放 allow-top-navigation：${m[1]}`);
     assert.ok(!tokens.includes('allow-top-navigation-by-user-activation'), '不应开放顶层导航（含用户触发）');
+    // H-3 残留（2026-10-07 复审修复）：不给 allow-same-origin → 产物落入 opaque origin，
+    // 读不到主站 localStorage 的 token（否则生产单域名部署时恶意产物可窃取登录态）
+    assert.ok(!tokens.includes('allow-same-origin'), `不应开放 allow-same-origin：${m[1]}`);
   });
 
   // ---------------- H-4 ----------------
@@ -198,6 +217,21 @@ const createdFiles = [];
     );
     assert.strictEqual(r.ok, true, JSON.stringify(r));
   });
+  // H-4 残留（2026-10-07 复审修复）
+  await check('H-4 残留：429 不再被判为「Key 有效」（否则可洗白任意 Key + 建出站通道）', async () => {
+    const byok = require(path.join(SRV, 'byok.cjs'));
+    const fake = async () => ({ ok: false, status: 429, json: async () => ({ error: { message: 'rate limited' } }) });
+    const r = await byok.verifyKey({ provider: 'openai', model: 'gpt-4o-mini', apiKey: 'sk-x' }, fake);
+    assert.strictEqual(r.ok, false, '429 不得判为有效');
+    assert.match(r.error, /限流/);
+  });
+  await check('H-4 残留：错误文案不回显远端响应体', async () => {
+    const byok = require(path.join(SRV, 'byok.cjs'));
+    const fake = async () => ({ ok: false, status: 500, json: async () => ({ error: { message: 'SECRET /etc/passwd' } }) });
+    const r = await byok.verifyKey({ provider: 'openai', model: 'gpt-4o-mini', apiKey: 'sk-x' }, fake);
+    assert.strictEqual(r.ok, false);
+    assert.doesNotMatch(r.error, /passwd|SECRET/, '不得回显远端 body');
+  });
 
   // ---------------- H-5 ----------------
   console.log('\n== H-5 Nginx 请求体大小限制 ==');
@@ -206,6 +240,47 @@ const createdFiles = [];
     assert.ok(/client_max_body_size\s+\d+m;/.test(conf), '应配置 client_max_body_size');
     assert.ok(/limit_req\s+zone=jai_api/.test(conf), '应保留 H-1 的限流兜底');
     assert.ok(/X-Forwarded-For\s+\$remote_addr/.test(conf), '应保留 H-1 的覆盖式 XFF');
+  });
+
+  // ---------------- N-1（2026-10-07 复审新发现）----------------
+  console.log('\n== N-1 工单附件签名（防未登录枚举读取） ==');
+  const keyvault = require(path.join(SRV, 'keyvault.cjs'));
+  const ticket = require(path.join(SRV, 'ticket.cjs'));
+  await check('signName 稳定；verifyName 通过 / 拒绝伪造与空签名', () => {
+    const f = 'ticket-abc-0123456789abcdef0123456789abcdef.png';
+    assert.strictEqual(keyvault.signName(f), keyvault.signName(f), '同名应得同签名');
+    assert.strictEqual(keyvault.verifyName(f, keyvault.signName(f)), true);
+    assert.strictEqual(keyvault.verifyName(f, 'forged'), false);
+    assert.strictEqual(keyvault.verifyName(f, ''), false);
+    assert.strictEqual(keyvault.verifyName(f, keyvault.signName('other.png')), false);
+  });
+  await check('uploadAttachment 返回带签名 URL，文件名随机位 ≥ 24 hex', () => {
+    const dataUrl = 'data:image/png;base64,' + Buffer.from('x').toString('base64');
+    const r = ticket.uploadAttachment(dataUrl, 'a.png');
+    assert.strictEqual(r.ok, true);
+    assert.match(r.file.url, /^\/api\/uploads\/ticket-[a-z0-9]+-[0-9a-f]{24}\.png\?sig=[A-Za-z0-9_-]{32}$/);
+    const file = r.file.url.split('?')[0].split('/').pop();
+    assert.strictEqual(keyvault.verifyName(file, r.file.url.split('sig=')[1]), true);
+    createdFiles.push(path.join(SRV, 'data', 'uploads', file)); // 复用统一清理
+  });
+  await check('normalizeAttachments 落库存裸路径（剥离签名查询串）', () => {
+    const out = ticket.normalizeAttachments([{ name: 'a.png', url: '/api/uploads/ticket-1-abcdef.png?sig=ZZZ', size: 1 }]);
+    assert.strictEqual(out.length, 1);
+    assert.strictEqual(out[0].url, '/api/uploads/ticket-1-abcdef.png');
+  });
+  await check('signAttachments 给存量裸 URL 补签名；品牌图原样返回', () => {
+    const out = ticket.signAttachments([
+      { name: 'old.png', url: '/api/uploads/ticket-old-1234.png', size: 1 },
+      { name: 'logo', url: '/api/uploads/logo.png', size: 2 },
+    ]);
+    assert.match(out[0].url, /^\/api\/uploads\/ticket-old-1234\.png\?sig=[A-Za-z0-9_-]{32}$/);
+    assert.strictEqual(out[1].url, '/api/uploads/logo.png', '品牌图不应被签名/拦截');
+  });
+  await check('index.cjs 静态核对：ticket- 文件校验签名 + 不缓存', () => {
+    const src = fs.readFileSync(path.join(SRV, 'index.cjs'), 'utf8');
+    assert.ok(/file\.startsWith\('ticket-'\)/.test(src), '应识别工单附件前缀');
+    assert.ok(/keyvault\.verifyName\(file, sig\)/.test(src), '应校验签名');
+    assert.ok(/private, no-store/.test(src), '工单附件不应被 public 缓存');
   });
 
   // ---- 清理 ----
