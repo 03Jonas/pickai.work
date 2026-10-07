@@ -8,7 +8,7 @@ import React, { useEffect, useState } from 'react';
 import {
   Table, TableHead, TableBody, TableRow, TableCell,
   Chip, Button, TextField, Stack, IconButton, Tooltip, MenuItem, Checkbox,
-  Typography, Box, Alert,
+  Typography, Box, Alert, LinearProgress,
 } from '@mui/material';
 import ErrorAlert from '@shared/components/ErrorAlert';
 import AddIcon from '@mui/icons-material/Add';
@@ -47,6 +47,32 @@ function sortGroupsTree(groups) {
   };
   walk(null, 0);
   return out;
+}
+
+/**
+ * 空间余量单元格：小进度条（**已用**比例，越满越该注意）+ 剩余百分比文字。
+ * 配额为 0 = 不限 → 显示「不限」。数据来自 `/api/admin/users`（服务端一次遍历 + 30s 缓存）。
+ */
+function StorageCell({ used, quota }) {
+  const t = useT();
+  const quotaBytes = Number(quota) || 0;
+  if (!quotaBytes) return <Typography variant="caption" color="text.secondary">{t('storage_unlimited')}</Typography>;
+  const usedPct = Math.min(100, Math.round(((Number(used) || 0) / quotaBytes) * 100));
+  const freePct = 100 - usedPct;
+  const color = freePct < 10 ? 'error' : freePct < 30 ? 'warning' : 'success';
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 130 }}>
+      <LinearProgress
+        variant="determinate"
+        value={usedPct}
+        color={color}
+        sx={{ width: 64, height: 6, borderRadius: 3, bgcolor: 'action.hover' }}
+      />
+      <Typography variant="caption" sx={{ color: 'text.secondary', whiteSpace: 'nowrap' }}>
+        {t('users_storage_free', { pct: freePct })}
+      </Typography>
+    </Box>
+  );
 }
 
 export default function UsersPage() {
@@ -302,7 +328,7 @@ export default function UsersPage() {
             onPageChange={list.setPage}
             onRowsPerPageChange={list.changeRowsPerPage}
           >
-            <Table size="small" stickyHeader sx={{ minWidth: 1120 }}>
+            <Table size="small" stickyHeader sx={{ minWidth: 1240 }}>
               <TableHead>
                 <TableRow>
                   <TableCell sx={{ whiteSpace: 'nowrap' }}>
@@ -320,6 +346,7 @@ export default function UsersPage() {
                   <TableCell>{t('users_col_email')}</TableCell>
                   <TableCell>{t('col_last_login')}</TableCell>
                   <TableCell>{t('col_created')}</TableCell>
+                  <TableCell>{t('users_col_storage')}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -372,6 +399,9 @@ export default function UsersPage() {
                     </TableCell>
                     <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
                       {fmtDateTime(u.created_at)}
+                    </TableCell>
+                    <TableCell>
+                      <StorageCell used={u.usedBytes} quota={u.quotaBytes} />
                     </TableCell>
                   </TableRow>
                 ))}

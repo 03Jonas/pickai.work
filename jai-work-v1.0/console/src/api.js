@@ -153,6 +153,10 @@ export const api = {
   setEmail(id, email, code) { return post(`/admin/users/${encodeURIComponent(id)}/email`, { email, code }); },
   // ---- 账号管理（中台登录账号）----
   listAccounts() { return get('/admin/console-accounts'); },
+
+  // 产物空间策略（账号管理 → 空间设置）：清理周期 + 单用户配额
+  getStorageSettings() { return get('/admin/storage'); },
+  saveStorageSettings(payload) { return post('/admin/storage', payload); },
   createAccount(payload) { return post('/admin/console-accounts', payload); },
   updateAccount(id, payload) { return post(`/admin/console-accounts/${id}`, payload); },
   changePassword(oldPassword, newPassword) { return post('/console/change-password', { oldPassword, newPassword }); },

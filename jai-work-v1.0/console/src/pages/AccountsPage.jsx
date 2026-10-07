@@ -17,11 +17,13 @@ import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import MailOutlinedIcon from '@mui/icons-material/MailOutlined';
 import TuneIcon from '@mui/icons-material/Tune';
 import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
+import StorageOutlinedIcon from '@mui/icons-material/StorageOutlined';
 import { api } from '../api';
 import { MENUS } from '../menus';
 import CrudPage from '../components/CrudPage';
 import FormDialog from '../components/FormDialog';
 import TicketSettingsDialog from '../components/TicketSettingsDialog';
+import StorageSettingsDialog from '../components/StorageSettingsDialog';
 import ChangeEmailDialog from '../components/ChangeEmailDialog';
 import MenuConfigDialog from '../components/MenuConfigDialog';
 import { useCrudList } from '@shared/hooks/useCrudList';
@@ -72,6 +74,7 @@ export default function AccountsPage({ user, menus: menuDefs, menuSettings, onMe
   // 调整中台菜单（2026-10-02 由「模板库」页迁来：菜单属于账号/权限配置，放这里更顺）
   const [menuOpen, setMenuOpen] = useState(false);
   const [ticketSetOpen, setTicketSetOpen] = useState(false); // 工单设置弹窗（可扩展配置容器）
+  const [storageSetOpen, setStorageSetOpen] = useState(false); // 空间设置弹窗（产物清理周期 + 配额）
 
   // 列表状态（拉取 / 分页）统一交给公共 hook；本页无筛选与搜索
   const crud = useCrudList({
@@ -195,6 +198,9 @@ export default function AccountsPage({ user, menus: menuDefs, menuSettings, onMe
           </Button>
           <Button variant="outlined" startIcon={<SettingsOutlinedIcon />} onClick={() => setTicketSetOpen(true)}>
             {t('tk_set_title')}
+          </Button>
+          <Button variant="outlined" startIcon={<StorageOutlinedIcon />} onClick={() => setStorageSetOpen(true)}>
+            {t('storage_set_title')}
           </Button>
         </>
       )}
@@ -341,6 +347,7 @@ export default function AccountsPage({ user, menus: menuDefs, menuSettings, onMe
 
           {/* 工单设置（2026-10-04 由「工单管理」页迁来；全局设置容器。自动回复已独立到工单管理页） */}
           <TicketSettingsDialog open={ticketSetOpen} onClose={() => setTicketSetOpen(false)} />
+          <StorageSettingsDialog open={storageSetOpen} onClose={() => setStorageSetOpen(false)} />
         </>
       )}
     >
