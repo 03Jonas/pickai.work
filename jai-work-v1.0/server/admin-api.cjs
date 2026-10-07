@@ -483,7 +483,7 @@ function listModes() {
 
 /**
  * 新建自定义工作流（细分领域模式）：主流程固定 7 节点不变，差异靠「提示词 + Skill」。
- * 页面清单、出题队列、送 C2 的类型均继承 baseMode；默认挂 baseMode 的内置模板 Skill。
+ * 页面清单、出题队列、送 C2 的类型均继承 baseMode；仅项目型网页交付默认挂内置模板 Skill。
  * @param {{key?:string, name?:string, desc?:string, baseMode?:string}} body
  */
 /**
@@ -534,7 +534,7 @@ function createMode(body) {
     v: build.CONFIG_VERSION,
     baseMode,
     sortOrder: build.nextSortOrder(),
-    nodeSkills: { generate: [build.MODE_TEMPLATE_SKILL[baseMode]] }, // 默认继承基础模式的领域知识包
+    nodeSkills: { generate: build.allowsTemplateSkills(b) ? [build.MODE_TEMPLATE_SKILL[baseMode]] : [] },
     meta: { name, type_name: name, desc: String(b.desc || '').trim().slice(0, 200) },
     // v3 配置面：新建时即可指定输入方式 / 产出物形态 / 节点提示词（AI 草稿直接带入；缺省由归一化兜底）
     input: b.input,
@@ -973,7 +973,10 @@ function buildDraftPrompt(scene, withSkills) {
     '- 问答型常用 ["chat","prd","confirm","probe","package"]（只留 输入 → 加工，每次问答即一次运行）',
     '',
     '## 基础形态（baseMode，五选一 —— **必填，你必须根据场景判断给出**）',
-    '决定这条工作流派生自哪个内置形态，从而继承对应的页面骨架与领域知识包（产出网页时尤其关键）：',
+    'baseMode 与 flow、outputs 是独立维度，不代表一定要建站或挂模板。',
+    '只有 full 项目型且 outputs 含 html，才默认继承对应站点模板；result / answer / 纯文档交付不挂任何内置站点模板。',
+    '一次性文档整理不是「上传文档建站」：用 result + material + docx/md/xlsx 等实际格式；节点提示词与 suggestedSkills 只写资料加工规范，不要求生成网页、导航或站点页面。',
+    '需要站点时按以下形态选择页面骨架；其它场景只用于基础分类：',
     '- site：官网 / 落地页（对外的门面，5 页：首页 + 关于 + 服务 + 联系 + 动态）',
     '- portal：信息展示站（内容多、要分类浏览，3 页：首页 + 列表 + 详情）',
     '- tool：简单业务工具（填表 → 出结果的小工具，3 页：首页 + 表单 + 结果）',
@@ -1036,8 +1039,8 @@ async function draftWorkflow(scene, body) {
   // ★ 过一遍归一化：非法输入方式 / 产出物 / 超长提示词都会被兜住
   const cfg = build.normalizeWorkflowConfig(key, {
     v: build.CONFIG_VERSION,
-    // 基础形态由 AI 判断（site/portal/tool/doc/chat）—— 决定默认挂载的模板 Skill 与页面清单；
-    // 缺失 / 非法一律兜底 site（normBaseMode 已做大小写容错）
+    // 基础形态由 AI 判断；仅项目型网页交付使用默认模板，非开发工作流不受 site 兜底影响。
+    // 缺失 / 非法基础分类兜底 site（normBaseMode 已做大小写容错）
     baseMode: normBaseMode(o.baseMode),
     status: 'draft',
     input: o.input,

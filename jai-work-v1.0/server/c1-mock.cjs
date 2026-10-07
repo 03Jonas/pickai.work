@@ -11,6 +11,7 @@ const {
 const contentGuard = require('./content-guard.cjs'); // A23 输入侧检测（统一词库：中台敏感词库 + 内置兜底）
 const llm = require('./llm.cjs');
 const db = require('./db.cjs'); // AI 出题：加载工作流挂载的 Skill / 知识库文本（15/13 号方案）
+const build = require('./build-orchestrator.cjs'); // 与构建节点共用模板适用性过滤，防旧会话快照绕过
 // C2 必填槽位（AI 出题的「填槽」目标——答案必须落到固定槽位，PRD 管线才认）
 const { REQUIRED_FIELDS, REQUIRED_BY_TYPE } = require('../engines/c2-prd/src/rules');
 
@@ -60,8 +61,12 @@ async function genAiQuestion(session, caller) {
   try {
     const ids1 = Array.isArray(session.meta.chatSkills) ? session.meta.chatSkills : [];
     const ids2 = Array.isArray(session.meta.chatKnowledge) ? session.meta.chatKnowledge : [];
-    skillText = ids1.map((id) => db.loadSkill(id)).filter(Boolean).join('\n\n---\n\n').slice(0, 3000);
-    knowledgeText = db.loadKnowledgeText(ids2).join('\n\n').slice(0, 3000);
+    const wf = build.getWorkflowConfig(session.meta.type);
+    const extras = build.llmNodeExtras('chat', {
+      ...wf, nodeSkills: { chat: ids1 }, nodeKnowledge: { chat: ids2 },
+    }, session.meta.output);
+    skillText = extras.skillText.slice(0, 3000);
+    knowledgeText = extras.knowledgeText.slice(0, 3000);
   } catch { /* 加载失败 = 不注入，照常出题 */ }
   const prompt = [
     `用户${session.meta.nickname}正在 JAI-work 上做一个「${session.meta.type_name || session.meta.type}」类型的项目，项目名「${session.meta.project_name || '未命名'}」。`,
@@ -643,8 +648,12 @@ async function genSummaryView(session, caller) {
   try {
     const ids1 = Array.isArray(session.meta.chatSkills) ? session.meta.chatSkills : [];
     const ids2 = Array.isArray(session.meta.chatKnowledge) ? session.meta.chatKnowledge : [];
-    skillText = ids1.map((id) => db.loadSkill(id)).filter(Boolean).join('\n\n---\n\n').slice(0, 3000);
-    knowledgeText = db.loadKnowledgeText(ids2).join('\n\n').slice(0, 3000);
+    const wf = build.getWorkflowConfig(session.meta.type);
+    const extras = build.llmNodeExtras('chat', {
+      ...wf, nodeSkills: { chat: ids1 }, nodeKnowledge: { chat: ids2 },
+    }, session.meta.output);
+    skillText = extras.skillText.slice(0, 3000);
+    knowledgeText = extras.knowledgeText.slice(0, 3000);
   } catch { /* 加载失败 = 不注入 */ }
   const prompt = [
     `用户${session.meta.nickname}刚和 JAI-work 聊完需求，项目「${session.meta.project_name || '未命名'}」（${session.meta.type_name || session.meta.type}）。`,

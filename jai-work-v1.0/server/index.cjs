@@ -201,7 +201,7 @@ function callerFor(meta, nodeKey) {
     const caller = llm.makeCaller(resolveOwnerId(meta), { byokOnly: true });
     if (!caller || !nodeKey) return caller;
     const wf = build.getWorkflowConfig(meta?.type || 'site');
-    const x = build.llmNodeExtras(nodeKey, wf);
+    const x = build.llmNodeExtras(nodeKey, wf, meta?.output);
     // B13：知识库跟在 Skill 之后追加（Skill 定「怎么做」，知识库给「依据什么」）
     const append = [
       x.skillText,

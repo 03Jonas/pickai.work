@@ -94,6 +94,17 @@ const NODE_KEYS = ['chat', 'prd', 'generate', 'fix'];
 //    枚举天然保证流程是「连续前缀」，杜绝「跳过校验却保留确认」这类无法渲染的组合。
 const WORKFLOW_FLOWS = ['full', 'result', 'answer'];
 const DEFAULT_FLOW = 'full';
+const TEMPLATE_SKILL_IDS = new Set(Object.values(MODE_TEMPLATE_SKILL));
+
+/** 内置模板都是站点骨架：仅项目型且允许网页交付时适用；运行时再以实际交付格式为准。 */
+function allowsTemplateSkills(workflow, artifact) {
+  const wf = workflow || {};
+  const flow = WORKFLOW_FLOWS.includes(wf.flow) ? wf.flow : DEFAULT_FLOW;
+  if (flow !== 'full') return false;
+  if (artifact != null && artifact !== '') return artifact === 'html';
+  return artifacts.normalizeOutputs(wf.outputs).includes('html');
+}
+
 // 可关闭的环节（v4 · 2026-10-05）：节点级细粒度开关，存 disabledNodes 数组（默认空 = 全开）。
 // 判准是「关掉它，这条流程还产得出东西吗」——只有 generate 过不了这一关：
 //   chat     立项澄清（关掉 = 不做需求问答，直接拿用户提供的输入开工 → 单次任务型 / 问答型）
@@ -290,7 +301,7 @@ function normalizeWorkflowConfig(mode, input) {
   }
   // 旧存档迁移：generate 未挂任何 skill → 补该基础模式的内置模板 skill
   // （管理员显式把 generate 清空并保存 v2 后，不再回填）
-  if (legacy && cfg.nodeSkills.generate.length === 0) {
+  if (legacy && allowsTemplateSkills(input) && cfg.nodeSkills.generate.length === 0) {
     cfg.nodeSkills.generate = def.nodeSkills.generate.slice();
   }
   // 页面清单覆盖（自定义模式可自定义生成页；缺省继承 baseMode 的内置清单）
@@ -366,6 +377,10 @@ function normalizeWorkflowConfig(mode, input) {
   if (typeof input.targetPlatform === 'string' && input.targetPlatform.trim()) {
     cfg.targetPlatform = input.targetPlatform.trim().slice(0, 20);
   }
+  // 修正存量误挂：非项目型网页交付不带任何内置站点模板；自定义业务 Skill / 知识库保持不变。
+  if (!allowsTemplateSkills(cfg)) {
+    for (const k of NODE_KEYS) cfg.nodeSkills[k] = cfg.nodeSkills[k].filter((id) => !TEMPLATE_SKILL_IDS.has(id));
+  }
   return cfg;
 }
 
@@ -404,10 +419,11 @@ function pickRuntime(wf) {
 }
 
 /** 拼 LLM 节点附加块：覆盖提示词 + 挂载 skill 内容（无则空串，调用方模板保持原样） */
-function llmNodeExtras(nodeKey, workflow) {
+function llmNodeExtras(nodeKey, workflow, artifact) {
   const wf = workflow || {};
   const override = String(wf.nodePrompts?.[nodeKey] || '').trim();
-  const ids = Array.isArray(wf.nodeSkills?.[nodeKey]) ? wf.nodeSkills[nodeKey] : [];
+  const ids = (Array.isArray(wf.nodeSkills?.[nodeKey]) ? wf.nodeSkills[nodeKey] : [])
+    .filter((id) => allowsTemplateSkills(wf, artifact) || !TEMPLATE_SKILL_IDS.has(id));
   const blocks = [];
   for (const id of ids) {
     const content = db.loadSkill(id);
@@ -881,7 +897,7 @@ async function buildFileStage(task, art, { caller, wf, max, iterateCtx = '' }) {
     err.code = 'GEN_FAILED';
     throw err;
   }
-  const genX = llmNodeExtras('generate', wf);
+  const genX = llmNodeExtras('generate', wf, art.id);
   log(task, `LLM 生成（产出物 ${art.id}，第 ${task.attempt}/${max} 轮，Key 来源 ${caller.config?.source || '?'}${genX.override ? '，已用自定义提示词' : ''}${genX.skillText ? '，已挂载领域知识包' : ''}）`);
 
   const r = await gen({
@@ -949,8 +965,8 @@ async function buildStage(task) {
   }
 
   // 节点级提示词覆盖 + skill 挂载（生成节点 / 修复节点分别取）
-  const genX = llmNodeExtras('generate', wf);
-  const fixX = llmNodeExtras('fix', wf);
+  const genX = llmNodeExtras('generate', wf, art.id);
+  const fixX = llmNodeExtras('fix', wf, art.id);
   const pages = modePages(mode, task.baseMode);
   // 演示账号凭据（硬规则：「admin + 随机 8 位密码」，规范见 02-原型说明/流程内核 §3.3）
   // 同一任务全程复用一份（修复轮不换密码，避免产物里新旧密码并存）；密码由平台生成后下发，不让 LLM 自己编。
@@ -1518,5 +1534,5 @@ for (const w of db.listWorkflows()) {
   }
 }
 
-module.exports = { createQaTask, STATUS, STAGES, startBuild, stopBuild, acceptBuild, getTask, saveTask, getTaskBySession, deleteProject, runPackage, computeVersion, sanitizeFileName, ITERATE_MODE, CHAT_MODE, baseModeOf, tasks, WORKFLOW_MODES: BUILTIN_MODES, BUILTIN_MODES, WORKFLOW_DEFAULTS, NODE_KEYS, WORKFLOW_FLOWS, DEFAULT_FLOW, flowOf, NODE_TOGGLES, MODE_TO_C2_TYPE, MODE_PAGES, MODE_TEMPLATE_SKILL, CONFIG_VERSION, normalizeWorkflowConfig, getWorkflowConfig, llmNodeExtras, isBuiltinMode, isValidModeKey, normalizeModeKey, customModes, allModes, nextSortOrder, sortOrderOf, resolveBaseMode, modePages, c2TypeOf, pickRuntime,
+module.exports = { createQaTask, STATUS, STAGES, startBuild, stopBuild, acceptBuild, getTask, saveTask, getTaskBySession, deleteProject, runPackage, computeVersion, sanitizeFileName, ITERATE_MODE, CHAT_MODE, baseModeOf, tasks, WORKFLOW_MODES: BUILTIN_MODES, BUILTIN_MODES, WORKFLOW_DEFAULTS, NODE_KEYS, WORKFLOW_FLOWS, DEFAULT_FLOW, flowOf, NODE_TOGGLES, MODE_TO_C2_TYPE, MODE_PAGES, MODE_TEMPLATE_SKILL, CONFIG_VERSION, normalizeWorkflowConfig, getWorkflowConfig, llmNodeExtras, allowsTemplateSkills, isBuiltinMode, isValidModeKey, normalizeModeKey, customModes, allModes, nextSortOrder, sortOrderOf, resolveBaseMode, modePages, c2TypeOf, pickRuntime,
   __setLlmCallerResolver: (fn) => { llmCallerResolver = fn; } };

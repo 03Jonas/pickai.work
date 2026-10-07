@@ -27,7 +27,8 @@ const norm = idxSrc
 function collectApiPaths(src) {
   const out = new Set();
   for (const m of src.matchAll(/\b(?:get|post|del)\(\s*[`'"]([^`'"]+)[`'"]/g)) {
-    out.add(m[1].replace(/\$\{[^}]*\}/g, ':X'));
+    // 后端用 pathname 匹配路由，query 参数不是路由的一部分。
+    out.add(m[1].replace(/\$\{[^}]*\}/g, ':X').split('?')[0]);
   }
   return [...out].sort();
 }
@@ -69,4 +70,4 @@ for (const t of TARGETS) {
   });
 }
 
-console.log(`\n🎉 路由覆盖检查 ${passed} 项全绿`);
+console.log(`\n路由覆盖检查：${passed}/${TARGETS.length * 2} 通过${process.exitCode ? '（存在失败）' : ''}`);
