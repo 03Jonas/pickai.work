@@ -106,6 +106,9 @@ export const api = {
   // 问答型「创建项目」（向导确认后调用；继续迭代传 iterateOf → 版本号递增）
   createQaProject(payload) { return post('/qa/project', payload); },
   myTasks() { return get('/my/tasks'); },
+
+  // GET /api/me/storage：当前用户空间占用（头像菜单里的进度条用）
+  storage() { return get('/me/storage'); },
   // 修改项目描述：POST /api/my/tasks/:taskId/description（存量项目补录描述用）
   updateTaskDescription(taskId, description) {
     return post(`/my/tasks/${taskId}/description`, { description });

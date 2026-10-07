@@ -1,10 +1,17 @@
 #!/usr/bin/env node
 /**
- * i18n key 对齐检查：各语言字典的 key 集合必须与基准语言（zh）完全一致。
+ * i18n 一致性检查（三类）：
+ *   1) **语法校验** —— i18n 文件必须是合法 JS（正则提 key 的盲解析发现不了语法错误）。
+ *   2) **key 对齐**   —— 各语言 key 集合必须与基准语言（zh）完全一致。
+ *   3) **占位符一致** —— 同一 key 的 `{xxx}` 占位符集合必须跨语言一致。
+ *       为什么重要：若 zh 写 `剩余 {pct}%` 而 fr 漏成 `{pct}% restants`→ 缺 `pct`，
+ *       运行时插值拿不到值，用户直接看到 `{pct}` 原文（静默错乱，不易发现）。
+ *   另有 **疑似未翻译**（值与 zh 完全相同且含中文）只做提示，不判失败。
+ *
  * 语言文件**自动发现**：i18n 目录下的「两位小写字母.js」（zh / en / th / ms / fr …），
  * 新增语言后无需改本脚本。
  * 用法：node QA/jai-work-v1.0/tools/check-i18n.mjs
- * 通过 exit 0；不一致 exit 1 并打印缺失清单。
+ * 通过 exit 0；语法 / key / 占位符 不一致 exit 1 并打印清单。
  */
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -18,8 +25,11 @@ const targets = [
   { name: 'app', dir: resolve(root, 'jai-work-v1.0/app/src/i18n') },
 ];
 
-// esbuild 复用 console 的依赖：仅用于 i18n 文件语法校验（正则提 key 无法发现语法错误）
+// esbuild 复用 console 的依赖：仅用于 i18n 文件语法校验
 const esbuild = createRequire(import.meta.url)(resolve(root, 'jai-work-v1.0/console/node_modules/esbuild'));
+
+/** 提取 `{name}` 占位符集合 */
+const placeholdersOf = (value) => new Set([...String(value).matchAll(/\{(\w+)\}/g)].map((m) => m[1]));
 
 let failed = false;
 for (const { name, dir } of targets) {
@@ -33,6 +43,7 @@ for (const { name, dir } of targets) {
     console.error(`✗ ${name}: 缺少基准语言 ${BASE}.js`);
     continue;
   }
+
   const load = (code) => {
     const src = readFileSync(resolve(dir, `${code}.js`), 'utf8');
     // ⚠️ 先做**语法校验**：下面是「正则提 key」的盲解析，未转义引号这类语法错误它根本发现不了。
@@ -46,24 +57,80 @@ for (const { name, dir } of targets) {
       console.error(`✗ ${name}/${code}.js 语法错误：${err.text || e.message}${err.location ? ' @L' + err.location.line : ''}`);
     }
     const keys = [...src.matchAll(/^\s{2}([A-Za-z_$][\w$]*)\s*:/gm)].map((m) => m[1]);
-    return new Set(keys);
+    // 值提取（供占位符 / 未翻译检查）：只取**单行**的 `key: '...'` / `key: "..."` 形式
+    const entries = new Map();
+    const re = /^[ \t]+([A-Za-z_$][\w$]*)\s*:\s*(['"])((?:\\.|(?!\2).)*)\2\s*,?[ \t]*$/gm;
+    for (const m of src.matchAll(re)) entries.set(m[1], m[3]);
+    return { keys: new Set(keys), entries };
   };
+
   const dicts = new Map(langs.map((c) => [c, load(c)]));
-  const base = dicts.get(BASE);
+  const base = dicts.get(BASE).keys;
+
+  // ---- 2) key 对齐 ----
   const out = [];
   for (const code of langs) {
     if (code === BASE) continue;
-    const other = dicts.get(code);
+    const other = dicts.get(code).keys;
     for (const k of base) if (!other.has(k)) out.push(`  ${k} 在 ${BASE} 有、${code} 缺`);
     for (const k of other) if (!base.has(k)) out.push(`  ${k} 在 ${code} 有、${BASE} 缺`);
   }
-  const sizes = langs.map((c) => `${c}=${dicts.get(c).size}`).join(' ');
+  const sizes = langs.map((c) => `${c}=${dicts.get(c).keys.size}`).join(' ');
   if (out.length) {
     failed = true;
     console.error(`✗ ${name} key 不对齐（${sizes}）：`);
     console.error(out.join('\n'));
   } else {
     console.log(`✓ ${name} ${langs.length} 语对齐（${sizes}）`);
+  }
+
+  // ---- 3) 占位符一致性 ----
+  const baseEntries = dicts.get(BASE).entries;
+  const phOut = [];
+  for (const [k, zhVal] of baseEntries) {
+    const want = placeholdersOf(zhVal);
+    if (!want.size) continue;
+    for (const code of langs) {
+      if (code === BASE) continue;
+      const v = dicts.get(code).entries.get(k);
+      if (v === undefined) continue; // key 缺失已由上一段报出
+      const got = placeholdersOf(v);
+      const missing = [...want].filter((x) => !got.has(x));
+      const extra = [...got].filter((x) => !want.has(x));
+      if (missing.length || extra.length) {
+        const fmt = (s) => (s.size ? `{${[...s].join('}{')}}` : '∅');
+        phOut.push(`  ${k}：${BASE}=${fmt(want)} ${code}=${fmt(got)}`
+          + `${missing.length ? ` ← 缺 ${missing.join(',')}` : ''}${extra.length ? ` ← 多 ${extra.join(',')}` : ''}`);
+      }
+    }
+  }
+  if (phOut.length) {
+    failed = true;
+    console.error(`✗ ${name} 占位符不一致（会导致运行时显示 {xxx} 原文）：`);
+    console.error(phOut.join('\n'));
+  } else {
+    console.log(`✓ ${name} 占位符一致（含 {xxx} 的 key 已逐语核对）`);
+  }
+
+  // ---- 提取覆盖率自检（正则失配时提示，不判失败）----
+  const gap = base.size - baseEntries.size;
+  if (gap > 0) console.log(`  · ${name} 提示：${gap} 个 key 的值非单行/非引号字面量，未纳入占位符检查`);
+
+  // ---- 疑似未翻译（提示级）----
+  const lines = [];
+  for (const code of langs) {
+    if (code === BASE) continue;
+    const d = dicts.get(code).entries;
+    let n = 0; const sample = [];
+    for (const [k, zhVal] of baseEntries) {
+      const v = d.get(k);
+      if (v !== undefined && v === zhVal && /[\u4e00-\u9fa5]/.test(v)) { n += 1; if (sample.length < 4) sample.push(k); }
+    }
+    if (n) lines.push(`  ${code}: ${n} 条与 ${BASE} 完全相同且含中文（示例：${sample.join(', ')}）`);
+  }
+  if (lines.length) {
+    console.log(`  · ${name} 疑似未翻译（提示，不判失败）：`);
+    console.log(lines.join('\n'));
   }
 }
 process.exit(failed ? 1 : 0);

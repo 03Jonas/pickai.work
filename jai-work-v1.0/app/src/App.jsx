@@ -6,6 +6,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   Box, AppBar, Toolbar, Typography, Stepper, Step, StepLabel,
   Container, Chip, Alert, Button, IconButton, Menu, MenuItem, ListItemIcon,
+  LinearProgress, Divider,
   useTheme,
   Badge,
 } from '@mui/material';
@@ -22,6 +23,7 @@ import LanguageOutlinedIcon from '@mui/icons-material/LanguageOutlined';
 import Tooltip from '@mui/material/Tooltip';
 import { api, getStoredUser, clearAuth } from './api';
 import { useT, getLang, setLang } from './i18n';
+import { readInitialRoute, writeHash, useHashChange } from './useHashRoute'; // 轻量 hash 路由（刷新保持 / 深链）
 import LangMenu from '@shared/components/LangMenu';
 import UserAvatar from '@shared/components/UserAvatar';
 import PushOverlay from '@shared/components/PushOverlay';
@@ -55,6 +57,15 @@ const STEPS = [
 // 显示向导步骤条的页面（流程内）：新建向导 / 对话 / 需求书 / 摘要 / 构建；
 // 首页（项目管理中心）与独立二级页（tickets 我的工单 / messages 消息中心）不显示
 const STEPPER_PHASES = ['newProject', 'chat', 'prd', 'summary', 'build'];
+
+/** 字节 → 人类可读（头像菜单的空间占用展示用） */
+const fmtSize = (n) => {
+  const v = Number(n) || 0;
+  if (v >= 1024 ** 3) return `${(v / 1024 ** 3).toFixed(2)} GB`;
+  if (v >= 1024 ** 2) return `${(v / 1024 ** 2).toFixed(1)} MB`;
+  if (v >= 1024) return `${Math.round(v / 1024)} KB`;
+  return `${v} B`;
+};
 
 /** 自定义步骤圆点：当前=主色渐变+光晕；已完成=主色+对勾；未到=浅灰圆 */
 function WizardStepIcon({ active, completed, icon }) {
@@ -152,14 +163,21 @@ export default function App({ mode = 'light', onToggleMode }) {
   const t = useT();
   const dark = mode === 'dark';
   // 登录落地：进首页「项目管理中心」（三栏：我的项目 / 版本 / 版本详情；风格2，2026-10-06 替换原向导首屏）
-  // 当前页面：刷新后**停留在上次的独立页面**（wizard/tickets/messages）。
-  // ⚠️ 向导流程内部页（chat/prd/summary/build）依赖中间状态，不能裸恢复——白名单过滤后回首页。
+  // 当前页面：**URL hash 优先**（刷新保持 + 可深链分享），localStorage 兜底（兼容旧会话）。
+  // ⚠️ 只恢复「打开即能复原」的页面：向导流程内部页（chat/prd/summary/task）依赖中间状态，
+  //    裸恢复会白屏 → 白名单过滤后回首页。
   const RESTORABLE_PHASES = ['wizard', 'newProject', 'tickets', 'messages'];
+  const initialRouteRef = useRef(null);
+  if (initialRouteRef.current === null) initialRouteRef.current = readInitialRoute();
+  const initialRoute = initialRouteRef.current;
   const [phase, setPhase] = useState(() => {
+    const loggedIn = !!getStoredUser();
+    if (!loggedIn) return 'wizard';
+    if (RESTORABLE_PHASES.includes(initialRoute.name)) return initialRoute.name;
+    if ((initialRoute.name === 'build' || initialRoute.name === 'qa') && initialRoute.taskId) return initialRoute.name;
     try {
       const saved = localStorage.getItem('jai_app_phase');
-      const loggedIn = !!getStoredUser();
-      return loggedIn && RESTORABLE_PHASES.includes(saved) ? saved : 'wizard';
+      return RESTORABLE_PHASES.includes(saved) ? saved : 'wizard';
     } catch { return 'wizard'; }
   });
   const [wizard, setWizard] = useState(null);       // 向导数据
@@ -171,12 +189,14 @@ export default function App({ mode = 'light', onToggleMode }) {
   const lastEditsRef = useRef({});                        // 步骤 4 重试用：记住摘要页提交的编辑参数
   const [prdData, setPrdData] = useState(null);     // { prd, userFacingText }
   const [confirmInfo, setConfirmInfo] = useState(null); // 确认锁定结果
-  const [buildTaskId, setBuildTaskId] = useState(null); // 开发任务 ID（A5）
+  const [buildTaskId, setBuildTaskId] = useState(() => (initialRoute.name === 'build' ? initialRoute.taskId : null)); // 开发任务 ID（A5）
+  const [deepLinkQaId, setDeepLinkQaId] = useState(() => (initialRoute.name === 'qa' ? initialRoute.taskId : null)); // 深链直达的问答项目 id（用于反查填充 wizard）
   const [error, setError] = useState(null);
   const [chatSeq, setChatSeq] = useState(0);        // 对话页重置令牌
   // 登录态（强制登录：未登录只显示登录/注册页）
   const [user, setUser] = useState(getStoredUser());
   const [userMenu, setUserMenu] = useState(null);
+  const [storage, setStorage] = useState(null); // 空间占用（头像菜单进度条；打开菜单时拉取）
   const [langAnchor, setLangAnchor] = useState(null); // 语言切换菜单锚点
   // 品牌配置（公开接口）：加载 + 标签页标题/favicon 生效，由公共层 hook 统一处理
   const { brand, setBrand } = useBrand({ fetchBrand: api.brand, prefix: 'app', defaultTitle: 'JAI · work' });
@@ -188,6 +208,19 @@ export default function App({ mode = 'light', onToggleMode }) {
   const [fbOpen, setFbOpen] = useState(false);           // 提工单（反馈弹窗）
   const [ticketUnread, setTicketUnread] = useState(false); // 我的工单有未读回复 → 顶栏图标变橙
   const [announceUnread, setAnnounceUnread] = useState(0); // 未读公告数（消息中心红点）
+
+  // 打开头像菜单时拉取空间占用（R-2）。失败静默：拿不到就不显示该项，不影响菜单其它功能。
+  const openUserMenu = async (e) => {
+    setUserMenu(e.currentTarget);
+    try {
+      const r = await api.storage();
+      if (r && r.ok) setStorage(r);
+    } catch { /* 静默：进度条非关键功能 */ }
+  };
+  // 空间占用百分比（quotaBytes = 0 表示不限，不显示进度条）
+  const storagePct = storage && storage.quotaBytes > 0
+    ? Math.min(100, Math.round((storage.usedBytes / storage.quotaBytes) * 100))
+    : 0;
 
   const needsByok = (u) => !!(u && u.byokRequired && !u.apiKeyVerified);
 
@@ -258,10 +291,41 @@ export default function App({ mode = 'light', onToggleMode }) {
     return () => clearInterval(timer);
   }, [user, phase]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // 记住当前页面（刷新后停留在同一页）
+  // 记住当前页面（刷新后停留在同一页）——localStorage 兜底；URL hash 为主（见下）
   useEffect(() => {
     try { localStorage.setItem('jai_app_phase', phase); } catch { /* 忽略存储异常 */ }
   }, [phase]);
+
+  // URL 同步：当前页面 / 任务变化 → 写 hash。
+  // 用 replaceState（不新增历史条目、不触发 hashchange），因此不会与下面的 hashchange 形成循环。
+  useEffect(() => {
+    if (!user) return;
+    const tid = phase === 'build' ? buildTaskId : (phase === 'qa' ? (wizard?.taskId || deepLinkQaId) : null);
+    writeHash(phase, tid);
+  }, [phase, buildTaskId, wizard, deepLinkQaId, user]);
+
+  // 浏览器前进 / 后退 / 手改地址栏 → 同步页面状态
+  useHashChange((r) => {
+    if (RESTORABLE_PHASES.includes(r.name)) { setPhase(r.name); return; }
+    if (r.name === 'build' && r.taskId) { setBuildTaskId(r.taskId); setPhase('build'); return; }
+    if (r.name === 'qa' && r.taskId) { setDeepLinkQaId(r.taskId); setPhase('qa'); }
+  });
+
+  // 深链直达问答项目（或刷新 qa 页）：wizard 为空 → 用任务列表反查填充 QaPage 需要的显示字段
+  useEffect(() => {
+    if (phase !== 'qa' || wizard || !deepLinkQaId) return;
+    api.myTasks().then((r) => {
+      const row = (r.tasks || []).find((x) => x.taskId === deepLinkQaId);
+      if (!row) return;
+      setWizard({
+        taskId: row.taskId,
+        project_name: row.projectName,
+        description: row.description,
+        type: row.type || row.mode,
+        typeName: row.typeName || row.type,
+      });
+    }).catch(() => { /* 反查失败：QaPage 自身有兜底文案，不阻断 */ });
+  }, [phase, wizard, deepLinkQaId]);
 
   // SSE：工单事件实时到达 → 刷新未读橙点 + 广播给工单页
   useEventStream({
@@ -418,6 +482,23 @@ export default function App({ mode = 'light', onToggleMode }) {
       return;
     }
     const text = String(request || '').trim();
+    // 单次任务型（flow=result）：增加版本**仍走单次任务型流程** —— 重新提交输入后直接出结果，
+    // 不套「继续迭代」（iterate）那套多轮需求对话。同名即自动递增版本（computeVersion 按项目名计数），
+    // 无需 iterate 注入原基线；服务端 /api/session 对带 iterateOf 的续版豁免重名拦截。
+    if (row.flow === 'result') {
+      startChat({
+        type: row.mode || row.type,
+        typeName: row.typeName || row.mode || row.type,
+        flow: 'result',
+        template_id: row.templateId || null,
+        project_name: row.projectName,
+        description: row.description || '',
+        iterateOf: row.taskId,
+        ...(text ? { docText: text, docName: t('proj_request_doc') } : {}),
+        nickname: user?.username || '',
+      });
+      return;
+    }
     startChat({
       type: 'iterate',
       typeName: t('proj_iterate'),
@@ -581,13 +662,40 @@ export default function App({ mode = 'light', onToggleMode }) {
               会抛 "Cannot read properties of null (reading 'username')"（2026-10-05 用户报障，条件被误删） */}
           {!!user && (
             <>
-              <IconButton onClick={(e) => setUserMenu(e.currentTarget)}>
+              <IconButton onClick={openUserMenu}>
                 <UserAvatar user={user} size={30} fontSize={14} name={user.username || '友'} sx={{ fontWeight: 400 }} />
               </IconButton>
               <Menu anchorEl={userMenu} open={!!userMenu} onClose={() => setUserMenu(null)}>
                 <MenuItem disabled sx={{ minWidth: 160 }}>
                   {user.username}
                 </MenuItem>
+                {/* 空间使用情况（R-2 配额可视化）：打开菜单时拉取；拿不到数据则不显示本块 */}
+                {storage && (
+                  <Box sx={{ px: 2, pt: 0.5, pb: 1.25, minWidth: 240 }}>
+                    <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 2 }}>
+                      <Typography variant="caption" color="text.secondary">{t('storage_title')}</Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        {storage.quotaBytes > 0
+                          ? t('storage_used_of', { used: fmtSize(storage.usedBytes), total: fmtSize(storage.quotaBytes) })
+                          : t('storage_used_only', { size: fmtSize(storage.usedBytes) })}
+                      </Typography>
+                    </Box>
+                    {storage.quotaBytes > 0 && (
+                      <LinearProgress
+                        variant="determinate"
+                        value={storagePct}
+                        color={storagePct >= 90 ? 'error' : storagePct >= 70 ? 'warning' : 'primary'}
+                        sx={{ mt: 0.75, height: 6, borderRadius: 3, bgcolor: 'action.hover' }}
+                      />
+                    )}
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+                      {storage.quotaBytes > 0
+                        ? t('storage_free', { size: fmtSize(Math.max(0, storage.quotaBytes - storage.usedBytes)) })
+                        : t('storage_hint_ttl', { hours: storage.ttlHours })}
+                    </Typography>
+                  </Box>
+                )}
+                {storage && <Divider sx={{ my: 0.5 }} />}
                 <MenuItem onClick={() => { setUserMenu(null); setProfileOpen(true); }}>
                   <ListItemIcon><ManageAccountsOutlinedIcon fontSize="small" /></ListItemIcon>
                   {t('profile_title')}
