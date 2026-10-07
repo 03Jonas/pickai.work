@@ -11,6 +11,8 @@
  * 注意：require 必须带 .cjs 后缀（项目硬规范）；改本文件后需重启 3101 才生效。
  */
 
+const logger = require('./logger.cjs'); // 结构化日志（5xx 落日志并回传 traceId）
+
 // 请求体上限：头像 / 界面背景走 base64（≤2MB 图 → 约 2.7MB base64），留足余量
 const DEFAULT_MAX_BYTES = 8 * 1024 * 1024;
 
@@ -70,15 +72,17 @@ function readBody(req, { maxBytes = DEFAULT_MAX_BYTES } = {}) {
 /**
  * 统一错误响应。
  * 4xx：回显 err.message（业务错误对用户有价值）；
- * 5xx：只回通用文案 + 服务端留日志（不把堆栈/路径/内部实现暴露给客户端）。
+ * 5xx：只回通用文案 + traceId，内部细节（堆栈 / SQL / 路径）只进结构化日志。
+ *   用户报错时报出 traceId，即可在日志里精确定位（安全 H-9 + 排查效率）。
+ * @param {string} [traceId] 请求级追踪 id（由 index.cjs 生成并透传）
  */
-function errorResponse(res, err) {
+function errorResponse(res, err, traceId) {
   const status = Number.isInteger(err && err.status) && err.status >= 400 && err.status < 600
     ? err.status
     : 500;
   if (status >= 500) {
-    console.error('[jai] 请求处理异常：', err);
-    return sendJson(res, { error: '服务异常，请稍后重试' }, 500);
+    logger.error('请求处理异常', { traceId, err: err && (err.stack || err.message) });
+    return sendJson(res, { error: '服务异常，请稍后重试', traceId: traceId || undefined }, 500);
   }
   return sendJson(res, { error: (err && err.message) || '请求处理失败' }, status);
 }

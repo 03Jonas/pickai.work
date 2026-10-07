@@ -273,6 +273,17 @@ for (const migration of [
   try { db.exec(migration); } catch { /* 列已存在，跳过 */ }
 }
 
+// 任务归属查询索引（2026-10-07 性能优化）。
+// 背景：/api/my/tasks 原为「loadTasks() 全表 JSON.parse → JS 过滤」，任务总量增长后线性变慢。
+// 改为在 SQL 侧用 json_extract 过滤（见 loadTasksByOwner），这里补表达式索引让过滤走索引。
+// 用 try/catch：万一 SQLite 未编译 JSON1，索引建不上也不影响功能（仅退化为全表扫描）。
+for (const idx of [
+  "CREATE INDEX IF NOT EXISTS idx_tasks_user ON tasks(json_extract(data, '$.userId'))",
+  "CREATE INDEX IF NOT EXISTS idx_tasks_session_user ON tasks(json_extract(data, '$.sessionUsername'))",
+]) {
+  try { db.exec(idx); } catch { /* 忽略（无 JSON1 时退化） */ }
+}
+
 // 工作流创建时间回填（2026-10-06，幂等）：老库新加的 created_at 为空 → 用 updated_at 兜底
 // （存量工作流的真实创建时间已不可考，取「最后修改时间」作为最接近的近似值，至少不显示空）
 try {
@@ -340,6 +351,60 @@ function loadTasksBySession(sessionId) {
     try { out.push(JSON.parse(row.data)); } catch { /* 跳过损坏行 */ }
   }
   return out;
+}
+
+/**
+ * 按归属用户取任务（2026-10-07 性能优化）。
+ *
+ * 归属口径与 index.cjs 的 `ownsTask` 完全一致：**task.userId 优先，存量任务回退 task.sessionUsername**
+ * （startBuild 两个字段都会写，故正常任务必定命中其中之一）。
+ *
+ * 与 `loadTasks()` 的区别：过滤下推到 SQL（json_extract + 表达式索引），**只 JSON.parse 命中行** ——
+ * 任务总量增长时，列表接口耗时不再随全表线性上升。
+ */
+const tasksByOwner = db.prepare(`
+  SELECT data FROM tasks
+  WHERE json_extract(data, '$.userId') = ?
+     OR json_extract(data, '$.sessionUsername') = ?
+`);
+function loadTasksByOwner(userId, username) {
+  const out = [];
+  try {
+    for (const row of tasksByOwner.all(String(userId), String(username || ''))) {
+      try { out.push(JSON.parse(row.data)); } catch { /* 跳过损坏行 */ }
+    }
+    return out;
+  } catch {
+    // 极端情况（SQLite 未编译 JSON1）→ 回退全表扫描，正确性优先
+    return loadTasks().filter((t) => {
+      if (t.userId) return String(t.userId) === String(userId);
+      return String(t.sessionUsername || '') === String(username || '');
+    });
+  }
+}
+
+/**
+ * 批量取会话（消除 N+1）。
+ * 原先列表接口对每条任务单独 `loadSession()` 一次 —— 任务越多，SQL 往返次数线性上升。
+ * @param {Array<string|null|undefined>} ids
+ * @returns {Map<string, object>} id → 会话对象（缺失的不在 Map 里）
+ */
+function loadSessionsByIds(ids) {
+  const uniq = [...new Set((ids || []).map((x) => String(x || '')).filter(Boolean))];
+  const map = new Map();
+  if (!uniq.length) return map;
+  const CHUNK = 500; // SQLite 变量数上限（默认 999）内取保守值
+  for (let i = 0; i < uniq.length; i += CHUNK) {
+    const batch = uniq.slice(i, i + CHUNK);
+    const ph = batch.map(() => '?').join(',');
+    try {
+      const rows = db.prepare(`SELECT id, data FROM sessions WHERE id IN (${ph})`).all(...batch);
+      for (const r of rows) {
+        try { map.set(r.id, JSON.parse(r.data)); } catch { /* 跳过损坏行 */ }
+      }
+    } catch { /* 忽略：调用方对缺失会话已有兜底 */ }
+  }
+  return map;
 }
 
 // 物理删除（用户端「我的项目」删除功能）：直接删行，不做软删标记
@@ -730,26 +795,51 @@ const getWorkflowStmt = db.prepare('SELECT type, data, updated_at, created_at FR
 const allWorkflowsStmt = db.prepare('SELECT type, data, updated_at, created_at FROM workflows');
 const delWorkflowStmt = db.prepare('DELETE FROM workflows WHERE type = ?');
 
+// ---- 工作流读取缓存（P-3 性能优化）----
+// 为什么：`build.getWorkflowConfig(mode)` 每次都调 `db.loadWorkflow`（一次 SQLite 查询），
+// 而 `/api/meta` 对**每个** mode 会调 2 次（filter 一次、map 一次）→ 单次请求几十次查询。
+// 做法：缓存**原始 JSON 字符串**（不可变）—— 每次仍 `JSON.parse` 返回**新对象**，
+//       调用方修改返回值不会污染缓存（零风险）；写入口自动失效。
+// 失效点完整性：只有 `:290` 的迁移 UPDATE 与下面两个写函数会改 workflows 表，均在本文件内。
+const wfRawCache = new Map(); // type -> data 字符串（null = 已确认不存在）；键 '\u0000list' = 全表
+const WF_LIST_KEY = '\u0000list';
+
 /** 保存某模式的工作流配置（v2：{baseMode, sortOrder, maxFixAttempts, checks, nodePrompts, nodeSkills, pages?, meta?}） */
 function saveWorkflow(type, config) {
   if (!type) return;
   const t = now();
   upsertWorkflow.run(String(type), JSON.stringify(config || {}), t, t); // 第 4 个参数仅首次插入生效
+  wfRawCache.delete(String(type)); // 失效：单条 + 全表
+  wfRawCache.delete(WF_LIST_KEY);
 }
 
 /** 读取某类型工作流配置（无存档/损坏 → null，由编排层回退内置默认） */
 function loadWorkflow(type) {
-  const row = getWorkflowStmt.get(String(type));
-  if (!row) return null;
-  try { return JSON.parse(row.data); } catch { return null; }
+  const k = String(type);
+  let raw = wfRawCache.get(k);
+  if (raw === undefined) { // 未缓存（null 表示「已确认不存在」，是有效缓存值）
+    const row = getWorkflowStmt.get(k);
+    raw = row ? row.data : null;
+    wfRawCache.set(k, raw);
+  }
+  if (raw === null) return null;
+  try { return JSON.parse(raw); } catch { return null; }
 }
 
 /** 全部工作流存档 → [{type, config, updatedAt}] */
 function listWorkflows() {
-  return allWorkflowsStmt.all().map((row) => {
+  let rows = wfRawCache.get(WF_LIST_KEY);
+  if (rows === undefined) {
+    rows = allWorkflowsStmt.all().map((row) => ({
+      type: row.type, data: row.data, updatedAt: row.updated_at, createdAt: row.created_at || null,
+    }));
+    wfRawCache.set(WF_LIST_KEY, rows);
+  }
+  // 每次返回新对象数组（缓存的是原始字符串，调用方改动不外溢）
+  return rows.map((row) => {
     let config = null;
     try { config = JSON.parse(row.data); } catch { /* 损坏按默认兜底 */ }
-    return { type: row.type, config, updatedAt: row.updated_at, createdAt: row.created_at || null };
+    return { type: row.type, config, updatedAt: row.updatedAt, createdAt: row.createdAt };
   });
 }
 
@@ -757,6 +847,8 @@ function listWorkflows() {
 function deleteWorkflow(type) {
   if (!type) return;
   delWorkflowStmt.run(String(type));
+  wfRawCache.delete(String(type));
+  wfRawCache.delete(WF_LIST_KEY);
 }
 
 // ---- Skill 仓库（skills：markdown 提示词片段，供工作流 LLM 节点挂载注入）----
@@ -1553,6 +1645,7 @@ function readAnnouncementIds(userId) { return new Set(readIdsStmt.all(String(use
 
 module.exports = {
   saveSession, loadSession, saveTask, loadTask, loadTasks, loadTasksBySession, firstTaskIdBySession,
+  loadTasksByOwner, loadSessionsByIds,
   deleteTask, deleteSession,
   countTasksByName,
   saveUser, findUserByUsername, findUserByEmail, findUserById, listUsers, publicUser,

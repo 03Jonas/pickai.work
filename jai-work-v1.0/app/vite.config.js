@@ -45,6 +45,18 @@ export default defineConfig(() => {
     build: {
       outDir: 'dist',
       emptyOutDir: true, // 沙箱构建时临时置 false 绕过清理限制，已构建完成，恢复默认
+      // 首屏瘦身：把「体积大且极少变」的依赖拆成独立 chunk —— 主包只留业务代码，
+      // 浏览器可长期缓存 vendor（改业务代码后无需重下 MUI/React，首屏字节数与并行下载都改善）。
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (!id.includes('node_modules')) return;
+            if (id.includes('/@mui/') || id.includes('/@emotion/')) return 'mui';
+            if (id.includes('/react-dom/') || id.includes('/react/') || id.includes('/scheduler/')) return 'react';
+            return 'vendor';
+          },
+        },
+      },
     },
   };
 });

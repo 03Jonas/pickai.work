@@ -39,7 +39,10 @@ const sse = require('./sse.cjs'); // SSE 推送（工单事件实时下发；零
 const announce = require('./announce.cjs'); // 公告（富文本 + 定向推送 + 撤回）
 const { guard, rateLimit } = require('./guard.cjs'); // 鉴权/限流守卫：收编 53 处鉴权样板（限流桶内部驱动 rate-limit.cjs）
 const { sendJson, readBody, errorResponse } = require('./http-kit.cjs'); // HTTP 基础件：请求体限长 + 统一错误响应
+const logger = require('./logger.cjs'); // 结构化日志 + traceId（R-3）
+const gc = require('./gc.cjs'); // 产物 GC + 用户配额（R-2）
 const harden = require('./harden.cjs'); // 安全 P0 · H-7：数据目录权限收紧（Linux）
+const keyvault = require('./keyvault.cjs'); // 安全 N-1：工单附件 URL 签名校验
 const { buildVersionMap } = require('./version.cjs'); // 版本号补算（与打包命名 / 中台任务总览同口径）
 
 const PORT = process.env.JAI_SERVER_PORT || 3101;
@@ -304,6 +307,26 @@ function applyCors(req, res) {
   }
 }
 
+// ---- 极简 TTL 内存缓存（P-3）----
+// 用途：**全局**只读、变更极少、读取频繁的配置（品牌 / 菜单）。
+// TTL 兜底 + 写入口显式失效（见 /admin/brand、/admin/menus 的 POST 路由）。
+// ⚠️ 不要用于随用户变化的接口 —— 如 /api/meta 按 audience/分组过滤，缓存会串号。
+const TTL_MS = 10_000;
+const ttlStore = new Map();
+function ttlCached(key, producer, ttlMs = TTL_MS) {
+  const hit = ttlStore.get(key);
+  const now = Date.now();
+  if (hit && now - hit.at < ttlMs) return hit.value;
+  const value = producer();
+  ttlStore.set(key, { at: now, value });
+  return value;
+}
+function invalidateTtl(prefix) {
+  for (const k of [...ttlStore.keys()]) {
+    if (k === prefix || k.startsWith(`${prefix}:`)) ttlStore.delete(k);
+  }
+}
+
 const server = http.createServer(async (req, res) => {
   applyCors(req, res);
   // 预检
@@ -317,6 +340,10 @@ const server = http.createServer(async (req, res) => {
 
   const pathname = url.split('?')[0];
   const apiPrefix = '/api';
+
+  // 请求级追踪 id（R-3）：5xx 响应会回传它，日志里也带它 → 用户报错可精确定位到那一条。
+  const traceId = logger.traceId();
+  req.traceId = traceId;
 
   try {
     // 非 /api 一律 404（静态文件由各前端 dev server / 部署服务器负责）
@@ -473,8 +500,18 @@ const server = http.createServer(async (req, res) => {
     if (p === '/admin/users' && req.method === 'GET') {
       const a = guard(req, res, 'admin');
       if (!a.ok) return;
+      // 空间占用（用户管理页「空间余量」列）：一次遍历 + 30s 缓存，避免逐个用户算
+      const usage = gc.usageByOwner();
+      const quotaBytes = gc.getConfig().quotaMb * 1024 * 1024; // 0 = 不限
       // 用户列表只显示用户端用户（role=admin 是中台账号，归账号管理页管）
-      return sendJson(res, { ok: true, users: db.listEndUsers().map(db.publicUser) });
+      return sendJson(res, {
+        ok: true,
+        users: db.listEndUsers().map((u) => ({
+          ...db.publicUser(u),
+          usedBytes: usage.byUserId.get(String(u.id)) || usage.byUsername.get(String(u.username)) || 0,
+          quotaBytes,
+        })),
+      });
     }
     // 注（2026-10-02 移除）：原 GET /api/admin/templates（模板库总览）随脚手架机制移除
     // GET /api/admin/industry-templates 行业模板（B4：向导第 2 步「你要做什么」的选项，可增删改）
@@ -551,15 +588,32 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, { ok: true, accounts: admin.listConsoleAccounts(), menus: admin.CONSOLE_MENUS });
     }
 
+    // GET /api/admin/storage 产物空间策略（清理周期 + 单用户配额；中台「账号管理 → 空间设置」）
+    // ⚠️ 必须写在下方 `req.method !== 'POST'` 全局 405 守卫之前（项目硬规范）
+    if (p === '/admin/storage' && req.method === 'GET') {
+      const a = guard(req, res, 'menu:accounts');
+      if (!a.ok) return;
+      return sendJson(res, admin.getStorageSettings());
+    }
+
     // ---- 品牌管理（menu=brand；读取公开，保存/上传需权限）----
     // GET /api/brand 品牌配置（公开：两端前端未登录也要读登录页背景/标题）
     if (p === '/brand' && req.method === 'GET') {
-      return sendJson(res, admin.getBrand());
+      // P-3：公开高频接口（两端前端每次加载都请求），变更极少 → 10s TTL 缓存（保存后立即失效）
+      return sendJson(res, ttlCached('brand', () => admin.getBrand()));
     }
     // GET /api/uploads/:file 品牌图片等上传文件（公开静态）
     const uploadGet = /^\/uploads\/([a-z0-9_.-]+)$/i.exec(p);
     if (uploadGet && req.method === 'GET') {
-      const fp = admin.readUpload(uploadGet[1]);
+      const file = uploadGet[1];
+      // 安全 N-1：工单附件为私密内容，与品牌图片共用本目录 → 需携带服务端签名，否则一律当作不存在
+      // （未登录枚举文件名者拿不到签名；返回 404 而非 403，不泄露文件是否存在）
+      const isTicket = file.startsWith('ticket-');
+      if (isTicket) {
+        const sig = new URL(req.url, 'http://localhost').searchParams.get('sig') || '';
+        if (!keyvault.verifyName(file, sig)) return sendJson(res, { error: '文件不存在' }, 404);
+      }
+      const fp = admin.readUpload(file);
       if (!fp) return sendJson(res, { error: '文件不存在' }, 404);
       const ext = path.extname(fp).toLowerCase();
       const MIME = {
@@ -587,7 +641,8 @@ const server = http.createServer(async (req, res) => {
       if (ext === '.svg') {
         res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:");
       }
-      res.setHeader('Cache-Control', 'public, max-age=3600');
+      // 工单附件不缓存（避免私密内容被中间代理/CDN 落盘）；品牌图片仍可缓存
+      res.setHeader('Cache-Control', isTicket ? 'private, no-store' : 'public, max-age=3600');
       res.end(fs.readFileSync(fp));
       return;
     }
@@ -596,24 +651,34 @@ const server = http.createServer(async (req, res) => {
     if (p === '/menus' && req.method === 'GET') {
       const a = guard(req, res, 'auth');
       if (!a.ok) return;
-      return sendJson(res, admin.getMenuConfig());
+      // P-3：全局配置、变更极少 → 10s TTL 缓存（保存后立即失效）
+      return sendJson(res, ttlCached('menus', () => admin.getMenuConfig()));
     }
 
     // GET /api/my/tasks（登录用户自己的任务：session.meta.username 匹配）
     if (p === '/my/tasks' && req.method === 'GET') {
       const a = guard(req, res, 'auth');
       if (!a.ok) return;
-      const entries = db.loadTasks()
-        .map((t) => ({ t, s: t.sessionId ? db.loadSession(t.sessionId) : null }))
-        // C-1：归属优先按服务端 userId 判定；存量会话（无 userId）回退 username 兼容
-        .filter(({ t, s }) => {
-          // 归属判定：① 任务自带 userId（问答型无会话）→ ② 会话 userId → ③ 存量会话回退 username
-          if (t.userId) return String(t.userId) === String(a.user.id);
-          if (s?.meta?.userId) return String(s.meta.userId) === String(a.user.id);
-          return s?.meta?.username === a.user.username;
-        });
+      // 2026-10-07 性能优化：
+      // ① 归属过滤下推到 SQL（原为 loadTasks() 全表 JSON.parse 后 JS 过滤）—— 只 parse 命中行；
+      // ② 会话批量取（原为每条任务 loadSession 一次 = N+1）。
+      // 归属口径统一为 ownsTask（task.userId 优先，存量任务回退 task.sessionUsername）——
+      // startBuild 两个字段都会写，故正常任务必命中其一。
+      const mineTasks = db.loadTasksByOwner(a.user.id, a.user.username);
+      const sessMap = db.loadSessionsByIds(mineTasks.map((t) => t.sessionId));
+      const entries = mineTasks
+        .map((t) => ({ t, s: t.sessionId ? (sessMap.get(String(t.sessionId)) || null) : null }))
+        .filter(({ t }) => ownsTask(t, a.user));
       // 版本号与中台任务总览同口径：改造前的历史任务没有 t.version，按「同名同用户 + 创建时间升序」补算
       const versionOf = buildVersionMap(entries.map(({ t, s }) => ({ t, session: s })));
+      // 存量任务（本改造前建的）没有 t.flow —— 按工作流 mode 反查形态兜底；
+      // 新任务已在 startBuild 落库时写入 flow。缓存避免列表逐条读工作流配置。
+      const flowCache = new Map();
+      const flowFor = (mode) => {
+        const k = String(mode || '');
+        if (!flowCache.has(k)) flowCache.set(k, build.flowOf(k) || 'full');
+        return flowCache.get(k);
+      };
       const mine = entries
         .map(({ t, s }) => ({
           taskId: t.taskId,
@@ -632,8 +697,9 @@ const server = http.createServer(async (req, res) => {
           packageName: t.packageName || (t.packagePath ? path.basename(t.packagePath) : null),
           // 继续迭代弹窗要判断「交付物是否跟随原项目格式」——需要 artifact（产出物 id）
           artifact: t.artifact || null,
-          // 问答型标识（flow='answer'）：前端据此显示「进入问答」而非开发进度/交付物
-          flow: t.flow || 'full',
+          // 问答型标识（flow='answer'）：前端据此显示「进入问答」而非开发进度/交付物；
+          // 单次任务型（flow='result'）据此走「增加版本=单次任务型流程」
+          flow: t.flow || flowFor(t.mode),
           // 工作流 key（问答型「开启新一轮对话」建新版本要用；构建型=任务的工作流）
           mode: t.mode || null,
           version: t.version || versionOf.get(t.taskId) || null,
@@ -655,7 +721,10 @@ const server = http.createServer(async (req, res) => {
         ...x,
         isLatest: latestByProject.get(x.projectName) === x.taskId,
       }));
-      console.log('[myTasks] 用户', a.user.id, a.user.username, '→ 返回', withLatest.length, '条:', withLatest.map((x) => x.projectName).join(','));
+      logger.info('myTasks', {
+        traceId, userId: a.user.id, username: a.user.username,
+        count: withLatest.length, projects: withLatest.map((x) => x.projectName).join(','),
+      });
       return sendJson(res, { ok: true, tasks: withLatest });
     }
 
@@ -891,10 +960,14 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, {
         ok: true,
         tickets: db.listTicketsByUser(a.user.id).map((tk) => {
-          const comments = (byTicket.get(tk.id) || []).map((c) => ({ ...c, avatarUrl: avatarOf(c.author_id) }));
+          // N-1：附件 URL 在此统一补签名（存量数据无签名 → 动态补，前端 href 直链即可访问）
+          const comments = (byTicket.get(tk.id) || []).map((c) => ({
+            ...c, avatarUrl: avatarOf(c.author_id), attachments: ticket.signAttachments(c.attachments),
+          }));
           const sup = tk.support_id ? db.findUserById(String(tk.support_id)) : null;
           return {
             ...tk,
+            attachments: ticket.signAttachments(tk.attachments),
             supportName: sup ? (sup.nickname || sup.username) : null,
             supportAvatarUrl: sup ? (db.publicUser(sup).avatarUrl || null) : null,
             comments,
@@ -914,6 +987,7 @@ const server = http.createServer(async (req, res) => {
       const comments = db.listTicketComments(tk.id).map((c) => ({
         ...c,
         avatarUrl: c.author_id ? (db.publicUser(db.findUserById(String(c.author_id))) || {}).avatarUrl || null : null,
+        attachments: ticket.signAttachments(c.attachments), // N-1：附件 URL 补签名
       }));
       // 本人查看即标记已读（顶栏「有新回复」橙点的依据）
       if (tk.user_id === a.user.id) db.saveTicket({ ...tk, user_read_at: new Date().toISOString() });
@@ -923,6 +997,7 @@ const server = http.createServer(async (req, res) => {
         ok: true,
         ticket: {
           ...tk,
+          attachments: ticket.signAttachments(tk.attachments), // N-1：附件 URL 补签名
           supportName: supD ? (supD.nickname || supD.username) : null,
           supportAvatarUrl: supD ? (db.publicUser(supD).avatarUrl || null) : null,
           comments,
@@ -962,11 +1037,15 @@ const server = http.createServer(async (req, res) => {
       // 数据隔离（2026-10-05）：只下发**指派给当前账号**的工单（未指派的例外——防无客服时的黑洞）
       const tickets = ticket.listTicketsForAdmin(a.user.id).map((tk) => {
         const u = db.findUserById(tk.user_id);
-        const comments = (byTicket.get(tk.id) || []).map((c) => ({ ...c, avatarUrl: avatarOf(c.author_id) }));
+        // N-1：附件 URL 在此统一补签名（中台与用户端同一套签名 URL）
+        const comments = (byTicket.get(tk.id) || []).map((c) => ({
+          ...c, avatarUrl: avatarOf(c.author_id), attachments: ticket.signAttachments(c.attachments),
+        }));
         // 指派客服（用户下单时选定 / 服务端自动分配）——中台列表与详情据此显示「归谁」
         const supM = tk.support_id ? db.findConsoleAccount(String(tk.support_id)) : null;
         return {
           ...tk,
+          attachments: ticket.signAttachments(tk.attachments), // N-1：附件 URL 补签名
           supportName: supM ? (supM.nickname || supM.username) : null,
           supportAvatarUrl: supM ? (supM.avatar || null) : null,
           username: u ? u.username : null,
@@ -1001,6 +1080,21 @@ const server = http.createServer(async (req, res) => {
       if (!a.ok) return;
       const name = String(new URL(req.url, 'http://localhost').searchParams.get('name') || '').trim();
       return sendJson(res, { ok: true, taken: projectNameTaken(name, a.user) });
+    }
+
+    // GET /api/me/storage —— 当前用户的空间占用（R-2 配额的可视化；头像菜单展示进度条）。
+    // quotaBytes = 0 表示不限；ttlHours 供前端提示「超过 N 小时的产物会自动清理」。
+    // ⚠️ 必须写在下方 `req.method !== 'POST'` 全局 405 守卫之前（项目硬规范）
+    if (p === '/me/storage' && req.method === 'GET') {
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
+      const cfg = gc.getConfig();
+      return sendJson(res, {
+        ok: true,
+        usedBytes: gc.userUsageBytes(a.user.id, a.user.username),
+        quotaBytes: cfg.quotaMb * 1024 * 1024, // 0 = 不限
+        ttlHours: cfg.ttlHours,
+      });
     }
 
     if (req.method !== 'POST') return sendJson(res, { error: `不支持的请求方法 ${req.method}` }, 405);
@@ -1137,6 +1231,13 @@ const server = http.createServer(async (req, res) => {
       const a = guard(req, res, 'menu:tickets');
       if (!a.ok) return;
       const r = ticket.saveSettings(body);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // POST /api/admin/storage 保存产物空间策略 { ttlHours, quotaMb }（改完立即生效，无需重启）
+    if (p === '/admin/storage' && req.method === 'POST') {
+      const a = guard(req, res, 'menu:accounts');
+      if (!a.ok) return;
+      const r = admin.saveStorageSettings(body);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
     // GET pending-count / autoreply 已上移至 405 守卫之前（GET 前置硬规范）
@@ -1299,6 +1400,7 @@ const server = http.createServer(async (req, res) => {
       const a = guard(req, res, 'admin');
       if (!a.ok) return;
       const r = admin.saveMenuConfig(body);
+      if (r.ok) invalidateTtl('menus'); // P-3：配置变了 → 立即失效缓存
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
 
@@ -1479,6 +1581,7 @@ const server = http.createServer(async (req, res) => {
       const a = guard(req, res, 'menu:brand');
       if (!a.ok) return;
       const r = admin.saveBrand(body);
+      if (r.ok) invalidateTtl('brand'); // P-3：配置变了 → 立即失效缓存
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
     // POST /api/admin/brand/upload 上传品牌图片 {dataUrl}
@@ -1486,6 +1589,7 @@ const server = http.createServer(async (req, res) => {
       const a = guard(req, res, 'menu:brand');
       if (!a.ok) return;
       const r = admin.uploadBrandImage(body.dataUrl);
+      if (r.ok) invalidateTtl('brand'); // 上传后品牌图 URL 变了 → 失效
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
 
@@ -1809,7 +1913,11 @@ const server = http.createServer(async (req, res) => {
       meta.username = a.user.username;
       // 项目重名拦截（权威校验；前端向导另有实时提示，此处兜底防绕过）。
       // 「继续迭代」豁免：迭代本就要沿用原项目名，产出的下一版仍属于同一个项目。
-      if (meta.type !== build.ITERATE_MODE && projectNameTaken(meta.project_name, a.user)) {
+      // 「单次任务型增加版本」（flow=result 且带 iterateOf）同理 —— 也沿用原项目名续版，一并豁免。
+      // 带 iterateOf 时必须校验归属（防拿别人的 taskId 续版 → 越权占用他人项目名）。
+      const contTask = meta.iterateOf ? db.loadTask(String(meta.iterateOf)) : null;
+      const ownContinuation = !!(contTask && (ownsTask(contTask, a.user) || isAdminUser(a.user)));
+      if (meta.type !== build.ITERATE_MODE && !ownContinuation && projectNameTaken(meta.project_name, a.user)) {
         return sendJson(res, {
           error: `已存在同名项目「${String(meta.project_name).trim()}」，请换一个名字`,
           code: 'PROJECT_NAME_TAKEN',
@@ -2218,11 +2326,20 @@ const server = http.createServer(async (req, res) => {
       if (!ownsTask(task, a.user) && !isAdminUser(a.user)) {
         return sendJson(res, { error: '无权修改该项目' }, 403);
       }
-      if (!task.sessionId) return sendJson(res, { error: '该项目没有可编辑的会话' }, 400);
+      const desc = String(body.description || '').trim().slice(0, PROJECT_DESC_MAX);
+      // 无会话任务（问答型：不走会话/PRD 链路，description 自身就存在 task 上，见 createQaTask）
+      // —— 2026-10-07 修：原实现只认 session.meta.description，问答型点「编辑项目描述」必被 400
+      //    「该项目没有可编辑的会话」，而右栏问答面板正好带着这个编辑入口 → 用户点了就是死路。
+      //    注意必须走 build.saveTask（落库 + 同步缓存），直接 db.saveTask 会让同进程读到旧描述。
+      if (!task.sessionId) {
+        task.description = desc;
+        build.saveTask(task);
+        return sendJson(res, { ok: true, description: desc });
+      }
       const session = getSessionSafe(task.sessionId) || db.loadSession(task.sessionId);
       if (!session) return sendJson(res, { error: '会话不存在' }, 404);
       session.meta = session.meta || {};
-      session.meta.description = String(body.description || '').trim().slice(0, PROJECT_DESC_MAX);
+      session.meta.description = desc;
       sessions.set(session.id, session);
       db.saveSession(session);
       return sendJson(res, { ok: true, description: session.meta.description });
@@ -2233,6 +2350,16 @@ const server = http.createServer(async (req, res) => {
       const a = guard(req, res, 'auth'); // C-1：必须登录 + 会话归属校验
       if (!a.ok) return;
       if (!rateLimit(req, res, { bucket: 'build', limit: 20, windowMs: 60_000, label: '构建请求' })) return;
+      // R-2：单用户产物配额 —— 防一个人把磁盘刷满（超限 429；超过 TTL 的产物会自动清理）
+      const quota = gc.checkQuota(a.user.id, a.user.username);
+      if (!quota.ok) {
+        const mb = (n) => Math.round(n / 1048576);
+        return sendJson(res, {
+          error: `你的产物占用已达上限（${mb(quota.usedBytes)}MB / ${mb(quota.quotaBytes)}MB）。`
+            + `超过 ${gc.getConfig().ttlHours} 小时的产物会自动清理，请稍后再试，或先删除不再需要的项目。`,
+          code: 'QUOTA_EXCEEDED',
+        }, 429);
+      }
       const session = getSessionSafe(body.sessionId);
       if (!session) return sendJson(res, { error: '会话不存在' }, 404);
       if (!ownsSession(session, a.user)) return sendJson(res, { error: '无权操作该会话' }, 403);
@@ -2275,24 +2402,48 @@ const server = http.createServer(async (req, res) => {
 
     return sendJson(res, { error: `未知接口 ${p}` }, 404);
   } catch (err) {
-    // 统一错误响应：4xx 回显业务错误，5xx 只回通用文案（不把内部报错细节暴露给客户端）
-    return errorResponse(res, err);
+    // 统一错误响应：4xx 回显业务错误；5xx 只回通用文案 + traceId（内部细节只进日志）
+    return errorResponse(res, err, traceId);
   }
 });
 
 // 直接运行时监听；被 require（QA 测试 listen(0) 随机端口）时不自动监听
 if (require.main === module) {
   server.listen(PORT, () => {
-    console.log(`jai-work server 已启动: http://localhost:${PORT} (${new Date().toISOString()})`);
+    logger.info('server started', { port: PORT, url: `http://localhost:${PORT}` });
   });
 
-  // 优雅退出：停掉所有孤儿沙箱
-  process.on('SIGINT', () => {
-    console.log('\n收到退出信号，停止沙箱...');
+  // R-2：产物定时清理（默认 TTL 72h）。isActive 让正在构建的任务免于被清。
+  gc.startGc({ isActive: (taskId) => build.tasks.has(taskId) });
+
+  // 优雅退出：停掉所有孤儿沙箱（SIGINT = Ctrl+C；SIGTERM = systemd stop / kill）
+  const shutdown = (sig) => {
+    logger.warn('shutting down', { signal: sig });
     for (const t of build.tasks.values()) {
-      if (t.c3Result?.pidHandle) build.stopBuild(t.taskId);
+      if (t.c3Result?.pidHandle) {
+        try { build.stopBuild(t.taskId); } catch { /* 退出路径不阻断 */ }
+      }
     }
     process.exit(0);
+  };
+  process.on('SIGINT', () => shutdown('SIGINT'));
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+
+  // ---- 可靠性兜底：不让单个异常 / 未处理的 Promise 拒绝拖垮整个服务 ----
+  // 1) unhandledRejection：**只记录、不退出**。
+  //    Node 默认会把它升级为 uncaughtException 并终止进程；而本项目大量使用 async
+  //    （LLM 调用 / 构建编排 / 邮件 / SSE 推送），任何漏 catch 的异步路径都会直接打死 3101，
+  //    导致所有在线用户断线。注册本 handler 后进程继续服务，问题以日志形式暴露。
+  process.on('unhandledRejection', (reason) => {
+    logger.error('unhandled rejection (ignored, process continues)', {
+      reason: reason instanceof Error ? (reason.stack || reason.message) : String(reason),
+    });
+  });
+  // 2) uncaughtException：进程状态可能已不可信 → 记录后**延迟退出**，
+  //    交给 systemd（Restart=on-failure）拉起。延迟 1s 是给在途请求一点收尾窗口。
+  process.on('uncaughtException', (err) => {
+    logger.error('uncaught exception, exiting in 1s (systemd will restart)', { err });
+    setTimeout(() => process.exit(1), 1000).unref();
   });
 }
 

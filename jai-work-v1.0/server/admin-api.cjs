@@ -24,6 +24,7 @@ const emailCode = require('./email-code.cjs');
 const mailTpl = require('./mail-template.cjs');
 const { buildVersionMap } = require('./version.cjs'); // 版本号列表补算（与打包命名同口径，见 server/version.cjs）
 const artifacts = require('../engines/artifacts/index'); // v3 产出物注册表（中台勾选框数据源）
+const gc = require('./gc.cjs'); // 产物空间策略（清理周期 / 单用户配额；中台「空间设置」）
 
 // 注（2026-10-02 移除）：原 SCAFFOLDS_ROOT（scaffolds/ 目录）已随脚手架机制移除。
 const UPLOADS_DIR = path.join(__dirname, 'data/uploads');
@@ -80,9 +81,13 @@ function requireMenu(req, menuKey) {
 
 /** 任务总览：tasks 表 join sessions 表 → 用户名 + 项目名 */
 function listTasks() {
-  const entries = db.loadTasks().map((t) => ({
+  // 2026-10-07 性能优化：会话批量取（原为每条任务 loadSession 一次 = N+1）。
+  // 中台需看全部任务，故 task 仍全量取；但避免逐条 SQL 往返。
+  const all = db.loadTasks();
+  const sessMap = db.loadSessionsByIds(all.map((t) => t.sessionId));
+  const entries = all.map((t) => ({
     t,
-    session: t.sessionId ? db.loadSession(t.sessionId) : null,
+    session: t.sessionId ? (sessMap.get(String(t.sessionId)) || null) : null,
   }));
   const versionOf = buildVersionMap(entries);
   // 类型列 = **工作流模式**（中台「工作流」配置里的那个名字）；同一项目非首版 = 继续迭代
@@ -299,6 +304,29 @@ function saveMailTemplate(key, body) {
 function resetMailTemplate(key) {
   const r = mailTpl.resetMailTemplate(String(key || ''));
   return r.ok ? { ok: true, templates: mailTpl.listMailTemplates() } : r;
+}
+
+/**
+ * 产物空间策略（中台「账号管理 → 空间设置」）。
+ * 清理周期 ttlHours（小时）与单用户配额 quotaMb（0 = 不限）—— 存 kv，**改完立即生效**（gc 运行时读取）。
+ */
+function getStorageSettings() {
+  const c = gc.getConfig();
+  return { ok: true, ttlHours: c.ttlHours, quotaMb: c.quotaMb };
+}
+
+/** 保存产物空间策略；带范围校验（防误设成 0 导致产物秒删） */
+function saveStorageSettings(body) {
+  const ttl = Number(body && body.ttlHours);
+  const quota = Number(body && body.quotaMb);
+  if (!Number.isFinite(ttl) || ttl < 1 || ttl > 8760) {
+    return { ok: false, status: 400, error: '清理周期需为 1-8760 小时（1 年）之间的整数' };
+  }
+  if (!Number.isFinite(quota) || quota < 0 || quota > 1048576) {
+    return { ok: false, status: 400, error: '单用户配额需为 0-1048576 MB 之间的整数（0 = 不限）' };
+  }
+  gc.setConfig({ ttlHours: Math.floor(ttl), quotaMb: Math.floor(quota) });
+  return { ...getStorageSettings(), message: '空间设置已保存' };
 }
 
 function getMailConfig() {
@@ -1839,6 +1867,7 @@ module.exports = {
   listKnowledgeDocs, saveKnowledgeDoc, deleteKnowledgeDoc, batchDeleteKnowledgeDocs, importKnowledgeMd,
   getBrand, saveBrand, uploadBrandImage, readUpload,
   getMailConfig, saveMailConfig, testMail, listMailTemplates, saveMailTemplate, resetMailTemplate,
+  getStorageSettings, saveStorageSettings,
   getMenuConfig, saveMenuConfig,
   listModes, saveMode, createMode, copyMode, deleteMode, moveMode, appTypesWithOverrides, setWorkflowCover,
   setModeLocked, sendUnlockCode, verifyUnlockCredentials, requestEmailChange, confirmEmailChange,
