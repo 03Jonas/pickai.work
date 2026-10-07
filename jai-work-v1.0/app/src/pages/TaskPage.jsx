@@ -43,6 +43,9 @@ export default function TaskPage({ wizard, user, onBack, onDone }) {
         doc_text: wizard.docText,
         doc_name: wizard.docName,
         output: wizard.output,
+        // 单次任务型「增加版本」：带原任务 id → 服务端按同名计数自动 +1 版，并豁免重名拦截
+        //（首次新建无 iterateOf，字段为 undefined，服务端按全新项目处理）
+        iterateOf: wizard.iterateOf,
       });
     }
     let alive = true;

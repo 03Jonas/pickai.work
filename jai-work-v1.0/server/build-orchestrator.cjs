@@ -559,6 +559,7 @@ async function startBuild({ sessionId, prd, answerJson, getSession, sessionUsern
   let sessionOutput = null; // v3：用户在向导选定的产出物（交付格式）；继续迭代时为原项目形态
   let sessionInheritRuntime = null; // 继续迭代：继承原项目运行时（static / node）
   let sessionMaterial = null; // v3：用户上传的素材（输入方式 = 上传素材时）
+  let sessionFlow = null; // 工作形态快照（full / result / answer）——写入任务，供列表按形态分流
   if (!prd && getSession) {
     const session = getSession(sessionId);
     if (!session) return { ok: false, error: '会话不存在' };
@@ -572,6 +573,7 @@ async function startBuild({ sessionId, prd, answerJson, getSession, sessionUsern
     sessionMaterial = session.meta?.doc_text
       ? { text: session.meta.doc_text, name: session.meta.doc_name || '' }
       : null;
+    sessionFlow = session.meta?.flow || null;
   }
   if (!prd) return { ok: false, error: '缺少 prd' };
 
@@ -610,6 +612,10 @@ async function startBuild({ sessionId, prd, answerJson, getSession, sessionUsern
     sessionUsername,
     userId: sessionUserId || null, // C-2：任务归属用户 id（鉴权与归属校验的权威依据）
     mode, // 工作模式（site/portal/tool/doc/chat/iterate）——工作流配置与 prompt/skill 生效键
+    // 工作形态快照（full / result / answer，T27）：任务落库时必须带上 ——
+    // 用户端「我的项目」按它分流（单次任务型 result 的「增加版本」要走单次任务型流程，
+    // 而不是「继续迭代」）。此前漏写 → 列表一律回退 'full' → 单次任务型被当成项目型。
+    flow: sessionFlow || flowOf(mode),
     // 产出物形态（v3）：用户选定 > 工作流 outputs[0] > html。继续迭代时由 /api/session 注入原项目形态（meta.output）
     artifact: pickArtifact(sessionOutput, getWorkflowConfig(mode)),
     // T11：运行时形态（static 静态站 / node 带后端）——由工作流配置决定，默认静态

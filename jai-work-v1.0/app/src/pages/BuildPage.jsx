@@ -369,12 +369,15 @@ export default function BuildPage({ taskId, user, onRestart, onBindKey, onBack, 
             )}
           </Stack>
           {/* 安全 P0 · H-3：产物是「AI 生成、未经审计的代码」，必须按不可信内容隔离。
-              保留脚本/表单/弹窗能力以免预览失真，但不给 allow-top-navigation（防产物把主站导航走）。 */}
+              保留脚本/表单/弹窗能力以免预览失真；**不给 allow-same-origin**（落入 opaque origin，
+              产物读不到主站 localStorage 的 token —— 否则生产单域名部署时恶意产物可窃取登录态）；
+              也不给 allow-top-navigation（防产物把主站导航走）。 */}
           {task.previewUrl ? (
             <iframe
               src={task.previewUrl}
               title={t('build_preview')}
-              sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
+              sandbox="allow-scripts allow-forms allow-popups allow-modals"
+              referrerPolicy="no-referrer"
               style={{ width: '100%', height: 260, border: '1px solid rgba(128,128,128,0.35)', borderRadius: 8, background: '#fff' }}
             />
           ) : previewFiles ? (

@@ -184,6 +184,9 @@ export default function ProjectPage({
     return proj.versions.find((v) => v.taskId === selTaskId) || proj.versions[0];
   }, [proj, selTaskId]);
 
+  // 单次任务型（flow=result）：增加版本走「单次任务型」流程（直接出结果），弹窗文案与项目型区分
+  const isResult = ver?.flow === 'result';
+
   // 选中项目失效（删除/首次加载）→ 落到第一个项目
   useEffect(() => {
     if (creating || !groups.length) return;
@@ -314,6 +317,8 @@ export default function ProjectPage({
   const openIterate = () => {
     if (!ver) return;
     if (ver.flow === 'answer') { newQaRound(); return; } // 问答型：新一轮对话即新版本，就地开、不跳页
+    // 项目型（full）/ 单次任务型（result）都弹窗收集本轮输入；区别在后续流程 ——
+    // result 走单次任务型（提交输入后直接出结果，见 App.startIterate），弹窗文案按形态区分。
     setIterText(''); setDocInfo(null); setError(null); setIterOpen(true);
   };
   const pickDoc = (file) => {
@@ -726,18 +731,18 @@ export default function ProjectPage({
 
       {/* 继续迭代：撰写 / 上传本轮修改需求（中栏加号触发，作用于选中版本） */}
       <Dialog open={iterOpen} onClose={() => setIterOpen(false)} maxWidth="sm" fullWidth>
-        <DialogTitle sx={{ fontWeight: 700, pb: 1 }}>{t('proj_iterate_title')}</DialogTitle>
+        <DialogTitle sx={{ fontWeight: 700, pb: 1 }}>{t(isResult ? 'task_round_title' : 'proj_iterate_title')}</DialogTitle>
         <DialogContent>
           <Alert severity="info" sx={{ mb: 2, py: 0.5 }}>
             {ver?.packageName ? t('proj_iterate_inherit') : t('proj_iterate_inherit_unknown')}
           </Alert>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            {t('proj_iterate_desc')}
+            {t(isResult ? 'task_round_desc' : 'proj_iterate_desc')}
           </Typography>
           <TextField
             value={iterText}
             onChange={(e) => setIterText(e.target.value)}
-            placeholder={t('proj_iterate_ph')}
+            placeholder={t(isResult ? 'task_round_ph' : 'proj_iterate_ph')}
             fullWidth multiline minRows={5} autoFocus
           />
           <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 1.5 }} flexWrap="wrap" useFlexGap>
@@ -765,7 +770,7 @@ export default function ProjectPage({
         <DialogActions sx={{ px: 3, pb: 2 }}>
           <Button onClick={() => setIterOpen(false)}>{t('proj_cancel')}</Button>
           <Button variant="contained" onClick={startIterate} disabled={!iterText.trim() || docBusy}>
-            {t('proj_start_iterate')}
+            {t(isResult ? 'task_round_start' : 'proj_start_iterate')}
           </Button>
         </DialogActions>
       </Dialog>

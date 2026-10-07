@@ -12,11 +12,13 @@
  */
 import React, { useEffect, useState } from 'react';
 import {
-  Box, Typography, TextField, Button, Chip, Stack, CircularProgress, Paper,
+  Box, Typography, TextField, Chip, Stack, CircularProgress, Paper,
+  IconButton, Tooltip,
 } from '@mui/material';
 import UploadFileRoundedIcon from '@mui/icons-material/UploadFileRounded';
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
-import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded';
+import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
+import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
 import { api } from '../api';
 import { useT } from '../i18n';
 import { ErrorAlert, PageLoading, BackNextBar, PROJECT_DESC_MAX } from '../components/ui';
@@ -50,9 +52,13 @@ export default function WizardPage({ onStart, user, seedType = null, onBack }) {
   }, [user]); // eslint-disable-line react-hooks/exhaustive-deps
   // 项目名称上限（用户定盘：50 字）
   const NAME_MAX = 50;
+  // 素材上限：一次最多 8 个文件（用户定盘 2026-10-07）
+  const DOC_MAX = 8;
   const [nameTaken, setNameTaken] = useState(false); // 同用户下已存在同名项目 → 不允许开始
   const [error, setError] = useState(null);
-  const [doc, setDoc] = useState(null);        // 上传文档解析结果 {name, chars, text, truncated}
+  // 上传素材：一次最多 DOC_MAX 份，每份是服务端解析结果 { name, chars, text, truncated }
+  const [docs, setDocs] = useState([]);
+  const [openDoc, setOpenDoc] = useState(-1); // 展开预览的文件下标（同时只展开一份）
   const [docBusy, setDocBusy] = useState(false);
   const [output, setOutput] = useState(() => (seedType ? (outputsOf(seedType)[0] || null) : null)); // 选定的产出物
 
@@ -82,7 +88,7 @@ export default function WizardPage({ onStart, user, seedType = null, onBack }) {
 
   // 起名与上传合并为同一步：需要上传的工作流必须上传完成后才能开始
   const canStart = step === 2 && projectName.trim().length > 0 && !nameTaken
-    && (!needsUpload(type) || !!doc);
+    && (!needsUpload(type) || docs.length > 0);
   // 产出物 id → 中文名（映射由 GET /api/meta 的 artifacts 字段下发，两端共用一份权威源）
   const labelOf = (id) => (meta.artifacts || []).find((a) => a.id === id)?.label || id;
 
@@ -97,8 +103,12 @@ export default function WizardPage({ onStart, user, seedType = null, onBack }) {
       flow: type.flow || 'full',
       description: description.trim(),
       nickname: nickname.trim() || t('w_default_nick'),
-      // 上传素材：抽取文本随会话携带（仅「素材型且非问答型」会有 doc）
-      ...(needsUpload(type) && doc ? { docText: doc.text, docName: doc.name } : {}),
+      // 上传素材：多份抽取文本**合并成一段**随会话携带（服务端 doc_text 是单通道，不改）。
+      // 用「=== 文件 N：名字 ===」分段，模型侧仍能区分来源；单份时 docName 就是文件名。
+      ...(needsUpload(type) && docs.length ? {
+        docText: docs.map((d, i) => `=== 文件 ${i + 1}：${d.name} ===\n${d.text}`).join('\n\n'),
+        docName: docs.length === 1 ? docs[0].name : t('w_doc_multi_name', { n: docs.length }),
+      } : {}),
       // 产出物形态：用户选定的交付格式（只有一种时不传，由服务端按 outputs[0] 兜底）
       ...(output ? { output } : {}),
     });
@@ -109,136 +119,75 @@ export default function WizardPage({ onStart, user, seedType = null, onBack }) {
   const pickType = (tp) => {
     setType(tp);
     setOutput(outputsOf(tp)[0] || null); // 默认选中第一种产出物
-    setDoc(null);                        // 换类型时清掉上一份素材
+    setDocs([]); setOpenDoc(-1);         // 换类型时清掉上一批素材
     setStep(2);
   };
 
-  // 文件选择 → base64 → 服务端解析
-  const pickDocFile = (file) => {
-    if (!file || docBusy) return;
-    setDocBusy(true);
-    setError(null);
+  // 单个文件 → base64（Promise 包装，便于按下标顺序逐个解析）
+  const readBase64 = (file) => new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = async () => {
-      try {
-        const b64 = String(reader.result || '').split(',')[1] || '';
-        const r = await api.parseDoc(file.name, b64);
-        if (!r.ok) throw new Error(r.error || '解析失败');
-        setDoc({ name: file.name, chars: r.chars, text: r.text, truncated: r.truncated });
-      } catch (e) {
-        setError(e.message);
-        setDoc(null);
-      } finally {
-        setDocBusy(false);
-      }
-    };
-    reader.onerror = () => { setDocBusy(false); setError('文件读取失败'); };
+    reader.onload = () => resolve(String(reader.result || '').split(',')[1] || '');
+    reader.onerror = () => reject(new Error(t('w_doc_read_fail')));
     reader.readAsDataURL(file);
+  });
+
+  // 选择素材（可多选）：**逐个**调解析接口（串行，避免一次性打爆后端），
+  // 超出 DOC_MAX 的部分丢弃并提示；单个失败只跳过该文件，已成功的保留。
+  const pickDocFiles = async (fileList) => {
+    const picked = Array.from(fileList || []).filter(Boolean);
+    if (!picked.length || docBusy) return;
+    setError(null);
+    const room = DOC_MAX - docs.length;
+    if (room <= 0) { setError(t('w_doc_max', { n: DOC_MAX })); return; }
+    const take = picked.slice(0, room);
+    if (picked.length > room) setError(t('w_doc_max', { n: DOC_MAX }));
+    setDocBusy(true);
+    const added = [];
+    for (const f of take) {
+      try {
+        const b64 = await readBase64(f);
+        const r = await api.parseDoc(f.name, b64);
+        if (!r.ok) throw new Error(r.error || t('w_doc_parse_fail'));
+        added.push({ name: f.name, chars: r.chars, text: r.text, truncated: r.truncated });
+      } catch (e) {
+        setError(`${f.name}：${e.message}`);
+      }
+    }
+    if (added.length) setDocs((prev) => [...prev, ...added]);
+    setDocBusy(false);
+  };
+
+  const removeDoc = (idx) => {
+    setDocs((prev) => prev.filter((_, i) => i !== idx));
+    setOpenDoc(-1);
   };
 
   return (
     <Box sx={{ maxWidth: 900, mx: 'auto' }}>
       <ErrorAlert error={error} />
 
-      {/* 返回首页（我的项目）：本页是独立二级页，必须有出口（风格1 时它就是首页，无需返回） */}
-      {onBack && (
-        <Button
-          size="small" startIcon={<ArrowBackRoundedIcon />} onClick={onBack}
-          data-jai-wizard-back sx={{ mb: 1.5, ml: -0.75 }}
-        >
-          {t('proj_back')}
-        </Button>
-      )}
-
-      {/* 第 1 步：选工作流（退回本页可换一个；卡片样式与首页右栏同一份组件） */}
+      {/* 第 1 步：选工作流（卡片样式与首页右栏同一份组件）
+          ⚠️ 2026-10-07：正常路径**不再经过本步** —— 首页「新建项目」会把卡片出在右栏，
+          点卡片带 seedType 直接落第 2 步；向导内的返回按钮改为**回首页**（首页即返回到选工作流）。
+          本步保留为「无 seedType 进入」时的兜底（否则 type 为空会让「开始」崩），其返回同样是首页。 */}
       {step === 1 && (
         <>
           <StepTitle title={t('w_s1_title')} desc={t('w_s1_desc')} />
           <Box sx={{ mt: 3 }}>
             <WorkflowCards types={meta.appTypes} onPick={pickType} />
           </Box>
+          <BackNextBar onBack={onBack} backLabel={t('w_back_home')} />
         </>
       )}
 
-      {/* 第 2 步：上传素材（仅需要素材的工作流）+ 起名 + 一句话描述 + 称呼 */}
+      {/* 第 2 步：项目名称 + 描述 + 交付类型 + 上传素材（仅素材型工作流有上传）
+          ⚠️ 2026-10-07：去掉原「给你的idea起个名字 / 起个好记的名字…」标题+副文案
+          —— 顶部步骤条已说明这一步做什么，标题重复且占高度，输入框自带 label 已足够；
+          「怎么称呼你？」输入框一并去掉（称呼沿用登录用户名 user.username，服务端链路不变）。 */}
       {step === 2 && (
         <StepCard>
-          <StepTitle title={t('w_s3_title')} desc={t('w_s3_desc')} />
-
-          {/* 上传素材：与起名同一步。**按工作流配置出现** —— 仅「素材型且非问答型」才有
-              （问答型流程里没有上传这一步）；未上传时「开始」按钮禁用。 */}
-          {needsUpload(type) && (
-            <Box sx={{ mt: 3 }}>
-              <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>{t('w_doc_title')}</Typography>
-              <input
-                type="file"
-                accept={(inputOf(type).accept || []).join(',')}
-                style={{ display: 'none' }}
-                id="wizard-doc-input"
-                onChange={(e) => { const f = e.target.files?.[0]; if (f) pickDocFile(f); e.target.value = ''; }}
-              />
-              <Box
-                onClick={() => !docBusy && document.getElementById('wizard-doc-input')?.click()}
-                sx={{
-                  mt: 2, p: 4, textAlign: 'center', cursor: docBusy ? 'wait' : 'pointer',
-                  border: '1.5px dashed', borderColor: docBusy ? 'divider' : 'primary.main',
-                  borderRadius: '12px', bgcolor: (th) => (th.palette.mode === 'dark' ? 'rgba(255,102,51,0.05)' : '#FFF8F5'),
-                  transition: 'all 0.2s ease',
-                  '&:hover': { bgcolor: (th) => (th.palette.mode === 'dark' ? 'rgba(255,102,51,0.1)' : '#FFF1EB') },
-                }}
-              >
-                {docBusy ? (
-                  <>
-                    <CircularProgress size={28} sx={{ mb: 1 }} />
-                    <Typography variant="body1">{t('w_doc_reading')}</Typography>
-                  </>
-                ) : (
-                  <>
-                    <UploadFileRoundedIcon color="primary" sx={{ fontSize: 40, mb: 1 }} />
-                    <Typography variant="body1" sx={{ fontWeight: 600 }}>{t('w_doc_choose')}</Typography>
-                    <Typography variant="caption" color="text.secondary">{t('w_doc_types')}</Typography>
-                  </>
-                )}
-              </Box>
-              {doc && (
-                <Box sx={{ mt: 2, p: 2, border: '1px solid', borderColor: 'divider', borderRadius: '12px' }}>
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
-                    <DescriptionOutlinedIcon fontSize="small" color="primary" />
-                    <Typography variant="body2" sx={{ fontWeight: 600 }}>{doc.name}</Typography>
-                    <Typography variant="caption" color="text.secondary">
-                      {t('w_doc_read_ok', { chars: doc.chars })}{doc.truncated ? t('w_doc_truncated') : ''}
-                    </Typography>
-                  </Box>
-                  <Paper variant="outlined" sx={{ p: 1.5, maxHeight: 160, overflow: 'auto', bgcolor: 'background.default' }}>
-                    <Typography variant="caption" sx={{ whiteSpace: 'pre-wrap', color: 'text.secondary' }}>
-                      {doc.text.slice(0, 800)}
-                    </Typography>
-                  </Paper>
-                </Box>
-              )}
-            </Box>
-          )}
-          {/* 产出物形态：只有一个时没有选择意义，不显示（多个才出现） */}
-          {outputsOf(type).length > 1 && (
-            <Box sx={{ mt: 2.5 }}>
-              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
-                {t('w_s3_outputs')}
-              </Typography>
-              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                {outputsOf(type).map((id) => (
-                  <Chip
-                    key={id}
-                    label={labelOf(id)}
-                    clickable
-                    color={output === id ? 'primary' : 'default'}
-                    variant={output === id ? 'filled' : 'outlined'}
-                    onClick={() => setOutput(id)}
-                  />
-                ))}
-              </Box>
-            </Box>
-          )}
-          <Stack spacing={2} sx={{ mt: 2 }}>
+          {/* 字段顺序（用户定盘 2026-10-07）：① 项目名称 → ② 描述 → ③ 交付类型 → ④ 上传文件 */}
+          <Stack spacing={2}>
             <TextField
               label={t('w_f_name')}
               placeholder={t('w_f_name_ph')}
@@ -262,19 +211,120 @@ export default function WizardPage({ onStart, user, seedType = null, onBack }) {
               inputProps={{ maxLength: PROJECT_DESC_MAX }}
               helperText={`${t('proj_desc_max', { n: PROJECT_DESC_MAX })}  ${description.length}/${PROJECT_DESC_MAX}`}
             />
-            <TextField
-              label={t('w_f_nickname')}
-              value={nickname}
-              onChange={(e) => setNickname(e.target.value)}
-              fullWidth
-              size="small"
-              sx={{ maxWidth: 300 }}
-            />
           </Stack>
+          {/* ③ 交付类型（产出物形态）：只有一个时没有选择意义，不显示（多个才出现） */}
+          {outputsOf(type).length > 1 && (
+            <Box sx={{ mt: 3 }}>
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
+                {t('w_s3_outputs')}
+              </Typography>
+              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+                {outputsOf(type).map((id) => (
+                  <Chip
+                    key={id}
+                    label={labelOf(id)}
+                    clickable
+                    color={output === id ? 'primary' : 'default'}
+                    variant={output === id ? 'filled' : 'outlined'}
+                    onClick={() => setOutput(id)}
+                  />
+                ))}
+              </Box>
+            </Box>
+          )}
+          {/* ④ 上传素材：**按工作流配置出现** —— 仅「素材型且非问答型」才有
+              （问答型流程里没有上传这一步）；未上传时「开始」按钮禁用。 */}
+          {needsUpload(type) && (
+            <Box sx={{ mt: 3 }}>
+              <Stack direction="row" alignItems="baseline" spacing={1} sx={{ mb: 1 }}>
+                <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>{t('w_doc_title')}</Typography>
+                {docs.length > 0 && (
+                  <Typography variant="caption" color="text.disabled">
+                    {t('w_doc_count', { n: docs.length, max: DOC_MAX })}
+                  </Typography>
+                )}
+              </Stack>
+              {/* multiple：一次可多选（逐个解析）；能再选几个由 DOC_MAX 决定 */}
+              <input
+                type="file"
+                multiple
+                accept={(inputOf(type).accept || []).join(',')}
+                style={{ display: 'none' }}
+                id="wizard-doc-input"
+                onChange={(e) => { pickDocFiles(e.target.files); e.target.value = ''; }}
+              />
+              <Box
+                data-jai-doc-drop
+                onClick={() => !docBusy && docs.length < DOC_MAX && document.getElementById('wizard-doc-input')?.click()}
+                sx={{
+                  p: 3, textAlign: 'center',
+                  cursor: docBusy ? 'wait' : (docs.length >= DOC_MAX ? 'not-allowed' : 'pointer'),
+                  opacity: docs.length >= DOC_MAX ? 0.55 : 1,
+                  border: '1.5px dashed', borderColor: docBusy ? 'divider' : 'primary.main',
+                  borderRadius: '12px', bgcolor: (th) => (th.palette.mode === 'dark' ? 'rgba(255,102,51,0.05)' : '#FFF8F5'),
+                  transition: 'all 0.2s ease',
+                  '&:hover': { bgcolor: (th) => (th.palette.mode === 'dark' ? 'rgba(255,102,51,0.1)' : '#FFF1EB') },
+                }}
+              >
+                {docBusy ? (
+                  <>
+                    <CircularProgress size={28} sx={{ mb: 1 }} />
+                    <Typography variant="body1">{t('w_doc_reading')}</Typography>
+                  </>
+                ) : (
+                  <>
+                    <UploadFileRoundedIcon color="primary" sx={{ fontSize: 36, mb: 1 }} />
+                    <Typography variant="body1" sx={{ fontWeight: 600 }}>{t('w_doc_choose')}</Typography>
+                    <Typography variant="caption" color="text.secondary">{t('w_doc_types', { n: DOC_MAX })}</Typography>
+                  </>
+                )}
+              </Box>
+              {/* 已上传素材列表：一行一份，可展开预览 / 移除 */}
+              {docs.map((d, i) => (
+                <Box
+                  key={`${d.name}-${i}`}
+                  data-jai-doc-item
+                  sx={{ mt: 1.5, p: 1.5, border: '1px solid', borderColor: 'divider', borderRadius: '12px' }}
+                >
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                    <DescriptionOutlinedIcon fontSize="small" color="primary" />
+                    <Typography variant="body2" sx={{ fontWeight: 600, flex: 1, minWidth: 0 }} noWrap>
+                      {d.name}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
+                      {t('w_doc_chars', { chars: d.chars })}{d.truncated ? t('w_doc_truncated') : ''}
+                    </Typography>
+                    <Tooltip title={t('w_doc_preview')}>
+                      <IconButton size="small" onClick={() => setOpenDoc(openDoc === i ? -1 : i)}>
+                        <ExpandMoreRoundedIcon
+                          fontSize="small"
+                          sx={{ transform: openDoc === i ? 'rotate(180deg)' : 'none', transition: '0.2s' }}
+                        />
+                      </IconButton>
+                    </Tooltip>
+                    <Tooltip title={t('w_doc_remove')}>
+                      <IconButton size="small" onClick={() => removeDoc(i)}>
+                        <CloseRoundedIcon fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
+                  </Box>
+                  {openDoc === i && (
+                    <Paper variant="outlined" sx={{ mt: 1, p: 1.5, maxHeight: 160, overflow: 'auto', bgcolor: 'background.default' }}>
+                      <Typography variant="caption" sx={{ whiteSpace: 'pre-wrap', color: 'text.secondary' }}>
+                        {d.text.slice(0, 800)}
+                      </Typography>
+                    </Paper>
+                  )}
+                </Box>
+              ))}
+            </Box>
+          )}
           <BackNextBar
-            // 固定回第 1 步（「告诉我你想做什么」）：它现在是所有工作流的起点
-            onBack={() => setStep(1)}
-            backLabel={t('w_back')}
+            // 上一步 = **返回首页**：工作流是在首页右栏选的（点「新建项目」→ 卡片 → 带 seedType 进本页），
+            // 向导内那张「今天想做点什么？」整页列表已是冗余一跳 —— 点返回不该跳到它，
+            // 直接回首页即可换工作流（用户 2026-10-07 定盘）。onBack 由 App 传入 = 回首页。
+            onBack={onBack}
+            backLabel={t('w_back_home')}
             onNext={start}
             nextLabel={t('w_start')}
             nextDisabled={!canStart}
