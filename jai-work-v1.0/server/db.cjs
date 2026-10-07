@@ -743,20 +743,27 @@ const upsertMail = db.prepare(`
 `);
 const allMail = db.prepare('SELECT key, value FROM mail_settings');
 
+// M-⑤（2026-10-07）：邮件授权码与用户 BYOK Key 一视同仁 —— 落库前 keyvault 加密（AES-256-GCM），读出后解密。
+// 原先 mail_pass 明文入库：任何能读到 DB 文件 / 备份的人都能拿到，可直接冒充企业邮箱发信。
+// keyvault.decrypt 对存量明文原样返回 → **老数据无需迁移**即可继续工作。
+const MAIL_SECRET_KEYS = ['mail_pass'];
+
 /** 批量保存邮件服务配置 { key: value }（value 为 null 时删除该 key） */
 function saveMailSettings(obj) {
   if (!obj || typeof obj !== 'object') return;
   for (const [k, v] of Object.entries(obj)) {
     if (!k) continue;
     if (v == null) db.prepare('DELETE FROM mail_settings WHERE key = ?').run(String(k));
-    else upsertMail.run(String(k), String(v), now());
+    else upsertMail.run(String(k), MAIL_SECRET_KEYS.includes(k) ? keyvault.encrypt(String(v)) : String(v), now());
   }
 }
 
-/** 读取全部邮件服务配置 → { key: value } */
+/** 读取全部邮件服务配置 → { key: value }（敏感项自动解密） */
 function getMailSettings() {
   const out = {};
-  for (const row of allMail.all()) out[row.key] = row.value;
+  for (const row of allMail.all()) {
+    out[row.key] = MAIL_SECRET_KEYS.includes(row.key) ? keyvault.decrypt(row.value) : row.value;
+  }
   return out;
 }
 

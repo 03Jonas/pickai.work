@@ -44,11 +44,20 @@ function verifyPassword(password, stored) {
   }
 }
 
+/**
+ * 口令指纹（M-⑥）：由 `password_hash` 派生，**改密后自动变化** → 旧 token 立即失效。
+ * 用它当「token 版本」，无需新增 DB 列、无需数据迁移。
+ */
+function pwFingerprint(passwordHash) {
+  return crypto.createHash('sha256').update(String(passwordHash || '')).digest('hex').slice(0, 16);
+}
+
 function createToken(userRow) {
   const payload = {
     uid: userRow.id,
     username: userRow.username,
     role: userRow.role,
+    pv: pwFingerprint(userRow.password_hash), // M-⑥：口令指纹（改密即失效）
     exp: Date.now() + TOKEN_TTL_MS,
   };
   const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
@@ -78,6 +87,11 @@ function requireAuth(req) {
   const user = db.findUserById(payload.uid);
   if (!user) return { ok: false, error: '用户不存在' };
   if (user.status !== 'active') return { ok: false, error: '账号已停用' };
+  // M-⑥：改密后旧 token 立即失效（payload.pv 与当前口令指纹不一致）。
+  // 兼容：本次改造前签发的 token 无 pv → 放行（7 天内自然淘汰）；此后签发的均带 pv。
+  if (payload.pv && payload.pv !== pwFingerprint(user.password_hash)) {
+    return { ok: false, error: '登录状态已失效，请重新登录' };
+  }
   return { ok: true, user, payload };
 }
 
@@ -276,7 +290,7 @@ function optionalUser(req) {
 }
 
 module.exports = {
-  hashPassword, verifyPassword, createToken, verifyToken,
+  hashPassword, verifyPassword, createToken, verifyToken, pwFingerprint,
   requireAuth, optionalUser, ensureAdminSeed, ensureAdminEmail, resolveSeedPassword, isPlaceholderPassword,
   registerUser, checkPasswordStrength, changePassword, resetPasswordByEmail, db,
 };

@@ -24,6 +24,7 @@ const c4docker = require('../engines/c4-docker/src/index');
 const llm = require('./llm.cjs');
 const db = require('./db.cjs');
 const testPlan = require('./test-plan.cjs'); // C9 验收测试计划（按 PRD 用例逐条检查）+ C11 产物内容合规
+const contentGuard = require('./content-guard.cjs'); // M-⑧：内容合规检查前移到落盘之前（同 test-plan 的词库）
 const { notifyTask } = require('./notify.cjs'); // A15 任务完成/失败通知（未配 SMTP 时静默跳过）
 const { formatVersion } = require('./version.cjs'); // 交付版本号唯一口径（与中台任务列表共用）
 const { ITERATE_MODE } = require('./question-bank.cjs'); // 迭代模式标识（中台「继续迭代」工作流）
@@ -1024,6 +1025,17 @@ async function materializeLlmFiles(task, files) {
     : /^([a-z0-9][a-z0-9-]*\.html|assets\/[a-z0-9][a-z0-9-]*\.(css|js))$/;
   for (const f of files) {
     if (!PATH_RE.test(f.path) || f.path.includes('..')) throw new Error(`生成文件 path 非法: ${f.path}`);
+  }
+
+  // M-⑧（2026-10-07）：内容合规检查**前移到写盘之前**。
+  // 原先由 test-plan 在「产物已落盘 + 已起沙箱」之后扫描 → 命中 block 级词时文件已躺在磁盘上，
+  // 违背「违规内容不落盘」的合规要求。这里先扫，命中直接抛错（不落盘、不起沙箱），
+  // 由上层按生成失败处理（触发自修复重生成）。
+  const guardText = files.map((f) => String(f.content || '')).join('\n');
+  const guard = contentGuard.scanText(guardText);
+  if (guard.level === 'block') {
+    const hit = guard.hits.find((h) => h.level === 'block') || guard.hits[0];
+    throw new Error(`生成内容未通过合规检查：出现违规词「${hit.word}」（${hit.category || '未分类'}）`);
   }
 
   const wdRoot = path.join(os.tmpdir(), 'jai-gen');

@@ -291,10 +291,16 @@ function summarizePrdForIterate(task) {
 // readBody / sendJson 已收编到 server/http-kit.cjs
 // （readBody 现在带请求体大小上限 8MB；sendJson 保持原契约）
 
-// CORS：默认允许前端 dev server（5175 app / 5180 console）跨端口访问；
+// CORS：开发模式默认允许前端 dev server（5175 app / 5180 console）跨端口访问；
 // 部署到服务器时用 JAI_CORS_ORIGINS 追加（逗号分隔，如 https://erp.example.com,https://center.example.com）
-const CORS_ORIGINS = new Set([
+// M-⑦（2026-10-07）：**生产模式不再默认信任 localhost** —— 生产必须由 JAI_CORS_ORIGINS 显式声明，
+// 否则本机页面/开发工具会被当作可信来源（虽用 Bearer token 不用 Cookie，风险有限，但属该清理的默认值）。
+const IS_PROD = process.env.NODE_ENV === 'production' || process.env.JAI_PROD === '1';
+const DEV_CORS_ORIGINS = [
   'http://localhost:5175', 'http://localhost:5180', 'http://127.0.0.1:5175', 'http://127.0.0.1:5180',
+];
+const CORS_ORIGINS = new Set([
+  ...(IS_PROD ? [] : DEV_CORS_ORIGINS),
   ...(process.env.JAI_CORS_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean),
 ]);
 function applyCors(req, res) {
