@@ -88,7 +88,7 @@ function httpReq(method, port, p, body, token) {
 async function main() {
   // ---- 1. 存量迁移：老结构用户（无 byok 列时代的数据，ALTER 后默认 0）----
   const oldUser = {
-    id: `u_${TS}_old`, username: U('old'), password_hash: auth.hashPassword('123456'),
+    id: `u_${TS}_old`, username: U('old'), password_hash: auth.hashPassword('Test1234'),
     nickname: '存量老用户', role: 'user', status: 'active', created_at: new Date().toISOString(),
     byok_required: 0,
   };
@@ -103,16 +103,16 @@ async function main() {
   const mail1 = MAIL(1);
   const goodCode = await devCode(mail1);
 
-  let r = auth.registerUser({ username: U(1), email: mail1, code: '999999', password: '123456', inviteCode: CODE(1) });
+  let r = auth.registerUser({ username: U(1), email: mail1, code: '999999', password: 'Test1234', inviteCode: CODE(1) });
   assert.strictEqual(r.ok, false, '错误验证码应拒绝');
   assert.match(r.error, /验证码/, '错误验证码提示正确');
   console.log('  ✅ registerUser：错误验证码拒绝');
 
-  r = auth.registerUser({ username: U(1), email: mail1, code: goodCode, password: '123456', inviteCode: '' });
+  r = auth.registerUser({ username: U(1), email: mail1, code: goodCode, password: 'Test1234', inviteCode: '' });
   assert.strictEqual(r.ok, false, '缺邀请码应拒绝');
   assert.match(r.error, /邀请码/, '缺邀请码提示正确');
   // 邀请码预检在验证码消费之前 → goodCode 仍可用
-  r = auth.registerUser({ username: U(1), email: mail1, code: goodCode, password: '123456', inviteCode: CODE(1) });
+  r = auth.registerUser({ username: U(1), email: mail1, code: goodCode, password: 'Test1234', inviteCode: CODE(1) });
   assert.strictEqual(r.ok, true, `正确注册应成功：${r.error || ''}`);
   assert.strictEqual(db.publicUser(r.user).byokRequired, true, '新注册用户应 byokRequired=true');
   assert.strictEqual(r.user.email, mail1, '新用户应记录 email');
@@ -121,7 +121,7 @@ async function main() {
   // 重名（新邮箱新码，老用户名）
   const mail2 = MAIL(2);
   const goodCode2 = await devCode(mail2);
-  r = auth.registerUser({ username: U(1), email: mail2, code: goodCode2, password: '123456', inviteCode: CODE(2) });
+  r = auth.registerUser({ username: U(1), email: mail2, code: goodCode2, password: 'Test1234', inviteCode: CODE(2) });
   assert.strictEqual(r.ok, false, '用户名重复应拒绝');
   assert.match(r.error, /用户名已存在/, '重名提示正确');
   console.log('  ✅ registerUser：用户名重复拒绝（不影响邀请码与验证码）');
@@ -162,7 +162,7 @@ async function main() {
     // 中台已配 SMTP 时 HTTP 响应不含 devCode → 同进程从内存取（与 devCode() helper 同口径）
     const code3 = sendRes.data.devCode || emailCode.peekCode(mail3);
     const regRes = await httpReq('POST', port, '/auth/register', {
-      username: U(3), email: mail3, code: code3, password: '123456', inviteCode: CODE(3),
+      username: U(3), email: mail3, code: code3, password: 'Test1234', inviteCode: CODE(3),
       agreed: true, // 09-29 注册协议强校验（中台配置协议内容后必须勾选）
     });
     assert.strictEqual(regRes.status, 200, `HTTP 注册应成功：${JSON.stringify(regRes.data)}`);
@@ -201,7 +201,7 @@ async function main() {
 
   // ---- 5. admin 代开账号不受门禁影响 ----
   db.saveUser({
-    id: `u_${TS}_adminmade`, username: U('adminmade'), password_hash: auth.hashPassword('123456'),
+    id: `u_${TS}_adminmade`, username: U('adminmade'), password_hash: auth.hashPassword('Test1234'),
     nickname: '代开账号', role: 'user', status: 'active', created_at: new Date().toISOString(),
     byok_required: 0,
   });

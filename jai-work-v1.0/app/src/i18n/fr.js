@@ -14,7 +14,7 @@ export default {
   code_sent: 'Code envoyé, veuillez consulter votre boîte e-mail',
   dev_code_hint: 'Mode développement (service e-mail non configuré), code : {code}',
   password: 'Mot de passe',
-  password_reg: 'Mot de passe (au moins 6 caractères)',
+  password_reg: 'Mot de passe (au moins 8 caractères, lettres et chiffres)',
   captcha: 'Code de vérification visuel',
   captcha_ph: 'Insensible à la casse',
   captcha_refresh: 'Illisible ? Cliquez pour actualiser',

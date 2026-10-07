@@ -21,7 +21,8 @@ function loadSecret() {
   const s = crypto.randomBytes(32).toString('hex');
   try {
     fs.mkdirSync(path.dirname(SECRET_FILE), { recursive: true });
-    fs.writeFileSync(SECRET_FILE, s, { encoding: 'utf8' });
+    // L-②：首次创建即 0600（mode 仅对新建文件生效；老文件由 harden.cjs 启动时收紧）
+    fs.writeFileSync(SECRET_FILE, s, { encoding: 'utf8', mode: 0o600 });
   } catch { /* 只读环境退回进程内随机 */ }
   return s;
 }

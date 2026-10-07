@@ -13,7 +13,7 @@ export default {
   code_sent: 'Code sent, please check your inbox',
   dev_code_hint: 'Dev mode (no mail service), code: {code}',
   password: 'Password',
-  password_reg: 'Password (min 6 chars)',
+  password_reg: 'Password (min 8 chars, letters and digits)',
   captcha: 'Captcha',
   captcha_ph: 'Case-insensitive',
   captcha_refresh: 'Unclear? Click to refresh',

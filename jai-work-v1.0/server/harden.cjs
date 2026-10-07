@@ -19,6 +19,13 @@ const path = require('node:path');
 const SENSITIVE = ['.secret', 'jai-work.db', 'jai-work.db-wal', 'jai-work.db-shm'];
 
 /**
+ * L-⑤（2026-10-07）：**DB 备份文件**同样含历史敏感数据（旧平台 Key / 口令哈希 / SMTP 授权码），
+ * 原先不在上面的固定清单里 → 用模式匹配一并收紧为 0600。
+ * （备份文件不会被自动删除，是否清理需人工决定。）
+ */
+const SENSITIVE_PATTERNS = [/\.db\.bak/i, /^jai-work\.db\./i];
+
+/**
  * 收紧数据目录权限。
  * @param {string} dataDir - 数据目录绝对路径（通常 server/data）
  * @returns {{ok:boolean, reason?:string, chmoded?:string[]}}
@@ -26,6 +33,7 @@ const SENSITIVE = ['.secret', 'jai-work.db', 'jai-work.db-wal', 'jai-work.db-shm
 function hardenDataDir(dataDir) {
   if (process.platform !== 'linux') return { ok: false, reason: 'non-linux-skip' };
   const chmoded = [];
+  // 1) 固定清单
   for (const name of SENSITIVE) {
     const fp = path.join(dataDir, name);
     try {
@@ -35,8 +43,22 @@ function hardenDataDir(dataDir) {
       }
     } catch { /* 非属主 / 只读挂载 → 跳过，交给部署侧 chown */ }
   }
+  // 2) 模式匹配（备份文件等；固定清单已处理的不重复）
+  let entries = [];
+  try { entries = fs.readdirSync(dataDir); } catch { /* 目录不可读 → 跳过 */ }
+  for (const name of entries) {
+    if (SENSITIVE.includes(name)) continue;
+    if (!SENSITIVE_PATTERNS.some((re) => re.test(name))) continue;
+    const fp = path.join(dataDir, name);
+    try {
+      if (fs.statSync(fp).isFile()) {
+        fs.chmodSync(fp, 0o600);
+        chmoded.push(name);
+      }
+    } catch { /* 同上，跳过 */ }
+  }
   try { fs.chmodSync(dataDir, 0o700); } catch { /* 同上 */ }
   return { ok: true, chmoded };
 }
 
-module.exports = { hardenDataDir, SENSITIVE };
+module.exports = { hardenDataDir, SENSITIVE, SENSITIVE_PATTERNS };

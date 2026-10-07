@@ -14,7 +14,7 @@ export default {
   code_sent: 'Kod telah dihantar, sila semak e-mel anda',
   dev_code_hint: 'Mod pembangunan (perkhidmatan e-mel belum dikonfigurasi), kod: {code}',
   password: 'Kata laluan',
-  password_reg: 'Kata laluan (sekurang-kurangnya 6 aksara)',
+  password_reg: 'Kata laluan (sekurang-kurangnya 8 aksara, huruf dan angka)',
   captcha: 'Kod captcha',
   captcha_ph: 'Tidak sensitif huruf besar/kecil',
   captcha_refresh: 'Tidak jelas? Klik untuk muat semula',

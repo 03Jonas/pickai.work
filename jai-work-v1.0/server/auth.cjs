@@ -24,7 +24,8 @@ try {
   if (!SECRET) throw new Error('empty');
 } catch {
   SECRET = crypto.randomBytes(32).toString('hex');
-  try { fs.writeFileSync(SECRET_FILE, SECRET, { encoding: 'utf8' }); } catch { /* 只读环境退回进程内随机 */ }
+  // L-②：首次创建即收紧为 0600（`mode` 仅对**新建**文件生效；已存在的老文件由 harden.cjs 启动时收紧）
+  try { fs.writeFileSync(SECRET_FILE, SECRET, { encoding: 'utf8', mode: 0o600 }); } catch { /* 只读环境退回进程内随机 */ }
 }
 const TOKEN_TTL_MS = 7 * 24 * 3600 * 1000; // 7 天
 
@@ -197,9 +198,10 @@ function registerUser({ username, email, code, password, inviteCode }) {
   if (!emailCode.EMAIL_RE.test(mail)) {
     return { ok: false, status: 400, error: '请填写正确的邮箱地址' };
   }
-  if (pwd.length < 6) {
-    return { ok: false, status: 400, error: '密码至少 6 位' };
-  }
+  // L-①（2026-10-07）：注册口令与「改密 / 重置」**统一口径**（≥8 位且含字母和数字）。
+  // 原先注册只要求 ≥6 位（可纯数字），比改密更松 → 等于给爆破留门，且同一平台两套规则易困惑。
+  const strong = checkPasswordStrength(pwd);
+  if (!strong.ok) return { ok: false, status: 400, error: strong.error };
   if (!vcode) {
     return { ok: false, status: 400, error: '请填写邮箱验证码' };
   }

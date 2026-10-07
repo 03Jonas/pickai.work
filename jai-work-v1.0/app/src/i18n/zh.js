@@ -14,7 +14,7 @@ export default {
   code_sent: '验证码已发送，请查收邮箱',
   dev_code_hint: '开发模式（未配置邮件服务），验证码：{code}',
   password: '密码',
-  password_reg: '密码（至少 6 位）',
+  password_reg: '密码（至少 8 位，含字母和数字）',
   captcha: '图形验证码',
   captcha_ph: '不区分大小写',
   captcha_refresh: '看不清？点击刷新',

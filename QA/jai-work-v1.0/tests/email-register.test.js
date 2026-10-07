@@ -70,26 +70,26 @@ async function main() {
   ok('发码：60s 重发冷却生效');
 
   // ---- 2. 注册：非法分支 ----
-  let e = auth.registerUser({ username: U(1), email: 'bad@mail', code: r1.devCode, password: '123456', inviteCode: CODE(1) });
+  let e = auth.registerUser({ username: U(1), email: 'bad@mail', code: r1.devCode, password: 'Test1234', inviteCode: CODE(1) });
   assert.strictEqual(e.ok, false, '坏邮箱注册应拒绝');
   ok('注册：坏邮箱格式拒绝');
 
-  e = auth.registerUser({ username: U(1), email: MAIL(1), code: '000000', password: '123456', inviteCode: CODE(1) });
+  e = auth.registerUser({ username: U(1), email: MAIL(1), code: '000000', password: 'Test1234', inviteCode: CODE(1) });
   assert.strictEqual(e.ok, false, '错误验证码应拒绝');
   ok('注册：错误验证码拒绝');
 
   // 验证码错误尝试后正确码仍可用（未超 5 次）
-  e = auth.registerUser({ username: U(1), email: MAIL(1), code: r1.devCode, password: '123456', inviteCode: '' });
+  e = auth.registerUser({ username: U(1), email: MAIL(1), code: r1.devCode, password: 'Test1234', inviteCode: '' });
   assert.strictEqual(e.ok, false, '缺邀请码应拒绝');
   assert.match(e.error, /邀请码/, '缺邀请码提示正确');
   ok('注册：缺邀请码拒绝（验证码未被消费）');
 
-  e = auth.registerUser({ username: 'x', email: MAIL(1), code: r1.devCode, password: '123456', inviteCode: CODE(1) });
+  e = auth.registerUser({ username: 'x', email: MAIL(1), code: r1.devCode, password: 'Test1234', inviteCode: CODE(1) });
   assert.strictEqual(e.ok, false, '用户名过短应拒绝');
   ok('注册：用户名过短拒绝');
 
   // ---- 3. 正确注册 ----
-  const ok1 = auth.registerUser({ username: U(1), email: MAIL(1), code: r1.devCode, password: '123456', inviteCode: CODE(1) });
+  const ok1 = auth.registerUser({ username: U(1), email: MAIL(1), code: r1.devCode, password: 'Test1234', inviteCode: CODE(1) });
   assert.strictEqual(ok1.ok, true, `正确注册应成功：${ok1.error || ''}`);
   assert.strictEqual(ok1.user.email, MAIL(1), '用户应带 email');
   assert.strictEqual(ok1.user.byok_required, 1, '新用户应 byok_required=1');
@@ -98,7 +98,7 @@ async function main() {
   ok('注册：成功（email 落库 + 邀请码消费）');
 
   // 验证码一次性：复用同一码再注册 → 拒绝
-  e = auth.registerUser({ username: U(2), email: MAIL(2), code: r1.devCode, password: '123456', inviteCode: CODE(2) });
+  e = auth.registerUser({ username: U(2), email: MAIL(2), code: r1.devCode, password: 'Test1234', inviteCode: CODE(2) });
   assert.strictEqual(e.ok, false, '已消费验证码复用应拒绝');
   assert.match(e.error, /验证码/, '一次性提示正确');
   ok('注册：验证码一次性（复用拒绝）');
@@ -106,7 +106,7 @@ async function main() {
   // 唯一性：用户名重复（在验证码校验之前拒绝 → 不消费验证码）
   const r3 = await emailCode.sendCode(MAIL(2));
   assert.ok(r3.devCode, '第二个邮箱开发模式发码');
-  e = auth.registerUser({ username: U(1), email: MAIL(2), code: r3.devCode, password: '123456', inviteCode: CODE(2) });
+  e = auth.registerUser({ username: U(1), email: MAIL(2), code: r3.devCode, password: 'Test1234', inviteCode: CODE(2) });
   assert.strictEqual(e.ok, false, '用户名重复应拒绝');
   assert.match(e.error, /用户名已存在/, '用户名重复提示正确');
   ok('注册：用户名重复拒绝');
@@ -117,7 +117,7 @@ async function main() {
     nickname: U(3), role: 'user', status: 'active', created_at: new Date().toISOString(),
   });
   const r5 = await emailCode.sendCode(MAIL(3));
-  e = auth.registerUser({ username: U(2), email: MAIL(3), code: r5.devCode, password: '123456', inviteCode: CODE(2) });
+  e = auth.registerUser({ username: U(2), email: MAIL(3), code: r5.devCode, password: 'Test1234', inviteCode: CODE(2) });
   assert.strictEqual(e.ok, false, '邮箱重复应拒绝');
   assert.match(e.error, /已注册/, '邮箱重复提示正确');
   ok('注册：邮箱重复拒绝');
@@ -129,7 +129,7 @@ async function main() {
 
   // ---- 4. 登录回归 ----
   const user = db.findUserByUsername(U(1));
-  assert.ok(auth.verifyPassword('123456', user.password_hash), '密码哈希校验通过');
+  assert.ok(auth.verifyPassword('Test1234', user.password_hash), '密码哈希校验通过');
   assert.strictEqual(db.findUserByEmail(MAIL(1)).username, U(1), 'findUserByEmail 命中');
   ok('回归：密码哈希与 findUserByEmail 正常');
 
