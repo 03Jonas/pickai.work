@@ -72,10 +72,10 @@ export default function MyAppsDrawer({ open, onClose }) {
                     {row.error && <Typography variant="caption" color="error">{row.error}</Typography>}
                     <Stack direction="row" spacing={1} sx={{ mt: 0.5 }}>
                       {row.previewUrl && (
-                        <Button size="small" variant="outlined" href={row.previewUrl} target="_blank">{t('apps_preview')}</Button>
+                        <Button size="small" variant="contained" href={row.previewUrl} target="_blank">{t('apps_preview')}</Button>
                       )}
                       {row.packageName && (
-                        <Button size="small" variant="outlined" startIcon={<DownloadRounded />}
+                        <Button size="small" variant="contained" startIcon={<DownloadRounded />}
                           onClick={() => downloadPkg(row)}>
                           {t('apps_pkg')}
                         </Button>

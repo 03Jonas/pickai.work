@@ -21,7 +21,7 @@ import {
   FormControlLabel,
 } from '@mui/material';
 import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded';
-import FeedbackOutlinedIcon from '@mui/icons-material/FeedbackOutlined';
+import AddRoundedIcon from '@mui/icons-material/AddRounded';
 import UserAvatar from '@shared/components/UserAvatar';
 import { alpha } from '@mui/material/styles';
 import { useT } from '../i18n';
@@ -183,11 +183,22 @@ export default function TicketsPage({ onBack, onFeedback, brand, user, onPrefs }
         <Typography variant="h5">{t('menu_my_tickets')}</Typography>
       </Stack>
 
-      {/* 工具行（与中台同款标准件）：左 = 提工单；右 = 类型筛选 + 搜索 + 刷新 */}
+      {/* 工具行（与中台同款标准件）：左 = 提工单；右 = 类型筛选 + 搜索 + 刷新。
+          「提工单」= 新建工单：加号图标（与「新建项目 / 新建工作流」统一）+ 主题青 #33CCCC 实心、**无阴影**；
+          显式收小尺寸 —— theme 的 MuiButton.root padding 会盖掉 size="small"，这里给 sx 让它与工具行齐平 */}
       <PageToolbar
-        sx={{ flexWrap: 'wrap', rowGap: 1.5 }}
+        sx={{
+          flexWrap: 'wrap', rowGap: 1.5,
+          // 窄屏：主操作区撑满整行 →「提工单」与下方类型列表同宽（宽屏仍按内容宽，与右侧筛选同排）
+          '& > .MuiStack-root:first-of-type': { width: { xs: '100%', md: 'auto' } },
+        }}
         primary={(
-          <Button size="small" variant="outlined" startIcon={<FeedbackOutlinedIcon />} onClick={onFeedback}>
+          <Button size="small" variant="contained" color="success" startIcon={<AddRoundedIcon />} onClick={onFeedback}
+            sx={{
+              padding: '6px 16px', fontSize: 13, boxShadow: 'none', '&:hover': { boxShadow: 'none' },
+              width: { xs: '100%', md: 'auto' },
+              justifyContent: 'center', // 撑满整行时图标 + 文字居中（与下方列表同宽、观感对齐）
+            }}>
             {t('menu_feedback')}
           </Button>
         )}

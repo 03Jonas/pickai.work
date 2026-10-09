@@ -24,7 +24,7 @@ import { useT } from '../i18n';
 import { ErrorAlert, PageLoading, BackNextBar, PROJECT_DESC_MAX } from '../components/ui';
 import WorkflowCards from '../components/WorkflowCards';
 
-export default function WizardPage({ onStart, user, seedType = null, onBack }) {
+export default function WizardPage({ onStart, user, seedType = null, onBack, refreshKey = 0 }) {
   // 输入方式由工作流配置决定（见 13-可配置工作流框架 §2.1）
   //   qa       系统出题      → 直接进对话
   //   card     按问题卡提问  → 服务端注入 chat 节点，用户端与 qa 无感
@@ -63,7 +63,23 @@ export default function WizardPage({ onStart, user, seedType = null, onBack }) {
   const [output, setOutput] = useState(() => (seedType ? (outputsOf(seedType)[0] || null) : null)); // 选定的产出物
 
   useEffect(() => {
+    // 首次进入 + 每次点「新建项目」（refreshKey 递增）都重拉工作流列表，保证卡片是最新的
     api.meta().then(setMeta).catch((e) => setError(e.message));
+  }, [refreshKey]);
+
+  // 中台改了工作流 → 自动重拉（无需手动刷新；事件由 App 的 SSE 订阅广播）
+  useEffect(() => {
+    const onEvt = () => { api.meta().then(setMeta).catch(() => { /* 静默：不打断当前操作 */ }); };
+    window.addEventListener('jai:workflows', onEvt);
+    // 兜底（不依赖 SSE）：页面重新可见/窗口聚焦时重拉 —— 中台改完名切回用户端即可看到最新
+    const onVis = () => { if (!document.hidden) onEvt(); };
+    window.addEventListener('visibilitychange', onVis);
+    window.addEventListener('focus', onVis);
+    return () => {
+      window.removeEventListener('jai:workflows', onEvt);
+      window.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('focus', onVis);
+    };
   }, []);
 
   // 项目重名实时校验（防抖 400ms）。

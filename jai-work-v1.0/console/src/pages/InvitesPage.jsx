@@ -1,11 +1,12 @@
 /**
  * JAI-work 业务中台 · 邀请码管理（独立页面）
- * 批量生成（数量/备注/自定义码，弹窗内）+ 状态筛选 + 搜索 + 分页列表；用户注册时消费。
+ * 批量生成（数量/备注/自定义码/绑定用户分组，弹窗内）+ 状态筛选 + 搜索 + 分页列表；用户注册时消费。
+ * 绑定分组：邀请码可绑定一个用户分组，用该码注册的用户自动归入该分组；不绑定 → 归「未分组」。
  */
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Button, Chip, IconButton, Tooltip, Alert, Stack, TextField, Table, TableHead,
-  TableBody, TableRow, TableCell,
+  TableBody, TableRow, TableCell, MenuItem,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
@@ -19,6 +20,9 @@ import { useT } from '../i18n';
 import { fmtDateTime } from '@shared/utils/format';
 import EmptyState from '@shared/components/EmptyState';
 import { useConfirm } from '@shared/components/ConfirmDialog';
+
+// 系统兜底组（与 server/db.cjs UNGROUPED_USER_GROUP_ID 对应）：未绑定分组的邀请码，注册后归入此组
+const GROUP_NONE = 'ug_uncategorized';
 
 const STATUS_FILTERS = [
   { key: 'all', label: 'invites_filter_all' },
@@ -36,6 +40,28 @@ export default function InvitesPage() {
   const [custom, setCustom] = useState('');
   const [genErr, setGenErr] = useState('');
   const [genning, setGenning] = useState(false);
+  const [groupId, setGroupId] = useState(''); // 绑定的用户分组（'' = 不绑定 → 注册后归「未分组」）
+  const [groups, setGroups] = useState([]);
+
+  // 用户分组列表（供「绑定分组」下拉）；取不到时下拉只剩「不绑定」，不影响生成
+  useEffect(() => {
+    api.listUserGroups().then((d) => setGroups(d.groups || [])).catch(() => { /* 静默 */ });
+  }, []);
+  // 平铺成带层级缩进的下拉项（父在前、子缩进）
+  const groupOptions = useMemo(() => {
+    const byParent = new Map();
+    for (const g of groups) {
+      const k = g.parent_id || '';
+      if (!byParent.has(k)) byParent.set(k, []);
+      byParent.get(k).push(g);
+    }
+    const out = [];
+    const walk = (pid, depth) => {
+      for (const g of (byParent.get(pid) || [])) { out.push({ id: g.id, depth, name: g.name }); walk(g.id, depth + 1); }
+    };
+    walk('', 0);
+    return out;
+  }, [groups]);
 
   // 列表状态（拉取 / 状态筛选 / 搜索 / 分页）统一交给公共 hook
   const list = useCrudList({
@@ -60,7 +86,7 @@ export default function InvitesPage() {
     if (custom.trim() && n > 1) { setGenErr(t('invites_err_custom')); return; }
     setGenning(true);
     try {
-      const r = await api.createInvites({ count: n, note: note.trim(), code: custom.trim() });
+      const r = await api.createInvites({ count: n, note: note.trim(), code: custom.trim(), groupId: groupId || undefined });
       setNotice(t('invites_gen_ok', { n: r.invites.length, codes: r.invites.map((i) => i.code).join('、') }));
       setGenOpen(false);
       setNote('');
@@ -122,6 +148,18 @@ export default function InvitesPage() {
               value={note} onChange={(e) => setNote(e.target.value)} />
             <TextField label={t('invites_f_custom')} size="small" fullWidth
               value={custom} onChange={(e) => setCustom(e.target.value)} />
+            {/* 绑定用户分组（可选）：用该码注册的用户自动归入所选分组；不绑定 → 归「未分组」 */}
+            <TextField select size="small" fullWidth
+              label={t('invites_f_group')}
+              value={groupId}
+              onChange={(e) => setGroupId(e.target.value)}>
+              <MenuItem value="">{t('invites_f_group_none')}</MenuItem>
+              {groupOptions.map((g) => (
+                <MenuItem key={g.id} value={g.id}>
+                  {`${'　'.repeat(g.depth)}${g.id === GROUP_NONE ? t('ugroup_none') : g.name}`}
+                </MenuItem>
+              ))}
+            </TextField>
           </Stack>
         </FormDialog>
       )}
@@ -134,6 +172,7 @@ export default function InvitesPage() {
             <TableCell>{t('col_status')}</TableCell>
             <TableCell>{t('invites_col_code')}</TableCell>
             <TableCell>{t('invites_col_note')}</TableCell>
+            <TableCell>{t('invites_col_group')}</TableCell>
             <TableCell>{t('invites_col_used_by')}</TableCell>
             <TableCell>{t('invites_col_email')}</TableCell>
             <TableCell>{t('col_created')}</TableCell>
@@ -142,7 +181,7 @@ export default function InvitesPage() {
         </TableHead>
         <TableBody>
           {list.total === 0 && !list.loading && (
-            <EmptyState variant="row" colSpan={8}
+            <EmptyState variant="row" colSpan={9}
               title={list.rows.length === 0 ? t('invites_empty') : t('invites_no_match')} />
           )}
           {list.pagedRows.map((iv, idx) => (
@@ -162,6 +201,7 @@ export default function InvitesPage() {
               </TableCell>
               <TableCell sx={{ fontFamily: 'monospace', fontWeight: 700 }}>{iv.code}</TableCell>
               <TableCell sx={{ maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{iv.note || '-'}</TableCell>
+              <TableCell>{iv.group_name || t('ugroup_none')}</TableCell>
               <TableCell>{iv.used_by || '-'}</TableCell>
               <TableCell sx={{ fontSize: 12, color: 'text.secondary' }}>{iv.used_email || '-'}</TableCell>
               <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>

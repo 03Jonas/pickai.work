@@ -1,9 +1,9 @@
 /**
  * JAI-work 业务中台 · 右侧辅助面板
  * 内容：当前用户卡 + 快捷入口（实时数据：运行中任务/失败任务） + 最近活动（最新 5 条任务）
- * 数据来自 api.tasks / api.monitor（每 30s 刷新）
+ * 数据来自 props 的 tasks（由 App 统一 30s 轮询下发）
  */
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState } from 'react';
 import {
   Box, Typography, Avatar, Stack, Chip, Divider, List, ListItem, ListItemAvatar,
   ListItemText, IconButton, CircularProgress, Tooltip, Menu, MenuItem, ListItemIcon,
@@ -19,24 +19,17 @@ const QUICK_LINKS = [
   { key: 'tasks', labelKey: 'side_quick_running', color: '#F97316', field: 'running', taskFilter: 'RUNNING' },
   { key: 'tasks', labelKey: 'side_quick_failed', color: '#DC2626', field: 'failed', taskFilter: 'FAILED' },
   { key: 'tasks', labelKey: 'side_quick_waiting', color: '#14B8A6', field: 'waiting', taskFilter: 'READY_FOR_REVIEW' },
-  { key: 'users', labelKey: 'side_quick_active', color: '#2563EB', field: 'active' },
+  // 注（2026-10-10 用户要求）：原「活跃用户」项已去掉 —— 它统计的是 status='active' 的账号数（≠活跃度），
+  // 名字误导且与运营动作无关；后端 totals.activeUsers 保留备用。
 ];
 
-export default function SidePanel({ user, onNavigate, tasks, onLogout }) {
+export default function SidePanel({ user, onNavigate, tasks, onLogout, onRefresh }) {
   const t = useT();
-  const [monitor, setMonitor] = useState(null);
   const [anchor, setAnchor] = useState(null); // 账号菜单（原主区顶栏头像菜单合并于此）
   const [langAnchor, setLangAnchor] = useState(null); // 语言切换菜单（2026-10-04 由左侧菜单底部迁来）
-
-  const refresh = useCallback(() => {
-    api.monitor().then((d) => setMonitor(d.monitor)).catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    refresh();
-    const timer = setInterval(refresh, 30000);
-    return () => clearInterval(timer);
-  }, [refresh]);
+  // 注（2026-10-10）：此处原有 api.monitor() 的 30s 轮询，只为给「失败任务」计数；
+  // 现统计已改为直接按 tasks 算（口径与列表一致，不受 failedRecent 的 slice(0,10) 与忽略过滤影响）
+  // → 该轮询失去消费者，已移除（tasks 由 App 统一 30s 轮询下发）。
 
   const timeAgo = (iso) => {
     if (!iso) return '';
@@ -48,9 +41,13 @@ export default function SidePanel({ user, onNavigate, tasks, onLogout }) {
     return t('side_day_ago', { n: Math.floor(h / 24) });
   };
 
+  // 侧栏统计口径：**按任务列表实际统计**（含已忽略的）——
+  // 忽略只用于消掉顶部「最近失败」提醒，不该让这里的数字和列表里看到的条数对不上
+  // （2026-10-10 用户反馈：列表里 1 条失败、这里显示 0）。
+  // 顶部提醒另用 monitor.failedRecent（那里才排除 ignored），两处口径不同是有意的。
   const counts = {
-    running: monitor?.runningTasks?.length ?? 0,
-    failed: monitor?.failedRecent?.length ?? 0,
+    running: tasks.filter((t) => ['BUILDING', 'TESTING', 'PACKAGING'].includes(t.status)).length,
+    failed: tasks.filter((t) => t.status === 'FAILED').length,
     waiting: tasks.filter((t) => t.status === 'READY_FOR_REVIEW').length,
     active: tasks.filter((t) => t.username).length,
   };
@@ -163,7 +160,7 @@ export default function SidePanel({ user, onNavigate, tasks, onLogout }) {
             {t('side_recent')}
           </Typography>
           <Tooltip title={t('btn_refresh')}>
-            <IconButton size="small" onClick={refresh} sx={{ p: 0.3 }}>
+            <IconButton size="small" onClick={() => onRefresh && onRefresh()} sx={{ p: 0.3 }}>
               <Typography sx={{ fontSize: 16, color: 'text.secondary' }}>↻</Typography>
             </IconButton>
           </Tooltip>
@@ -192,7 +189,8 @@ export default function SidePanel({ user, onNavigate, tasks, onLogout }) {
                   secondary={
                     <Stack direction="row" spacing={0.5} sx={{ mt: 0.2 }}>
                       <Typography variant="caption" sx={{ fontSize: 11, color: 'text.secondary' }}>
-                        {row.nickname || row.username || t('never_logged')}
+                        {/* 统一取**账号名**（用户端账号已无昵称；nickname 只属于中台账号） */}
+                        {row.username || row.nickname || t('never_logged')}
                       </Typography>
                       <Typography variant="caption" sx={{ fontSize: 11, color: 'text.secondary' }}>·</Typography>
                       <Typography variant="caption" sx={{ fontSize: 11, color: 'text.secondary' }}>

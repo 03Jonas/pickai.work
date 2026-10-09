@@ -3,11 +3,13 @@
  * token 管理、请求封装与统一错误在公共层 @shared/api；本文件只声明本端端点清单。
  */
 import { createApiClient } from '@shared/api';
+import { tRaw } from './i18n';
 
 const client = createApiClient({
   tokenKey: 'jai_app_token',
   userKey: 'jai_app_user',
-  requestErrorText: (status) => `请求失败（${status}）`,
+  // 413 = 请求体超服务端 8MB 上限（上传走 base64，原文件约 >6MB 即触发）→ 给一句人话，别只甩状态码
+  requestErrorText: (status) => (status === 413 ? tRaw('err_too_large') : tRaw('err_request', { status })),
 });
 
 export const { getToken, getStoredUser, clearAuth } = client;
@@ -15,14 +17,15 @@ const { get, post, del, setAuth, setUser } = client;
 
 export const api = {
   // 登录：POST /api/auth/login（用户名/邮箱 + 密码 + 图形验证码）→ 存 token + user
+  // scope='app'：服务端按端校验，只有用户端账号可登，中台账号会被 403 挡回（提示从中台登录）
   async login(username, password, captchaId, captcha) {
-    const data = await post('/auth/login', { username, password, captchaId, captcha });
+    const data = await post('/auth/login', { username, password, captchaId, captcha, scope: 'app' });
     setAuth(data);
     return data;
   },
   // 邮箱验证码登录：POST /api/auth/login-code（邮箱 + 验证码；不需图形验证码）→ 存 token + user
   async loginByCode(email, code) {
-    const data = await post('/auth/login-code', { email, code });
+    const data = await post('/auth/login-code', { email, code, scope: 'app' });
     setAuth(data);
     return data;
   },
@@ -114,7 +117,10 @@ export const api = {
     return post(`/my/tasks/${taskId}/description`, { description });
   },
   // 删除项目：DELETE /api/my/tasks/:taskId（物理删除，不可恢复；进行中项目须先停止）
+  // 注：参数是 taskId，删的是**单个版本**；删除整个项目时由前端循环调用（同名全版本）。
   deleteProject(taskId) { return del(`/my/tasks/${taskId}`); },
+  // 置顶 / 取消置顶项目：POST /api/my/projects/pin（作用于整个项目，同名项目全部版本一起置顶）
+  pinProject(name, pinned) { return post('/my/projects/pin', { name, pinned }); },
   // GET /api/meta：应用类型 + 行业模板
   // v3：必须带 token —— 服务端按 status + audience 过滤工作流列表；
   // 不带 token 时只能看到 public 的工作流（"仅限 admin / 指定用户"的会看不到）。

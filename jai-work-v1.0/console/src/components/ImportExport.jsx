@@ -135,10 +135,10 @@ export default function ImportExport({
 
   return (
     <>
-      {/* 按钮顺序硬规范：导入在左、导出在右 */}
+      {/* 按钮顺序硬规范：导入在左、导出在右；outlined 线框（与页面「添加」实心主按钮形成主/次层级） */}
       <Stack direction="row" spacing={1}>
-        <Button startIcon={<UploadOutlinedIcon />} onClick={openImport} disabled={busy}>{t('ie_import')}</Button>
-        <Button startIcon={<DownloadOutlinedIcon />} onClick={handleExport} disabled={busy}>{t('ie_export')}</Button>
+        <Button variant="outlined" startIcon={<UploadOutlinedIcon />} onClick={openImport} disabled={busy}>{t('ie_import')}</Button>
+        <Button variant="outlined" startIcon={<DownloadOutlinedIcon />} onClick={handleExport} disabled={busy}>{t('ie_export')}</Button>
       </Stack>
 
       <Dialog open={open} onClose={() => !busy && setOpen(false)} maxWidth="xs" fullWidth>

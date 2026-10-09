@@ -100,7 +100,7 @@ export function LlmOfflineCard({
             </Button>
           )}
           {onBack && (
-            <Button variant="outlined" disabled={busy} onClick={onBack}>{backLabel}</Button>
+            <Button variant="contained" disabled={busy} onClick={onBack}>{backLabel}</Button>
           )}
         </Stack>
       </Paper>

@@ -58,12 +58,24 @@ function renderSpec(prd, answerJson) {
   return lines.join('\n') || '（无附加说明）';
 }
 
-function buildPrompt({ prd, answerJson, material, errors, attempt, prevFiles, config, skillText }) {
-  const parts = [
-    '你是 JAI-work 的文档生成器。请根据下面**已由用户确认**的需求，产出 Word 文档内容。',
-    '', '## 输出协议（必须严格遵守）', PROTOCOL,
-    '', '## 已确认的需求（结论卡）', renderSpec(prd, answerJson),
-  ];
+function buildPrompt({ prd, answerJson, material, errors, attempt, prevFiles, config, skillText, flow }) {
+  // 单次任务型（result）：无需求书环节 —— 按「任务说明 + 材料」组织，不注入站点式结论卡
+  // （否则产物会凭空出现页面清单/数据表等材料里没有的结构）。
+  const isResult = flow === 'result' || (!prd && flow !== 'full');
+  const parts = isResult
+    ? [
+      '你是 JAI-work 的文档生成器。请按下面的**任务说明与材料**，直接产出 Word 文档内容；'
+      + '只处理材料里实际存在的内容，**不要自行补充与材料无关的结构**（如站点规划、页面清单、数据表）。',
+      '', '## 输出协议（必须严格遵守）', PROTOCOL,
+      '', '## 任务说明',
+      `- 任务名称：${(answerJson?.meta && answerJson.meta.project_name) || '未命名'}`,
+      `- 任务描述：${(answerJson?.meta && answerJson.meta.description) || '（未填写，按材料内容处理）'}`,
+    ]
+    : [
+      '你是 JAI-work 的文档生成器。请根据下面**已由用户确认**的需求，产出 Word 文档内容。',
+      '', '## 输出协议（必须严格遵守）', PROTOCOL,
+      '', '## 已确认的需求（结论卡）', renderSpec(prd, answerJson),
+    ];
   if (material && material.text) {
     parts.push('', '## 用户上传的素材（内容必须基于它）', String(material.text).slice(0, MATERIAL_LIMIT));
   }
@@ -124,12 +136,12 @@ async function renderDocx(html, projectName) {
  */
 async function generate(ctx) {
   const {
-    prd, answerJson, caller, config, skillText,
+    prd, answerJson, caller, config, skillText, flow,
     errors = [], attempt = 1, prevFiles = [], material = null,
   } = ctx || {};
   if (!caller) return { ok: false, error: 'no_llm' };
 
-  const prompt = buildPrompt({ prd, answerJson, material, errors, attempt, prevFiles, config, skillText });
+  const prompt = buildPrompt({ prd, answerJson, material, errors, attempt, prevFiles, config, skillText, flow });
   const raw = await caller(prompt, GEN_OPTS);
   if (!raw) return { ok: false, error: 'LLM 调用失败', stage: 'call' };
 

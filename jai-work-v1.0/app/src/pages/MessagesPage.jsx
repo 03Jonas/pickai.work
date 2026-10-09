@@ -151,7 +151,7 @@ export default function MessagesPage({ onBack, onGoTickets }) {
         )}
         <Box sx={{ flex: 1 }} />
         <Button
-          size="small" variant="outlined" startIcon={<DoneAllRoundedIcon />}
+          size="small" variant="contained" startIcon={<DoneAllRoundedIcon />}
           disabled={busy || announcements.every((a) => a.read)}
           onClick={readAll}
         >
@@ -299,7 +299,7 @@ export default function MessagesPage({ onBack, onGoTickets }) {
                 <Typography variant="caption" color="text.disabled" sx={{ display: 'block', mt: 2 }}>
                   {t('msg_ticket_of')}：{String(active.data.ticket.title || '').slice(0, 40)}
                 </Typography>
-                <Button size="small" variant="outlined" sx={{ mt: 1 }} onClick={onGoTickets}>{t('msg_view_ticket')}</Button>
+                <Button size="small" variant="contained" sx={{ mt: 1 }} onClick={onGoTickets}>{t('msg_view_ticket')}</Button>
               </>
             )}
           </Paper>

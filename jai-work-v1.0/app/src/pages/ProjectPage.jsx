@@ -15,6 +15,11 @@
  *
  * 2026-10-06：本页由「项目详情页」升级为**用户端首页**（替换原向导首屏 + 我的项目卡片网格）。
  * 为不丢原首页能力，补齐三件事：新建时可上传素材 / 选产出物形态；项目可删除（同名全版本，输入项目名二次确认）。
+ *
+ * 2026-10-08：补齐「项目置顶 + 容量占用 + 删除单个版本」三件事 ——
+ *   ① 左栏项目行 hover 出图钉切换置顶（置顶项排最前、图钉常显）；行副标题显示**项目总占用**（各版本之和）；
+ *   ② 中栏版本行显示**该版本占用**（交付 zip + 源码目录；口径与头像菜单「空间使用」一致，服务端算好下发）；
+ *   ③ 中栏版本行 hover 出删除 → 二次确认弹窗 → 删该版本（走 DELETE /api/my/tasks/:taskId）。
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -28,10 +33,13 @@ import HistoryRoundedIcon from '@mui/icons-material/HistoryRounded';
 import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded';
 import TimelineRoundedIcon from '@mui/icons-material/TimelineRounded';
 import UploadFileRoundedIcon from '@mui/icons-material/UploadFileRounded';
+import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
+import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
-import { statusKey, ACTIVE } from '@shared/constants/taskStatus';
+import PushPinOutlinedIcon from '@mui/icons-material/PushPinOutlined';
+import { statusKey, statusColor, ACTIVE } from '@shared/constants/taskStatus';
 import { CARD_SX, CARD_SHADOW } from '@shared/theme/styles';
 import { MONO_FAMILY } from '@shared/theme';
 import ArtifactRow from '../components/ArtifactRow';
@@ -41,7 +49,7 @@ import WorkflowCards from '../components/WorkflowCards';
 import { api } from '../api';
 import { useT } from '../i18n';
 import { ErrorAlert, PROJECT_DESC_MAX } from '../components/ui';
-import { fmtDateTime, fmtMsgTime } from '@shared/utils/format';
+import { fmtDateTime, fmtMsgTime, fmtSize } from '@shared/utils/format';
 
 /** 构建进行中的状态：这些版本不允许被删除（须先停止，服务端同样拦截） */
 const BUSY_STATES = new Set(['BUILDING', 'TESTING', 'PACKAGING']);
@@ -138,19 +146,39 @@ export default function ProjectPage({
   const [delTarget, setDelTarget] = useState(null); // 待确认删除的项目分组
   const [delName, setDelName] = useState('');       // 手动输入项目名（一致才能删）
   const [deleting, setDeleting] = useState(false);
+  // ---- 删除单个版本 ----
+  const [delVerTarget, setDelVerTarget] = useState(null); // 待确认删除的版本
+  const [delVerBusy, setDelVerBusy] = useState(false);
+  // ---- 置顶项目（项目名集合；作用于整个项目，全部版本一起置顶）----
+  const [pinned, setPinned] = useState(() => new Set());
 
-  useEffect(() => {
-    let alive = true;
+  // 版本/状态数据（可重入：点版本或点项目时重拉，保证看到最新状态）
+  const loadTasks = () => {
     api.myTasks()
-      .then((d) => { if (alive) setTasks(d.tasks || []); })
-      .catch((e) => { if (alive) { setTasks([]); setError(e?.message || String(e)); } });
-    return () => { alive = false; };
+      .then((d) => { setTasks(d.tasks || []); setPinned(new Set(d.pinnedProjects || [])); })
+      .catch((e) => { setTasks([]); setError(e?.message || String(e)); });
+  };
+  useEffect(() => {
+    loadTasks();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
     let alive = true;
     api.meta().then((d) => { if (alive) setMeta(d); }).catch(() => { /* 工作流列表取不到时新建表单只显示名称/描述 */ });
-    return () => { alive = false; };
+    // 中台改了工作流 → 自动重拉卡片（无需手动刷新）
+    const onEvt = () => { api.meta().then((d) => setMeta(d)).catch(() => { /* 静默 */ }); };
+    window.addEventListener('jai:workflows', onEvt);
+    // 兜底（不依赖 SSE）：页面重新可见/窗口聚焦时重拉
+    const onVis = () => { if (!document.hidden) { api.meta().then((d) => setMeta(d)).catch(() => { /* 静默 */ }); } };
+    window.addEventListener('visibilitychange', onVis);
+    window.addEventListener('focus', onVis);
+    return () => {
+      alive = false;
+      window.removeEventListener('jai:workflows', onEvt);
+      window.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('focus', onVis);
+    };
   }, []);
 
   // ---- 分组：同名项目聚合，版本按 createdAt 倒序，项目按「最近活动」倒序 ----
@@ -164,10 +192,18 @@ export default function ProjectPage({
     return [...m.values()]
       .map((g) => {
         const versions = [...g.versions].sort(byNewest);
-        return { ...g, versions, latest: versions[0], busy: versions.some((v) => BUSY_STATES.has(v.status)) };
+        // 项目总占用 = 各版本占用之和（版本占用由服务端算好：交付 zip + 源码目录，共享 workdir 已去重）
+        const totalBytes = versions.reduce((s, v) => s + (Number(v.sizeBytes) || 0), 0);
+        return { ...g, versions, latest: versions[0], totalBytes, busy: versions.some((v) => BUSY_STATES.has(v.status)) };
       })
-      .sort((a, b) => new Date(b.latest?.createdAt || 0) - new Date(a.latest?.createdAt || 0));
-  }, [tasks]);
+      // 置顶项目恒排最前；同组内仍按「最近活动」倒序
+      .sort((a, b) => {
+        const pa = pinned.has(a.name) ? 1 : 0;
+        const pb = pinned.has(b.name) ? 1 : 0;
+        if (pa !== pb) return pb - pa;
+        return new Date(b.latest?.createdAt || 0) - new Date(a.latest?.createdAt || 0);
+      });
+  }, [tasks, pinned]);
 
   const shown = useMemo(() => {
     const kw = q.trim().toLowerCase();
@@ -210,6 +246,7 @@ export default function ProjectPage({
     setSelProject(name);
   };
   const pickVersion = (taskId) => {
+    loadTasks(); // 点版本即刷新一次：状态/名称/交付物都是最新的
     if (taskId === selTaskId) return;
     setSelTaskId(taskId);
     setDescDraft(null);
@@ -218,6 +255,25 @@ export default function ProjectPage({
   /** 点「新建项目」：右栏切换为工作流卡片列表（点哪张卡片由用户决定） */
   const startCreate = () => { setCreating(true); setError(null); };
   const cancelCreate = () => { setCreating(false); setError(null); };
+
+  // ---- 置顶 / 取消置顶（乐观更新：先改本地，失败再回滚重拉）----
+  const togglePin = async (name, next) => {
+    setError(null);
+    setPinned((prev) => {
+      const s = new Set(prev);
+      if (next) s.add(name); else s.delete(name);
+      return s;
+    });
+    try {
+      const r = await api.pinProject(name, next);
+      if (!r.ok) throw new Error(r.error || t('proj_save'));
+      setPinned(new Set(r.pinnedProjects || []));
+    } catch (e) {
+      setError(e?.message || String(e));
+      // 回滚：以后端为准重拉（失败时保留乐观态，避免界面抖动）
+      try { const d = await api.myTasks(); setTasks(d.tasks || []); setPinned(new Set(d.pinnedProjects || [])); } catch { /* 静默 */ }
+    }
+  };
 
   // ---- 删除项目（物理删除，同名一次清掉全部版本；串行，SQLite 写并发限制）----
   const doDelete = async () => {
@@ -230,11 +286,32 @@ export default function ProjectPage({
         if (!r.ok) throw new Error(r.error || t('proj_delete_fail'));
       }
       setTasks((list) => (list || []).filter((x) => x.projectName !== delTarget.name));
+      setPinned((prev) => { const s = new Set(prev); s.delete(delTarget.name); return s; }); // 项目没了，置顶一并清掉
       setDelTarget(null);
     } catch (e) {
       setError(e?.message || String(e));
     } finally {
       setDeleting(false);
+    }
+  };
+
+  // ---- 删除单个版本（物理删除该版本；服务端已做归属校验与运行态拦截）----
+  const doDeleteVersion = async () => {
+    if (!delVerTarget) return;
+    setDelVerBusy(true);
+    setError(null);
+    try {
+      const r = await api.deleteProject(delVerTarget.taskId);
+      if (!r.ok) throw new Error(r.error || t('proj_delete_fail'));
+      // 重拉：版本列表、项目总占用、置顶列表都可能变化（删掉最后一个版本时整个项目消失）
+      const d = await api.myTasks();
+      setTasks(d.tasks || []);
+      setPinned(new Set(d.pinnedProjects || []));
+      setDelVerTarget(null);
+    } catch (e) {
+      setError(e?.message || String(e));
+    } finally {
+      setDelVerBusy(false);
     }
   };
 
@@ -288,6 +365,12 @@ export default function ProjectPage({
   const [docBusy, setDocBusy] = useState(false);
   const [docInfo, setDocInfo] = useState(null);
   const [roundBusy, setRoundBusy] = useState(false); // 问答型「开启新一轮对话」进行中（防重复点击）
+  // 新一轮需求附件：与「上传修改说明」区分 —— 独立成列表（最多 ATTACH_MAX 个），
+  // 解析出的文本**不并入需求输入框**，只作本轮参考资料随会话携带（服务端 doc_text 单通道）。
+  const ATTACH_MAX = 8;
+  const [attachDocs, setAttachDocs] = useState([]); // 每项 { name, chars, text, truncated }
+  const [attachBusy, setAttachBusy] = useState(false);
+  const [openAttach, setOpenAttach] = useState(-1); // 展开预览的附件下标（同时只展开一份）
   /**
    * 问答型：**就地**开启新一轮对话（= 新版本）—— 不跳页，建好后重拉列表并直接定位到新版本。
    * ⚠️ mode 必须传**原项目自己的工作流 mode**，不能传 'iterate'：
@@ -319,7 +402,7 @@ export default function ProjectPage({
     if (ver.flow === 'answer') { newQaRound(); return; } // 问答型：新一轮对话即新版本，就地开、不跳页
     // 项目型（full）/ 单次任务型（result）都弹窗收集本轮输入；区别在后续流程 ——
     // result 走单次任务型（提交输入后直接出结果，见 App.startIterate），弹窗文案按形态区分。
-    setIterText(''); setDocInfo(null); setError(null); setIterOpen(true);
+    setIterText(''); setDocInfo(null); setAttachDocs([]); setOpenAttach(-1); setError(null); setIterOpen(true);
   };
   const pickDoc = (file) => {
     if (!file || docBusy) return;
@@ -338,11 +421,54 @@ export default function ProjectPage({
     reader.onerror = () => { setDocBusy(false); setError(t('proj_upload_fail')); };
     reader.readAsDataURL(file);
   };
+  // 单个文件 → base64（Promise 包装，便于按顺序逐个解析）
+  const readBase64 = (file) => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || '').split(',')[1] || '');
+    reader.onerror = () => reject(new Error(t('proj_upload_fail')));
+    reader.readAsDataURL(file);
+  });
+  // 选择新一轮需求附件（可多选）：**逐个**串行解析（避免一次打爆后端），
+  // 超出 ATTACH_MAX 的部分丢弃并提示；单个失败只跳过该文件，已成功的保留。
+  const pickAttachDocs = async (fileList) => {
+    const picked = Array.from(fileList || []).filter(Boolean);
+    if (!picked.length || attachBusy) return;
+    setError(null);
+    const room = ATTACH_MAX - attachDocs.length;
+    if (room <= 0) { setError(t('w_doc_max', { n: ATTACH_MAX })); return; }
+    const take = picked.slice(0, room);
+    if (picked.length > room) setError(t('w_doc_max', { n: ATTACH_MAX }));
+    setAttachBusy(true);
+    const added = [];
+    for (const f of take) {
+      try {
+        const b64 = await readBase64(f);
+        const r = await api.parseDoc(f.name, b64);
+        if (!r.ok) throw new Error(r.error || t('w_doc_parse_fail'));
+        added.push({ name: f.name, chars: r.chars, text: r.text, truncated: r.truncated });
+      } catch (e) {
+        setError(`${f.name}：${e.message}`);
+      }
+    }
+    if (added.length) setAttachDocs((prev) => [...prev, ...added]);
+    setAttachBusy(false);
+  };
+  const removeAttach = (idx) => {
+    setAttachDocs((prev) => prev.filter((_, i) => i !== idx));
+    setOpenAttach(-1);
+  };
   const startIterate = () => {
-    const text = iterText.trim();
-    if (!text) { setError(t('proj_iterate_need_input')); return; }
+    // 单次任务型：必须提交文件（这一轮就是拿新文件重跑一遍处理）
+    if (isResult && !attachDocs.length) { setError(t('task_round_need_file')); return; }
+    const text = isResult ? '' : iterText.trim();
+    // 修改说明与附件**任一非空**即可开工（附件本身也是本轮需求的输入）
+    if (!text && !attachDocs.length) { setError(t('proj_iterate_need_input')); return; }
     setIterOpen(false);
-    onIterate(ver, text);
+    // 附件单独成段（=== 附件 N：名字 ===），与「修改说明」文本分开标注，一起随会话交给 AI
+    const attachText = attachDocs.length
+      ? attachDocs.map((d, i) => `=== 附件 ${i + 1}：${d.name} ===\n${d.text}`).join('\n\n')
+      : '';
+    onIterate(ver, text, attachText);
   };
 
   /** 交付物动作（跟随选中版本）：问答型进问答，其余在流转中可看开发进度 */
@@ -434,6 +560,7 @@ export default function ProjectPage({
               </Box>
             ) : shown.map((g) => {
               const on = !creating && g.name === proj?.name;
+              const isPinned = pinned.has(g.name);
               return (
                 <Box
                   key={g.name}
@@ -443,6 +570,8 @@ export default function ProjectPage({
                     background: on ? selBg(barP) : 'transparent',
                     borderLeftColor: on ? 'primary.main' : 'transparent',
                     '&:hover': on ? {} : { bgcolor: 'action.hover' },
+                    '&:hover .pin-btn': { opacity: 1 }, // 未置顶的图钉：hover 该行才浮出
+                    '&:hover .proj-del': { opacity: 1 }, // 删除按钮：hover 该行才浮出
                   }}
                 >
                   {/* 项目图标：双色拟物黄色文件夹（与风格1 向导首屏「新工作」的创建卡同款配色） */}
@@ -462,22 +591,49 @@ export default function ProjectPage({
                     <Typography variant="body2" noWrap sx={{ fontWeight: on ? 700 : 500 }}>
                       {g.name}
                     </Typography>
-                    <Typography variant="caption" color="text.disabled" noWrap sx={{ display: 'block', mt: 0.25 }}>
-                      {t('proj_ver_count', { n: g.versions.length })}
-                      {g.latest?.createdAt ? ` · ${fmtMsgTime(g.latest.createdAt)}` : ''}
-                    </Typography>
+                    {/* 副标题：左「最近活动」右「容量」两端对齐 —— 时间固定可见（flexShrink:0），
+                        极窄时先省略容量；容量不带「占用」二字，纯数字更省宽度 */}
+                    <Stack direction="row" alignItems="center" spacing={0.5} sx={{ mt: 0.25 }}>
+                      <Typography variant="caption" color="text.disabled" noWrap sx={{ flexShrink: 0 }}>
+                        {g.latest?.createdAt ? fmtMsgTime(g.latest.createdAt) : ''}
+                      </Typography>
+                      <Box sx={{ flex: 1 }} />
+                      <Typography variant="caption" color="text.disabled" noWrap sx={{ minWidth: 0 }}>
+                        {fmtSize(g.totalBytes)}
+                      </Typography>
+                    </Stack>
                   </Box>
-                  {/* 删除项目：常显（浅灰，hover 转红）；构建进行中的不给入口（须先停止） */}
+                  {/* 置顶：已置顶常显（品牌橙、图钉竖直）；未置顶 hover 才浮出（斜置 = 未固定） */}
+                  <Tooltip title={isPinned ? t('proj_unpin') : t('proj_pin')}>
+                    <IconButton
+                      className="pin-btn"
+                      size="small"
+                      aria-label={isPinned ? t('proj_unpin') : t('proj_pin')}
+                      onClick={(e) => { e.stopPropagation(); togglePin(g.name, !isPinned); }}
+                      sx={{
+                        alignSelf: 'center', flexShrink: 0,
+                        opacity: isPinned ? 1 : 0, transition: 'opacity 0.15s ease',
+                        color: isPinned ? 'primary.main' : 'text.disabled',
+                        '&:hover': { bgcolor: 'action.hover' },
+                      }}
+                    >
+                      <PushPinOutlinedIcon sx={{ fontSize: 16, transform: isPinned ? 'none' : 'rotate(45deg)' }} />
+                    </IconButton>
+                  </Tooltip>
+                  {/* 删除项目：hover 浮出（键盘聚焦时也显示）；构建进行中的不给入口（须先停止） */}
                   {!g.busy && (
                     <Tooltip title={t('proj_delete')}>
                       <IconButton
+                        className="proj-del"
                         size="small"
                         aria-label={t('proj_delete')}
                         onClick={(e) => { e.stopPropagation(); setDelName(''); setDelTarget(g); }}
                         sx={{
                           alignSelf: 'center', flexShrink: 0,
+                          opacity: 0, transition: 'opacity 0.15s ease',
                           color: 'text.disabled',
                           '&:hover': { color: 'error.main', bgcolor: 'action.hover' },
+                          '&:focus-visible': { opacity: 1 },
                         }}
                       >
                         <DeleteOutlineRoundedIcon sx={{ fontSize: 17 }} />
@@ -529,6 +685,7 @@ export default function ProjectPage({
                 </Box>
               ) : proj.versions.map((h) => {
                 const on = h.taskId === ver?.taskId;
+                const busyVer = BUSY_STATES.has(h.status);
                 return (
                   <Box
                     key={h.taskId}
@@ -538,22 +695,47 @@ export default function ProjectPage({
                       background: on ? selBg(versP) : 'transparent',
                       borderLeftColor: on ? 'primary.main' : 'transparent',
                       '&:hover': on ? {} : { bgcolor: 'action.hover' },
+                      '&:hover .ver-del': { opacity: 1 }, // 删除按钮：hover 该行才浮出
                     }}
                   >
                     <Box sx={{ flex: 1, minWidth: 0 }}>
+                      {/* 第一行：版本号（状态已移除 —— 右栏详情已显示状态） */}
                       <Typography variant="body2" noWrap sx={{ fontFamily: MONO_FAMILY, fontWeight: on ? 700 : 400 }}>
                         {h.version || '—'}
                       </Typography>
+                      {/* 第二行：时间（左）+ 容量（右）—— 与项目行同序（先时间后容量） */}
                       <Stack direction="row" alignItems="center" spacing={0.5} sx={{ mt: 0.25 }}>
-                        <Typography variant="caption" color={h.status === 'FAILED' ? 'error.main' : 'text.disabled'} noWrap>
-                          {t(statusKey(h.status))}
-                        </Typography>
-                        <Box sx={{ flex: 1 }} />
                         <Typography variant="caption" color="text.disabled" noWrap sx={{ flexShrink: 0 }}>
                           {h.createdAt ? fmtMsgTime(h.createdAt) : ''}
                         </Typography>
+                        <Box sx={{ flex: 1 }} />
+                        {/* 该版本容量（交付 zip + 源码目录；口径与头像菜单「空间使用」一致） */}
+                        <Tooltip title={t('proj_used', { size: fmtSize(h.sizeBytes || 0) })}>
+                          <Typography variant="caption" color="text.disabled" noWrap sx={{ minWidth: 0 }}>
+                            {fmtSize(h.sizeBytes || 0)}
+                          </Typography>
+                        </Tooltip>
                       </Stack>
                     </Box>
+                    {/* 删除该版本：hover 浮出（构建进行中的版本不给入口，须先停止） */}
+                    {!busyVer && (
+                      <Tooltip title={t('proj_ver_delete')}>
+                        <IconButton
+                          className="ver-del"
+                          size="small"
+                          aria-label={t('proj_ver_delete')}
+                          onClick={(e) => { e.stopPropagation(); setDelVerTarget(h); }}
+                          sx={{
+                            alignSelf: 'center', flexShrink: 0,
+                            opacity: 0, transition: 'opacity 0.15s ease',
+                            color: 'text.disabled',
+                            '&:hover': { color: 'error.main', bgcolor: 'action.hover' },
+                          }}
+                        >
+                          <DeleteOutlineRoundedIcon sx={{ fontSize: 16 }} />
+                        </IconButton>
+                      </Tooltip>
+                    )}
                   </Box>
                 );
               })}
@@ -576,22 +758,7 @@ export default function ProjectPage({
           {creating ? (
             /* ---------- 新建项目：只出工作流卡片，点卡片交给新建向导页（风格1 流程 UI）---------- */
             <Box sx={{ py: 1 }}>
-                <Stack direction="row" alignItems="center" spacing={1} sx={{ ml: -0.75 }}>
-                  {/* 取消新建：标题左侧的方形底色关闭图标（原先在右下角的按钮移到这里） */}
-                  <Tooltip title={t('proj_cancel')}>
-                    <IconButton
-                      size="small" onClick={cancelCreate} data-jai-new-cancel
-                      sx={{
-                        width: 26, height: 26, borderRadius: '8px', flexShrink: 0,
-                        bgcolor: 'action.hover', color: 'text.secondary',
-                        '&:hover': { bgcolor: 'action.selected' },
-                      }}
-                    >
-                      <CloseRoundedIcon sx={{ fontSize: 18 }} />
-                    </IconButton>
-                  </Tooltip>
-                  <Typography variant="h6" sx={{ fontWeight: 700 }}>{t('proj_new_project')}</Typography>
-                </Stack>
+                <Typography variant="h6" sx={{ fontWeight: 700 }}>{t('proj_new_project')}</Typography>
                 <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5 }}>
                   {t('w_s1_desc')}
                 </Typography>
@@ -599,7 +766,7 @@ export default function ProjectPage({
                 {newTypes.length === 0 ? (
                   <Typography variant="body2" color="text.secondary">{t('proj_f_type_empty')}</Typography>
                 ) : (
-                  <WorkflowCards types={newTypes} onPick={onPickType} />
+                  <WorkflowCards types={newTypes} onPick={onPickType} onBack={cancelCreate} />
                 )}
               </Box>
           ) : isQa ? (
@@ -638,24 +805,33 @@ export default function ProjectPage({
           ) : (
             /* ---------- 版本详情 ---------- */
             <>
-              {/* 版本标识行（项目名已在左栏高亮，这里只标版本） */}
+              {/* 版本标识行：项目名 + 版本号 —— 左栏项目名只在选中态高亮，右栏补上项目名，
+                  避免「这是哪个项目的版本」要靠回溯左栏 */}
               <Stack direction="row" alignItems="center" spacing={1} flexWrap="wrap" useFlexGap>
+                <Typography sx={{ fontWeight: 700, fontSize: 16 }}>{proj.name}</Typography>
                 <Typography sx={{ fontFamily: MONO_FAMILY, fontWeight: 700, fontSize: 16 }}>
                   {ver.version || '—'}
                 </Typography>
                 <Chip
-                  size="small" variant="outlined"
-                  color={ver.status === 'FAILED' ? 'error' : 'default'}
+                  size="small" variant="filled"
+                  color={statusColor(ver.status)}
                   label={t(statusKey(ver.status))}
                 />
-                {ver.taskId === proj.latest?.taskId && (
-                  <Chip size="small" label={t('proj_row_current')} sx={{ bgcolor: 'primary.main', color: '#fff' }} />
-                )}
                 <Box sx={{ flex: 1 }} />
                 <Typography variant="caption" color="text.disabled" sx={{ whiteSpace: 'nowrap' }}>
                   {ver.createdAt ? fmtDateTime(ver.createdAt) : ''}
                 </Typography>
               </Stack>
+
+              {/* 失败原因（2026-10-10 用户要求）：状态为 FAILED 时展示 error（可读详情） + 必要的引导 */}
+              {ver.status === 'FAILED' && (ver.error || ver.errorCode) && (
+                <Alert severity="error" sx={{ mt: 1.5, alignItems: 'flex-start' }}>
+                  <Typography sx={{ fontSize: 12.5, fontWeight: 700, mb: 0.25 }}>{t('proj_fail_title')}</Typography>
+                  <Typography variant="body2" sx={{ lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>
+                    {ver.error || t('build_fail_alert', { err: '?' })}
+                  </Typography>
+                </Alert>
+              )}
 
               <Divider sx={{ my: 2 }} />
 
@@ -683,7 +859,7 @@ export default function ProjectPage({
                   <Stack direction="row" spacing={1} sx={{ mt: 1.5 }}>
                     <Button size="small" variant="contained" disabled={busy}
                       onClick={async () => { if (await saveDesc(descDraft)) setDescDraft(null); }}>{t('proj_save')}</Button>
-                    <Button size="small" variant="outlined" disabled={busy} onClick={() => setDescDraft(null)}>{t('proj_cancel')}</Button>
+                    <Button size="small" variant="text" disabled={busy} onClick={() => setDescDraft(null)}>{t('proj_cancel')}</Button>
                   </Stack>
                 </>
               ) : (
@@ -739,14 +915,19 @@ export default function ProjectPage({
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
             {t(isResult ? 'task_round_desc' : 'proj_iterate_desc')}
           </Typography>
-          <TextField
-            value={iterText}
-            onChange={(e) => setIterText(e.target.value)}
-            placeholder={t(isResult ? 'task_round_ph' : 'proj_iterate_ph')}
-            fullWidth multiline minRows={5} autoFocus
-          />
+          {/* 单次任务型：这一轮只需提交新文件，不写需求（按新文件重新走一遍处理） */}
+          {!isResult && (
+            <TextField
+              value={iterText}
+              onChange={(e) => setIterText(e.target.value)}
+              placeholder={t('proj_iterate_ph')}
+              fullWidth multiline minRows={5} autoFocus
+            />
+          )}
+          {!isResult && (
+          <>
           <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 1.5 }} flexWrap="wrap" useFlexGap>
-            <Button component="label" size="small" variant="outlined" startIcon={<UploadFileRoundedIcon />} disabled={docBusy}>
+            <Button component="label" size="small" variant="contained" startIcon={<UploadFileRoundedIcon />} disabled={docBusy}>
               {docBusy ? t('proj_upload_parsing') : t('proj_upload')}
               <input
                 type="file" hidden
@@ -766,10 +947,78 @@ export default function ProjectPage({
               {t('proj_upload_hint')}
             </Typography>
           )}
+          </>
+          )}
+
+          {/* 新一轮需求附件：与「上传修改说明」区分 —— 独立成列表（最多 ATTACH_MAX 个，可预览/移除），
+              解析出的内容只作本轮参考资料随会话携带，**不并入上面的需求输入框**。 */}
+          <Divider sx={{ my: 2 }} />
+          <Stack direction="row" alignItems="baseline" spacing={1} sx={{ mb: 1 }}>
+            <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+              {t(isResult ? 'task_round_files' : 'proj_attach_title')}
+            </Typography>
+            {attachDocs.length > 0 && (
+              <Typography variant="caption" color="text.disabled">
+                {t('w_doc_count', { n: attachDocs.length, max: ATTACH_MAX })}
+              </Typography>
+            )}
+          </Stack>
+          <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+            <Button
+              component="label" size="small" variant="contained" startIcon={<UploadFileRoundedIcon />}
+              disabled={attachBusy || attachDocs.length >= ATTACH_MAX}
+            >
+              {attachBusy ? t('proj_upload_parsing') : t('proj_attach_btn')}
+              <input
+                type="file" hidden multiple
+                accept=".md,.markdown,.txt,.doc,.docx,.pdf,.xls,.xlsx,.csv"
+                onChange={(e) => { pickAttachDocs(e.target.files); e.target.value = ''; }}
+              />
+            </Button>
+            {attachBusy && <CircularProgress size={16} />}
+            <Typography variant="caption" color="text.secondary">
+              {t('proj_attach_hint', { n: ATTACH_MAX })}
+            </Typography>
+          </Stack>
+          {/* 已上传附件列表：一行一份，可展开预览 / 移除 */}
+          {attachDocs.map((d, i) => (
+            <Box key={`${d.name}-${i}`} sx={{ mt: 1, p: 1.25, border: '1px solid', borderColor: 'divider', borderRadius: '10px' }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                <DescriptionOutlinedIcon fontSize="small" color="primary" />
+                <Typography variant="body2" sx={{ fontWeight: 600, flex: 1, minWidth: 0 }} noWrap>
+                  {d.name}
+                </Typography>
+                <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
+                  {t('w_doc_chars', { chars: d.chars })}{d.truncated ? t('w_doc_truncated') : ''}
+                </Typography>
+                <Tooltip title={t('w_doc_preview')}>
+                  <IconButton size="small" onClick={() => setOpenAttach(openAttach === i ? -1 : i)}>
+                    <ExpandMoreRoundedIcon
+                      fontSize="small"
+                      sx={{ transform: openAttach === i ? 'rotate(180deg)' : 'none', transition: '0.2s' }}
+                    />
+                  </IconButton>
+                </Tooltip>
+                <Tooltip title={t('w_doc_remove')}>
+                  <IconButton size="small" onClick={() => removeAttach(i)}>
+                    <CloseRoundedIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+              </Box>
+              {openAttach === i && (
+                <Paper variant="outlined" sx={{ mt: 1, p: 1.25, maxHeight: 140, overflow: 'auto', bgcolor: 'background.default' }}>
+                  <Typography variant="caption" sx={{ whiteSpace: 'pre-wrap', color: 'text.secondary' }}>
+                    {d.text.slice(0, 800)}
+                  </Typography>
+                </Paper>
+              )}
+            </Box>
+          ))}
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
           <Button onClick={() => setIterOpen(false)}>{t('proj_cancel')}</Button>
-          <Button variant="contained" onClick={startIterate} disabled={!iterText.trim() || docBusy}>
+          <Button variant="contained" onClick={startIterate}
+            disabled={(isResult ? !attachDocs.length : (!iterText.trim() && !attachDocs.length)) || docBusy || attachBusy}>
             {t(isResult ? 'task_round_start' : 'proj_start_iterate')}
           </Button>
         </DialogActions>
@@ -798,6 +1047,25 @@ export default function ProjectPage({
           <Button onClick={doDelete} color="error" variant="contained"
             disabled={deleting || delName.trim() !== (delTarget?.name || '')}
             startIcon={deleting ? <CircularProgress size={16} color="inherit" /> : null}>
+            {t('proj_delete_confirm')}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* 删除单个版本确认：物理删除风险提示（该版本的需求会话 / PRD / 构建记录 / 交付文件一并删除，不可恢复） */}
+      <Dialog open={!!delVerTarget} onClose={() => { if (!delVerBusy) setDelVerTarget(null); }} maxWidth="xs" fullWidth>
+        <DialogTitle sx={{ fontWeight: 700 }}>
+          {t('proj_ver_delete_title', { version: delVerTarget?.version || '' })}
+        </DialogTitle>
+        <DialogContent>
+          <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', lineHeight: 1.8 }}>
+            {t('proj_ver_delete_risk')}
+          </Typography>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2.5 }}>
+          <Button onClick={() => setDelVerTarget(null)} disabled={delVerBusy}>{t('proj_cancel')}</Button>
+          <Button onClick={doDeleteVersion} color="error" variant="contained" disabled={delVerBusy}
+            startIcon={delVerBusy ? <CircularProgress size={16} color="inherit" /> : null}>
             {t('proj_delete_confirm')}
           </Button>
         </DialogActions>

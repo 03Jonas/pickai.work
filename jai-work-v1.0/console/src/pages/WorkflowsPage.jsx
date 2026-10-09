@@ -3,6 +3,8 @@
  * - 列表形态与「模型管理」一致：工具行 + 分页表格（CrudPage / useCrudList）
  * - 行内操作：进编辑器 / 改文案 / 恢复内置文案 / 上移下移排序 / 删除（仅自定义）
  * - 排序直接决定**用户端向导卡片的顺序**；新建 = 派生自定义模式（主流程不变，差异靠提示词 + Skill）
+ * - 2026-10-08：排序由弹窗改**独立二级页**（工具行「排序」进入，见 pages/WorkflowSortPage）——
+ *   支持按分组 / 按人员（用户端用户）两种检索维度，排序操作作用于全量顺序
  */
 import React, { useState } from 'react';
 import {
@@ -28,7 +30,6 @@ import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import LockOpenOutlinedIcon from '@mui/icons-material/LockOpenOutlined';
 import ContentCopyOutlinedIcon from '@mui/icons-material/ContentCopyOutlined';
 import SortOutlinedIcon from '@mui/icons-material/SortOutlined';
-import AutoGrowTextField from '@shared/components/AutoGrowTextField';
 import { fmtDateTime } from '@shared/utils/format';
 import { workflowStatusColor, workflowFlowColor, FLOW_PRESET, WORKFLOW_FLOWS, flowLabelKey, flowDescKey } from '../constants';
 import { api } from '../api';
@@ -36,10 +37,10 @@ import { useT } from '../i18n';
 import CrudPage from '../components/CrudPage';
 import FilterChips from '@shared/components/FilterChips';
 import UnlockDialog from '../components/UnlockDialog';
-import WorkflowSortDialog from '../components/WorkflowSortDialog';
 import BatchWorkflowDialog from '../components/BatchWorkflowDialog';
 import { useCrudList } from '@shared/hooks/useCrudList';
 import WorkflowEditor from './WorkflowEditor';
+import WorkflowSortPage from './WorkflowSortPage';
 
 const ellipsis = { maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
 // 新建模式不再让管理员选「派生自」：主流程固定，统一以官网（site）为基础，
@@ -77,7 +78,7 @@ export default function WorkflowsPage() {
   const [flowEdited, setFlowEdited] = useState(false);  // 人工是否手动改过形态（改过则用形态预设覆盖 AI 的 disabledNodes）
   const [createMsg, setCreateMsg] = useState(null);   // 创建结果提示（含技能创建/复用/失败明细）
   const [delTarget, setDelTarget] = useState(null);    // 删除确认的目标模式
-  const [sortOpen, setSortOpen] = useState(false);     // 排序弹窗（正常+锁定的工作流）
+  const [sortView, setSortView] = useState(false);     // 排序二级页（正常+锁定的工作流；顺序即用户端向导顺序）
   const [unlockTarget, setUnlockTarget] = useState(null); // 解锁双重验证的目标模式
   const [copying, setCopying] = useState(null);      // 正在复制的工作流（防重复点击）
 
@@ -252,6 +253,10 @@ export default function WorkflowsPage() {
           outputs: pendingDraft.outputs,
           nodePrompts: pendingDraft.nodePrompts,
           flow: draftFlow,
+          // 需求澄清（A/D 方案）：直接用 AI 按场景给的建议（之后可在「工作流设置 → 需求澄清」里改）
+          clarify: pendingDraft.clarify,
+          // ⚠️ baseMode 必须显式带上：否则归一化兜底成 site，AI 判定的交付形态丢失（文档/工具类会被当建站）
+          baseMode: pendingDraft.baseMode,
           // 形态：人工改过 → 用形态预设；没改 → 尊重 AI 给的节点开关（AI 未给则按形态预设兜底）
           disabledNodes: flowEdited
             ? (FLOW_PRESET[draftFlow] || [])
@@ -305,6 +310,11 @@ export default function WorkflowsPage() {
     }
   };
 
+  // 排序二级页（由工具行「排序」进入；返回时重拉列表，顺序已在页内落库）
+  if (sortView) {
+    return <WorkflowSortPage onBack={() => { setSortView(false); crud.load(); }} />;
+  }
+
   // 编辑器视图
   if (editing) {
     const cur = crud.rows.find((m) => m.mode === editing);
@@ -332,10 +342,10 @@ export default function WorkflowsPage() {
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => { setDraft(EMPTY_DRAFT); setDraftFlow('full'); setFlowEdited(false); setPendingDraft(null); setScene(''); setDraftMsg(null); setCreateMsg(null); setCreateOpen(true); }}>
             {t('wf_new')}
           </Button>
-          <Button variant="outlined" startIcon={<AutoAwesomeOutlinedIcon />} onClick={() => { setCreateMsg(null); setBatchOpen(true); }}>
+          <Button variant="contained" startIcon={<AutoAwesomeOutlinedIcon />} onClick={() => { setCreateMsg(null); setBatchOpen(true); }}>
             {t('wf_batch')}
           </Button>
-          <Button variant="outlined" startIcon={<SortOutlinedIcon />} onClick={() => setSortOpen(true)}>
+          <Button variant="outlined" startIcon={<SortOutlinedIcon />} onClick={() => setSortView(true)}>
             {t('wf_sort')}
           </Button>
         </Stack>
@@ -368,7 +378,7 @@ export default function WorkflowsPage() {
               <Stack spacing={2} sx={{ mt: 1 }}>
                 {/* v3：AI 生成草稿 —— 描述场景 → 生成 → 自动填入下方表单 */}
                 <Stack direction="row" spacing={1} alignItems="flex-start">
-                  <AutoGrowTextField label={t('wf_ai_scene')} size="small" minRows={2} maxRows={6} fullWidth
+                  <TextField label={t('wf_ai_scene')} size="small" multiline minRows={2} maxRows={6} fullWidth
                     value={scene} placeholder={t('wf_ai_scene_ph')}
                     onChange={(e) => setScene(e.target.value)} />
                   <Button variant="outlined" onClick={doDraft} disabled={drafting || !scene.trim()}
@@ -449,9 +459,6 @@ export default function WorkflowsPage() {
             target={unlockTarget ? `${unlockTarget.meta?.name || ''}（${unlockTarget.mode}）` : ''}
             unlock={doUnlock}
           />
-
-          {/* 排序弹窗（正常 + 锁定的工作流；排序即用户端向导卡片顺序） */}
-          <WorkflowSortDialog open={sortOpen} onClose={() => { setSortOpen(false); crud.load(); }} />
 
           {/* 文案编辑弹窗（保存后同步用户端向导卡片） */}
           <Dialog open={!!metaEdit} onClose={() => setMetaEdit(null)} maxWidth="sm" fullWidth>

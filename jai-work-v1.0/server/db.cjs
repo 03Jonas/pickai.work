@@ -39,9 +39,31 @@ db.exec(`
     id         TEXT PRIMARY KEY,
     session_id TEXT,
     data       TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    ignored    INTEGER NOT NULL DEFAULT 0   -- 1=中台已忽略（任务总览隐藏；不改任务状态，2026-10-09）
   );
   CREATE INDEX IF NOT EXISTS idx_tasks_session ON tasks(session_id);
+  -- AI 测试通道（2026-10-09）：中台下发指令 → 以「AI 测试组」里的真实账号身份跑一遍用户端完整流程。
+  -- 产物天然落在该账号名下（项目名以 AI+ 开头），人工登录该账号查看即可，不做独立报告页。
+  CREATE TABLE IF NOT EXISTS ai_runs (
+    id           TEXT PRIMARY KEY,
+    user_id      TEXT NOT NULL,        -- 用哪个真实账号跑（须在「AI 测试组」内）
+    username     TEXT,                 -- 冗余，便于列表展示
+    workflow     TEXT,                 -- 被测工作流（mode key）
+    instruction  TEXT NOT NULL,        -- 中台下发的测试指令原文
+    project_name TEXT,                 -- 实际项目名（AI+ 前缀，由执行器生成）
+    session_id   TEXT,                 -- 用户端会话 id
+    task_id      TEXT,                 -- 产生的用户端任务 id（构建完成后有值）
+    status       TEXT NOT NULL,        -- queued / running / done / failed / stopped
+    step         TEXT,                 -- 当前阶段（建会话 / 需求对话 / 需求书 / 构建 / 完成）
+    error        TEXT,
+    log          TEXT,                 -- 逐行日志（JSON 数组字符串）
+    created_by   TEXT,                 -- 发起人的中台账号 id
+    created_at   TEXT NOT NULL,
+    started_at   TEXT,
+    finished_at  TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_ai_runs_created ON ai_runs(created_at);
   CREATE TABLE IF NOT EXISTS users (
     id            TEXT PRIMARY KEY,
     username      TEXT UNIQUE NOT NULL,
@@ -67,6 +89,7 @@ db.exec(`
     note        TEXT,
     used_by     TEXT,
     used_at     TEXT,
+    group_id    TEXT,                        -- 绑定的用户分组（空 = 不绑定 → 注册后归「未分组」）
     created_at  TEXT NOT NULL
   );
   CREATE TABLE IF NOT EXISTS model_configs (
@@ -269,6 +292,8 @@ for (const migration of [
   'ALTER TABLE tickets ADD COLUMN admin_read_at TEXT', // 中台上次查看时间（算「未读」用）
   'ALTER TABLE ticket_comments ADD COLUMN attachments TEXT', // 工单回复附件（JSON 数组；2026-10-04）
   'ALTER TABLE workflows ADD COLUMN created_at TEXT', // 工作流创建时间（2026-10-06；老库回填见下方 UPDATE）
+  'ALTER TABLE invite_codes ADD COLUMN group_id TEXT', // 邀请码绑定的用户分组（2026-10-08；空 = 不绑定）
+  'ALTER TABLE tasks ADD COLUMN ignored INTEGER NOT NULL DEFAULT 0', // 中台「忽略」标记（2026-10-09；只影响任务总览显示，不改任务状态）
 ]) {
   try { db.exec(migration); } catch { /* 列已存在，跳过 */ }
 }
@@ -288,6 +313,35 @@ for (const idx of [
 // （存量工作流的真实创建时间已不可考，取「最后修改时间」作为最接近的近似值，至少不显示空）
 try {
   db.exec("UPDATE workflows SET created_at = updated_at WHERE created_at IS NULL OR created_at = ''");
+} catch { /* 忽略 */ }
+
+// 模型「单活跃」收敛（2026-10-09，幂等）：规则改为同一时间只允许一个 active 模型（平台兜底唯一）。
+// 存量库可能有多条 active → 保留「优先原默认(is_default)，其次最近更新」的那条，其余置 disabled。
+try {
+  const act = db.prepare("SELECT id FROM model_configs WHERE status = 'active' ORDER BY is_default DESC, updated_at DESC").all();
+  if (act.length > 1) {
+    db.prepare("UPDATE model_configs SET status = 'disabled' WHERE status = 'active' AND id <> ?").run(act[0].id);
+    console.log(`[模型配置] 单活跃收敛：保留 ${act[0].id}，其余 ${act.length - 1} 个已停用`);
+  }
+} catch { /* 忽略 */ }
+
+// 菜单排序迁移（2026-10-10，幂等）：新菜单「工作流指令化」(aiTest) 必须落在「工作流」之后。
+// 背景：menu_settings 用**连续整数** 1..N 排序，未配置的项回退 `100 + i` → 新菜单会被排到最后。
+// 做法：先把 workflows 之后的所有项 sort +1 腾位，再以「workflows.sort + 1」写入 aiTest。
+// 幂等条件：aiTest 尚无配置行时才执行；空表（全新库）不处理 —— 那种情况走 MENUS 默认顺序即可。
+try {
+  const has = db.prepare("SELECT 1 FROM menu_settings WHERE key = 'aiTest'").get();
+  if (!has) {
+    const rows = db.prepare('SELECT key, sort FROM menu_settings ORDER BY sort').all();
+    const wf = rows.find((r) => r.key === 'workflows');
+    if (wf) {
+      const base = Number(wf.sort) + 1;
+      db.prepare('UPDATE menu_settings SET sort = sort + 1 WHERE sort >= ?').run(base);
+      db.prepare('INSERT INTO menu_settings (key, label, sort, updated_at) VALUES (?, ?, ?, ?)')
+        .run('aiTest', null, base, new Date().toISOString()); // ⚠️ 本块在 `const now` 之前执行，不能用 now()（TDZ 抛错 → 只做一半）
+      console.log(`[菜单] 已将「工作流指令化」插入到第 ${base} 位（工作流之后）`);
+    }
+  }
 } catch { /* 忽略 */ }
 
 // 数据迁移（2026-10-03）：用户端 AI 调用只走 BYOK（byokOnly，不消耗平台兜底 Key），
@@ -310,8 +364,25 @@ const upsertTask = db.prepare(`
                                 updated_at = excluded.updated_at
 `);
 const getTask = db.prepare('SELECT data FROM tasks WHERE id = ?');
-const allTasks = db.prepare('SELECT data FROM tasks');
+const allTasks = db.prepare('SELECT data, ignored FROM tasks');
 const tasksBySession = db.prepare('SELECT data FROM tasks WHERE session_id = ?');
+const setTaskIgnoredStmt = db.prepare('UPDATE tasks SET ignored = ? WHERE id = ?');
+
+// ---- AI 测试通道（ai_runs，2026-10-09）----
+// 注意：ON CONFLICT 的更新列表里**不含** user_id / instruction / created_by / created_at（不可变字段）
+const insAiRun = db.prepare(`
+  INSERT INTO ai_runs (id, user_id, username, workflow, instruction, project_name, session_id, task_id,
+                       status, step, error, log, created_by, created_at, started_at, finished_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  ON CONFLICT(id) DO UPDATE SET
+    username = excluded.username, workflow = excluded.workflow, project_name = excluded.project_name,
+    session_id = excluded.session_id, task_id = excluded.task_id,
+    status = excluded.status, step = excluded.step, error = excluded.error, log = excluded.log,
+    started_at = excluded.started_at, finished_at = excluded.finished_at
+`);
+const getAiRun = db.prepare('SELECT * FROM ai_runs WHERE id = ?');
+const allAiRuns = db.prepare('SELECT * FROM ai_runs ORDER BY created_at DESC LIMIT 200');
+const delAiRunStmt = db.prepare('DELETE FROM ai_runs WHERE id = ?');
 
 const now = () => new Date().toISOString();
 
@@ -340,9 +411,73 @@ function loadTask(id) {
 function loadTasks() {
   const out = [];
   for (const row of allTasks.all()) {
-    try { out.push(JSON.parse(row.data)); } catch { /* 跳过损坏行 */ }
+    // ignored 只作中台「任务总览」的隐藏标记，不写进任务数据本身（任务状态保持原样）
+    try { out.push({ ...JSON.parse(row.data), ignored: !!row.ignored }); } catch { /* 跳过损坏行 */ }
   }
   return out;
+}
+
+/**
+ * 中台「忽略」标记（2026-10-09）：只影响任务总览的显示，**不改任务状态**。
+ * 注意 upsertTask 的 ON CONFLICT 更新列表里不含 ignored → 后续任务保存不会重置该标记。
+ * @returns {boolean} 是否命中任务
+ */
+function setTaskIgnored(id, ignored) {
+  return setTaskIgnoredStmt.run(ignored ? 1 : 0, String(id)).changes > 0;
+}
+
+// ---- AI 测试 run（ai_runs）----
+/**
+ * 行 → 对象：**统一转成 camelCase**（与 saveAiRun 的入参对称），log 解析为数组。
+ * ⚠️ 必须映射：表列是 snake_case，调用方（ai-test.cjs / 前端）读的是 camelCase，
+ *    漏映射会让 run.userId / run.projectName 全成 undefined（2026-10-09 踩过）。
+ */
+function decodeAiRun(row) {
+  if (!row) return null;
+  let log = [];
+  try { log = JSON.parse(row.log || '[]'); } catch { log = []; }
+  return {
+    id: row.id,
+    userId: row.user_id,
+    username: row.username,
+    workflow: row.workflow,
+    instruction: row.instruction,
+    projectName: row.project_name,
+    sessionId: row.session_id,
+    taskId: row.task_id,
+    status: row.status,
+    step: row.step,
+    error: row.error,
+    log,
+    createdBy: row.created_by,
+    createdAt: row.created_at,
+    startedAt: row.started_at,
+    finishedAt: row.finished_at,
+  };
+}
+function saveAiRun(r) {
+  insAiRun.run(String(r.id), String(r.userId), r.username || null, r.workflow || null,
+    String(r.instruction || ''), r.projectName || null, r.sessionId || null, r.taskId || null,
+    r.status || 'queued', r.step || null, r.error || null,
+    JSON.stringify(Array.isArray(r.log) ? r.log : []), r.createdBy || null,
+    r.createdAt || now(), r.startedAt || null, r.finishedAt || null);
+  return decodeAiRun(getAiRun.get(String(r.id)));
+}
+function loadAiRun(id) { return decodeAiRun(getAiRun.get(String(id))); }
+function listAiRuns() { return allAiRuns.all().map(decodeAiRun); }
+
+/**
+ * 批量删除测试记录（中台操作记录）。
+ * ⚠️ 只删 `ai_runs` 行 —— **不碰用户端的 sessions / tasks / 产物**：
+ *    AI 测试跑出来的项目属于那个真实账号，是它的正常数据，删记录不该连带删项目（2026-10-10 用户明确要求）。
+ * @returns {number} 实际删除条数
+ */
+function deleteAiRuns(ids) {
+  let n = 0;
+  for (const id of (Array.isArray(ids) ? ids : [])) {
+    try { n += delAiRunStmt.run(String(id)).changes; } catch { /* 单条失败不影响其余 */ }
+  }
+  return n;
 }
 
 function loadTasksBySession(sessionId) {
@@ -1015,23 +1150,24 @@ function getMailTemplate(key) {
 function deleteMailTemplate(key) { delMailTpl.run(String(key)); }
 
 // ---- 邀请码（invite_codes）----
-const insInvite = db.prepare('INSERT OR REPLACE INTO invite_codes (code, note, created_at) VALUES (?, ?, ?)');
+const insInvite = db.prepare('INSERT OR REPLACE INTO invite_codes (code, note, group_id, created_at) VALUES (?, ?, ?, ?)');
 const getInvite = db.prepare('SELECT * FROM invite_codes WHERE code = ?');
 const allInvites = db.prepare('SELECT * FROM invite_codes ORDER BY created_at DESC');
 const markInviteUsed = db.prepare('UPDATE invite_codes SET used_by = ?, used_at = ? WHERE code = ?');
 const delInvite = db.prepare('DELETE FROM invite_codes WHERE code = ?');
 
-function createInvite(code, note) {
-  insInvite.run(String(code), note || null, now());
+/** 生成邀请码；groupId = 绑定的用户分组（空 = 不绑定，注册后归「未分组」） */
+function createInvite(code, note, groupId) {
+  insInvite.run(String(code), note || null, groupId || null, now());
   return getInvite.get(String(code));
 }
 function listInvites() { return allInvites.all(); }
-/** 预检邀请码可用（不消费）——注册流程用，先验码后建号 */
+/** 预检邀请码可用（不消费）——注册流程用，先验码后建号；同时带出绑定的分组 id */
 function consumeInvitePrecheck(code) {
   const row = getInvite.get(String(code));
   if (!row) return { ok: false, error: '邀请码不存在，请核对后重试' };
   if (row.used_by) return { ok: false, error: '邀请码已被使用，请获取新码' };
-  return { ok: true };
+  return { ok: true, groupId: row.group_id || null };
 }
 function consumeInvite(code, username) {
   const row = getInvite.get(String(code));
@@ -1047,10 +1183,13 @@ const insModel = db.prepare(`
   INSERT OR REPLACE INTO model_configs (id, provider, model, display_name, api_base, api_key, is_default, status, note, created_at, updated_at)
   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
 const getModel = db.prepare('SELECT * FROM model_configs WHERE id = ?');
-const allModels = db.prepare('SELECT * FROM model_configs ORDER BY created_at DESC, rowid DESC'); // 全站列表统一：创建时间倒序（不再把默认模型置顶）
+// 排序（2026-10-09）：**启用的模型置顶** → 其余按创建时间倒序
+const allModels = db.prepare("SELECT * FROM model_configs ORDER BY (status = 'active') DESC, created_at DESC, rowid DESC");
 const setModelDefault = db.prepare('UPDATE model_configs SET is_default = ?, updated_at = ? WHERE id = ?');
 const delModel = db.prepare('DELETE FROM model_configs WHERE id = ?');
-const getDefaultModel = db.prepare("SELECT * FROM model_configs WHERE is_default = 1 AND status = 'active' LIMIT 1");
+// 平台兜底 = **唯一启用的模型**（2026-10-09 起「单活跃」：启用一个自动停用其余，由 saveModel 保证不变式）
+// is_default 列保留仅为兼容存量数据，不再参与判据
+const getDefaultModel = db.prepare("SELECT * FROM model_configs WHERE status = 'active' LIMIT 1");
 
 // 安全 P0 · C-3：平台兜底 Key 与用户 BYOK 一视同仁 —— 落库前 keyvault 加密（AES-256-GCM），
 // 读出后解密，对上层（llm.cjs / admin-b.cjs）透明。
@@ -1061,12 +1200,21 @@ function decryptModel(row) {
 }
 
 function saveModel(m) {
+  const status = m.status === 'disabled' ? 'disabled' : 'active';
   insModel.run(String(m.id), m.provider, m.model, m.display_name || null, m.api_base || null,
-    m.api_key ? keyvault.encrypt(m.api_key) : null, m.is_default ? 1 : 0, m.status || 'active', m.note || null,
+    m.api_key ? keyvault.encrypt(m.api_key) : null, m.is_default ? 1 : 0, status, m.note || null,
     m.created_at || now(), m.updated_at || now());
-  // 设默认时清掉其它默认
+  // 设默认时清掉其它默认（is_default 已废弃，仅兼容存量列）
+  // ⚠️ 驱动是 node:sqlite：exec() **不支持参数绑定**（多传的参数被忽略 → 含 ? 的 SQL 静默失效），
+  //    凡带参数必须走 prepare().run()（2026-10-09 修：此前三处 exec 带参均未生效）
   if (m.is_default) {
-    db.exec(`UPDATE model_configs SET is_default = 0 WHERE id <> '${String(m.id).replace(/'/g, "''")}'`);
+    db.prepare('UPDATE model_configs SET is_default = 0 WHERE id <> ?').run(String(m.id));
+  }
+  // 单活跃不变式（2026-10-09）：同一时间只允许一个 active 模型 —— 启用一个即自动停用其余，
+  // 保证平台兜底唯一（defaultModel 只取 active）。
+  if (status === 'active') {
+    db.prepare("UPDATE model_configs SET status = 'disabled', updated_at = ? WHERE id <> ? AND status = 'active'")
+      .run(now(), String(m.id));
   }
   return decryptModel(getModel.get(String(m.id)));
 }
@@ -1075,7 +1223,7 @@ function listModels() { return allModels.all().map(decryptModel); }
 function setDefaultModel(id, isDefault) {
   const row = getModel.get(String(id));
   if (!row) return null;
-  if (isDefault) db.exec('UPDATE model_configs SET is_default = 0, updated_at = ?', [now()]);
+  if (isDefault) db.prepare('UPDATE model_configs SET is_default = 0, updated_at = ?').run(now());
   setModelDefault.run(isDefault ? 1 : 0, now(), String(id));
   return decryptModel(getModel.get(String(id)));
 }
@@ -1200,6 +1348,11 @@ function migrateWordGroups() {
 const UNGROUPED_USER_GROUP_ID = 'ug_uncategorized';
 // 内测组：系统内置分组（不可改名/删除/改层级排序）；同名已存在则升级为系统组（保留 id 与成员，不改 id 免断链）
 const INTERNAL_BETA_GROUP_ID = 'ug_internal_beta';
+// AI 测试组（2026-10-09）：**内测组的子分组**（系统内置，不可改名/删除）。
+// 放入该组的真实账号 = 授权 AI 以该账号身份跑平台功能测试；账号平时仍可正常登录使用。
+// 挂在内测组下是为了复用「授权向下穿透」：新建工作流默认只授权内测组 → AI 组自动可见，无需改默认逻辑。
+const AI_TEST_GROUP_ID = 'ug_ai_test';
+const AI_TEST_GROUP_NAME = 'AI 测试组';
 const insUserGroup = db.prepare('INSERT INTO user_groups (id, name, parent_id, sort, system, created_at) VALUES (?, ?, ?, ?, ?, ?)');
 const getUserGroup = db.prepare('SELECT * FROM user_groups WHERE id = ?');
 const getUserGroupByName = db.prepare('SELECT * FROM user_groups WHERE name = ?');
@@ -1223,6 +1376,19 @@ function migrateUserGroups() {
   } else if (!getUserGroup.get(INTERNAL_BETA_GROUP_ID)) {
     insUserGroup.run(INTERNAL_BETA_GROUP_ID, '内测组', null, 10, 1, now());
   }
+  // AI 测试组（2026-10-09，系统内置）：挂在内测组**下面**当子分组 ——
+  //   新建工作流默认只授权「内测组」，而授权向下穿透（勾父组 = 子组全部可见，见 expandGroupsWithDescendants）
+  //   → AI 组账号自动获得新工作流的可见性，**无需改默认授权逻辑**。
+  //   存量同名普通分组 → 原地升级为系统组并挂到内测组下（保留 id 与成员）。
+  const betaId = (beta && beta.id) || INTERNAL_BETA_GROUP_ID;
+  const aiRow = db.prepare('SELECT id, system, parent_id FROM user_groups WHERE name = ? ORDER BY created_at LIMIT 1').get(AI_TEST_GROUP_NAME);
+  if (aiRow) {
+    if (!aiRow.system || aiRow.parent_id !== betaId) {
+      db.prepare('UPDATE user_groups SET system = 1, parent_id = ? WHERE id = ?').run(betaId, aiRow.id);
+    }
+  } else if (getUserGroup.get(betaId)) {
+    insUserGroup.run(AI_TEST_GROUP_ID, AI_TEST_GROUP_NAME, betaId, 10, 1, now());
+  }
   const cleaned = db.prepare("UPDATE users SET group_id = NULL WHERE role = 'admin' AND group_id IS NOT NULL").run();
   if (cleaned.changes) console.log(`[用户分组] 已将 ${cleaned.changes} 个中台账号移出用户分组（中台账号不参与分组）`);
   const n = db.prepare("SELECT COUNT(*) AS n FROM users WHERE group_id IS NULL AND role != 'admin'").get().n;
@@ -1234,6 +1400,17 @@ function migrateUserGroups() {
 
 function listUserGroups() { return allUserGroups.all(); }
 function findUserGroupById(id) { return getUserGroup.get(String(id)) || null; }
+
+/**
+ * 解析「拟分配给某用户的分组 id」→ 实际可用的分组 id。
+ * 分组存在则原样返回；空值或**分组已被删除**（悬空引用）一律回退系统「未分组」组。
+ * 邀请码绑定的分组可能在注册前被删 → 注册时必须兜底，不能让用户的 group_id 悬空。
+ */
+function resolveUserGroupId(id) {
+  const want = id ? String(id) : '';
+  if (want && getUserGroup.get(want)) return want;
+  return UNGROUPED_USER_GROUP_ID;
+}
 
 /**
  * 给定一组分组 id，返回「含全部后代」的 id 集合（授权向下穿透）。
@@ -1651,7 +1828,7 @@ function markAnnouncementRead(annId, userId) { insReadStmt.run(String(annId), St
 function readAnnouncementIds(userId) { return new Set(readIdsStmt.all(String(userId)).map((r) => r.announcement_id)); }
 
 module.exports = {
-  saveSession, loadSession, saveTask, loadTask, loadTasks, loadTasksBySession, firstTaskIdBySession,
+  saveSession, loadSession, saveTask, loadTask, loadTasks, setTaskIgnored, saveAiRun, loadAiRun, listAiRuns, deleteAiRuns, loadTasksBySession, firstTaskIdBySession,
   loadTasksByOwner, loadSessionsByIds,
   deleteTask, deleteSession,
   countTasksByName,
@@ -1663,7 +1840,7 @@ module.exports = {
   TICKET_TYPES, TICKET_STATUS,
   listConsoleAccounts, findConsoleAccount, saveConsoleAccount, listEndUsers, findEndUser,
   listSupportAgents, parseSupportTypes,
-  listUserGroups, findUserGroupById, saveUserGroup, updateUserGroup, deleteUserGroup,
+  listUserGroups, findUserGroupById, resolveUserGroupId, saveUserGroup, updateUserGroup, deleteUserGroup,
   expandGroupsWithDescendants, userGroupChain, UNGROUPED_USER_GROUP_ID,
   createInvite, listInvites, consumeInvite, consumeInvitePrecheck, deleteInvite,
   saveModel, findModel, listModels, setDefaultModel, deleteModel, defaultModel, publicModel,

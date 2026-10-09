@@ -63,8 +63,9 @@ export default function ErrorPage({
           {onRetry && (
             <Button variant="contained" onClick={onRetry}>{t('err_btn_retry')}</Button>
           )}
+          {/* 全站按钮实心化（2026-10-09）：原「有重试时用线框」的次要态取消，统一实心 */}
           {onReload && (
-            <Button variant={onRetry ? 'outlined' : 'contained'} startIcon={<RefreshIcon />}
+            <Button variant="contained" startIcon={<RefreshIcon />}
               onClick={() => window.location.reload()}>
               {t('err_btn_reload')}
             </Button>

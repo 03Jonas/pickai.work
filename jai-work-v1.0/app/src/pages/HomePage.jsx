@@ -32,11 +32,10 @@ export default function HomePage({ onOpenProject }) {
   const [delConfirmName, setDelConfirmName] = useState(''); // 手动输入项目名（一致才能删，防误操作）
   const [deleting, setDeleting] = useState(false);
 
-  useEffect(() => {
-    let alive = true;
+  // 项目列表加载（可重入：中台改工作流后自动重拉，类型标签实时）
+  const loadRows = () => {
     api.myTasks()
       .then((d) => {
-        if (!alive) return;
         // 同名项目聚合：迭代产生的多版本只显示**最新一条**（版本历史在项目页内看）；
         // allTaskIds 供删除时清理同名全部版本
         const groups = new Map();
@@ -53,8 +52,24 @@ export default function HomePage({ onOpenProject }) {
       })
       // 请求失败：按空列表处理并提示（2026-10-04 起无游客模式，此处必然是已登录用户）
       // 且必须存 message 字符串（存 Error 对象会崩渲染）
-      .catch((e) => { if (alive) { setRows([]); setError(e?.message || String(e)); } });
-    return () => { alive = false; };
+      .catch((e) => { setRows([]); setError(e?.message || String(e)); });
+  };
+
+  useEffect(() => {
+    loadRows();
+    // 中台改了工作流（改名/上下架等）→ 项目列表的类型标签实时刷新，无需手动刷新页面
+    const onEvt = () => loadRows();
+    window.addEventListener('jai:workflows', onEvt);
+    // 兜底（不依赖 SSE）：页面重新可见/窗口聚焦时重拉项目列表
+    const onVis = () => { if (!document.hidden) loadRows(); };
+    window.addEventListener('visibilitychange', onVis);
+    window.addEventListener('focus', onVis);
+    return () => {
+      window.removeEventListener('jai:workflows', onEvt);
+      window.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('focus', onVis);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // 确认删除（物理删除，服务端已做归属校验与运行态拦截）
@@ -126,7 +141,12 @@ export default function HomePage({ onOpenProject }) {
           {/* 项目卡片：名称 + 描述（点击进入项目，可继续迭代）；蓝色文件夹 = 历史项目，与新工作的黄色区分
               hover 出右上角删除按钮（构建进行中的项目不提供，须先停止） */}
           {rows.map((p) => (
-            <Box key={p.taskId} onClick={() => onOpenProject && onOpenProject(p)} sx={cardSx}>
+            <Box
+              key={p.taskId}
+              // 点项目即刷新一次列表（状态/类型名/版本都是最新的），再进项目页
+              onClick={() => { loadRows(); if (onOpenProject) onOpenProject(p); }}
+              sx={cardSx}
+            >
               {!BUSY_STATES.has(p.status) && (
                 <Tooltip title={t('proj_delete')}>
                   <IconButton

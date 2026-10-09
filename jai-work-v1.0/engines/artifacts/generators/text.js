@@ -189,7 +189,7 @@ function parseTree(raw) {
  */
 async function generate(ctx) {
   const {
-    artifact, prd, answerJson, caller, config, skillText,
+    artifact, prd, answerJson, caller, config, skillText, flow,
     errors = [], attempt = 1, prevFiles = [], material = null,
   } = ctx || {};
   if (!caller) return { ok: false, error: 'no_llm' };
@@ -198,8 +198,8 @@ async function generate(ctx) {
   const spec = SPECS[id];
   if (!spec) return { ok: false, error: `文本生成器不支持产出物 ${id}` };
 
-  const projectName = sanitizeName(prd && prd.project && prd.project.name);
-  const prompt = buildPrompt({ spec, prd, answerJson, material, errors, attempt, prevFiles, config, skillText });
+  const projectName = sanitizeName((prd && prd.project && prd.project.name) || (answerJson?.meta?.project_name));
+  const prompt = buildPrompt({ spec, prd, answerJson, material, errors, attempt, prevFiles, config, skillText, flow });
 
   const raw = await caller(prompt, GEN_OPTS);
   if (!raw) return { ok: false, error: 'LLM 调用失败', stage: 'call' };

@@ -244,7 +244,14 @@ export default function BuildPage({ taskId, user, onRestart, onBindKey, onBack, 
           <Button variant="contained" onClick={onBack} startIcon={<ArrowBackIosNewRoundedIcon />}>
             {t(backIsProject ? 'build_back_project' : 'build_back_home')}
           </Button>
-          <Button variant="outlined" onClick={onRestart} startIcon={<RefreshRounded />}>
+          {/* 「再做一单」用品牌橙实心：与左侧「返回首页」的青绿实心并列时主次分明
+              （theme 把 containedPrimary 统一成了青绿，这里显式取 primary 橙覆盖） */}
+          <Button variant="contained" onClick={onRestart} startIcon={<RefreshRounded />}
+            sx={{
+              background: (th) => th.palette.primary.main,
+              color: '#fff',
+              '&:hover': { background: (th) => th.palette.primary.dark },
+            }}>
             {t('build_again')}
           </Button>
         </Stack>
@@ -483,12 +490,18 @@ export default function BuildPage({ taskId, user, onRestart, onBindKey, onBack, 
       {/* 操作区 */}
       <Stack direction="row" spacing={2} justifyContent="flex-end" sx={{ pb: 4 }}>
         {!TERMINAL.has(task.status) && task.status !== 'READY_FOR_REVIEW' && (
-          <Button variant="outlined" color="error" disabled={busy} onClick={onStop} startIcon={<StopCircleRounded />}>
+          <Button variant="contained" color="error" disabled={busy} onClick={onStop} startIcon={<StopCircleRounded />}>
             {t('build_stop_btn')}
           </Button>
         )}
+        {/* 「重启任务」与「再做一单」同角色（同位置互斥显示），一并改橙色实心保持一致 */}
         {TERMINAL.has(task.status) && (
-          <Button variant="outlined" onClick={onRestart} startIcon={<RefreshRounded />}>
+          <Button variant="contained" onClick={onRestart} startIcon={<RefreshRounded />}
+            sx={{
+              background: (th) => th.palette.primary.main,
+              color: '#fff',
+              '&:hover': { background: (th) => th.palette.primary.dark },
+            }}>
             {t('build_restart')}
           </Button>
         )}

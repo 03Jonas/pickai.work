@@ -8,11 +8,10 @@
  * 输入上限 200 字；列表为空时不渲染（不留空白间距）。
  */
 import React from 'react';
-import { Box, Stack, Typography, IconButton, Tooltip } from '@mui/material';
+import { Box, Stack, Typography, IconButton, Tooltip, TextField } from '@mui/material';
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
 import SendRoundedIcon from '@mui/icons-material/SendRounded';
 import UserAvatar from '@shared/components/UserAvatar';
-import AutoGrowTextField from '@shared/components/AutoGrowTextField';
 import { useT } from '../i18n';
 import { fmtDateTime } from '@shared/utils/format';
 
@@ -60,12 +59,12 @@ export default function VersionComments({
       )}
       <Stack direction="row" spacing={1.25} alignItems="center">
         <UserAvatar user={user} size={30} name={user?.username || '?'} />
-        <AutoGrowTextField
+        <TextField
           value={draft}
           onChange={(e) => onDraftChange(e.target.value.slice(0, 200))}
           onFocus={onDraftFocus}
           placeholder={t('proj_note_ph')}
-          fullWidth minRows={1} maxRows={4}
+          fullWidth multiline minRows={1} maxRows={4}
           inputProps={{ maxLength: 200 }}
           sx={{ '& .MuiOutlinedInput-root': { bgcolor: 'background.paper', borderRadius: '12px' } }}
         />

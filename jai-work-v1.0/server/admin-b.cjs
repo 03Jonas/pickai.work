@@ -19,17 +19,21 @@ function genCode(len = 10) {
   for (let i = 0; i < len; i += 1) out += alphabet[crypto.randomInt(alphabet.length)];
   return out;
 }
-function createInvite(note, customCode) {
+function createInvite(note, customCode, groupId) {
   const code = customCode && customCode.trim() ? customCode.trim().toUpperCase() : genCode();
-  const row = db.createInvite(code, note || null);
+  const row = db.createInvite(code, note || null, groupId || null);
   return row;
 }
 function listInvites() {
+  // 分组名映射一次取全（避免逐行查库）；绑定的分组若已被删除 → group_name 为 null，前端显示「未分组」
+  const groupName = new Map(db.listUserGroups().map((g) => [g.id, g.name]));
   return db.listInvites().map((r) => {
     // 使用人邮箱联查（used_by 存 username；用户已删除时为 null）
     const usedEmail = r.used_by ? (db.findEndUser(db.findUserByUsername(r.used_by)?.id)?.email || null) : null;
     return {
       code: r.code, note: r.note, used_by: r.used_by, used_email: usedEmail, used_at: r.used_at, created_at: r.created_at,
+      group_id: r.group_id || null,
+      group_name: r.group_id ? (groupName.get(r.group_id) || null) : null,
       status: r.used_by ? 'used' : 'unused',
     };
   });
@@ -88,7 +92,9 @@ function getStats() {
 }
 
 // ---------- B3 模型配置 ----------
-const KNOWN_PROVIDERS = ['openai', 'deepseek', 'moonshot', 'zhipu', 'qwen', 'custom'];
+// 与 server/byok.cjs 的 PROVIDERS 保持**单一数据源**：verifyKey 只认这几个服务商，
+// 原先多列的 zhipu/qwen 会出现「能存进库、但保存前验证必 400」的假选项（2026-10-09 修正）
+const KNOWN_PROVIDERS = Object.keys(require('./byok.cjs').PROVIDERS);
 function modelPublic(row) { return db.publicModel(row); }
 
 function saveModel(body) {
@@ -110,7 +116,8 @@ function saveModel(body) {
       return raw;
     })(),
     is_default: body.is_default ? 1 : (existing?.is_default || 0),
-    status: body.status === 'disabled' ? 'disabled' : 'active',
+    // 编辑时不传 status 要**保留原状态**（原实现缺省 active → 编辑一个已停用的模型会把它误启用，2026-10-09 修正）
+    status: body.status ? (body.status === 'disabled' ? 'disabled' : 'active') : (existing?.status || 'active'),
     note: body.note ? String(body.note).trim() : null,
   });
   return { ok: true, model: db.publicModel(m) };
@@ -129,15 +136,19 @@ function getMonitor() {
       });
     }
   }
+  // 「最近失败」提醒：**排除已忽略的任务** —— 忽略的语义是「这条失败我处理过了，别再提醒」，
+  // 任务本身**仍留在任务总览列表里**（2026-10-10 用户澄清；原先误做成「从列表隐藏」）
   const failedRecent = tasks
-    .filter((t) => t.status === 'FAILED')
+    .filter((t) => t.status === 'FAILED' && !t.ignored)
     .sort((a, b) => String(b.finishedAt || '').localeCompare(String(a.finishedAt || '')))
     .slice(0, 10)
     .map((t) => {
       const session = t.sessionId ? db.loadSession(t.sessionId) : null;
       return {
         taskId: t.taskId, projectName: t.projectName,
-        nickname: session?.meta?.nickname || null,
+        // 用户展示**统一取账号名**（用户端账号已无昵称，nickname 只属于中台账号）；
+        // session 取不到时回退任务自带的 sessionUsername，避免显示「（未登录）」
+        username: session?.meta?.username || t.sessionUsername || null,
         error: t.error || '未知错误',
         finishedAt: t.finishedAt || null,
       };

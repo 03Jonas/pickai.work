@@ -42,7 +42,9 @@ function components(dark) {
         root: { borderRadius: 9, padding: '6px 18px' },
         // 所有实心按钮（不分色）一律无投影/发光，杜绝模糊感
         contained: { boxShadow: 'none', '&:hover': { boxShadow: 'none' }, '&:focus-visible': { boxShadow: 'none' } },
-        outlined: { borderRadius: 9 },
+        // 线框按钮上下各多 1px 边框（实心没有）→ padding 各减 1px 做补偿，
+        // 否则线框会比实心高出 2px（2026-10-08 用户反馈：工具行里线框按钮比实心大一圈）
+        outlined: { borderRadius: 9, padding: '5px 17px' },
       },
     },
     MuiPaper: {

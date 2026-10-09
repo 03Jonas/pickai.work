@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   Box, Drawer, List, ListItemButton, ListItemIcon, ListItemText,
   CssBaseline, Typography, Toolbar, Divider, CircularProgress,
@@ -16,6 +16,7 @@ import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined';
 import ConfirmationNumberOutlinedIcon from '@mui/icons-material/ConfirmationNumberOutlined';
 import AccountTreeOutlinedIcon from '@mui/icons-material/AccountTreeOutlined';
 import MenuBookOutlinedIcon from '@mui/icons-material/MenuBookOutlined';
+import ScienceOutlinedIcon from '@mui/icons-material/ScienceOutlined';
 import LibraryBooksOutlinedIcon from '@mui/icons-material/LibraryBooksOutlined';
 import MarkEmailReadOutlinedIcon from '@mui/icons-material/MarkEmailReadOutlined';
 import FeedbackOutlinedIcon from '@mui/icons-material/FeedbackOutlined';
@@ -39,6 +40,7 @@ import WordsPage from './pages/WordsPage';
 // 注（2026-10-02 移除）：TemplatesPage（模板库页）随脚手架机制一并移除
 import WorkflowsPage from './pages/WorkflowsPage';
 import SkillsPage from './pages/SkillsPage';
+import AiTestPage from './pages/AiTestPage';
 import AccountsPage from './pages/AccountsPage';
 import KnowledgePage from './pages/KnowledgePage';
 import BrandPage from './pages/BrandPage';
@@ -52,7 +54,7 @@ import ErrorPage from '@shared/components/ErrorPage';
 const DRAWER_W = 220;
 
 // 可路由页面 key（与下方渲染分支一一对应）；未命中即 404 —— 保证"打不开"有反馈而非空白
-const PAGES = ['stats', 'tasks', 'users', 'tickets', 'announcements', 'invites', 'models', 'words', 'workflows', 'skills', 'knowledge', 'accounts', 'mail', 'brand'];
+const PAGES = ['stats', 'tasks', 'users', 'tickets', 'announcements', 'invites', 'models', 'words', 'workflows', 'aiTest', 'skills', 'knowledge', 'accounts', 'mail', 'brand'];
 
 // 会话校验最长等待：超过即认为后端不可达，给错误码而不是一直空白
 const AUTH_CHECK_TIMEOUT_MS = 8000;
@@ -64,6 +66,7 @@ const PAGE_SUBTITLES = {
   models: 'sub_models',
   words: 'sub_words',
   workflows: 'sub_workflows',
+  aiTest: 'sub_aiTest',
   skills: 'sub_skills',
   mail: 'sub_mail',
   users: 'sub_users',
@@ -85,6 +88,7 @@ const MENU_ICONS = {
   models: <SmartToyOutlinedIcon />,
   words: <GppGoodOutlinedIcon />,
   workflows: <AccountTreeOutlinedIcon />,
+  aiTest: <ScienceOutlinedIcon />,
   skills: <MenuBookOutlinedIcon />,
   // B13：书架（资料集合）—— 与 Skill 的「手册」区分：Skill 是方法，知识库是素材
   knowledge: <LibraryBooksOutlinedIcon />,
@@ -155,13 +159,17 @@ export default function App({ mode = 'light', onToggleMode }) {
   }, []);
 
   // 右侧面板用的最新任务（任务列表接口，顺便给 SidePanel 提供数据）
-  useEffect(() => {
+  // 任务列表：30s 轮询 + 供侧栏「刷新」按钮手动触发（SidePanel 只展示，刷新交回这里）
+  const refreshTasks = useCallback(() => {
     if (!authed) return;
-    const load = () => api.listTasks().then((d) => setTasks(d.tasks || [])).catch(() => {});
-    load();
-    const t = setInterval(load, 30000);
-    return () => clearInterval(t);
+    api.listTasks().then((d) => setTasks(d.tasks || [])).catch(() => {});
   }, [authed]);
+  useEffect(() => {
+    if (!authed) return undefined;
+    refreshTasks();
+    const t = setInterval(refreshTasks, 30000);
+    return () => clearInterval(t);
+  }, [authed, refreshTasks]);
 
   // 页面副标题的合计数（用户账号 / 知识库条目 / 中台管理员账号）：登录后拉一次，失败留空走兜底文案
   const [subCounts, setSubCounts] = useState({});
@@ -379,6 +387,7 @@ export default function App({ mode = 'light', onToggleMode }) {
             {page === 'knowledge' && <KnowledgePage />}
             {page === 'workflows' && <WorkflowsPage />}
             {page === 'skills' && <SkillsPage />}
+            {page === 'aiTest' && <AiTestPage />}
             {/* 菜单配置入口放在账号管理页（2026-10-02 由「模板库」页迁来：菜单属于账号/权限配置） */}
             {page === 'accounts' && (
               <AccountsPage
@@ -406,7 +415,7 @@ export default function App({ mode = 'light', onToggleMode }) {
       </Box>
 
       {/* 右侧辅助面板（账号菜单整合在头像处） */}
-      <SidePanel user={user} onNavigate={handleNavigate} tasks={tasks} onLogout={handleLogout} />
+      <SidePanel user={user} onNavigate={handleNavigate} tasks={tasks} onLogout={handleLogout} onRefresh={refreshTasks} />
 
       {/* 登录页上推 overlay：动画期间覆盖主界面，随 pushPhase=run 被推出视口顶部后卸载 */}
       <PushOverlay phase={pushPhase}>

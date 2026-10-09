@@ -413,7 +413,7 @@ function QuestionBox({ question, brand, onAnswer, busy }) {
             {opts.map((o) => (
               <Button
                 key={o.key}
-                variant="outlined"
+                variant="contained"
                 color="primary"
                 fullWidth
                 sx={{ justifyContent: 'flex-start', textAlign: 'left', py: 1 }}

@@ -29,17 +29,25 @@ function components(dark) {
     MuiButton: {
       styleOverrides: {
         root: { borderRadius: 10, padding: '8px 20px' },
-        // 主操作按钮：品牌橙仅做装饰/描边，实心行动按钮统一用青绿 #33CCCC（更沉稳不抢眼）
+        // 实心主按钮（确定 / 提交 / 保存类）统一用**品牌橙 #FF6633**（2026-10-09 用户定稿：
+        // 确定类 = 橙色实心；取消 / 关闭类走 text 变体，文字色同样是 primary 橙 —— 两者同色系，靠「实心 / 文字」区分主次）
         containedPrimary: {
           boxShadow: 'none',
           // 注意：styleOverrides 是原生 emotion css，不认 sx 的 bgcolor 简写，必须用 background
-          background: dark ? '#4FD6D6' : '#33CCCC',
+          background: '#FF6633',
           color: '#fff',
-          '&:hover': { boxShadow: 'none', background: dark ? '#66DEDE' : '#2BB3B3' },
+          '&:hover': { boxShadow: 'none', background: '#E64D1F' },
           '&.Mui-disabled': {
             background: dark ? '#2A3038' : '#EEF1F5',
             color: dark ? '#5A626D' : '#9CA3AF',
           },
+        },
+        // 线框按钮统一**白底**：页面常铺自定义背景图（如验收交付页），透明底会「透出」背景显得没坐实
+        // （2026-10-08 用户要求：再做一单等线框按钮都加白底）。深色模式用 paper 色，避免刺眼。
+        outlined: {
+          backgroundColor: dark ? '#1A1E25' : '#FFFFFF',
+          '&:hover': { backgroundColor: dark ? '#232830' : '#F7F9FC' },
+          '&.Mui-disabled': { backgroundColor: dark ? '#22262D' : '#F3F5F8' },
         },
       },
     },

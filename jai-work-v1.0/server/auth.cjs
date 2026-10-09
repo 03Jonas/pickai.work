@@ -229,6 +229,8 @@ function registerUser({ username, email, code, password, inviteCode }) {
     created_at: new Date().toISOString(),
     byok_required: 1,
     last_login_at: new Date().toISOString(), // 注册即登录，算首次登录
+    // 分组：跟随所用邀请码绑定的分组；邀请码未绑定（或绑定的组已被删除）→ 归系统「未分组」组
+    group_id: db.resolveUserGroupId(pre.groupId),
   };
   db.saveUser(user);
   db.consumeInvite(code0, name);

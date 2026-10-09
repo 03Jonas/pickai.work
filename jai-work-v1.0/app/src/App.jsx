@@ -28,6 +28,7 @@ import LangMenu from '@shared/components/LangMenu';
 import UserAvatar from '@shared/components/UserAvatar';
 import PushOverlay from '@shared/components/PushOverlay';
 import { useBrand } from '@shared/hooks/useBrand';
+import { fmtSize } from '@shared/utils/format'; // 容量展示统一口径（头像菜单空间条 / 项目与版本占用）
 import { usePushTransition, pushTransform } from '@shared/hooks/usePushTransition';
 import { useEventStream } from '@shared/hooks/useEventStream';
 import ByokDialog from './components/ByokDialog';
@@ -57,15 +58,6 @@ const STEPS = [
 // 显示向导步骤条的页面（流程内）：新建向导 / 对话 / 需求书 / 摘要 / 构建；
 // 首页（项目管理中心）与独立二级页（tickets 我的工单 / messages 消息中心）不显示
 const STEPPER_PHASES = ['newProject', 'chat', 'prd', 'summary', 'build'];
-
-/** 字节 → 人类可读（头像菜单的空间占用展示用） */
-const fmtSize = (n) => {
-  const v = Number(n) || 0;
-  if (v >= 1024 ** 3) return `${(v / 1024 ** 3).toFixed(2)} GB`;
-  if (v >= 1024 ** 2) return `${(v / 1024 ** 2).toFixed(1)} MB`;
-  if (v >= 1024) return `${Math.round(v / 1024)} KB`;
-  return `${v} B`;
-};
 
 /** 自定义步骤圆点：当前=主色渐变+光晕；已完成=主色+对勾；未到=浅灰圆 */
 function WizardStepIcon({ active, completed, icon }) {
@@ -208,6 +200,10 @@ export default function App({ mode = 'light', onToggleMode }) {
   const [fbOpen, setFbOpen] = useState(false);           // 提工单（反馈弹窗）
   const [ticketUnread, setTicketUnread] = useState(false); // 我的工单有未读回复 → 顶栏图标变橙
   const [announceUnread, setAnnounceUnread] = useState(0); // 未读公告数（消息中心红点）
+  // 首页「新建项目」的工作流刷新令牌（每次点击递增 → WizardPage 重拉 meta）。
+  // ⚠️ 必须与其它 hooks 一起放在**未登录 early return 之前**：放到后面会导致登录/登出时
+  //    hooks 数量不一致（React 报 "Rendered fewer hooks than expected"，2026-10-08 修复）
+  const [wfRefreshTick, setWfRefreshTick] = useState(0);
 
   // 打开头像菜单时拉取空间占用（R-2）。失败静默：拿不到就不显示该项，不影响菜单其它功能。
   const openUserMenu = async (e) => {
@@ -339,6 +335,9 @@ export default function App({ mode = 'light', onToggleMode }) {
       } else if (data.type === 'announcement') {
         pullAnnounceUnread();
         window.dispatchEvent(new CustomEvent('jai:announcement', { detail: data }));
+      } else if (data.type === 'workflows') {
+        // 中台改了工作流（改名/顺序/封面/上下架等）→ 广播：向导与首页卡片自动刷新，不用手动刷新页面
+        window.dispatchEvent(new CustomEvent('jai:workflows', { detail: data }));
       }
     },
   });
@@ -457,7 +456,11 @@ export default function App({ mode = 'light', onToggleMode }) {
   };
 
   // 首页 → 新建项目向导（风格1 流程 UI）：带上用户点的那张工作流卡片，直接落在向导第 2 步
-  const startNewProject = (tp) => { setSeedType(tp || null); setPhase('newProject'); };
+  const startNewProject = (tp) => {
+    setSeedType(tp || null);
+    setWfRefreshTick((v) => v + 1);
+    setPhase('newProject');
+  };
 
   // 项目详情 → 查看开发进度（进行中/待验收的任务）
   const openProjectBuild = (taskId) => { setBuildTaskId(taskId); setPhase('build'); };
@@ -465,7 +468,7 @@ export default function App({ mode = 'light', onToggleMode }) {
   // 项目详情 → 继续迭代：统一走中台「继续迭代」工作流（mode=iterate）。
   // 原项目名 / 类型 / 需求基线由服务端按 iterateOf 注入，本轮只问「这一轮改什么」；
   // 用户在弹窗里撰写或上传的需求随会话携带（docText），服务端会直接当作本轮改动答案。
-  const startIterate = (row, request) => {
+  const startIterate = (row, request, attach) => {
     // 问答型项目：首页中栏「＋（开启新一轮对话）」已由 ProjectPage 就地处理
     // （建新版本后留在首页并直接定位，见 ProjectPage#newQaRound），正常不会再走到这里；
     // 保留此分支作兜底：万一从别处调用，仍按「原项目工作流 mode」建新版本并进问答页。
@@ -482,6 +485,10 @@ export default function App({ mode = 'light', onToggleMode }) {
       return;
     }
     const text = String(request || '').trim();
+    const attachText = String(attach || '').trim();
+    // 修改说明（text）与「新一轮需求附件」（attachText）合并为单通道 docText —— 服务端只认 doc_text 这一条；
+    // 附件已在前端以「=== 附件 N：名字 ===」分段标注，模型侧仍能区分来源。
+    const docText = [text, attachText].filter(Boolean).join('\n\n');
     // 单次任务型（flow=result）：增加版本**仍走单次任务型流程** —— 重新提交输入后直接出结果，
     // 不套「继续迭代」（iterate）那套多轮需求对话。同名即自动递增版本（computeVersion 按项目名计数），
     // 无需 iterate 注入原基线；服务端 /api/session 对带 iterateOf 的续版豁免重名拦截。
@@ -494,7 +501,7 @@ export default function App({ mode = 'light', onToggleMode }) {
         project_name: row.projectName,
         description: row.description || '',
         iterateOf: row.taskId,
-        ...(text ? { docText: text, docName: t('proj_request_doc') } : {}),
+        ...(docText ? { docText, docName: t('proj_request_doc') } : {}),
         nickname: user?.username || '',
       });
       return;
@@ -506,7 +513,7 @@ export default function App({ mode = 'light', onToggleMode }) {
       project_name: row.projectName,
       description: row.description || '',
       iterateOf: row.taskId,
-      ...(text ? { docText: text, docName: t('proj_request_doc') } : {}),
+      ...(docText ? { docText, docName: t('proj_request_doc') } : {}),
       nickname: user?.username || '',
     });
   };
@@ -716,15 +723,6 @@ export default function App({ mode = 'light', onToggleMode }) {
               </Menu>
             </>
           )}
-          {/* 当前项目 chip：只在流程内页面显示（首页的项目由左栏高亮标记，不再重复） */}
-          {wizard && STEPPER_PHASES.includes(phase) && (
-            <Chip
-              size="small"
-              // 向导/继续迭代传的都是 project_name（下划线）；这里兼容驼峰，避免恒显示「新项目」
-              label={`${wizard.project_name || wizard.projectName || t('new_project')} · ${wizard.typeName || wizard.type_name || ''}`}
-              color="primary" variant="outlined" sx={{ ml: 1 }}
-            />
-          )}
         </Toolbar>
       </AppBar>
 
@@ -766,6 +764,7 @@ export default function App({ mode = 'light', onToggleMode }) {
           <WizardPage
             user={user}
             seedType={seedType}
+            refreshKey={wfRefreshTick}
             onStart={startChat}
             onBack={() => { setSeedType(null); setPhase('wizard'); }}
           />

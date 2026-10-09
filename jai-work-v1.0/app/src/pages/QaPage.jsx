@@ -28,7 +28,7 @@ export default function QaPage({ wizard, brand, user, onBack, onFeedback }) {
       <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1.5 }}>
         <Button size="small" startIcon={<ArrowBackIcon />} onClick={onBack}>{t('w_back')}</Button>
         <Box sx={{ flex: 1 }} />
-        <Button size="small" variant="outlined" color="secondary"
+        <Button size="small" variant="contained" color="secondary"
           startIcon={<SupportAgentOutlinedIcon />} onClick={onFeedback}>
           {t('qa_to_human')}
         </Button>

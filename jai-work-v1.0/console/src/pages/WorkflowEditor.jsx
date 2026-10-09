@@ -39,7 +39,6 @@ import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
 import { api } from '../api';
 import { useT } from '../i18n';
 import SkillPicker from '../components/SkillPicker';
-import AutoGrowTextField from '@shared/components/AutoGrowTextField';
 import { workflowStatusColor, FLOW_PRESET } from '../constants';
 
 // 节点定义：kind=llm 可配提示词+skill；params 指定该节点承载的参数区块；outputs=只读产物字段
@@ -204,6 +203,10 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
   const [modelName, setModelName] = useState(null);
   const [artifactOptions, setArtifactOptions] = useState([]); // v3 产出物形态清单（后端下发）
   const [metaOpen, setMetaOpen] = useState(false);            // v3 工作流设置弹窗（状态 + 可见范围）
+  // 需求澄清（2026-10-10 A/D 方案）：槽位目录 + 按交付形态的建议预设
+  const [clarifySlots, setClarifySlots] = useState([]);
+  const [clarifyPresets, setClarifyPresets] = useState({});
+  const [clarifyLoading, setClarifyLoading] = useState(false);
 
   useEffect(() => {
     api.listSkills().then((d) => setSkills(d.skills || [])).catch(() => {});
@@ -225,6 +228,31 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
   // 保存。**返回是否成功**，供调用方决定后续动作（如设置弹窗保存成功即自动关闭）。
   // 三个调用点各不相同：页面顶部保存、节点配置面板保存（关面板）、工作流设置弹窗保存（关弹窗），
   // 所以关闭动作放在各自的 onClick 里，而不是写进本函数。
+  /** 打开工作流设置 */
+  const openMeta = () => setMetaOpen(true);
+
+  // 需求澄清目录：切到「AI 出题」节点时懒加载一次（放在 chat 节点而不是工作流设置里）
+  useEffect(() => {
+    if (openNode !== 'chat' || clarifySlots.length) return;
+    setClarifyLoading(true);
+    api.clarifySlots()
+      .then((r) => { setClarifySlots(r.slots || []); setClarifyPresets(r.presets || {}); })
+      .catch(() => { /* 取不到就只显示轮数配置 */ })
+      .finally(() => setClarifyLoading(false));
+  }, [openNode, clarifySlots.length]);
+
+  /** 勾/取消某个槽位（语义 2026-10-10 定稿）：**勾选 = 该方面必问**；未勾选 = 不出现
+   *  （但 AI 自己判断必要时仍可问）。⚠️ 本组件配置是历史栈 → 必须走 `patch`。 */
+  const toggleClarifySlot = (id) => {
+    const req = new Set((config.clarify && config.clarify.required) || []);
+    if (req.has(id)) req.delete(id); else req.add(id);
+    patch({ clarify: { ...(config.clarify || {}), required: [...req] } });
+  };
+  /** 套用当前交付形态的建议必问项（D 方案） */
+  const applyClarifyPreset = () => patch({
+    clarify: { ...(config.clarify || {}), required: [...(clarifyPresets[config.baseMode] || [])] },
+  });
+
   const save = async () => {
     setBusy(true); setMsg(null);
     try {
@@ -366,7 +394,7 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
         </Typography>
         <Chip size="small" variant="outlined" color={workflowStatusColor(config.status)}
           label={t(`wf_status_${config.status || 'active'}`)} />
-        <Button size="small" variant="text" startIcon={<SettingsOutlinedIcon />} onClick={() => setMetaOpen(true)}>
+        <Button size="small" variant="text" startIcon={<SettingsOutlinedIcon />} onClick={openMeta}>
           {t('wf_settings')}
         </Button>
         <Button size="small" variant="text" startIcon={<AutoAwesomeOutlinedIcon />} onClick={() => { setOptGoals([]); setOptNote(''); setOptResult(null); setOptErr(''); setOptOpen(true); }}>
@@ -654,8 +682,59 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
                 )}
 
                 {/* 产出物形态（v3 配置面 4）—— 决定"结果怎么出去" */}
+                {/* 需求澄清（2026-10-10）：位置固定 —— **紧随「输入方式」之后、在「产出物」之前**。
+                    显示条件：仅当输入方式为「AI 出题」（card / material 没有需求澄清这一步）。
+                    勾选 = 该方面在问答中**必问**；未勾选 = 默认不出现（AI 自己判断必要时仍可问）。 */}
+                {cur.key === 'chat' && config.input?.kind === 'ai' && (
+                  <Group title={t('wf_clarify')} hint={t('wf_clarify_hint')}>
+                    <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
+                      <Typography sx={{ fontSize: 12.5 }}>{t('wf_clarify_rounds_min')}</Typography>
+                      <TextField type="number" size="small" sx={{ width: 70 }}
+                        value={config.clarify?.minRounds ?? 10} inputProps={{ min: 1, max: 30 }}
+                        onChange={(e) => {
+                          const v = parseInt(e.target.value, 10);
+                          const n = Number.isFinite(v) ? Math.min(30, Math.max(1, v)) : 10;
+                          patch({ clarify: { ...(config.clarify || {}), minRounds: n } });
+                        }}
+                      />
+                      <Typography sx={{ fontSize: 12.5 }}>{t('wf_clarify_rounds_max')}</Typography>
+                      <TextField type="number" size="small" sx={{ width: 70 }}
+                        value={config.clarify?.maxRounds ?? 30} inputProps={{ min: 1, max: 30 }}
+                        onChange={(e) => {
+                          const v = parseInt(e.target.value, 10);
+                          const n = Number.isFinite(v) ? Math.min(30, Math.max(1, v)) : 10;
+                          patch({ clarify: { ...(config.clarify || {}), maxRounds: n } });
+                        }}
+                      />
+                      <Typography variant="caption" color="text.secondary">{t('wf_clarify_rounds_hint')}</Typography>
+                    </Stack>
+                    <Stack direction="row" alignItems="center" justifyContent="space-between">
+                      <Typography sx={{ fontSize: 12.5, fontWeight: 700 }}>{t('wf_clarify_must')}</Typography>
+                      <Button size="small" variant="text" onClick={applyClarifyPreset} disabled={clarifyLoading}>
+                        {t('wf_clarify_preset')}
+                      </Button>
+                    </Stack>
+                    {clarifyLoading && <CircularProgress size={18} />}
+                    <Stack spacing={0.25} sx={{ mt: 0.5 }}>
+                      {clarifySlots.map((s) => {
+                        const on = ((config.clarify && config.clarify.required) || []).includes(s.id);
+                        return (
+                          <Stack key={s.id} direction="row" alignItems="flex-start" spacing={0.5}>
+                            <Checkbox size="small" sx={{ p: 0.5, mt: -0.3 }} checked={on}
+                              onChange={() => toggleClarifySlot(s.id)} />
+                            <Typography sx={{ fontSize: 12.5, lineHeight: 1.6, color: on ? 'text.primary' : 'text.disabled' }}>
+                              {s.id} · {s.text}
+                            </Typography>
+                          </Stack>
+                        );
+                      })}
+                    </Stack>
+                  </Group>
+                )}
+
+                {/* 产出物形态（v3 配置面 4）—— 决定"结果怎么出去" */}
                 {(cur.params || []).includes('outputs') && (
-                  <Group title={t('wf_outputs')} hint={t('wf_outputs_hint')}>
+                <Group title={t('wf_outputs')} hint={t('wf_outputs_hint')}>
                     <Stack spacing={0.5}>
                       {artifactOptions.map((a) => (
                         <FormControlLabel key={a.id} sx={{ display: 'flex', ml: 0, mt: -0.5 }}
@@ -822,7 +901,8 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
                   return (
                     <Box key={k} onClick={() => commit({ ...config, flow: k, disabledNodes: [...(FLOW_PRESET[k] || [])] })}
                       sx={{
-                        p: 1.25, borderRadius: 2, cursor: 'pointer', border: '1px solid',
+                        // 圆角用绝对值（2026-10-10 用户要求缩小）：原 `borderRadius: 2` 会随主题基数放大，视觉上偏圆
+                        p: 1.25, borderRadius: '6px', cursor: 'pointer', border: '1px solid',
                         borderColor: on ? 'primary.main' : 'divider',
                         bgcolor: on ? 'action.selected' : 'transparent',
                         '&:hover': { borderColor: on ? 'primary.main' : 'text.disabled' },
@@ -940,9 +1020,10 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
               control={<Checkbox size="small" checked={optWithSkills} onChange={(e) => setOptWithSkills(e.target.checked)} />}
               label={<Typography sx={{ fontSize: 13.5 }}>{t('wf_opt_with_skills')}</Typography>}
             />
-            <AutoGrowTextField
+            <TextField
               label={t('wf_opt_note')}
               size="small"
+              multiline
               minRows={2}
               maxRows={6}
               fullWidth

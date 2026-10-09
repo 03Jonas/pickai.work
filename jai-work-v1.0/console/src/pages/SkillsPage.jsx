@@ -20,7 +20,6 @@ import RefreshIcon from '@mui/icons-material/Refresh';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import LockOpenOutlinedIcon from '@mui/icons-material/LockOpenOutlined';
 import AutoAwesomeOutlinedIcon from '@mui/icons-material/AutoAwesomeOutlined';
-import AutoGrowTextField from '@shared/components/AutoGrowTextField';
 import { fmtDateTime } from '@shared/utils/format';
 import { api } from '../api';
 import { useT } from '../i18n';
@@ -177,7 +176,7 @@ export default function SkillsPage() {
                   {!editing.id && (
                     <>
                       <Stack direction="row" spacing={1} alignItems="flex-start">
-                        <AutoGrowTextField label={t('sk_ai_scene')} size="small" minRows={2} maxRows={6} fullWidth
+                        <TextField label={t('sk_ai_scene')} size="small" multiline minRows={2} maxRows={6} fullWidth
                           value={aiScene} placeholder={t('sk_ai_scene_ph')}
                           onChange={(e) => setAiScene(e.target.value)} />
                         <Button variant="outlined" onClick={doAiDraft} disabled={aiBusy || !aiScene.trim()}

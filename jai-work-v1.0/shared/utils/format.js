@@ -29,6 +29,19 @@ export function fmtDate(iso) {
 }
 
 /**
+ * 字节 → 人类可读（B/KB/MB/GB 自适应）。
+ *   口径：≥1GB → 2 位小数 GB；≥1MB → 1 位小数 MB；≥1KB → 取整 KB；其余 → B。
+ * 全站容量展示（头像菜单空间条 / 项目与版本占用）统一走这里，避免出现两套数字口径。
+ */
+export function fmtSize(n) {
+  const v = Number(n) || 0;
+  if (v >= 1024 ** 3) return `${(v / 1024 ** 3).toFixed(2)} GB`;
+  if (v >= 1024 ** 2) return `${(v / 1024 ** 2).toFixed(1)} MB`;
+  if (v >= 1024) return `${Math.round(v / 1024)} KB`;
+  return `${v} B`;
+}
+
+/**
  * ISO 时间 → 列表用的紧凑时间（信息流里"年份/月日"大多是噪音）：
  *   今天 → 'HH:mm'；今年 → 'MM-DD'；跨年 → 'YYYY-MM-DD'
  *

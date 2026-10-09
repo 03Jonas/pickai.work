@@ -31,15 +31,17 @@ export const STATUS_I18N = {
 };
 
 // 状态 → MUI Chip color
+// 注：BUILDING / PACKAGING 同属构建管线（RUNNING），用同一个 primary 色 —— 2026-10-08 用户要求「打包中与构建中同色」，
+//     避免同一管线的两个阶段视觉上被当成不同性质（原 PACKAGING 用 warning 琥珀）
 export const STATUS_COLOR = {
   ACTIVE: 'primary',
   DRAFTING: 'default',
   PRD_READY: 'info',
   BUILDING: 'primary',
   TESTING: 'info',
-  PACKAGING: 'warning',
+  PACKAGING: 'primary',
   READY_FOR_REVIEW: 'success',
-  DELIVERED: 'success',
+  DELIVERED: 'info',   // 2026-10-08 用户指定：#0288D1 蓝 —— 与「待验收」的青（success）区分开
   FAILED: 'error',
   STOPPED: 'default',
 };

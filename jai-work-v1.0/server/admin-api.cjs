@@ -17,6 +17,7 @@ const db = require('./db.cjs');
 const auth = require('./auth.cjs');
 const build = require('./build-orchestrator.cjs');
 const qb = require('./question-bank.cjs');
+const c1 = require('./c1-mock.cjs'); // 需求澄清槽位目录（AI 生成工作流时按场景给 clarify.skip 建议，2026-10-10）
 const kbMd = require('./kb-md.cjs'); // B13：知识库 md 解析（严格按制作规范，零依赖）
 const c5 = require('../engines/c5-generate/src/index');
 const llm = require('./llm.cjs');
@@ -31,7 +32,7 @@ const UPLOADS_DIR = path.join(__dirname, 'data/uploads');
 
 /** 中台菜单白名单（与 console 前端 menus.js 对齐） */
 // 注：2026-10-02 移除 'templates'（模板库页随脚手架机制一并移除）
-const CONSOLE_MENUS = ['stats', 'tasks', 'users', 'tickets', 'invites', 'accounts', 'models', 'words', 'workflows', 'skills', 'knowledge', 'announcements', 'brand', 'mail'];
+const CONSOLE_MENUS = ['stats', 'tasks', 'users', 'tickets', 'invites', 'accounts', 'models', 'words', 'workflows', 'aiTest', 'skills', 'knowledge', 'announcements', 'brand', 'mail'];
 
 /** 品牌配置 key 白名单 */
 const BRAND_KEYS = [
@@ -83,8 +84,18 @@ function requireMenu(req, menuKey) {
 function listTasks() {
   // 2026-10-07 性能优化：会话批量取（原为每条任务 loadSession 一次 = N+1）。
   // 中台需看全部任务，故 task 仍全量取；但避免逐条 SQL 往返。
+  // ⚠️ **不要**在这里过滤 ignored：忽略只用于「最近失败」提醒（见 admin-b 的 failedRecent），
+  //    任务本身仍要在总览列表里显示（2026-10-10 用户澄清：原先误做成「忽略后列表里不见了」）
   const all = db.loadTasks();
   const sessMap = db.loadSessionsByIds(all.map((t) => t.sessionId));
+  // 归属用户名兜底链（2026-10-10）：session.meta → task.sessionUsername → 用 task.userId 反查用户。
+  // 问答型任务（flow=answer）**不建会话**（sessionId=null），只靠 session 取会显示成「（未登录）」。
+  // userId 反查按去重后的 id 批量做，避免 N+1。
+  const uidName = new Map();
+  for (const id of new Set(all.map((t) => t.userId).filter(Boolean))) {
+    const u = db.findUserById(String(id));
+    if (u) uidName.set(String(id), u.username);
+  }
   const entries = all.map((t) => ({
     t,
     session: t.sessionId ? (sessMap.get(String(t.sessionId)) || null) : null,
@@ -101,8 +112,10 @@ function listTasks() {
   }
   return entries
     .map(({ t, session }) => {
-      const username = session?.meta?.username || null;
-      const nickname = session?.meta?.nickname || '（未登录）';
+      // 归属用户：**session 取不到时回退任务自带的 sessionUsername / userId**（startBuild 与 createQaTask 都会写），
+      // 否则历史/已清理 session 的任务、以及问答型（sessionId=null）任务会显示成「（未登录）」（2026-10-10 用户反馈）
+      const username = session?.meta?.username || t.sessionUsername || uidName.get(String(t.userId)) || null;
+      const nickname = session?.meta?.nickname || null;
       const pk = `${t.projectName || ''}|${username || ''}`;
       const isFirst = firstOfProject.get(pk)?.taskId === t.taskId;
       return {
@@ -114,6 +127,7 @@ function listTasks() {
         // 版本号：同名同用户每跑一次任务 +0.1（历史任务按序号补算）
         version: t.version || versionOf.get(t.taskId) || null,
         status: t.status,
+        ignored: !!t.ignored, // 已忽略（仅影响「最近失败」提醒，不影响本列表显示）
         username,
         nickname,
         createdAt: t.startedAt || t.createdAt || null,
@@ -144,7 +158,7 @@ function taskDetail(taskId) {
     projectType: t.mode || t.answerJson?.meta?.type || t.prd?.project?.type || null,
     version,
     status: t.status,
-    username: session?.meta?.username || null,
+    username: session?.meta?.username || t.sessionUsername || uidName.get(String(t.userId)) || null,
     nickname: session?.meta?.nickname || null,
     createdAt: t.startedAt || t.createdAt,
     finishedAt: t.finishedAt,
@@ -159,6 +173,42 @@ function taskDetail(taskId) {
       ? { name: t.prd.project.name, type: t.prd.project.type, pages: t.prd.pages?.length ?? 0, features: t.prd.features?.length ?? 0 }
       : null,
   };
+}
+
+/**
+ * 中台「忽略」任务（2026-10-09）：只把它从任务总览隐藏，**不改任务状态**（仍显示为失败/已停止）。
+ * 场景：失败任务不打算重试，又不想它一直占着「最近失败」提醒。
+ */
+function ignoreTask(taskId) {
+  return db.setTaskIgnored(taskId, true) ? { ok: true } : { ok: false, status: 404, error: '任务不存在' };
+}
+
+/**
+ * AI 优化测试指令（2026-10-09）：把管理员写的简短指令扩写成一段**可直接作为需求输入**的完整描述。
+ * 走**平台兜底模型**（中台侧 AI，不消耗任何用户 BYOK）；只返回文本，不落库。
+ */
+async function optimizeAiInstruction(instruction, workflow) {
+  const text = String(instruction || '').trim().slice(0, 2000);
+  if (!text) return { ok: false, status: 400, error: '请先填写测试指令' };
+  const caller = llm.makeCaller(null, { byokOnly: false });
+  if (!caller) return { ok: false, status: 503, error: '平台未配置可用模型，无法优化（请先在「模型管理」启用一个）' };
+  const prompt = [
+    '你是资深测试工程师。请把下面这条平台测试指令，扩写成一段**可直接作为产品需求输入**的完整描述。',
+    workflow ? `（被测工作流：${workflow}）` : '',
+    '要求：',
+    '1. 保留原意与核心诉求，不要发明与原意无关的功能；',
+    '2. 补全必要信息：目标用户、核心功能点、内容与结构、风格取向；',
+    '3. 只输出**一段自然语言**（2~5 句），不要标题、不要列表、不要任何解释；',
+    '4. 输出语言与输入保持一致。',
+    `\n【原始指令】\n${text}`,
+  ].filter(Boolean).join('\n');
+  try {
+    const out = String((await caller(prompt, { maxTokens: 600, temperature: 0.5 })) || '').trim();
+    if (!out) return { ok: false, status: 502, error: '模型没有返回内容，请重试' };
+    return { ok: true, instruction: out };
+  } catch (e) {
+    return { ok: false, status: 502, error: `优化失败：${e.message}` };
+  }
 }
 
 /** 失败任务重试：停旧任务 → 用原 prd+answerJson 重新 startBuild → 返回新 taskId */
@@ -541,7 +591,9 @@ function createMode(body) {
     outputs: b.outputs,
     nodePrompts: b.nodePrompts,
     flow: b.flow,
+    baseMode: b.baseMode, // AI 草稿判定的交付形态；缺省由归一化兜底 site（2026-10-10 补：此前前端未传导致一律 site）
     disabledNodes: b.disabledNodes,
+    clarify: b.clarify, // 需求澄清（A/D 方案）：不问用户的槽位；归一化做白名单过滤
     // 可见范围：**新建时未指定 → 默认按分组勾「内测组」**（内测期策略：新工作流先只给内测用户跑，
     // 确认没问题再在工作流设置里放宽；分组被删则回退公开，避免出现"谁也看不到"的死工作流）
     audience: b.audience || defaultAudience(),
@@ -927,6 +979,15 @@ function langLine(lang, sample) {
   ].join('\n');
 }
 
+/** 需求澄清槽位清单（供 AI 生成工作流时挑选 clarify.skip；取不到时用兜底串） */
+function clarifySlotLine() {
+  try {
+    return c1.clarifySlotCatalog().slots.map((s) => `${s.id}（${s.text.slice(0, 16)}）`).join('｜');
+  } catch {
+    return 'F1｜F2｜F3｜F4｜U1｜U2｜U3｜U4｜U5｜T1｜T2｜T4｜T5';
+  }
+}
+
 function buildDraftPrompt(scene, withSkills) {
   const skillSection = withSkills
     ? [
@@ -986,6 +1047,14 @@ function buildDraftPrompt(scene, withSkills) {
     '「以上传素材为输入」→ doc；根本不产出网页、只要回答 → chat。',
     skillSection,
     '',
+    // 需求澄清（2026-10-10 A/D 方案）：让 AI 按场景判断「哪些方面不必问用户」
+    '## 需求澄清（clarify.skip —— 建议给出，无关则给空数组）',
+    '交付物与某些需求方面无关时，把这些槽位 id 放进 clarify.skip：用户端对话里就不会问它们（系统自动按「不涉及」处理）。',
+    `可用槽位 id（**只能用这些**）：${clarifySlotLine()}`,
+    '判断原则：交付网页（site / portal / tool）通常不需要跳过；交付文档 / 表格 / 报告（docx、xlsx、md、pptx）或纯问答（chat）时，',
+    '应跳过与网页形态强相关的槽位，例如 ["F3","F4","T5","U5"]（不问页面清单、网页内容谁填、域名与服务器、手机适配）。',
+    '注意：F1（主要用途）与 F2（核心功能）任何形态都要问，**不要**放进 skip。',
+    '',
     '## 场景描述',
     scene,
     '',
@@ -996,6 +1065,7 @@ function buildDraftPrompt(scene, withSkills) {
     ' "outputs":["xlsx"],',
     ' "flow":"full|result|answer",',
     ' "disabledNodes":[],',
+    ' "clarify":{"skip":["F3","F4","T5","U5"]},',
     ' "nodePrompts":{"chat":"...","prd":"...","generate":"...","fix":"..."},',
     ' "suggestedSkills":[{"name":"知识包名","description":"一句话说明","mounts":["generate"],"content":"markdown 内容"}]}',
   ].join('\n');
@@ -1048,6 +1118,7 @@ async function draftWorkflow(scene, body) {
     nodePrompts: o.nodePrompts,
     flow: o.flow,
     disabledNodes: o.disabledNodes,
+    clarify: o.clarify, // 需求澄清（A/D 方案）：AI 按场景给的「不问用户」槽位；归一化会做白名单过滤
     meta: {
       name: String(o.name || '').trim().slice(0, 40) || '未命名工作流',
       desc: String(o.desc || '').trim().slice(0, 200),
@@ -1079,6 +1150,7 @@ async function draftWorkflow(scene, body) {
       nodePrompts: cfg.nodePrompts,
       flow: cfg.flow,
       disabledNodes: cfg.disabledNodes,
+      clarify: cfg.clarify, // 需求澄清（A/D 方案）：AI 按场景建议「不问用户」的槽位
       suggestedSkills,
     },
   };
@@ -1213,6 +1285,7 @@ async function enrichBatchWorkflows(workflows, ctx, opts) {
           baseMode: d.baseMode,
           flow: d.flow || w.flow,
           disabledNodes: d.disabledNodes || [],
+          clarify: d.clarify, // 需求澄清（A/D 方案）：批量拆分同样带出
           input: d.input,
           outputs: d.outputs,
           nodePrompts: d.nodePrompts,
@@ -1862,7 +1935,8 @@ function importKnowledgeMd(body) {
 
 module.exports = {
   requireAdmin, requireMenu, CONSOLE_MENUS, BRAND_KEYS, MAIL_KEYS, MAIL_PRESETS,
-  listTasks, taskDetail, retryTask,
+  listTasks, taskDetail, retryTask, ignoreTask, modeMeta, optimizeAiInstruction,
+  buildDraftPrompt, // AI 生成工作流提示词（验证脚本断言新模块已内联，2026-10-10）
   listIndustryTemplates, saveIndustryTemplate, deleteIndustryTemplate,
   listConsoleAccounts, createConsoleAccount, updateConsoleAccount,
   workflowVisible,

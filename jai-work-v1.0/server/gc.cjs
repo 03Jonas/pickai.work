@@ -157,21 +157,70 @@ function runGc({ isActive = () => false, deliverRoot = DELIVER_ROOT, genRoot = G
   return { removedDeliver, removedWorkdirs, freedBytes };
 }
 
+/** 任务创建时间（毫秒）；用于「同一 workdir 归到最新版本」的比较 */
+function taskTime(t) {
+  const v = new Date(t.startedAt || t.createdAt || 0).getTime();
+  return Number.isFinite(v) ? v : 0;
+}
+
+// 按 owner 的短缓存：/api/my/tasks 每次切项目/点版本都会重拉，而 dirSize 要递归遍历源码目录，
+// 不缓存会让首页在高频交互下反复扫盘。10s 足够新（删除版本后最多 10s 反映），也足够省。
+let taskUsageCache = new Map(); // ownerKey → { at, map }
+const TASK_USAGE_CACHE_MS = 10 * 1000;
+const TASK_USAGE_CACHE_MAX = 500; // 私有化部署量级下的保守上限，超出整体清空
+
 /**
- * 单用户产物占用（字节）= 交付 zip + workdir 源码。
+ * 单用户**按版本**占用（字节）：Map<taskId, bytes>。
+ *
+ * 口径与 /api/me/storage 完全一致（交付 zip + workdir 源码），分两项计：
+ *   - 交付包 zip：`packagePath` 按 taskId 独立 → 直接计入该版本；
+ *   - 源码目录 workdir：**按 projectId 命名且同项目多版本共享**（build 前会 rmSync 重建，
+ *     内容 = 该项目最近一次构建的产物）。若逐 task 累加会把**同一个目录重复计多次**，
+ *     使「已用空间」虚高 → 故按 workdir **路径去重**，只计一次，归到该目录下**最新的那个版本**
+ *     （最贴近事实：目录内容就是最新版本构建出来的）。
+ *
  * 用 `loadTasksByOwner`（SQL 侧过滤）避免全表扫描。
+ * @param {{maxAgeMs?:number}} [opts] maxAgeMs = 0 可强制重算（测试用）
+ * @returns {Map<string, number>} taskId → 字节数（无占用的版本也返回 0，便于前端直接取值）
+ */
+function taskUsageByOwner(userId, username, { maxAgeMs = TASK_USAGE_CACHE_MS } = {}) {
+  const key = `${userId}|${username || ''}`;
+  const now = Date.now();
+  const hit = taskUsageCache.get(key);
+  if (hit && now - hit.at < maxAgeMs) return hit.map;
+
+  const sizes = new Map();
+  let tasks;
+  try { tasks = db.loadTasksByOwner(userId, username); } catch { return sizes; }
+  const byWorkdir = new Map(); // workdir 路径 → { taskId, at }
+  for (const t of tasks) {
+    const id = String(t.taskId);
+    let size = 0;
+    if (t.packagePath) {
+      try { size += fs.statSync(t.packagePath).size; } catch { /* 已被清理 */ }
+    }
+    sizes.set(id, size);
+    const wd = t.c3Result && t.c3Result.workdir;
+    if (!wd) continue;
+    const at = taskTime(t);
+    const cur = byWorkdir.get(wd);
+    if (!cur || at > cur.at) byWorkdir.set(wd, { taskId: id, at });
+  }
+  for (const [wd, v] of byWorkdir) {
+    sizes.set(v.taskId, (sizes.get(v.taskId) || 0) + dirSize(wd));
+  }
+  if (taskUsageCache.size >= TASK_USAGE_CACHE_MAX) taskUsageCache = new Map();
+  taskUsageCache.set(key, { at: now, map: sizes });
+  return sizes;
+}
+
+/**
+ * 单用户产物占用（字节）= 交付 zip + workdir 源码（同 projectId 共享目录**只计一次**）。
+ * 与「按版本」统计同源，保证头像菜单「空间使用」= 该项目各版本占用之和，两处数字自洽。
  */
 function userUsageBytes(userId, username) {
   let total = 0;
-  let tasks;
-  try { tasks = db.loadTasksByOwner(userId, username); } catch { return 0; }
-  for (const t of tasks) {
-    if (t.packagePath) {
-      try { total += fs.statSync(t.packagePath).size; } catch { /* 已被清理 */ }
-    }
-    const wd = t.c3Result && t.c3Result.workdir;
-    if (wd) total += dirSize(wd);
-  }
+  for (const n of taskUsageByOwner(userId, username).values()) total += n;
   return total;
 }
 
@@ -211,12 +260,24 @@ function usageByOwner({ maxAgeMs = USAGE_CACHE_MS } = {}) {
   const byUsername = new Map();
   let tasks = [];
   try { tasks = db.loadTasks(); } catch { /* 读失败 → 返回空统计 */ }
+  // workdir 按路径去重（同项目多版本共享同一目录）：只计一次，归到最新的版本 ——
+  // 否则「用户管理」列表里每个用户的空间占用会随版本数翻倍虚高（与 userUsageBytes 同口径）。
+  const byWorkdir = new Map(); // wd → { taskId, at }
+  for (const t of tasks) {
+    const wd = t.c3Result && t.c3Result.workdir;
+    if (!wd) continue;
+    const at = taskTime(t);
+    const cur = byWorkdir.get(wd);
+    if (!cur || at > cur.at) byWorkdir.set(wd, { taskId: String(t.taskId), at });
+  }
+  const workdirOf = new Map(); // taskId → wd（该 task 承担该 workdir 的容量）
+  for (const [wd, v] of byWorkdir) workdirOf.set(v.taskId, wd);
   for (const t of tasks) {
     let size = 0;
     if (t.packagePath) {
       try { size += fs.statSync(t.packagePath).size; } catch { /* 已被清理 */ }
     }
-    const wd = t.c3Result && t.c3Result.workdir;
+    const wd = workdirOf.get(String(t.taskId));
     if (wd) size += dirSize(wd);
     if (!size) continue;
     if (t.userId) {
@@ -247,7 +308,7 @@ function startGc(opts = {}) {
 }
 
 module.exports = {
-  runGc, startGc, userUsageBytes, checkQuota, usageByOwner, dirSize,
+  runGc, startGc, userUsageBytes, taskUsageByOwner, checkQuota, usageByOwner, dirSize,
   getConfig, setConfig, DEFAULT_TTL_HOURS, DEFAULT_QUOTA_MB,
   DELIVER_ROOT, GEN_ROOT,
 };

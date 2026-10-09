@@ -35,6 +35,51 @@ function missingSlots(session) {
   });
 }
 
+// ---- 槽位跳过（2026-10-10，C 方案）----
+// 背景：槽位清单是 C2 需求书的必填项（建站导向），对「生成报告」这类工作流会问出
+//      「域名与服务器 / 手机适配」等无关问题。允许 AI 判定「与本工作流交付物无关」后直接跳过，
+//      由系统填一个**中性值**满足 C2 校验（渲染时按「未提及」处理），不再打扰用户。
+const SKIP_RAW = '（该工作流不涉及此方面，已自动跳过）';
+const MAX_AI_SKIP = 8; // 单会话最多自动跳过 8 个槽位，防跑飞
+
+/**
+ * D 方案（2026-10-10）：按**交付形态**给出「建议不问」的槽位预设。
+ * 中台新建 / 编辑工作流时按 baseMode 带出默认值，管理员可在此基础上增删（A 方案的可配置项）。
+ * 依据：下列槽位都是「网站 / 内容门户」专属 —— 交付文档、报告、工具时问它们没有意义。
+ */
+const CLARIFY_PRESETS = {
+  site: ['F3', 'U5'], // 网站：建议必问「页面清单」「手机还是电脑看」
+  portal: ['F3'],     // 内容门户：建议必问「页面清单」
+  tool: [],           // 工具/应用：交给 AI 判断
+  doc: [],            // 文档/报告：交给 AI 判断
+  chat: [],           // 问答：交给 AI 判断
+};
+
+/** 槽位目录（中台「AI 出题 → 需求澄清」配置用）：可选槽位 + 题库说明 + 按形态的建议必问 */
+function clarifySlotCatalog() {
+  const slots = [];
+  for (const [section, ids] of Object.entries(REQUIRED_FIELDS)) {
+    if (section === 'meta') continue;
+    for (const id of ids) {
+      // F1（主要用途）/ F2（核心功能）**永远必问、不可配置** → 不进目录（用户要求：不能选的就不要列出来）
+      if (id === 'F1' || id === 'F2') continue;
+      const ref = QUESTION_MAP[id];
+      slots.push({ id, section, text: ref ? ref.text : id, label: ref ? ref.label : id });
+    }
+  }
+  return { slots, presets: CLARIFY_PRESETS,
+    minRounds: { default: 10, min: 1, max: 30 },
+    maxRounds: { default: 30, min: 1, max: 30 } };
+}
+function fillSkipDefault(session, slot) {
+  const section = slot.startsWith('F') ? 'func' : slot.startsWith('U') ? 'user' : slot.startsWith('T') ? 'tech' : 'brainstorm';
+  if (!session.answers[section]) session.answers[section] = {};
+  session.answers[section][slot] = { label: 'na', raw: SKIP_RAW };
+  session.aiSkipCount = (session.aiSkipCount || 0) + 1;
+  session.skippedSlots = [...(session.skippedSlots || []), slot];
+  return true;
+}
+
 // AI 动态出题：根据已答上下文 + Skill/知识库，为下一个空槽生成一道题
 // 内部自动重试 1 次（LLM 偶发超时/格式漂移）；两次都失败才由调用方回退模板题组
 async function genAiQuestion(session, caller) {
@@ -68,10 +113,31 @@ async function genAiQuestion(session, caller) {
     skillText = extras.skillText.slice(0, 3000);
     knowledgeText = extras.knowledgeText.slice(0, 3000);
   } catch { /* 加载失败 = 不注入，照常出题 */ }
+  // 工作流职责与交付物（B 方案）：出题必须紧扣它，避免问出与交付物无关的方面
+  let wfDesc = '';
+  try {
+    const wfCfg = build.getWorkflowConfig(session.meta.type);
+    const outs = Array.isArray(wfCfg?.outputs) ? wfCfg.outputs.join('、') : '';
+    wfDesc = [wfCfg?.meta?.desc, outs ? `交付物：${outs}` : ''].filter(Boolean).join('；');
+  } catch { /* 取不到就不注入，照常出题 */ }
+  // 连续跳过保护（2026-10-10）：跳过 1 个槽位后，下一轮**禁止再跳、必须出题**。
+  // 原因：skip 通道一开，模型倾向图省事连续跳过 → 用户反馈「挖掘问题的能力被削弱」。
+  const skipStreak = session.aiSkipStreak || 0;
+  const skipExhausted = skipStreak >= 1 || (session.aiSkipCount || 0) >= MAX_AI_SKIP;
+  const noSkipLine = skipExhausted
+    ? '7. ⚠️ **本轮禁止 skip**：上一轮已经跳过（或已达跳过上限），这一轮必须为某个槽位出一道有价值的题。'
+    : '';
+  // 必问槽位（管理员在中台「AI 出题」节点勾选）→ 优先问完
+  const requiredSlotsCfg = clarifyRequired(session.meta.type);
+  const requiredLine = requiredSlotsCfg.length
+    ? `以下是管理员指定**必须问到**的槽位（优先为它们出题，问完之前先不要转向其它方面）：${requiredSlotsCfg.join('、')}`
+    : '';
   const prompt = [
     `用户${session.meta.nickname}正在 JAI-work 上做一个「${session.meta.type_name || session.meta.type}」类型的项目，项目名「${session.meta.project_name || '未命名'}」。`,
+    wfDesc ? `这个工作流的职责与交付物：${wfDesc}。出题必须紧扣它的交付物，不要问与交付物无关的方面。` : '',
     skillText ? `以下是这个工作流的出题规范（Skill），出题风格与重点必须遵循它：\n${skillText}` : '',
     knowledgeText ? `以下是业务参考资料（知识库），出题要贴合这些业务：\n${knowledgeText}` : '',
+    requiredLine,
     '已收集到的信息：',
     raws.join('\n') || '（还没有任何信息）',
     answeredDesc.length ? `以下槽位已经问过并有了答案，绝对禁止再出：${answeredDesc.join('、')}` : '',
@@ -84,12 +150,31 @@ async function genAiQuestion(session, caller) {
     '2. 问法要口语、亲切、贴合业务（结合 Skill 与知识库的内容个性化提问），不要照抄槽位说明；',
     '3. type 填 "free"（自由回答）或 "single"（单选）；选 single 时必须给 options（3-6 个选项，每项不超过 20 字）；',
     '4. 只输出 JSON，格式：{"slot":"F1","question":"题目内容","type":"free","options":[]}',
+    // C 方案（2026-10-10）：与交付物无关的槽位允许跳过；但**默认必须出题**、且不允许连续跳
+    '5. 【例外通道·慎用】只有当某个槽位与这个工作流的**交付物确实无关**时（例如交付「报告文档」却要问「域名与服务器」），'
+      + '才可以跳过它：只输出 {"slot":"T5","skip":true}（不要给 question），系统会自动为它填默认值、不再打扰用户。',
+    '6. **默认必须出题**：宁可问一个宽泛但有价值的问题，也不要跳过 —— 跳过会**永久丢失**该方面的需求信息。'
+      + '尤其 F1/F2（用途与核心功能）**绝对不许跳过**。',
+    noSkipLine,
   ].filter(Boolean).join('\n');
   // 两次尝试：LLM 偶发超时/格式漂移/重复出已答槽位 → 重试一次，连续失败才回退模板
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const raw = await caller(prompt, { maxTokens: 400, temperature: attempt === 0 ? 0.7 : 0.9, timeout: 25000, json: true });
       const obj = llm.parseJson(raw);
+      // ① 跳过：仅当「未达上限 且 上一轮没跳过」时接受；否则忽略 skip 指令逼它出题。
+      //    ⚠️ 绝不 return null —— 那会让外层回退模板题组，用户端体验断裂（问到一半突然变题库题）。
+      const skipAllowed = (session.aiSkipCount || 0) < MAX_AI_SKIP && (session.aiSkipStreak || 0) < 1;
+      if (skipAllowed && obj && obj.skip === true && /^[FUTB]\d+$/.test(String(obj.slot || ''))) {
+        const skipSlot = String(obj.slot);
+        if (missing.some((m) => m.id === skipSlot)) {
+          fillSkipDefault(session, skipSlot);
+          session.aiSkipStreak = (session.aiSkipStreak || 0) + 1; // 连续跳过计数（下一轮禁止再跳）
+          return await genAiQuestion(session, caller); // 递归取下一题（槽位已减少）
+        }
+        continue; // 跳的是已答/不存在的槽位 → 视为无效输出，重试
+      }
+      if (obj && obj.skip === true) continue; // 不允许跳时收到 skip → 视为无效输出，重试（prompt 已要求出题）
       if (!obj || !/^[FUTB]\d+$/.test(String(obj.slot || ''))) continue;
       const slot = String(obj.slot);
       if (!missing.some((m) => m.id === slot)) continue; // 槽位不在待填清单（重复出已答槽）→ 重试
@@ -103,6 +188,7 @@ async function genAiQuestion(session, caller) {
       const options = qType === 'free' ? [] : (Array.isArray(obj.options) ? obj.options.map((o) => String(o).trim().slice(0, 30)).filter(Boolean).slice(0, 6).map((label, i) => ({ key: `opt${i + 1}`, label })) : []);
       if (qType !== 'free' && options.length < 2) continue;
       const section = slot.startsWith('F') ? 'func' : slot.startsWith('U') ? 'user' : slot.startsWith('T') ? 'tech' : 'brainstorm';
+      session.aiSkipStreak = 0; // 成功出题 → 连续跳过计数归零（下一轮恢复「允许跳过 1 个」的额度）
       return {
         id: `AIQ_${slot}`, section, label: 'AI 出题', text,
         value: qType, options, optional: false, isExtra: true, aiSlot: slot,
@@ -110,6 +196,43 @@ async function genAiQuestion(session, caller) {
     } catch { continue; }
   }
   return null;
+}
+
+// ---- 补充追问（2026-10-10） ----
+// 用户反馈：minRounds 没达到时，即使所有 C2 必填槽位都答完了也不该收效 —— 应再追问。
+// 这里让 LLM 出 1 道**自由问**（不映射到任何槽位），针对已答的模糊点深入挖掘。
+// ⚠️ 一次性（session.aiFollowed 标志）—— 防止追问跑飞；若 LLM 失败/无 Key，直接 finalize 收效。
+async function genFollowupQuestion(session, caller) {
+  if (!caller) return null;
+  const raws = [];
+  for (const sec of ['func', 'user', 'tech', 'brainstorm']) {
+    for (const [k, v] of Object.entries(session.answers[sec] || {})) {
+      if (v && (v.raw || (Array.isArray(v.value) && v.value.length))) {
+        raws.push(`${k}: ${Array.isArray(v.value) ? v.value.join('、') : ''}${v.raw ? ` ${v.raw}` : ''}`.trim());
+      }
+    }
+  }
+  const prompt = [
+    `用户${session.meta.nickname || '朋友'}已完成所有 C2 必填槽位的信息收集。`,
+    '现在请出一道**补充追问**（自由问，不要求新槽位），目的是**深入挖掘 / 确认细节 / 启发用户**。',
+    `已收集的信息：\n${raws.join('\n') || '（无）'}`,
+    '',
+    '要求：',
+    '1. 只输出 1 道题，type="free"（自由回答），不要给 options；',
+    '2. 问法要紧贴用户已经说过的内容，**针对模糊点追问**或**确认隐含假设**；',
+    '3. 口语、亲切，不要照搬原题；',
+    '4. 只输出 JSON，格式：{"question":"题目内容","type":"free"}',
+  ].join('\n');
+  try {
+    const raw = await caller(prompt, { maxTokens: 300, temperature: 0.7, timeout: 25000, json: true });
+    const obj = llm.parseJson(raw);
+    const text = String(obj && obj.question || '').trim();
+    if (!text || text.length > 200) return null;
+    return {
+      id: 'AI_DD', section: 'followup', label: 'AI 追问', text,
+      value: 'free', options: [], optional: false, isExtra: true, isFollowup: true,
+    };
+  } catch { return null; }
 }
 
 // ---- 会话创建 ----
@@ -132,7 +255,7 @@ function createSession(meta) {
     answers.func.I2 = { label: 'custom', raw: String(rest.doc_text) };
     queue.splice(queue.indexOf('I2'), 1);
   }
-  return {
+  const session = {
     id: `s_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
     meta: {
       nickname: rest.nickname || '朋友',
@@ -178,6 +301,36 @@ function createSession(meta) {
     answerJson: null,
     history: [],         // 对话历史（前端渲染用）
   };
+  return session;
+}
+// 注（2026-10-10 语义定稿）：不再于建会话时预填任何槽位 —— 未勾选的槽位交给 AI 自行判断是否要问。
+
+/** 工作流配置的「必问槽位」（管理员在中台 AI 出题节点里勾选的）；取不到配置 → 空数组 */
+function clarifyRequired(type) {
+  try {
+    const r = build.getWorkflowConfig(type)?.clarify?.required;
+    return Array.isArray(r) ? r : [];
+  } catch { return []; }
+}
+
+/** 需求对话最少问答轮数（默认 10，上限 30）—— 用户反馈：设了 10 跑 3 轮就收的根本原因 */
+function clarifyMinRounds(type) {
+  try {
+    const n = parseInt(build.getWorkflowConfig(type)?.clarify?.minRounds, 10);
+    return Number.isFinite(n) && n >= 1 && n <= 30 ? n : 10;
+  } catch { return 10; }
+}
+
+/** 需求对话最多问答轮数（默认 30，上限 30）；min 必须 ≤ max —— 钳位时取 min */
+function clarifyMaxRounds(type) {
+  try {
+    const cfg = build.getWorkflowConfig(type)?.clarify;
+    const max = parseInt(cfg?.maxRounds, 10);
+    const m = Number.isFinite(max) && max >= 1 && max <= 30 ? max : 30;
+    const min = parseInt(cfg?.minRounds, 10);
+    if (Number.isFinite(min) && min > 0) return Math.max(m, min); // min 优先（min ≤ max 的钳位）
+    return m;
+  } catch { return 30; }
 }
 
 // ---- 题目解析：题库 + AI 追问动态题（AI1 不在 QUESTION_MAP，存 session 上） ----
@@ -536,8 +689,20 @@ async function nextStep(session, notices, caller) {
   // 槽位全满 → 收敛；AI 失败 → 返回 ai_error，由前端出「重新连接 AI」按钮重试（用户拒绝模板题兜底）
   if (session.aiMode) {
     const missing = missingSlots(session);
-    if (missing.length === 0 || session.aiCount >= requiredSlots(session.meta.type).length + 4) {
+    // 轮数上下限（min/max）：minRounds 没达 + 槽位都答完 → 继续追问；maxRounds 到了 → 收效
+    const minRounds = clarifyMinRounds(session.meta.type);
+    const maxRounds = clarifyMaxRounds(session.meta.type);
+    // 收效条件：**max 到了 或 (min 到了 + 槽位都答完)** —— 缺一不可，避免「设了 10 跑 3 轮就收」的问题
+    if (session.aiCount >= maxRounds || (missing.length === 0 && session.aiCount >= minRounds)) {
       return finalize(session, notices, caller);
+    }
+    // 强制追问：槽位都答完但未达 minRounds → 走补充追问（不要求新槽位，深入挖掘/确认细节），
+    // **一次性**（aiFollowed 标志）—— 防止追问跑飞
+    if (missing.length === 0 && !session.aiFollowed) {
+      session.aiFollowed = true;
+      const fq = await genFollowupQuestion(session, caller);
+      if (fq) return fq;
+      // 追问失败 → 继续往下（fallback 到 finalize）
     }
     const q = await genAiQuestion(session, caller);
     if (!q) {
@@ -727,4 +892,8 @@ async function finalize(session, notices, caller) {
   };
 }
 
-module.exports = { createSession, handleAnswer, nextQuestion, nextStep, undo, buildAnswerJson };
+module.exports = {
+  createSession, handleAnswer, nextQuestion, nextStep, undo, buildAnswerJson,
+  // 供验证脚本 / 中台配置使用（槽位跳过 A/D 方案，2026-10-10）
+  fillSkipDefault, requiredSlots, missingSlots, MAX_AI_SKIP, SKIP_RAW, CLARIFY_PRESETS, clarifySlotCatalog,
+};

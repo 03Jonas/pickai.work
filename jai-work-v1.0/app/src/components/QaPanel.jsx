@@ -148,7 +148,8 @@ export default function QaPanel({
                 >
                   {t('proj_save')}
                 </Button>
-                <Button size="small" variant="outlined" disabled={descBusy} onClick={() => setDescDraft(null)}>
+                {/* 取消类按钮统一 text 变体 → 橙色文字（确定类才用青绿实心） */}
+                <Button size="small" variant="text" disabled={descBusy} onClick={() => setDescDraft(null)}>
                   {t('proj_cancel')}
                 </Button>
               </Stack>

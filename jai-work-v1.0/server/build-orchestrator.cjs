@@ -30,6 +30,9 @@ const { formatVersion } = require('./version.cjs'); // 交付版本号唯一口�
 const { ITERATE_MODE } = require('./question-bank.cjs'); // 迭代模式标识（中台「继续迭代」工作流）
 const CHAT_MODE = 'chat'; // 「随便聊聊」模式标识（用户端头脑风暴入口；系统内置不可删）
 const artifacts = require('../engines/artifacts/index'); // 产出物注册表（v3 可配置工作流框架）
+// 需求澄清槽位全集（C2 必填字段的并集）：中台配置 `clarify.skip` 时的**合法值白名单**（2026-10-10 A 方案）
+const { REQUIRED_FIELDS: C2_REQUIRED_FIELDS } = require('../engines/c2-prd/src/rules');
+const CLARIFY_SLOT_IDS = new Set(Object.values(C2_REQUIRED_FIELDS).flat());
 require('../engines/artifacts/builtin').install(); // 装配内置生成器 / 校验器（幂等，见 engines/artifacts/builtin.js）
 // html 的校验器依赖 server 层的 test-plan（引擎层不反向依赖 server）→ 在此补注册，
 // 保证「注册表声明的 validator」与「实际可解析到的实现」始终一致（见 workflow-v3 / artifact-text 测试）。
@@ -259,6 +262,11 @@ function normalizeWorkflowConfig(mode, input) {
     flow: DEFAULT_FLOW,
     // 节点级开关（v4）：被关闭的环节（默认空 = 全部开启）
     disabledNodes: [],
+    // 需求澄清（2026-10-10 语义定稿）：**required = 管理员指定「必问」的槽位**；未列出的由 AI 自行判断
+    //（AI 认为必要仍可问，认为无关可跳过）。F1/F2 永远必问、不进配置。
+    // minRounds = 需求对话**至少问答轮数**（默认 10；未达则即使槽位都答完也继续追问，深入挖掘），
+    // maxRounds = **最多**轮数（默认 30）。**都建议 1~30，缺省 10/30。**
+    clarify: { required: [], minRounds: 10, maxRounds: 30 },
   };
   // 旧存档（v1：generator/fallback 时代，或更早的 content/form/booking 时代）：
   // generate 节点没有挂内置模板 skill → 迁移时补上（管理员显式保存过 v2 配置后不再补）
@@ -274,6 +282,20 @@ function normalizeWorkflowConfig(mode, input) {
   }
   const n = parseInt(input.maxFixAttempts, 10);
   if (Number.isFinite(n) && n >= 1 && n <= 5) cfg.maxFixAttempts = n;
+  // 需求澄清（2026-10-10）：只接受**合法槽位 id**（白名单）+ 去重。
+  // ⚠️ F1（主要用途）/ F2（核心功能）**永远必问、不进配置**（中台列表也不展示它们），重复配置会被忽略。
+  // 兼容：极早期存档里的 `clarify.skip`（旧语义「不问」）一律丢弃 —— 语义已反，沿用会静默问反。
+  if (input.clarify && Array.isArray(input.clarify.required)) {
+    cfg.clarify.required = [...new Set(input.clarify.required
+      .map((x) => String(x || '').trim().toUpperCase())
+      .filter((x) => CLARIFY_SLOT_IDS.has(x) && x !== 'F1' && x !== 'F2'))].slice(0, 30);
+  }
+  const mr = parseInt(input.clarify && input.clarify.maxRounds, 10);
+  if (Number.isFinite(mr) && mr >= 1 && mr <= 30) cfg.clarify.maxRounds = mr;
+  // minRounds：兼容旧存档（没有则回退 maxRounds，再回退 10）—— 用户反馈「设了 10 跑 3 轮就收」的根本原因
+  const minSrc = input.clarify && (input.clarify.minRounds ?? input.clarify.maxRounds);
+  const min = parseInt(minSrc, 10);
+  if (Number.isFinite(min) && min >= 1 && min <= 30) cfg.clarify.minRounds = Math.min(min, cfg.clarify.maxRounds);
   if (input.checks && typeof input.checks === 'object') {
     for (const k of Object.keys(cfg.checks)) {
       if (typeof input.checks[k] === 'boolean') cfg.checks[k] = input.checks[k];
@@ -580,8 +602,15 @@ async function startBuild({ sessionId, prd, answerJson, getSession, sessionUsern
   if (!prd && getSession) {
     const session = getSession(sessionId);
     if (!session) return { ok: false, error: '会话不存在' };
-    if (!session.prdResult || !session.prdResult.ok) return { ok: false, error: '需求书未生成' };
-    prd = session.prdResult.prd;
+    // 单次任务型（result）：不产出需求书（跳过 C2），直接用收敛的 answerJson（含素材）开工
+    const sFlow = flowOf(session.meta?.type || '');
+    if (sFlow === 'result') {
+      answerJson = answerJson || session.answerJson;
+      prd = prd || null;
+    } else {
+      if (!session.prdResult || !session.prdResult.ok) return { ok: false, error: '需求书未生成' };
+      prd = session.prdResult.prd;
+    }
     answerJson = session.answerJson;
     sessionUsername = session.meta?.username || null;
     sessionUserId = session.meta?.userId || null; // C-2：归属权威依据（服务端写入）
@@ -592,14 +621,14 @@ async function startBuild({ sessionId, prd, answerJson, getSession, sessionUsern
       : null;
     sessionFlow = session.meta?.flow || null;
   }
-  if (!prd) return { ok: false, error: '缺少 prd' };
+  if (!prd && flowOf(answerJson?.meta?.type || '') !== 'result') return { ok: false, error: '缺少 prd' };
 
   // 工作模式 = 用户端向导选的入口 key（回答字典保留原值）；无则回退产品类型
-  const mode = answerJson?.meta?.type || prd.project?.type || 'site';
+  const mode = answerJson?.meta?.type || prd?.project?.type || 'site';
 
   // 同项目防互踩（B-112）：workdir 按 projectId 命名且 build 前会 rmSync 重建，
   // 同 projectId 重复构建会踩掉活跃任务的预览目录 → 有进行中/待验收任务时拒绝
-  const projId = prd.meta?.from?.projectId;
+  const projId = prd?.meta?.from?.projectId;
   if (projId) {
     const ACTIVE_STATUSES = [STATUS.BUILDING, STATUS.TESTING, STATUS.PACKAGING, STATUS.READY_FOR_REVIEW];
     for (const t of tasks.values()) {
@@ -613,11 +642,11 @@ async function startBuild({ sessionId, prd, answerJson, getSession, sessionUsern
   // C-2（安全 P0）：随机位从 4 位（36⁴≈168 万，可枚举）提到 12 位 hex（16¹²），
   // 与「加鉴权 + 归属校验」构成纵深防御，不替代鉴权。
   const taskId = `t_${Date.now().toString(36)}${crypto.randomBytes(6).toString('hex')}`;
-  const projectName = prd.project?.name || '未命名';
+  const projectName = prd?.project?.name || answerJson?.meta?.project_name || '未命名';
   const task = {
     taskId,
     sessionId,
-    projectId: prd.meta?.from?.projectId || `p_${taskId}`,
+    projectId: prd?.meta?.from?.projectId || `p_${taskId}`,
     projectName,
     // 交付版本号：同一 idea 名字的首版 v1.0.0，之后每版 +0.1（用于压缩包命名）
     version: computeVersion(projectName, sessionUsername),
@@ -902,7 +931,10 @@ async function buildFileStage(task, art, { caller, wf, max, iterateCtx = '' }) {
 
   const r = await gen({
     artifact: art,
-    prd: task.prd,
+    // 单次任务型（result）：不注入 C2 的「站点式 PRD」（页面/数据表）——它只该按素材 + Skill 出结果，
+    // 否则文档产物里会混进「站点结构与功能定义/数据表」等源文件没有的内容。
+    prd: task.flow === 'result' ? null : task.prd,
+    flow: task.flow || 'full',
     answerJson: task.answerJson,
     caller,
     config: wf,
@@ -974,7 +1006,7 @@ async function buildStage(task) {
   const cred = task.draftCredentials;
   log(task, `LLM 生成（模式 ${mode}，第 ${task.attempt}/${max} 轮，目标 ${pages.length} 页，Key 来源 ${caller.config?.source || '?'}${genX.override ? '，已用自定义提示词' : ''}${genX.skillText ? '，已挂载领域知识包' : ''}）`);
   const gen = await c5.generate({
-    prd: task.prd,
+    prd: task.flow === 'result' ? null : task.prd,
     answerJson: task.answerJson,
     caller,
     mode,

@@ -9,7 +9,8 @@ import { tRaw } from './i18n';
 const client = createApiClient({
   tokenKey: 'jai_console_token',
   userKey: 'jai_console_user',
-  requestErrorText: (status) => tRaw('err_request', { status }),
+  // 413 = 请求体超服务端 8MB 上限（上传走 base64）→ 给一句人话，别只甩状态码
+  requestErrorText: (status) => (status === 413 ? tRaw('err_too_large') : tRaw('err_request', { status })),
 });
 
 export const { getToken, getStoredUser, clearAuth } = client;
@@ -17,14 +18,15 @@ const { get, post, del, setAuth } = client;
 
 export const api = {
   // 登录：POST /api/auth/login（用户名/邮箱 + 密码 + 图形验证码）→ { ok, token, user }
+  // scope='console'：服务端按端校验，只有中台账号（console_accounts）可登，用户端账号会被 403 挡回
   async login(username, password, captchaId, captcha) {
-    const data = await post('/auth/login', { username, password, captchaId, captcha });
+    const data = await post('/auth/login', { username, password, captchaId, captcha, scope: 'console' });
     setAuth(data);
     return data;
   },
   // 邮箱验证码登录：POST /api/auth/login-code（邮箱 + 验证码；不需图形验证码）→ { ok, token, user }
   async loginByCode(email, code) {
-    const data = await post('/auth/login-code', { email, code });
+    const data = await post('/auth/login-code', { email, code, scope: 'console' });
     setAuth(data);
     return data;
   },
@@ -45,6 +47,8 @@ export const api = {
   listTasks() { return get('/admin/tasks'); },
   taskDetail(taskId) { return get(`/admin/tasks/${taskId}`); },
   retryTask(taskId) { return post(`/admin/tasks/${taskId}/retry`, {}); },
+  // 忽略任务（从任务总览隐藏，不改任务状态）
+  ignoreTask(taskId) { return post(`/admin/tasks/${encodeURIComponent(taskId)}/ignore`, {}); },
   // ---- 用户管理 ----
   listUsers() { return get('/admin/users'); },
   createUser(payload) { return post('/admin/users', payload); },
@@ -74,6 +78,19 @@ export const api = {
   toggleModel(id, status) { return post(`/admin/models/${id}/status`, { status }); },
   setDefaultModel(id, isDefault) { return post(`/admin/models/${id}/default`, { isDefault }); },
   deleteModel(id) { return post(`/admin/models/${id}/delete`, {}); },
+
+  // ---- AI 测试通道（2026-10-09）：中台下指令 → 以 AI 测试组真实账号身份跑用户端完整流程 ----
+  listAiRuns() { return get('/admin/ai-runs'); },
+  getAiRun(id) { return get(`/admin/ai-runs/${encodeURIComponent(id)}`); },
+  createAiRun(payload) { return post('/admin/ai-runs', payload); },
+  // AI 优化测试指令（平台兜底模型；只回文本不落库）
+  optimizeAiInstruction(payload) { return post('/admin/ai-runs/optimize', payload); },
+  // 测试通道设置（用户端 AI 断线重试次数）
+  getAiSettings() { return get('/admin/ai-runs/settings'); },
+  saveAiSettings(payload) { return post('/admin/ai-runs/settings', payload); },
+  // 批量删除测试记录（只删中台操作记录，不影响用户端已生成的项目）
+  deleteAiRuns(ids) { return post('/admin/ai-runs/delete', { ids }); },
+  stopAiRun(id) { return post(`/admin/ai-runs/${encodeURIComponent(id)}/stop`, {}); },
   // ---- B5 任务监控 ----
   monitor() { return get('/admin/monitor'); },
   // ---- B12 敏感词 ----
@@ -134,6 +151,8 @@ export const api = {
   moveMode(mode, dir) { return post(`/admin/modes/${encodeURIComponent(mode)}/move`, { dir }); },
   copyMode(mode) { return post(`/admin/modes/${encodeURIComponent(mode)}/copy`, {}); }, // 复制工作流（副本初始为草稿）
   testWorkflow(mode) { return post('/admin/workflow/test', { mode }); },
+  // 需求澄清槽位目录（A/D 方案：全部槽位 + 按交付形态的建议预设）
+  clarifySlots() { return get('/admin/clarify-slots'); },
   // ---- Skill 仓库（markdown 提示词片段，供工作流节点挂载）----
   listSkills() { return get('/admin/skills'); },
   listArtifacts() { return get('/admin/artifacts'); }, // v3 产出物形态清单（勾选框数据源）

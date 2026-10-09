@@ -26,7 +26,8 @@ const db = require('./db.cjs');
 const auth = require('./auth.cjs');
 const admin = require('./admin-api.cjs');
 const adminB = require('./admin-b.cjs');
-const { createSession, handleAnswer, nextStep, undo, buildAnswerJson } = require('./c1-mock.cjs');
+const aiTest = require('./ai-test.cjs'); // AI 测试通道：以「AI 测试组」真实账号身份跑用户端完整流程
+const { createSession, handleAnswer, nextStep, undo, buildAnswerJson, clarifySlotCatalog } = require('./c1-mock.cjs');
 const llm = require('./llm.cjs');
 const docParse = require('./doc-parse.cjs');
 const build = require('./build-orchestrator.cjs');
@@ -49,6 +50,28 @@ const PORT = process.env.JAI_SERVER_PORT || 3101;
 
 // 项目「一句话描述」最长字数（首页卡片 / 项目详情页超出显示省略号；服务端同步截断兜底）
 const PROJECT_DESC_MAX = 100;
+
+// ---- 用户置顶项目（首页左栏「我的项目」）----
+// 置顶作用于**整个项目**（同名项目 = 一个项目，其全部版本一起置顶），按用户隔离存 kv。
+// 只存项目名数组：项目名即前端的分组键，无需额外表；项目删除时会同步清理，避免残留。
+const pinnedKvKey = (userId) => `pinned_projects:${userId}`;
+function pinnedProjectsOf(user) {
+  try {
+    const raw = db.kvGet(pinnedKvKey(user.id));
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr.filter((x) => typeof x === 'string' && x.trim()) : [];
+  } catch { return []; }
+}
+/** 置顶 / 取消置顶一个项目（幂等）。返回最新置顶列表。 */
+function setPinnedProject(user, name, pinned) {
+  const n = String(name || '').trim();
+  if (!n) return { ok: false, status: 400, error: '项目名不能为空' };
+  const cur = new Set(pinnedProjectsOf(user));
+  if (pinned) cur.add(n); else cur.delete(n);
+  const list = [...cur];
+  db.kvSet(pinnedKvKey(user.id), JSON.stringify(list));
+  return { ok: true, pinnedProjects: list };
+}
 
 // 安全 P0 · H-7：先把数据目录权限收紧（.secret / DB → 0600）；非 Linux 或非属主静默跳过
 harden.hardenDataDir(path.join(__dirname, 'data'));
@@ -586,6 +609,45 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, { ok: true, groups: db.listUserGroups() });
     }
 
+    // ---- AI 测试通道（2026-10-09；GET 路由必须挂在 405 守卫之前）----
+    // 列表/详情都补 `workflowName`（工作流显示名，跟随中台改名）—— 前端只显示 key 的话用户认不出是哪个工作流
+    const withWfName = (r) => ({
+      ...r,
+      workflowName: r.workflow ? (admin.modeMeta(r.workflow)?.name || r.workflow) : null,
+    });
+    // GET /api/admin/ai-runs 测试任务列表（可选 ?workflow=xxx 只看某工作流）
+    if (p === '/admin/ai-runs' && req.method === 'GET') {
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
+      const only = (new URL(req.url, 'http://localhost').searchParams.get('workflow') || '').trim();
+      const runs = db.listAiRuns()
+        .filter((r) => !only || r.workflow === decodeURIComponent(only))
+        .map(withWfName);
+      return sendJson(res, { ok: true, runs });
+    }
+    // GET /api/admin/clarify-slots 需求澄清槽位目录（A/D 方案配置用：全部槽位 + 按交付形态的建议预设）
+    if (p === '/admin/clarify-slots' && req.method === 'GET') {
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
+      return sendJson(res, { ok: true, ...clarifySlotCatalog() });
+    }
+    // GET /api/admin/ai-runs/settings 测试通道设置（用户端 AI 断线重试次数）
+    // ⚠️ 必须排在下方 `/:id` 正则之前，否则 "settings" 会被当成任务 id
+    if (p === '/admin/ai-runs/settings' && req.method === 'GET') {
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
+      return sendJson(res, { ok: true, retryMax: aiTest.getRetryMax() });
+    }
+    // GET /api/admin/ai-runs/:id 测试任务详情（含逐行日志）
+    const aiRunGet = /^\/admin\/ai-runs\/([^/]+)$/.exec(p);
+    if (aiRunGet && req.method === 'GET') {
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
+      const run = db.loadAiRun(decodeURIComponent(aiRunGet[1]));
+      if (!run) return sendJson(res, { error: '任务不存在' }, 404);
+      return sendJson(res, { ok: true, run: withWfName(run) });
+    }
+
     // ---- 账号管理（中台登录账号，menu=accounts）----
     // GET /api/admin/console-accounts 中台账号列表
     if (p === '/admin/console-accounts' && req.method === 'GET') {
@@ -685,6 +747,9 @@ const server = http.createServer(async (req, res) => {
         if (!flowCache.has(k)) flowCache.set(k, build.flowOf(k) || 'full');
         return flowCache.get(k);
       };
+      // 按版本占用（交付 zip + 源码目录；同项目共享的 workdir 按路径去重，只算一次）——
+      // 供首页左栏「项目总占用」与中栏「每个版本占用」显示，与头像菜单「空间使用」同口径。
+      const usageMap = gc.taskUsageByOwner(a.user.id, a.user.username);
       const mine = entries
         .map(({ t, s }) => ({
           taskId: t.taskId,
@@ -693,9 +758,20 @@ const server = http.createServer(async (req, res) => {
           description: s?.meta?.description || t.description || '',
           // 「继续迭代」要用：同类型 / 同模板 / 同名再走一遍对话，产出下一版（问答型 type = 工作流 mode）
           type: t.mode || s?.meta?.type || null,
-          typeName: s?.meta?.type_name || t.typeName || s?.meta?.type || null,
+          // 类型名实时化（2026-10-07）：优先取工作流当前配置名 —— 中台改名后，历史项目标签跟着更新，
+          // 而不是显示创建时的名字快照（用户报「中台改名，用户端还是旧名」）。
+          typeName: (() => {
+            try {
+              // 中台配置里的显示名（meta.name）就是用户端卡片标题 —— 与 /api/meta 同源
+              const ov = build.getWorkflowConfig(t.mode || s?.meta?.type)?.meta || {};
+              return ov.name || ov.type_name || t.typeName || s?.meta?.type_name || s?.meta?.type || null;
+            } catch { return t.typeName || s?.meta?.type_name || s?.meta?.type || null; }
+          })(),
           templateId: s?.meta?.template_id || null,
           status: t.status,
+          // 失败原因（用户端版本详情展示，2026-10-10 用户要求）：error 是可读详情，errorCode 用于按码给引导
+          error: t.error || null,
+          errorCode: t.errorCode || null,
           createdAt: t.startedAt || t.createdAt || null,
           acceptedAt: t.acceptedAt || null,
           previewUrl: t.previewUrl || null,
@@ -709,6 +785,7 @@ const server = http.createServer(async (req, res) => {
           // 工作流 key（问答型「开启新一轮对话」建新版本要用；构建型=任务的工作流）
           mode: t.mode || null,
           version: t.version || versionOf.get(t.taskId) || null,
+          sizeBytes: usageMap.get(String(t.taskId)) || 0, // 该版本占用（字节）；前端 fmtSize 格式化
           comments: Array.isArray(t.comments) ? t.comments : [],
           note: t.note || null,
           error: t.error || null,
@@ -731,7 +808,7 @@ const server = http.createServer(async (req, res) => {
         traceId, userId: a.user.id, username: a.user.username,
         count: withLatest.length, projects: withLatest.map((x) => x.projectName).join(','),
       });
-      return sendJson(res, { ok: true, tasks: withLatest });
+      return sendJson(res, { ok: true, tasks: withLatest, pinnedProjects: pinnedProjectsOf(a.user) });
     }
 
     // GET /api/build/:id（前端轮询）
@@ -855,6 +932,8 @@ const server = http.createServer(async (req, res) => {
       const a = guard(req, res, 'menu:workflows');
       if (!a.ok) return;
       const r = admin.deleteMode(decodeURIComponent(delMode[1]));
+      // 工作流配置变更 → 广播给所有在线用户端（列表/卡片/向导自动刷新，不必手动刷新页面）
+      if (r.ok) { console.log('[sse] 工作流变更广播 workflows，在线数:', sse.clientCount ? sse.clientCount() : '-'); sse.toAll({ type: 'workflows' }); }
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
     // 兼容旧路由（v1 类型级配置 → 已迁移到 /admin/modes，保留读取别名避免前端旧缓存 404）
@@ -890,6 +969,11 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, { error: '无权删除该项目' }, 403);
       }
       const r = build.deleteProject(delMyTask[1]);
+      // 该项目名下已无任何版本 → 一并清掉置顶残留（否则重建同名项目会莫名又置顶）
+      if (r.ok && task.projectName) {
+        const still = db.loadTasksByOwner(a.user.id, a.user.username).some((x) => x.projectName === task.projectName);
+        if (!still) setPinnedProject(a.user, task.projectName, false);
+      }
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
 
@@ -1114,6 +1198,15 @@ const server = http.createServer(async (req, res) => {
       const r = await ticket.polishTicket(a.user, body);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
+    // POST /api/my/projects/pin 置顶 / 取消置顶项目 { name, pinned }
+    // 置顶作用于整个项目（同名项目的全部版本一起置顶），按用户隔离存 kv；幂等。
+    if (p === '/my/projects/pin' && req.method === 'POST') {
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
+      const r = setPinnedProject(a.user, body.name, !!body.pinned);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+
     // POST /api/me/lang 保存账号语言偏好（中台：记住最后选择的语言；AI 生成按它输出）
     if (p === '/me/lang' && req.method === 'POST') {
       const a = guard(req, res, 'auth');
@@ -1293,6 +1386,8 @@ const server = http.createServer(async (req, res) => {
       const a = guard(req, res, 'menu:workflows');
       if (!a.ok) return;
       const r = admin.setModeLocked(decodeURIComponent(modeLock[1]), a.user, body);
+      // 工作流配置变更 → 广播给所有在线用户端（列表/卡片/向导自动刷新，不必手动刷新页面）
+      if (r.ok) { console.log('[sse] 工作流变更广播 workflows，在线数:', sse.clientCount ? sse.clientCount() : '-'); sse.toAll({ type: 'workflows' }); }
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
     // POST /api/admin/unlock/code 解锁验证码发送（发到当前登录管理员绑定的邮箱）
@@ -1319,6 +1414,19 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
 
+    /**
+     * 登录端校验（2026-10-09）：中台账号在 console_accounts、用户端用户在 users，**物理分表**；
+     * 但登录入口两端共用 /auth/login → 不按端限制就会出现「用户端账号能登进中台」
+     * （拿到的 token 调 /admin/* 全 403，表现为「能登进去但满屏报错」）。
+     * @param {string} scope 'console' 中台 | 'app' 用户端；缺省按 app 处理（用户端是默认入口）
+     * @returns {string|null} 错误文案，null = 放行
+     */
+    const loginScopeError = (scope, user) => {
+      const isConsole = user.role === 'admin';
+      if (scope === 'console') return isConsole ? null : '该账号不是中台账号，请到用户端登录';
+      return isConsole ? '该账号是中台账号，请从中台登录' : null;
+    };
+
     // POST /api/auth/login（用户名或邮箱 + 密码 + 图形验证码 → token）
     if (p === '/auth/login') {
       if (!rateLimit(req, res, { bucket: 'login', limit: 10, windowMs: 60_000, label: '登录尝试' })) return;
@@ -1331,6 +1439,8 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, { error: '用户名/邮箱或密码不正确' }, 401);
       }
       if (user.status !== 'active') return sendJson(res, { error: '账号已停用，请联系管理员' }, 403);
+      const scopeErr = loginScopeError(body.scope, user);
+      if (scopeErr) return sendJson(res, { error: scopeErr }, 403);
       // 记录最后登录时间（基于更新后的用户签发 token）
       const stamped = db.saveUser({ ...user, last_login_at: new Date().toISOString() }) || user;
       const loggedIn = db.findUserById(user.id) || stamped;
@@ -1349,6 +1459,9 @@ const server = http.createServer(async (req, res) => {
       const user = db.findUserByEmail(mail);
       if (!user) return sendJson(res, { error: '该邮箱未注册' }, 404);
       if (user.status !== 'active') return sendJson(res, { error: '账号已停用，请联系管理员' }, 403);
+      // 端校验（2026-10-09）：邮箱验证码登录同样按端限制，防用户端账号登进中台
+      const scopeErr = loginScopeError(body.scope, user);
+      if (scopeErr) return sendJson(res, { error: scopeErr }, 403);
       // 先做非消费性检查，最后才验码（避免因前面的校验失败白费一条码）
       const vc = emailCode.verifyCode(mail, body.code, 'login');
       if (!vc.ok) return sendJson(res, { error: vc.error }, vc.status || 400);
@@ -1417,6 +1530,8 @@ const server = http.createServer(async (req, res) => {
       const a = guard(req, res, 'menu:workflows');
       if (!a.ok) return;
       const r = admin.createMode(body);
+      // 工作流配置变更 → 广播给所有在线用户端（列表/卡片/向导自动刷新，不必手动刷新页面）
+      if (r.ok) { console.log('[sse] 工作流变更广播 workflows，在线数:', sse.clientCount ? sse.clientCount() : '-'); sse.toAll({ type: 'workflows' }); }
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
     // POST /api/admin/workflows/draft AI 生成工作流草稿 {prompt, withSkills}（走平台兜底 Key；只返回草稿，不落库）
@@ -1442,6 +1557,8 @@ const server = http.createServer(async (req, res) => {
       const a = guard(req, res, 'menu:workflows');
       if (!a.ok) return;
       const r = admin.createModesBatch(body);
+      // 工作流配置变更 → 广播给所有在线用户端（列表/卡片/向导自动刷新，不必手动刷新页面）
+      if (r.ok) { console.log('[sse] 工作流变更广播 workflows，在线数:', sse.clientCount ? sse.clientCount() : '-'); sse.toAll({ type: 'workflows' }); }
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
     // POST /api/admin/workflows/optimize AI 优化现有工作流 {mode, goals[], note}（平台兜底 Key；只回草稿，不落库）
@@ -1458,6 +1575,8 @@ const server = http.createServer(async (req, res) => {
       const a = guard(req, res, 'menu:workflows');
       if (!a.ok) return;
       const r = admin.copyMode(decodeURIComponent(copyModeM[1]));
+      // 工作流配置变更 → 广播给所有在线用户端（列表/卡片/向导自动刷新，不必手动刷新页面）
+      if (r.ok) { console.log('[sse] 工作流变更广播 workflows，在线数:', sse.clientCount ? sse.clientCount() : '-'); sse.toAll({ type: 'workflows' }); }
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
     // POST /api/admin/modes/:mode/cover 工作流封面：{dataUrl} 上传并设置 / {cover:''} 清除（用户端「新工作」卡片封面）
@@ -1467,6 +1586,8 @@ const server = http.createServer(async (req, res) => {
       const a = guard(req, res, 'menu:workflows');
       if (!a.ok) return;
       const r = admin.setWorkflowCover(decodeURIComponent(coverModeM[1]), body);
+      // 工作流配置变更 → 广播给所有在线用户端（列表/卡片/向导自动刷新，不必手动刷新页面）
+      if (r.ok) { console.log('[sse] 工作流变更广播 workflows，在线数:', sse.clientCount ? sse.clientCount() : '-'); sse.toAll({ type: 'workflows' }); }
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
     // POST /api/admin/modes/:mode/move 排序 {dir:'up'|'down'}（直接决定用户端向导卡片顺序）
@@ -1475,6 +1596,8 @@ const server = http.createServer(async (req, res) => {
       const a = guard(req, res, 'menu:workflows');
       if (!a.ok) return;
       const r = admin.moveMode(decodeURIComponent(moveModeM[1]), body.dir);
+      // 工作流配置变更 → 广播给所有在线用户端（列表/卡片/向导自动刷新，不必手动刷新页面）
+      if (r.ok) { console.log('[sse] 工作流变更广播 workflows，在线数:', sse.clientCount ? sse.clientCount() : '-'); sse.toAll({ type: 'workflows' }); }
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
     // POST /api/admin/modes/:mode 保存模式 {meta?, config?}（文案 + 节点配置）
@@ -1483,6 +1606,8 @@ const server = http.createServer(async (req, res) => {
       const a = guard(req, res, 'menu:workflows');
       if (!a.ok) return;
       const r = admin.saveMode(decodeURIComponent(saveModeM[1]), body);
+      // 工作流配置变更 → 广播给所有在线用户端（列表/卡片/向导自动刷新，不必手动刷新页面）
+      if (r.ok) { console.log('[sse] 工作流变更广播 workflows，在线数:', sse.clientCount ? sse.clientCount() : '-'); sse.toAll({ type: 'workflows' }); }
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
     // 兼容旧路由：POST /api/admin/workflows {type, config}
@@ -1490,6 +1615,8 @@ const server = http.createServer(async (req, res) => {
       const a = guard(req, res, 'menu:workflows');
       if (!a.ok) return;
       const r = admin.saveMode(body.type, body);
+      // 工作流配置变更 → 广播给所有在线用户端（列表/卡片/向导自动刷新，不必手动刷新页面）
+      if (r.ok) { console.log('[sse] 工作流变更广播 workflows，在线数:', sse.clientCount ? sse.clientCount() : '-'); sse.toAll({ type: 'workflows' }); }
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
     // POST /api/admin/workflow/test 工作流试跑（中台专用：平台兜底模型跑生成节点）
@@ -1713,6 +1840,14 @@ const server = http.createServer(async (req, res) => {
       const r = await admin.retryTask(taskRetry[1]);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
+    // POST /api/admin/tasks/:id/ignore 忽略任务（从任务总览隐藏，**不改任务状态**；仅 admin）
+    const taskIgnore = /^\/admin\/tasks\/([^/]+)\/ignore$/.exec(p);
+    if (taskIgnore) {
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
+      const r = admin.ignoreTask(decodeURIComponent(taskIgnore[1]));
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
 
     // ---- B1 邀请码 ----
     // POST /api/admin/invites 生成邀请码（{ count?, note?, code? }）
@@ -1721,14 +1856,20 @@ const server = http.createServer(async (req, res) => {
       if (!a.ok) return;
       const count = Math.min(Math.max(parseInt(body.count, 10) || 1, 1), 50);
       const note = body.note ? String(body.note).trim() : null;
+      // 绑定用户分组（可选）：传了就必须存在，否则 400 —— 避免「填了却没生效」的静默失败
+      let groupId = null;
+      if (body.groupId !== undefined && body.groupId !== null && String(body.groupId).trim() !== '') {
+        groupId = String(body.groupId).trim();
+        if (!db.findUserGroupById(groupId)) return sendJson(res, { error: '所选用户分组不存在' }, 400);
+      }
       const out = [];
       if (body.code && String(body.code).trim()) {
-        const row = adminB.createInvite(note, String(body.code).trim());
-        out.push({ code: row.code, note: row.note, status: 'unused' });
+        const row = adminB.createInvite(note, String(body.code).trim(), groupId);
+        out.push({ code: row.code, note: row.note, group_id: groupId, status: 'unused' });
       } else {
         for (let i = 0; i < count; i += 1) {
-          const row = adminB.createInvite(note);
-          out.push({ code: row.code, note: row.note, status: 'unused' });
+          const row = adminB.createInvite(note, undefined, groupId);
+          out.push({ code: row.code, note: row.note, group_id: groupId, status: 'unused' });
         }
       }
       return sendJson(res, { ok: true, invites: out });
@@ -1893,6 +2034,49 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
 
+    // ---- AI 测试通道（2026-10-09）----
+    // POST /api/admin/ai-runs 起一个测试任务：以 AI 测试组里的真实账号身份跑用户端完整流程
+    if (p === '/admin/ai-runs' && req.method === 'POST') {
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
+      const r = aiTest.startRun({
+        userId: body.userId, workflow: body.workflow, instruction: body.instruction, createdBy: a.user.id,
+      });
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // POST /api/admin/ai-runs/delete 批量删除测试记录（只删中台操作记录，**不影响用户端项目/任务**）
+    if (p === '/admin/ai-runs/delete' && req.method === 'POST') {
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
+      const ids = Array.isArray(body.ids) ? body.ids.filter(Boolean) : [];
+      if (!ids.length) return sendJson(res, { ok: false, error: '请选择要删除的记录' }, 400);
+      return sendJson(res, { ok: true, deleted: db.deleteAiRuns(ids) });
+    }
+    // POST /api/admin/ai-runs/settings 保存测试通道设置（{ retryMax }；0 = 不重试，上限 10）
+    // ⚠️ 必须排在下方 `/admin/ai-runs/:id/stop` 正则之前
+    if (p === '/admin/ai-runs/settings' && req.method === 'POST') {
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
+      const r = aiTest.setRetryMax(body.retryMax);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // POST /api/admin/ai-runs/optimize 用 AI 优化测试指令（平台兜底模型；只回文本不落库）
+    // ⚠️ 必须排在下方 `/admin/ai-runs/:id/stop` 正则之前（两者方法不同不会误命中，但顺序上先精确匹配更稳）
+    if (p === '/admin/ai-runs/optimize' && req.method === 'POST') {
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
+      const r = await admin.optimizeAiInstruction(body.instruction, body.workflow);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // POST /api/admin/ai-runs/:id/stop 停止测试任务（标记 stopped + 尝试停掉在跑的构建）
+    const aiRunStop = /^\/admin\/ai-runs\/([^/]+)\/stop$/.exec(p);
+    if (aiRunStop) {
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
+      const r = await aiTest.stopRun(decodeURIComponent(aiRunStop[1]));
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+
     // POST /api/wizard/parse-doc 上传文档解析（{ name, dataBase64 } → 抽取文本）
     if (p === '/wizard/parse-doc') {
       const a = guard(req, res, 'auth');
@@ -2038,12 +2222,18 @@ const server = http.createServer(async (req, res) => {
       // 用户在「告诉我你想做什么」页填的需求背景（有值才拼）
       const descBg = String(body.description || '').trim().slice(0, 1000);
       const prompt = [
+        // 语言要求放最前（最高优先级）：参考资料/知识库/上下文多半是中文，模型容易被带跑成中文作答
+        '语言要求（最高优先级）：必须使用与「用户提问」完全相同的语言作答 —— '
+          + '提问是英文就整段英文回答，提问是中文就中文回答，其它语言同理；'
+          + '**即使参考资料、知识库内容、对话上下文、用户背景都是中文，也不能改变回答语言**；'
+          + '仅专有名词、产品名、代码与字段名可保留原文。',
+        '',
         descBg ? `## 用户背景（提问前填写的需求，供你理解场景）\n${descBg}\n` : '',
         hist ? `以下是本次对话的上下文（仅供你参考，不必复述）：\n${hist}\n` : '',
         `用户提问：${q}`,
         '',
         '要求：只依据上面的参考资料回答，不要编造；资料里没有的内容，直接说明暂时无法确认，并提示用户可以点「转人工」联系客服。'
-          + '回答使用**与用户提问相同的语言**、口语、简洁，像客服说话。',
+          + '回答口语、简洁，像客服说话。',
       ].filter(Boolean).join('\n');
       try {
         const ans = await caller(prompt, { maxTokens: 1024, temperature: 0.3, timeout: 90000 });
@@ -2118,6 +2308,15 @@ const server = http.createServer(async (req, res) => {
       if (!session) return sendJson(res, { error: '会话不存在' }, 404);
       if (!ownsSession(session, a.user)) return sendJson(res, { error: '无权操作该会话' }, 403);
       if (!session.answerJson) return sendJson(res, { error: '对话尚未收敛，不能生成需求书' }, 400);
+      // 单次任务型（result）：不产出需求书（2026-10-07 定盘）。C2 只认 site/portal/tool，
+      // 结果型会被映射成 site → 生成「页面清单 + 数据表」的站点式 PRD，污染文档产物。
+      // 这里做防御性短接：即使有入口调用也不产出站点需求书。
+      if (build.flowOf(session.meta?.type || '') === 'result') {
+        return sendJson(res, {
+          ok: false, skip: true,
+          error: '单次任务型不需要需求书：提交材料后直接开工即可',
+        }, 400);
+      }
       // C2 白名单只认 site/portal/tool：doc/chat/中台新建的自定义模式在边界映射为最近的可生成类型
       // （answerJson.meta.type 保留原值存库，仅送入 C2 的副本做别名）
       const aj = { ...session.answerJson };

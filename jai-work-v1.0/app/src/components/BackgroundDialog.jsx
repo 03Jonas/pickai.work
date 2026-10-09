@@ -121,7 +121,7 @@ export default function BackgroundDialog({ open, user, defaultBg, onClose, onSav
           {/* 自定义背景：上传 + 透明度 */}
           {mode === 'custom' && (
             <Box sx={{ pr: 1 }}>
-              <Button size="small" variant="outlined" startIcon={bgBusy ? <CircularProgress size={14} /> : <WallpaperRounded />}
+              <Button size="small" variant="contained" startIcon={bgBusy ? <CircularProgress size={14} /> : <WallpaperRounded />}
                 onClick={bgPicker.open} disabled={bgBusy}>
                 {bgBusy ? t('profile_saving') : hasCustomBg ? t('bg_btn_change') : t('profile_bg_upload')}
               </Button>

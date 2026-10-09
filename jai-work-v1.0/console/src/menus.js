@@ -19,6 +19,7 @@ export const MENUS = [
   { key: 'models', label: '模型管理', group: '运营管理' },
   { key: 'words', label: '敏感词库', group: '运营管理' },
   { key: 'workflows', label: '工作流', group: '运营管理' },
+  { key: 'aiTest', label: '工作流指令化', group: '运营管理' },  // AI 测试通道：以「AI 测试组」真实账号身份跑用户端完整流程（2026-10-10 由「测试工作流」改名）
   { key: 'skills', label: 'Skill 仓库', group: '运营管理' },
   { key: 'knowledge', label: '知识库', group: '运营管理' },   // B13：紧跟 Skill 仓库（业务资料集，工作流可挂载）
   { key: 'accounts', label: '中台账号管理', group: '系统管理' },

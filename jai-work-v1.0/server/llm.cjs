@@ -63,6 +63,9 @@ async function chat(config, prompt, opts = {}, fetchImpl = fetch) {
     systemAppend, // 中台工作流节点级追加（挂载 skill 的领域知识）
   } = opts;
   let system = (typeof systemPrompt === 'string' && systemPrompt.trim()) ? systemPrompt.trim() : DEFAULT_SYSTEM;
+  // 语言跟随是平台级硬要求（2026-10-07）：中台节点提示词「整体替换」人设时，若不补回这条，
+  // 中文提示词 + 中文知识库会把输出语言带成中文（用户英文提问却回中文的根因）。
+  if (!system.includes('语言要求（最高优先级）')) system += `\n\n${LANG_FOLLOW}`;
   if (typeof systemAppend === 'string' && systemAppend.trim()) system += `\n\n## 领域知识包（skill）\n${systemAppend.trim()}`;
   let res;
   try {

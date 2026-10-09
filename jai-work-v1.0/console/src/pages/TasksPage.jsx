@@ -7,6 +7,7 @@ import ErrorAlert from '@shared/components/ErrorAlert';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import ReplayIcon from '@mui/icons-material/Replay';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
+import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
 import SyncOutlinedIcon from '@mui/icons-material/SyncOutlined';
 import ReportProblemOutlinedIcon from '@mui/icons-material/ReportProblemOutlined';
 import { api } from '../api';
@@ -101,6 +102,16 @@ export default function TasksPage({ initialFilterReq }) {
       setDetailData(d.task || null);
     } catch (err) {
       setDetailData({ error: err.message });
+    }
+  };
+
+  /** 忽略（2026-10-09）：只把任务从总览隐藏，**不改任务状态**（后端 ignored 标记） */
+  const ignore = async (taskId) => {
+    try {
+      await api.ignoreTask(taskId);
+      load();
+    } catch (err) {
+      alert(err.message);
     }
   };
 
@@ -216,7 +227,13 @@ export default function TasksPage({ initialFilterReq }) {
                   <TableCell sx={{ whiteSpace: 'nowrap' }}>
                     <Tooltip title={t('tasks_tip_detail')}><IconButton size="small" onClick={() => openDetail(row.taskId)}><VisibilityOutlinedIcon fontSize="small" /></IconButton></Tooltip>
                     {(row.status === 'FAILED' || row.status === 'STOPPED') && (
-                      <Tooltip title={t('tasks_tip_retry')}><IconButton size="small" color="primary" onClick={() => retry(row.taskId)}><ReplayIcon fontSize="small" /></IconButton></Tooltip>
+                      <>
+                        {/* 已忽略的任务不再显示「忽略」按钮（点了也没意义）；任务本身仍在列表里 */}
+                        {!row.ignored && (
+                          <Tooltip title={t('tasks_tip_ignore')}><IconButton size="small" onClick={() => ignore(row.taskId)}><VisibilityOffOutlinedIcon fontSize="small" /></IconButton></Tooltip>
+                        )}
+                        <Tooltip title={t('tasks_tip_retry')}><IconButton size="small" color="primary" onClick={() => retry(row.taskId)}><ReplayIcon fontSize="small" /></IconButton></Tooltip>
+                      </>
                     )}
                   </TableCell>
                   <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>{seq}</TableCell>
@@ -225,7 +242,9 @@ export default function TasksPage({ initialFilterReq }) {
                   <TableCell sx={{ fontFamily: 'monospace', fontSize: 12.5, whiteSpace: 'nowrap' }}>
                     {row.version || '—'}
                   </TableCell>
-                  <TableCell>{row.nickname || row.username || '-'}</TableCell>
+                  {/* 用户列显示**账号名**（username）：同一账号的 nickname 可能不同（如 jonas 的昵称是「朋友」），
+                      按账号看才一致；无账号才退回昵称，都没有则显示「未登录」 */}
+                  <TableCell>{row.username || row.nickname || t('never_logged')}</TableCell>
                   <TableCell sx={{ whiteSpace: 'nowrap' }}>{typeText(row.projectType)}</TableCell>
                   <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
                     {row.createdAt ? fmtDateTime(row.createdAt) : '-'}
@@ -251,7 +270,7 @@ export default function TasksPage({ initialFilterReq }) {
               <DetailRow k={t('tasks_k_task_id')} v={detailData.taskId} mono />
               <DetailRow k={t('tasks_k_project')} v={`${detailData.projectName}（${detailData.projectType ? typeText(detailData.projectType) : t('tasks_unknown_type')}）`} />
               <DetailRow k={t('tasks_k_version')} v={detailData.version || '—'} mono />
-              <DetailRow k={t('tasks_k_user')} v={detailData.nickname || detailData.username || '-'} />
+              <DetailRow k={t('tasks_k_user')} v={detailData.username || detailData.nickname || '-'} />
               <DetailRow k={t('col_status')} v={<Chip size="small" label={t(statusKey(detailData.status))} color={statusColor(detailData.status)} variant="outlined" />} />
               <DetailRow k={t('tasks_k_pages')} v={detailData.prdSummary ? `${t('tasks_pages_n', { n: detailData.prdSummary.pages })} / ${t('tasks_func_n', { n: detailData.prdSummary.features })}` : '-'} />
               <DetailRow k={t('tasks_k_created')} v={detailData.createdAt ? fmtDateTime(detailData.createdAt) : '-'} />
@@ -295,7 +314,7 @@ export default function TasksPage({ initialFilterReq }) {
                 </Button>
               </Stack>
               <Typography variant="caption" color="text.secondary">
-                {f.nickname || t('never_logged')}{f.finishedAt ? ` · ${fmtDateTime(f.finishedAt)}` : ''}
+                {f.username || f.nickname || t('never_logged')}{f.finishedAt ? ` · ${fmtDateTime(f.finishedAt)}` : ''}
               </Typography>
               <Box sx={{ mt: 0.5, fontSize: 12, color: 'error.main', bgcolor: 'background.paper', borderRadius: '8px', p: 1, fontFamily: 'monospace', wordBreak: 'break-all' }}>
                 {f.error}

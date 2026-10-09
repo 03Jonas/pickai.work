@@ -64,12 +64,8 @@ export default function TaskPage({ wizard, user, onBack, onDone }) {
     setBusy(true);
     setErr('');
     try {
-      setStage(t('task_stage_prd'));
-      const p = await api.generatePrd(sessionId, null);
-      if (!p.ok) throw new Error(p.error || t('task_fail_prd'));
-      setStage(t('task_stage_confirm'));
-      const c = await api.confirmPrd(sessionId);
-      if (!c.ok) throw new Error(c.error || t('task_fail_confirm'));
+      // 单次任务型不产出需求书（2026-10-07 定盘）：跳过「需求理解 / 需求确认」两步，
+      // 直接按「材料 + 工作流挂载的 Skill/知识库」出结果——否则会混进站点式需求结构。
       setStage(t('task_stage_build'));
       const b = await api.startBuild(sessionId);
       if (!b.ok) throw new Error(b.error || t('task_fail_build'));
@@ -107,7 +103,11 @@ export default function TaskPage({ wizard, user, onBack, onDone }) {
           <Box>
             <Typography sx={{ fontSize: 13, fontWeight: 700, mb: 0.5 }}>{t('task_f_desc')}</Typography>
             <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-wrap', lineHeight: 1.7 }}>
-              {wizard.description || t('task_no_desc')}
+              {/* 任务说明：优先项目描述；描述为空但带了素材时，显示素材内容摘要
+                  （result 型「继续迭代」的需求写在弹窗里 → 进的是素材，不是描述） */}
+              {wizard.description || (wizard.docText
+                ? `${String(wizard.docText).slice(0, 200)}${String(wizard.docText).length > 200 ? '…' : ''}`
+                : t('task_no_desc'))}
             </Typography>
           </Box>
 
