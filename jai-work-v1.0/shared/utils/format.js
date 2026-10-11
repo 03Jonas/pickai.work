@@ -1,31 +1,42 @@
 /**
  * shared/utils/format · 公共层
  *
- * 时间/日期展示格式化——收编两端 16+ 处各自手写的
- * `toLocaleString('zh-CN')` / `slice(0, 16).replace('T', ' ')` 变体，统一展示口径。
+ * 时间/日期展示格式化——收编两端各自手写的「截取 ISO 字符串」变体，统一展示口径。
  *
- * 口径（与既有主流写法一致）：
- *   fmtDateTime(iso) → '2026-10-04 17:30'（ISO 截断到分钟，T 转空格；不转时区）
+ * 口径（2026-10-11 修正为**本地时区**）：
+ *   fmtDateTime(iso) → '2026-10-04 17:30'（按运行环境的本地时区换算）
  *   fmtDate(iso)     → '2026-10-04'
+ *   fmtMsgTime(iso)  → 今天 'HH:mm' / 今年 'MM-DD' / 跨年 'YYYY-MM-DD'
  *   空值/非法值 → ''（调用方自行兜底 '-'）
+ *
+ * ⚠️ 历史坑（2026-10-11 修）：原实现直接切 ISO 字符串（= **UTC**），导致北京时间上午 11:32 发起的
+ *    任务在「发起时间」列显示成 03:32（UTC），用户误以为时间错乱。
+ *    现统一按**本地时区**显示；后端日志时间戳（ai-test / build-orchestrator）同步改本地，
+ *    否则同一屏里「业务时间（本地）」与「日志时间（UTC）」会差 8 小时。
  */
 
-/** ISO 时间 → 'YYYY-MM-DD HH:mm'；空值/非法返回 '' */
-export function fmtDateTime(iso) {
+const p2 = (n) => String(n).padStart(2, '0');
+
+/** 解析 ISO → Date；空值/非法返回 null */
+function parse(iso) {
   const s = String(iso || '');
-  if (!s) return '';
+  if (!s) return null;
   const d = new Date(s);
-  if (Number.isNaN(d.getTime())) return '';
-  return s.slice(0, 16).replace('T', ' ');
+  return Number.isNaN(d.getTime()) ? null : d;
 }
 
-/** ISO 时间 → 'YYYY-MM-DD'；空值/非法返回 '' */
+/** ISO 时间 → 'YYYY-MM-DD HH:mm'（**本地时区**）；空值/非法返回 '' */
+export function fmtDateTime(iso) {
+  const d = parse(iso);
+  if (!d) return '';
+  return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
+}
+
+/** ISO 时间 → 'YYYY-MM-DD'（**本地时区**）；空值/非法返回 '' */
 export function fmtDate(iso) {
-  const s = String(iso || '');
-  if (!s) return '';
-  const d = new Date(s);
-  if (Number.isNaN(d.getTime())) return '';
-  return s.slice(0, 10);
+  const d = parse(iso);
+  if (!d) return '';
+  return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
 }
 
 /**
@@ -45,17 +56,15 @@ export function fmtSize(n) {
  * ISO 时间 → 列表用的紧凑时间（信息流里"年份/月日"大多是噪音）：
  *   今天 → 'HH:mm'；今年 → 'MM-DD'；跨年 → 'YYYY-MM-DD'
  *
- * ⚠️ 口径与 fmtDateTime 一致：直接切 ISO 字符串（= UTC），不做时区换算。
- *    全站时间显示应统一改成本地时区，属独立改动（勿只改这一处，否则同屏两个时间会差 8 小时）。
+ * 口径与 fmtDateTime 一致：**本地时区**（"今天/今年"也按本地日历判断）。
  */
 export function fmtMsgTime(iso) {
-  const s = String(iso || '');
-  if (!s) return '';
-  const d = new Date(s);
-  if (Number.isNaN(d.getTime())) return '';
-  const day = s.slice(0, 10);
-  const today = new Date().toISOString().slice(0, 10); // 同口径：UTC 当天
-  if (day === today) return s.slice(11, 16); // 今天 → HH:mm
-  if (day.slice(0, 4) === today.slice(0, 4)) return s.slice(5, 10); // 今年 → MM-DD
-  return day; // 跨年 → YYYY-MM-DD
+  const d = parse(iso);
+  if (!d) return '';
+  const now = new Date();
+  const sameDay = d.getFullYear() === now.getFullYear()
+    && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+  if (sameDay) return `${p2(d.getHours())}:${p2(d.getMinutes())}`;
+  if (d.getFullYear() === now.getFullYear()) return `${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+  return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
 }

@@ -233,7 +233,7 @@ export default {
   chat_current: 'ช่วงปัจจุบัน: ',
   chat_cur_project: 'โครงการปัจจุบัน',
   chat_now: 'กำลังดำเนินการ',
-  chat_asked: 'ถามแล้ว {done} / {total} ข้อ',
+  chat_asked: 'ถามแล้ว {done} ข้อ',
   chat_tip_undo: 'ย้อนกลับ',
   chat_tip_restart: 'กลับไปหน้าตั้งต้น',
   chat_done: 'ความต้องการชัดเจนแล้ว! ไปยืนยันสรุปกันเลย',

@@ -81,7 +81,9 @@ export default function AiTestPage() {
     setRetryOpen(true);
     try {
       const r = await api.getAiSettings();
-      setRetryMax(Number(r.retryMax) || 0);
+      // 后端保证返回数字；异常时兜底 5（与后端 RETRY_MAX_DEFAULT 一致）
+      const n = Number(r.retryMax);
+      setRetryMax(Number.isFinite(n) ? n : 5);
     } catch (e) { setRetryError(e.message); }
   };
   const saveRetry = async () => {

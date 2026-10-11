@@ -21,21 +21,22 @@ export default function PrdPage({ prdData, onBack, onConfirm, onRetry, confirmIn
 
   const prd = prdData?.prd;
   const blocks = useMemo(() => (prdData?.userFacingText ? renderMd(prdData.userFacingText) : []), [prdData]);
+  const hasBody = blocks.length > 0;
 
   const doRetry = async () => {
     setRetryBusy(true);
     try { await onRetry?.(); } finally { setRetryBusy(false); }
   };
 
-  // 模型连接中断：需求书正文本应由 AI 重写却没写出来 → 就地报错 + 由用户主动重连。
-  // ⚠️ 这里**直接返回**，不渲染规则版骨架：骨架看起来「正常」，
+  // 需求书正文**只能来自 AI 重写**：模型中断（aiError）或返回空正文 → 就地报错 + 由用户主动重连。
+  // ⚠️ 这里**直接返回**，绝不渲染规则版骨架兜底：骨架看起来「正常」，
   //    用户会误以为这就是 AI 重写后的需求书并确认下去，后续构建全跟着跑偏。
-  if (prdData?.aiError) {
+  if (prdData && (prdData.aiError || !hasBody)) {
     return (
       <LlmOfflineCard
         title={t('llm_offline_t')}
         desc={t('llm_offline_prd_d')}
-        detail={prdData.aiError.message || prdData.aiError.code}
+        detail={prdData.aiError ? (prdData.aiError.message || prdData.aiError.code) : undefined}
         retryLabel={t('chat_reconnect')}
         busyLabel={t('ui_generating')}
         backLabel={t('prd_back_edit')}

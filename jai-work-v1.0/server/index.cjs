@@ -155,7 +155,11 @@ function isAdminUser(user) {
  *   · view、error 皆为 null = 本来就不需要 AI（未配 Key）→ 走固定格式属正常路径
  */
 async function aiSummaryView(session, caller, skeletonText) {
-  if (!caller) { console.log('[summaryView] 跳过：无可用 Key（caller 为空）'); return { view: null, error: null }; }
+  // 无可用 Key = 生成不了 AI 摘要 → **显式报错**（绝不返回 {view:null,error:null} 让前端静默回退固定格式兜底）
+  if (!caller) {
+    console.log('[summaryView] 无可用 LLM Key → 报错');
+    return { view: null, error: { code: 'NO_LLM_KEY', message: '未配置可用的模型 Key，请先绑定后再试' } };
+  }
   try {
     // 素材：用户按问题逐条给出的回答（带问题文本；存量无 q 时只给答案内容）
     const lines = [];
@@ -2408,7 +2412,11 @@ const server = http.createServer(async (req, res) => {
       // 摘要分节由 AI 按本次需求的实际内容自适应决定，不套固定模板（文档类项目不该出现「给谁用 / 技术说明」）。
       if (result.ok) {
         const aiCaller = callerFor(session.meta, 'chat');
-        if (!aiCaller) console.warn('[prd] 无可用 LLM caller（该用户未绑定 Key？）→ 跳过 AI 需求总结，回退规则版');
+        // 无可用 Key → AI 摘要生成不了：**显式标记 aiError**，前端就地报错 + 重连（不静默降级）
+        if (!aiCaller) {
+          console.warn('[prd] 无可用 LLM caller（该用户未绑定 Key？）→ 标记 aiError');
+          result.aiError = { code: 'NO_LLM_KEY', message: '未配置可用的模型 Key，请先绑定后再试' };
+        }
         // 用户原话（最可靠的内容依据）：两处 AI 生成共用
         const raws = [];
         for (const sec of ['func', 'user', 'tech', 'brainstorm']) {
@@ -2454,9 +2462,20 @@ const server = http.createServer(async (req, res) => {
                     .filter((it) => it.label && it.value),
                 }))
                 .filter((sec) => sec.title && sec.items.length);
-              if (sections.length) result.summaryView = { sections };
+              if (sections.length) {
+                result.summaryView = { sections };
+              } else {
+                console.warn('[prd] AI 需求总结为空 → 标记 aiError');
+                result.aiError = result.aiError || { code: 'LLM_BAD_RESPONSE', message: '模型返回内容不完整' };
+              }
+            } else {
+              console.warn('[prd] AI 需求总结非 JSON → 标记 aiError');
+              result.aiError = result.aiError || { code: 'LLM_BAD_RESPONSE', message: '模型返回内容不完整' };
             }
-          } catch (e) { console.warn('[prd] AI 需求总结失败，回退模板：', e && e.message); }
+          } catch (e) {
+            console.warn('[prd] AI 需求总结失败：', e && e.message);
+            result.aiError = { code: 'LLM_UNAVAILABLE', message: (e && e.message) || '模型连接失败' };
+          }
         }
       }
       // ② 需求书正文重写（按挂载 Skill 的格式规范）
@@ -2464,7 +2483,11 @@ const server = http.createServer(async (req, res) => {
       // 否则用户会把规则拼装的骨架误当成 AI 重写后的需求书，一路确认/构建全跟着跑偏。
       if (result.ok) {
         const aiCaller2 = callerFor(session.meta, 'chat');
-        if (!aiCaller2) console.warn('[prd] 无可用 LLM caller → 跳过 AI 正文重写');
+        // 无可用 Key → 正文重写不了：**显式标记 aiError**（不静默保留规则骨架兜底）
+        if (!aiCaller2) {
+          console.warn('[prd] 无可用 LLM caller → 标记 aiError');
+          result.aiError = { code: 'NO_LLM_KEY', message: '未配置可用的模型 Key，请先绑定后再试' };
+        }
         if (aiCaller2) {
           try {
             const raws2 = [];
@@ -2702,6 +2725,13 @@ if (require.main === module) {
   const isLoopback = BIND === '127.0.0.1' || BIND === 'localhost' || BIND === '::1';
   server.listen(PORT, BIND, () => {
     logger.info('server started', { port: PORT, bind: BIND, url: `http://localhost:${PORT}` });
+
+    // T62（2026-10-11）：**启动自检** —— 把「超过阈值仍无进展」的运行态任务标为 FAILED(STALLED)。
+    // 场景：3101 被重启后留下 BUILDING 孤儿任务 → 用户端删不掉（运行态拦截）、中台不能重试（仅 FAILED）。
+    // 自检后这些任务变 FAILED → 用户可重试 / 删除。不 await，失败也不阻断服务启动。
+    build.sweepStalledTasks({ logger }).catch((e) => {
+      logger.error('sweepStalledTasks failed', { err: String((e && e.message) || e) });
+    });
   });
   if (!isLoopback) {
     logger.warn('服务监听在非回环地址', {

@@ -71,6 +71,8 @@ export default function ChatPage({ wizard, brand, user, onDone, onBack }) {
     const el = listRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() => {
+      // 桌面：Paper 固定高 → 滚**消息区自身**；小屏：Paper 高自适应 → 整页滚动。两者都做，互不冲突。
+      if (el) el.scrollTop = el.scrollHeight;
       window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'auto' });
     });
     ro.observe(el);
@@ -208,7 +210,8 @@ export default function ChatPage({ wizard, brand, user, onDone, onBack }) {
         <Typography variant="body2" color="text.secondary">
           {t('chat_current')}<b style={{ color: '#FF6633' }}>{t(SECTION_KEY[progress.section] || 'chat_sec_func')}</b>
           <span style={{ marginLeft: 12 }}>
-            {t('chat_asked', { done: Math.min(progress.done, progress.total), total: progress.total })}
+            {/* 只报「已问多少题」，不显示总数（用户 2026-10-11 要求去掉「/ 总数」） */}
+            {t('chat_asked', { done: Math.min(progress.done, progress.total) })}
           </span>
         </Typography>
         <Stack direction="row" spacing={1}>
@@ -234,8 +237,10 @@ export default function ChatPage({ wizard, brand, user, onDone, onBack }) {
 
       <ErrorAlert error={error} onClose={() => setError(null)} />
 
-      {/* 消息流 */}
-      <Box ref={listRef} sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, flex: 1 }}>
+      {/* 消息流：**必须可滚动** —— 父 Paper 是「固定高 + overflow:hidden」，这里若不给 overflowY
+          则超出部分被直接裁掉（用户 2026-10-11 反馈「对话框缺上下滑动，后面内容看不到」）。
+          `minHeight: 0` 是 flex 子项能被压缩（进而触发滚动）的前提：默认 min-height:auto 会被内容撑开。 */}
+      <Box ref={listRef} sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, flex: 1, minHeight: 0, overflowY: 'auto' }}>
         {messages.map((m, i) => (
           <MessageBubble key={i} msg={m} brand={brand} user={user} onAnswer={answer} busy={busy} />
         ))}
@@ -413,7 +418,7 @@ function QuestionBox({ question, brand, onAnswer, busy }) {
             {opts.map((o) => (
               <Button
                 key={o.key}
-                variant="contained"
+                variant="outlined"
                 color="primary"
                 fullWidth
                 sx={{ justifyContent: 'flex-start', textAlign: 'left', py: 1 }}

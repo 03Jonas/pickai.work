@@ -53,7 +53,9 @@ function mkApi(token) {
 
 /** 追加一行日志（保留最近 300 行） */
 function log(run, line) {
-  const at = new Date().toISOString().slice(11, 19);
+  // 本地时区时间戳（原用 toISOString = UTC，与页面按本地时区显示的「发起时间」差 8 小时，2026-10-11 修）
+  const d = new Date();
+  const at = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
   run.log = [...(run.log || []), `${at}  ${line}`].slice(-300);
   db.saveAiRun(run);
 }
@@ -135,9 +137,14 @@ async function retryAiError(api, run, cur) {
   return cur;
 }
 
-/** 读「AI 断线重试次数」配置（kv；缺省 5，上限 10，0 = 不重试） */
+/** 读「AI 断线重试次数」配置（kv；**缺省 5**，上限 10，0 = 不重试） */
 function getRetryMax() {
-  const n = Number(db.kvGet(RETRY_MAX_KEY));
+  const raw = db.kvGet(RETRY_MAX_KEY);
+  // ⚠️ 必须先判空：`kvGet` 对不存在的 key 返回 **null**，而 `Number(null) === 0` ——
+  //    直接 Number() 会把「从未设置」误判成「用户设为 0（不重试）」，导致**默认 5 永不生效**
+  //    （2026-10-11 修；本地库恰好存着 "5" 才掩盖了该缺陷）。空串同理。
+  if (raw === null || raw === undefined || String(raw).trim() === '') return RETRY_MAX_DEFAULT;
+  const n = Number(raw);
   if (!Number.isFinite(n) || n < 0) return RETRY_MAX_DEFAULT;
   return Math.min(RETRY_MAX_LIMIT, Math.floor(n));
 }

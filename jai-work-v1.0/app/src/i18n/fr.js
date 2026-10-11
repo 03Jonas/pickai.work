@@ -238,7 +238,7 @@ export default {
   chat_current: 'Étape en cours : ',
   chat_cur_project: 'Projet en cours',
   chat_now: 'En cours',
-  chat_asked: '{done} / {total} questions posées',
+  chat_asked: '{done} questions posées',
   chat_tip_undo: 'Revenir à l’étape précédente',
   chat_tip_restart: 'Revenir à l’assistant et recommencer',
   chat_done: 'J’ai bien compris votre besoin ! Allez confirmer le résumé.',

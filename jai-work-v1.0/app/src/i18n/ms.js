@@ -238,7 +238,7 @@ export default {
   chat_current: 'Fasa semasa: ',
   chat_cur_project: 'Projek semasa',
   chat_now: 'Sedang berjalan',
-  chat_asked: '{done} / {total} soalan ditanya',
+  chat_asked: '{done} soalan ditanya',
   chat_tip_undo: 'Kembali satu langkah',
   chat_tip_restart: 'Kembali ke panduan dan mula semula',
   chat_done: 'Saya sudah faham keperluan anda! Pergi sahkan ringkasannya.',

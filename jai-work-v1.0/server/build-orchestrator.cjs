@@ -1547,7 +1547,10 @@ function deleteProject(taskId) {
 }
 
 function log(task, msg) {
-  const line = `[${new Date().toISOString().slice(11, 19)}] ${msg}`;
+  // 本地时区时间戳（原用 toISOString = UTC；用户端「查看日志」与页面其它时间口径保持一致，2026-10-11 修）
+  const d = new Date();
+  const hhmmss = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
+  const line = `[${hhmmss}] ${msg}`;
   task.logs.push(line);
   if (task.logs.length > 200) task.logs.splice(0, task.logs.length - 200);
   // console.log(`[build:${task.taskId}] ${msg}`); // 调试用
@@ -1631,5 +1634,66 @@ for (const w of db.listWorkflows()) {
   }
 }
 
-module.exports = { createQaTask, STATUS, STAGES, startBuild, restartTask, stopBuild, acceptBuild, getTask, saveTask, getTaskBySession, deleteProject, runPackage, computeVersion, sanitizeFileName, ITERATE_MODE, CHAT_MODE, baseModeOf, tasks, WORKFLOW_MODES: BUILTIN_MODES, BUILTIN_MODES, WORKFLOW_DEFAULTS, NODE_KEYS, WORKFLOW_FLOWS, DEFAULT_FLOW, flowOf, NODE_TOGGLES, MODE_TO_C2_TYPE, MODE_PAGES, MODE_TEMPLATE_SKILL, CONFIG_VERSION, normalizeWorkflowConfig, getWorkflowConfig, llmNodeExtras, allowsTemplateSkills, isBuiltinMode, isValidModeKey, normalizeModeKey, customModes, allModes, nextSortOrder, sortOrderOf, resolveBaseMode, modePages, c2TypeOf, pickRuntime,
+// ---- T62（2026-10-11）：僵尸任务自检 ----
+// 背景：3101 被重启（清理测试组 / 跑回归脚本 / 部署）后，正在跑的异步管线随进程一起死掉，
+//       但 tasks 表里的状态仍停在 BUILDING/TESTING/PACKAGING，永远不再推进 ——
+//       用户端「删不掉」（后端 `deleteProject` 的运行态拦截）、中台「不能重试」（重试仅 FAILED 显示）
+//       = 死锁（2026-10-11 用户反馈：某任务卡 10+ 小时既不能删也不能重试）。
+// 做法：服务启动时把「超过阈值仍无进展」的运行态任务标为 **FAILED + errorCode 'STALLED'**，
+//       让用户能重试 / 删除。
+// ⚠️ 判据**只看时间**，不看「内存里有没有管线」：启动瞬间内存本来就是空的，
+//    若用内存判断会把「重启前刚发起、其实很正常」的任务一并误杀。
+// 阈值：`JAI_STALLED_HOURS`（默认 2 小时，是构建超时 30 分钟的 4 倍）；设 0 = 关闭自检。
+// 运行态 = BUILDING/TESTING/PACKAGING。**不含 READY_FOR_REVIEW**（待验收，用户可能几小时后才验收）。
+const STALLED_HOURS = (() => {
+  const n = Number(process.env.JAI_STALLED_HOURS);
+  return Number.isFinite(n) && n > 0 ? n : 2;
+})();
+const RUNNING_STATUS = [STATUS.BUILDING, STATUS.TESTING, STATUS.PACKAGING];
+
+/**
+ * 僵尸任务自检（服务启动时调用一次；也可由外部按周期调用做运行时巡检）。
+ * @param {object}  [opts]
+ * @param {number}  [opts.hours]      无进展阈值（小时）；缺省取 JAI_STALLED_HOURS（默认 2）
+ * @param {boolean} [opts.onlyOrphan] true = 只处理「内存里没有对应管线」的（运行时巡检用；
+ *                                    启动自检**不要**用，否则内存为空时等于不筛）
+ * @param {object}  [opts.logger]     logger 实例（有 warn 时写一条日志）
+ * @returns {Promise<{ok:boolean, swept:number, items:Array}>}
+ */
+async function sweepStalledTasks({ hours = STALLED_HOURS, onlyOrphan = false, logger = null } = {}) {
+  const h = Number(hours);
+  if (!(h > 0)) return { ok: true, swept: 0, skipped: 'disabled' };
+  const cutoff = Date.now() - h * 3600 * 1000;
+  let rows = [];
+  try { rows = db.db.prepare('SELECT data FROM tasks').all(); } catch { return { ok: false, swept: 0, error: '读取 tasks 失败' }; }
+  const items = [];
+  for (const row of rows) {
+    let t = null;
+    try { t = JSON.parse(row.data); } catch { continue; }
+    if (!t || !RUNNING_STATUS.includes(t.status)) continue;
+    if (onlyOrphan && tasks.has(String(t.taskId))) continue; // 内存里还有管线在跑 → 不动
+    // 无有效时间戳 = 完全无从判断「最后一次进展」。服务刚启动时，**任何运行态任务都不可能有活管线**
+    //（异步管线随旧进程一起死了），故按「最陈旧」处理（at = 0）—— 否则这类最典型的僵尸任务
+    //（2026-10-11 用户那个卡 10+ 小时、连 updatedAt 都没有的 BUILDING 任务）反而会被跳过。
+    const parsed = Date.parse(t.updatedAt || t.finishedAt || t.startedAt || t.createdAt || '');
+    const at = Number.isFinite(parsed) ? parsed : 0;
+    if (at > cutoff) continue; // 仍在阈值内 → 不动（防误杀重启前刚发起的正常任务）
+    try { await safeStopSandbox(t); } catch { /* 沙箱多半已随进程死掉，忽略 */ }
+    t.status = STATUS.FAILED;
+    t.error = `构建长时间无进展（超过 ${h} 小时未更新），已自动标记为失败`;
+    t.errorCode = 'STALLED';
+    t.finishedAt = new Date().toISOString();
+    db.saveTask(t);
+    items.push({ taskId: t.taskId, projectName: t.projectName, version: t.version });
+  }
+  if (items.length) {
+    const line = `[sweepStalled] 已把 ${items.length} 个僵尸任务标记为 FAILED(STALLED)：`
+      + items.map((x) => `${x.projectName}${x.version ? ` ${x.version}` : ''}`).join('、');
+    console.log(line);
+    if (logger && typeof logger.warn === 'function') logger.warn('stalled tasks swept', { count: items.length, items });
+  }
+  return { ok: true, swept: items.length, items };
+}
+
+module.exports = { createQaTask, STATUS, STAGES, startBuild, restartTask, stopBuild, acceptBuild, getTask, saveTask, getTaskBySession, deleteProject, sweepStalledTasks, runPackage, computeVersion, sanitizeFileName, ITERATE_MODE, CHAT_MODE, baseModeOf, tasks, WORKFLOW_MODES: BUILTIN_MODES, BUILTIN_MODES, WORKFLOW_DEFAULTS, NODE_KEYS, WORKFLOW_FLOWS, DEFAULT_FLOW, flowOf, NODE_TOGGLES, MODE_TO_C2_TYPE, MODE_PAGES, MODE_TEMPLATE_SKILL, CONFIG_VERSION, normalizeWorkflowConfig, getWorkflowConfig, llmNodeExtras, allowsTemplateSkills, isBuiltinMode, isValidModeKey, normalizeModeKey, customModes, allModes, nextSortOrder, sortOrderOf, resolveBaseMode, modePages, c2TypeOf, pickRuntime,
   __setLlmCallerResolver: (fn) => { llmCallerResolver = fn; } };

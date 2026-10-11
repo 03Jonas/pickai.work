@@ -6,6 +6,7 @@ import {
 import ErrorAlert from '@shared/components/ErrorAlert';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import ReplayIcon from '@mui/icons-material/Replay';
+import StopRoundedIcon from '@mui/icons-material/StopRounded';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
 import SyncOutlinedIcon from '@mui/icons-material/SyncOutlined';
@@ -126,6 +127,20 @@ export default function TasksPage({ initialFilterReq }) {
     }
   };
 
+  // 停止运行中的任务（T61，2026-10-11）：活跃态任务（3101 重启后留下孤儿 BUILDING 是常见痛点，
+  //   仅凭重试已不够——BUILDING 不在重试范围；后端 stopBuild 把任务设为 STOPPED 即可释放锁，
+  //   用户端「删除项目」也不再被「运行态拦截」挡住）。
+  const stop = async (taskId) => {
+    if (!confirm(t('tasks_stop_confirm'))) return;
+    try {
+      const r = await api.stopTask(taskId);
+      if (!r.ok) throw new Error(r.error || t('tasks_stop_fail_short'));
+      load();
+    } catch (err) {
+      alert(t('tasks_stop_fail', { msg: err.message }));
+    }
+  };
+
   // 项目类型展示：优先取工作流模式名称（meta.name，跟随中台改文案）；
   // 模式不存在（工作流已删）→ 回退内置三语映射并追加「(删除)」标记；空值显示 -
   const typeText = (v) => {
@@ -236,6 +251,14 @@ export default function TasksPage({ initialFilterReq }) {
                         )}
                         <Tooltip title={t('tasks_tip_retry')}><IconButton size="small" color="primary" onClick={() => retry(row.taskId)}><ReplayIcon fontSize="small" /></IconButton></Tooltip>
                       </>
+                    )}
+                    {/* T61（2026-10-11）：活跃态任务显示「停止」按钮 —— 解决「3101 重启后留下 BUILDING 孤儿任务
+                       → 既不能删（运行态拦截）也不能重试（仅 FAILED）」的死锁。中台主动 stop →
+                       后端 build.stopBuild 把状态切到 STOPPED，释放锁后用户可删项目 */}
+                    {['BUILDING', 'TESTING', 'PACKAGING', 'READY_FOR_REVIEW'].includes(row.status) && (
+                      <Tooltip title={t('tasks_tip_stop')}>
+                        <IconButton size="small" color="warning" onClick={() => stop(row.taskId)}><StopRoundedIcon fontSize="small" /></IconButton>
+                      </Tooltip>
                     )}
                   </TableCell>
                   <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>{seq}</TableCell>

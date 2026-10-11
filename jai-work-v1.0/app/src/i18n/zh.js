@@ -238,7 +238,7 @@ export default {
   chat_current: '当前环节：',
   chat_cur_project: '当前项目',
   chat_now: '进行中',
-  chat_asked: '已问 {done} / {total} 题',
+  chat_asked: '已问 {done} 题',
   chat_tip_undo: '回退上一步',
   chat_tip_restart: '回到向导重新开始',
   chat_done: '需求我已经理清楚了！去确认一下摘要吧。',

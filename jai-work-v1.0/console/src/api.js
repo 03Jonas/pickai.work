@@ -50,6 +50,9 @@ export const api = {
   listTasks() { return get('/admin/tasks'); },
   taskDetail(taskId) { return get(`/admin/tasks/${taskId}`); },
   retryTask(taskId) { return post(`/admin/tasks/${taskId}/retry`, {}); },
+  // 停止运行中的任务（中台对**活跃态**任务提供「停止」入口，对应后端 POST /api/build/:id/stop；
+  //   解决「3101 多次重启后留下 BUILDING 孤儿任务 → 既不能删也不能重试」的死锁问题，T61）
+  stopTask(taskId) { return post(`/build/${taskId}/stop`, {}); },
   // 忽略任务（从任务总览隐藏，不改任务状态）
   ignoreTask(taskId) { return post(`/admin/tasks/${encodeURIComponent(taskId)}/ignore`, {}); },
   // ---- 用户管理 ----

@@ -10,6 +10,9 @@ WorkingDirectory=/opt/jai-work/jai-work-v1.0/server
 ExecStart=/usr/bin/node /opt/jai-work/jai-work-v1.0/server/index.cjs
 
 Environment=JAI_SERVER_PORT=3101
+# 时区（2026-10-11）：让**后端日志时间戳**（构建日志 / AI 测试日志）显示北京时间。
+# 注意：DB 里存的一律是 UTC ISO（前端按浏览器本地时区换算显示），本项只影响进程本地时间显示。
+Environment=TZ=Asia/Shanghai
 # ⚠️⚠️ 生产模式开关（**必设，勿删**）：安全复审 2026-10-11 H-A / M-A。
 # 它决定三件事：① 种子管理员口令不会回落 `<weak-default-pwd>`；② CORS 不再默认信任 localhost；
 # ③ 3101 默认只绑回环（见下方 JAI_BIND）。缺了它 = 生产环境按开发语义运行。

@@ -233,7 +233,7 @@ export default {
   chat_current: 'Current section: ',
   chat_cur_project: 'Current project',
   chat_now: 'In progress',
-  chat_asked: '{done} / {total} questions asked',
+  chat_asked: '{done} questions asked',
   chat_tip_undo: 'Undo last step',
   chat_tip_restart: 'Back to the wizard',
   chat_done: 'I’ve got a clear picture of your needs! Let’s confirm the summary.',
