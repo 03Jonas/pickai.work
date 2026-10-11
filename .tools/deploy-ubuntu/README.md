@@ -43,7 +43,7 @@ cd console && npm install && npm run build && cd ..
 |---|---|---|
 | `JAI_SERVER_PORT` | `3101` | 后端端口 |
 | `JAI_ADMIN_PASS` | 强密码 | 覆盖默认 `<weak-default-pwd>`（仅 users 表为空时生效） |
-| `JAI_CORS_ORIGINS` | `https://app.你的域名,https://admin.你的域名` | 跨域白名单 |
+| `JAI_CORS_ORIGINS` | **同源部署留空**；多端分离域名才填 | 跨域白名单。⚠️ 本项目为「单端口 + 同源反代」形态（用户端 `/`、中台 `/jaios/`、接口 `/api/` 同 origin）→ **不需要跨域，留空即可**；**切勿留模板示例值 `example.com`**（会被当作可信来源） |
 | `JAI_DEMO_DELAY` | `0` | 关闭阶段间演示等待，提速交付 |
 | `JAI_MAX_CONCURRENT_BUILDS` | `2` | 并发构建上限（超出的排队），按 CPU/内存与 LLM 配额调 |
 
@@ -89,6 +89,9 @@ cd console && npm install && npm run build && cd ..
 - **端点限流**（滑动窗口，按 IP / 用户）：登录 10 次/分、注册 5 次/10 分、邮箱验证码 5 次/10 分、绑定 Key 10 次/分、触发构建 20 次/分；超限返回 HTTP 429。
 - **SQLite 并发**：已开启 WAL + `busy_timeout=5000`，多用户并发读写不再相互阻塞。
 - **构建并发闸门**：同时进行的构建数受 `JAI_MAX_CONCURRENT_BUILDS` 限制（默认 2），超出的任务排队等待，防止打爆 CPU/内存与 LLM 配额。
+- **CSP（`nginx-jai-work-ip-ssl.conf` 已内置）**：`script-src` 用**两端 `index.html` 内联兜底脚本的 sha256** 精确放行，**不放开 `'unsafe-inline'`**；`style-src` 需 `'unsafe-inline'`（MUI/emotion）；`frame-src` 放行 `localhost:*` + `data:` 以保**产物预览**不被拦。
+  ⚠️ **维护点**：前端若改动 `index.html` 的内联 `<script>`，两个 hash 即失效（现象＝兜底脚本被拦、控制台报 CSP 违规；**主功能不受影响**）。重算并替换 nginx 里那行：
+  `node .tools/deploy-ubuntu/hash-csp.cjs app/dist/index.html console/dist/index.html`
 
 ## 数据库说明
 

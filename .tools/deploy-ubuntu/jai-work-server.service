@@ -25,8 +25,15 @@ Environment=NODE_ENV=production
 # （不再依赖 NODE_ENV，见 auth.resolveSeedPassword；2026-10-11 修正前会回落 <weak-default-pwd>）。
 # 但请仍显式改成自己的强密码，便于运维掌控。
 Environment=JAI_ADMIN_PASS=CHANGE_ME_STRONG_PASSWORD
-# 跨域白名单（前端走同源反代时可留空，多端分离域名时填写）
-Environment=JAI_CORS_ORIGINS=https://app.example.com,https://admin.example.com
+# 跨域白名单（2026-10-11 更新 / 安全项 L-5）：本平台为「单端口 + 同源反代」部署，
+# **前端与接口同源，无需 CORS** → 此处**留空**。
+# ⚠️ 原值 `app.example.com,admin.example.com` 是模板示例值，一直留在生产配置里，
+#    会被后端当作"可信来源"（属该清理的默认值）。已移除。
+# 留空的效果：生产 CORS 白名单为空集 → 一切跨域请求都不放行
+#（同源请求本就不需要 CORS 响应头，不受任何影响）。
+# 仅当将来改为「多端分离域名」时才填写，例如：
+#   Environment=JAI_CORS_ORIGINS=https://app.你的域名,https://admin.你的域名
+# Environment=JAI_CORS_ORIGINS=
 # 安全 P0 · H-1：走 Nginx 反代时必须设 1，后端才按真实客户端 IP 限流（直连部署请删除本行）
 Environment=JAI_TRUST_PROXY=1
 # 关闭演示等待，真实交付提速
