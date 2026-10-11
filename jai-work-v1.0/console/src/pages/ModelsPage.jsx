@@ -111,7 +111,7 @@ export default function ModelsPage() {
   const [confirmDialog, confirm] = useConfirm();
 
   const del = async (m) => {
-    if (!(await confirm(t('models_del_confirm', { model: `${m.provider}/${m.model}` })))) return;
+    if (!(await confirm({ title: t('delete'), message: t('models_del_confirm', { model: `${m.provider}/${m.model}` }), danger: true }))) return;
     try {
       await api.deleteModel(m.id);
       list.load();

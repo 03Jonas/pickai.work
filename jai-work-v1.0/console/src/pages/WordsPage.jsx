@@ -107,7 +107,7 @@ export default function WordsPage() {
     const msg = n > 0
       ? t('words_group_del_confirm', { name: groupNameOf(g), n })
       : t('words_group_del_confirm_empty', { name: groupNameOf(g) });
-    if (!(await confirm(msg))) return;
+    if (!(await confirm({ title: t('delete'), message: msg, danger: true }))) return;
     try {
       await api.deleteWordGroup(g.id);
       if (curGroup === g.id) setCurGroup(GROUP_ALL); else loadGroups();
@@ -168,7 +168,7 @@ export default function WordsPage() {
   const [confirmDialog, confirm] = useConfirm();
 
   const del = async (row) => {
-    if (!(await confirm(t('words_del_confirm', { word: row.word })))) return;
+    if (!(await confirm({ title: t('delete'), message: t('words_del_confirm', { word: row.word }), danger: true }))) return;
     try {
       await api.deleteWord(row.id);
       crud.load();

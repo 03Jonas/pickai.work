@@ -103,7 +103,7 @@ export default function InvitesPage() {
   const [confirmDialog, confirm] = useConfirm();
 
   const del = async (code) => {
-    if (!(await confirm(t('invites_del_confirm', { code })))) return;
+    if (!(await confirm({ title: t('delete'), message: t('invites_del_confirm', { code }), danger: true }))) return;
     try {
       await api.deleteInvite(code);
       list.load();

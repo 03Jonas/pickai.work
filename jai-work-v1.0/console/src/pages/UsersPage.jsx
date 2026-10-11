@@ -152,7 +152,7 @@ export default function UsersPage() {
     const msg = n > 0
       ? t('ugroup_del_confirm', { name: groupNameOf(g), n })
       : t('ugroup_del_confirm_empty', { name: groupNameOf(g) });
-    if (!(await confirm(msg))) return;
+    if (!(await confirm({ title: t('delete'), message: msg, danger: true }))) return;
     try {
       await api.deleteUserGroup(g.id);
       if (curGroup === g.id) setCurGroup(GROUP_ALL); else loadGroups();

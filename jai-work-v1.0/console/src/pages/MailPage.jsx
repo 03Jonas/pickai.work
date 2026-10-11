@@ -157,7 +157,7 @@ export default function MailPage() {
   const [confirmDialog, confirm] = useConfirm();
 
   const resetMailTemplate = async (key) => {
-    if (!(await confirm(t('mt_reset_confirm')))) return;
+    if (!(await confirm({ message: t('mt_reset_confirm'), danger: true }))) return;
     try {
       const r = await api.resetMailTemplate(key);
       applyTemplates(r);

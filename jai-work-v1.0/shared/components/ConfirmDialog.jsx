@@ -22,7 +22,10 @@ import { useT } from '../i18n';
 
 export function useConfirm() {
   const [state, setState] = useState(null); // { title?, message, danger?, confirmLabel?, resolve }
-  const confirm = (opts) => new Promise((resolve) => setState({ ...opts, resolve }));
+  // 兼容两种调用：对象 { title, message, danger, confirmLabel } 或纯字符串消息（2026-10-11：
+  // 早前调用方多传字符串，展开后 title/message 均为空 → 弹窗空白，故在此归一化）
+  const confirm = (opts) => new Promise((resolve) => setState(
+    typeof opts === 'string' ? { message: opts, resolve } : { ...(opts || {}), resolve }));
   const finish = (result) => { if (state && state.resolve) state.resolve(result); setState(null); };
   const dialog = state ? (
     <ConfirmDialog
