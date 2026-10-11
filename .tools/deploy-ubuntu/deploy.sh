@@ -7,7 +7,9 @@
 # 【HTTPS 说明（2026-10-11 起）】
 #   站点走 Let's Encrypt **公网 IP 地址证书**（shortlived profile，6 天有效、自动续期）：
 #     443 = 站点主体（/ 用户端，/jaios 中台）
-#      80 = ACME http-01 校验 + 301 跳转 HTTPS（80 必须保持公网可达，否则续期失败）
+#      80 = ACME http-01 校验 + 302 跳转 HTTPS（80 必须保持公网可达，否则续期失败）
+#   · 用 302（非 301）是刻意选择：302 不缓存，证书万一失效时可即时降级回 HTTP，
+#     301 会被浏览器长期缓存、届时无法回退。
 #   · 证书已存在 → 使用 HTTPS 配置 jai-work.conf
 #   · 证书不存在 → 回落 HTTP 引导配置 jai-work.conf.http-bootstrap，并打印签发指引
 #     （否则 nginx -t 会因证书文件缺失报错，脚本在 set -e 下直接中断）
@@ -33,6 +35,9 @@ fi
 echo "    node: $(node -v)  npm: $(npm -v)"
 
 echo "==> [2/6] 安装依赖 + 构建前端"
+# 中台基路径：console/vite.config.js 的**构建期默认值**已是 /jaios/，此处显式传参为双保险；
+# 且构建收尾有产物前缀自检（scripts/build-base.mjs），不符即中断构建 ——
+# 避免「本地裸跑 build 忘了传 base」而产出 /assets/* 错误产物、上传后中台整站白屏。
 cd "$ROOT/server"  && npm install
 cd "$ROOT/app"     && npm install && npm run build
 cd "$ROOT/console" && npm install && VITE_BASE=/jaios/ npm run build
