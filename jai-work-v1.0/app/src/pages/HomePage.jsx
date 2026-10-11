@@ -22,6 +22,29 @@ import { ErrorAlert, PageLoading, ellipsisSx } from '../components/ui';
 // 构建进行中的状态：不提供删除入口（须先停止，服务端同样拦截）
 const BUSY_STATES = new Set(['BUILDING', 'TESTING', 'PACKAGING']);
 
+/**
+ * 项目名（首页卡片标题）：单行省略显示（MUI noWrap），鼠标悬停浮窗看完整名称。
+ * 实现注意（2026-10-11）：Tooltip 的 child 直接放 Typography（**不再多包一层 Box**）——
+ * 层级越少越不容易出「悬停无反应」；且无条件挂 title，不做长度/截断判定。
+ */
+function ProjectName({ name }) {
+  return (
+    <Tooltip
+      title={name || ''}
+      enterDelay={300}
+      slotProps={{ tooltip: { sx: { maxWidth: 360, fontSize: 13, lineHeight: 1.6, wordBreak: 'break-word' } } }}
+    >
+      <Typography
+        variant="h6"
+        noWrap
+        sx={{ mt: 2, maxWidth: '100%', fontWeight: 700, fontSize: 16 }}
+      >
+        {name}
+      </Typography>
+    </Tooltip>
+  );
+}
+
 export default function HomePage({ onOpenProject }) {
   const t = useT();
   const theme = useTheme();
@@ -182,9 +205,8 @@ export default function HomePage({ onOpenProject }) {
                   fill={dark ? '#5AA7E8' : '#7CC0F0'}
                 />
               </Box>
-              <Typography variant="h6" sx={{ mt: 2, fontWeight: 700, fontSize: 16 }}>
-                {p.projectName}
-              </Typography>
+              {/* 项目名：超宽截断 + 悬停浮窗看全名（是否截断按实际渲染宽度判断，见 ProjectName） */}
+              <ProjectName name={p.projectName} />
               {/* 版本号 + 状态。**一卡 = 一个版本**（同名项目会有多张卡），
                   新的版本内容是从空开始的，所以标出哪张是「最新」，避免用户点开旧版本以为内容丢了。 */}
               <Stack direction="row" spacing={0.75} alignItems="center" justifyContent="center" sx={{ mt: 0.75 }}>

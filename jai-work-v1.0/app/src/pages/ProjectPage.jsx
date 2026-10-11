@@ -618,9 +618,16 @@ export default function ProjectPage({
                     />
                   </Box>
                   <Box sx={{ flex: 1, minWidth: 0 }}>
-                    <Typography variant="body2" noWrap sx={{ fontWeight: on ? 700 : 500 }}>
-                      {g.name}
-                    </Typography>
+                    {/* 项目名过长时单行省略；鼠标悬停浮窗显示完整名称（无条件挂，任何项目都能看全名） */}
+                    <Tooltip
+                      title={g.name || ''}
+                      enterDelay={300}
+                      slotProps={{ tooltip: { sx: { maxWidth: 360, fontSize: 12.5, lineHeight: 1.6, wordBreak: 'break-word' } } }}
+                    >
+                      <Typography variant="body2" noWrap sx={{ fontWeight: on ? 700 : 500 }}>
+                        {g.name}
+                      </Typography>
+                    </Tooltip>
                     {/* 副标题：「最近活动 + 容量」**统一左对齐**（时间与容量相邻，不做两端对齐）——
                         时间固定可见（flexShrink:0），极窄时先省略容量；容量不带「占用」二字，纯数字更省宽度 */}
                     <Stack direction="row" alignItems="center" spacing={1.5} sx={{ mt: 0.25 }}>
@@ -632,23 +639,6 @@ export default function ProjectPage({
                       </Typography>
                     </Stack>
                   </Box>
-                  {/* 置顶：已置顶常显（品牌橙、图钉竖直）；未置顶 hover 才浮出（斜置 = 未固定） */}
-                  <Tooltip title={isPinned ? t('proj_unpin') : t('proj_pin')}>
-                    <IconButton
-                      className="pin-btn"
-                      size="small"
-                      aria-label={isPinned ? t('proj_unpin') : t('proj_pin')}
-                      onClick={(e) => { e.stopPropagation(); togglePin(g.name, !isPinned); }}
-                      sx={{
-                        alignSelf: 'center', flexShrink: 0,
-                        opacity: isPinned ? 1 : 0, transition: 'opacity 0.15s ease',
-                        color: isPinned ? 'primary.main' : 'text.disabled',
-                        '&:hover': { bgcolor: 'action.hover' },
-                      }}
-                    >
-                      <PushPinOutlinedIcon sx={{ fontSize: 16, transform: isPinned ? 'none' : 'rotate(45deg)' }} />
-                    </IconButton>
-                  </Tooltip>
                   {/* 删除项目：hover 浮出（键盘聚焦时也显示）；构建进行中的不给入口（须先停止） */}
                   {!g.busy && (
                     <Tooltip title={t('proj_delete')}>
@@ -669,6 +659,24 @@ export default function ProjectPage({
                       </IconButton>
                     </Tooltip>
                   )}
+                  {/* 置顶：已置顶常显（品牌橙、图钉竖直）；未置顶 hover 才浮出（斜置 = 未固定）
+                      位置在删除右侧（2026-10-11 与删除对换，用户定盘） */}
+                  <Tooltip title={isPinned ? t('proj_unpin') : t('proj_pin')}>
+                    <IconButton
+                      className="pin-btn"
+                      size="small"
+                      aria-label={isPinned ? t('proj_unpin') : t('proj_pin')}
+                      onClick={(e) => { e.stopPropagation(); togglePin(g.name, !isPinned); }}
+                      sx={{
+                        alignSelf: 'center', flexShrink: 0,
+                        opacity: isPinned ? 1 : 0, transition: 'opacity 0.15s ease',
+                        color: isPinned ? 'primary.main' : 'text.disabled',
+                        '&:hover': { bgcolor: 'action.hover' },
+                      }}
+                    >
+                      <PushPinOutlinedIcon sx={{ fontSize: 16, transform: isPinned ? 'none' : 'rotate(45deg)' }} />
+                    </IconButton>
+                  </Tooltip>
                 </Box>
               );
             })}
