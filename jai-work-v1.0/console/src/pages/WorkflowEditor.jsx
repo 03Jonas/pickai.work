@@ -589,10 +589,7 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
                 {/* 规则：系统提示词 + 挂载 Skill */}
                 {cur.kind === 'llm' && (
                   <Group title={t('wf_group_rule')}>
-                    <Typography sx={{ fontSize: 12, color: 'text.secondary', mb: 0.5 }}>{t('wf_prompt')}</Typography>
-                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1, lineHeight: 1.5 }}>
-                      {t('wf_prompt_hint')}
-                    </Typography>
+                    <Typography sx={{ fontSize: 12, color: 'text.secondary', mb: 1 }}>{t('wf_prompt')}</Typography>
                     <TextField
                       multiline minRows={5} maxRows={12} fullWidth size="small"
                       value={config.nodePrompts?.[cur.key] || ''}
@@ -609,7 +606,7 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
                 )}
 
                 {cur.kind === 'llm' && (
-                  <Group title={t('wf_group_skill')} hint={t('wf_skills_hint')}>
+                  <Group title={t('wf_group_skill')}>
                     <SkillPicker
                       all={skills}
                       selected={config.nodeSkills?.[cur.key] || []}
@@ -634,7 +631,7 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
 
                 {/* 输入方式（v3 配置面 1）—— 决定"信息怎么进来" */}
                 {(cur.params || []).includes('input') && (
-                  <Group title={t('wf_input_mode')} hint={t('wf_input_mode_hint')}>
+                  <Group title={t('wf_input_mode')}>
                     <Stack spacing={0.5}>
                       {['ai', 'card', 'material'].map((k) => (
                         <FormControlLabel key={k} sx={{ display: 'flex', ml: 0, mt: -0.5 }}
@@ -706,7 +703,6 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
                           patch({ clarify: { ...(config.clarify || {}), maxRounds: n } });
                         }}
                       />
-                      <Typography variant="caption" color="text.secondary">{t('wf_clarify_rounds_hint')}</Typography>
                     </Stack>
                     <Stack direction="row" alignItems="center" justifyContent="space-between">
                       <Typography sx={{ fontSize: 12.5, fontWeight: 700 }}>{t('wf_clarify_must')}</Typography>

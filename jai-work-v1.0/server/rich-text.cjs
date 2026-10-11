@@ -44,6 +44,22 @@ function cleanAttributes(tag, attrStr) {
   return out.length ? ` ${out.join(' ')}` : '';
 }
 
+/**
+ * 结果断言（安全复审 2026-10-11 M-E）：白名单清理是**正则**实现（本文件开头已注明「做不到严格」），
+ * 面对畸形 HTML 存在被绕过的**理论风险**；而清理结果会经 `dangerouslySetInnerHTML` 渲染到
+ * **全部用户端浏览器**。因此清理后再做一次「结构性危险」断言，命中即**整条丢弃**（fail-closed：
+ * 宁可少显示一条公告，也不把可疑 HTML 交给浏览器）。
+ *
+ * ⚠️ 只断言**结构性**危险（标签/属性层面）；纯文本里提到「javascript:」不算（无执行上下文），
+ * 避免把正常公告误伤成空白。
+ */
+const DANGEROUS_AFTER = [
+  /<\s*\/?\s*(script|iframe|object|embed|style|svg|form|input|button|link|meta|base)\b/i,
+  /\son[a-z]+\s*=/i,                 // 事件属性（onclick / onerror …）
+  /\ssrcdoc\s*=/i,
+  /(?:href|src|action|formaction)\s*=\s*["']?\s*(?:javascript|vbscript|data:text\/html)/i,
+];
+
 /** 清理 HTML：白名单标签/属性，其余剥壳留文；注释与危险标签整体丢弃 */
 function sanitizeHtml(input) {
   let html = String(input || '');
@@ -61,6 +77,12 @@ function sanitizeHtml(input) {
     if (tag === 'br' || tag === 'hr') return `<${tag}>`;
     return `<${tag}${cleanAttributes(tag, attrStr)}>`;
   });
+  // 4) 结果断言（fail-closed）
+  const hit = DANGEROUS_AFTER.find((re) => re.test(html));
+  if (hit) {
+    console.warn(`[rich-text] 清理后仍命中危险模式（${hit}），已整条丢弃；原始长度 ${String(input).length}`);
+    return '';
+  }
   return html;
 }
 

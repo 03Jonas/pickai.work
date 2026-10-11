@@ -326,6 +326,8 @@ const CORS_ORIGINS = new Set([
   ...(IS_PROD ? [] : DEV_CORS_ORIGINS),
   ...(process.env.JAI_CORS_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean),
 ]);
+// M-⑥（2026-10-11）：token 滑动续期经响应头下发 → 跨域读取必须显式暴露该头，否则前端拿不到。
+const EXPOSED_HEADERS = 'X-Renewed-Token';
 function applyCors(req, res) {
   const origin = req.headers.origin;
   if (origin && CORS_ORIGINS.has(origin)) {
@@ -333,6 +335,15 @@ function applyCors(req, res) {
     res.setHeader('Access-Control-Allow-Credentials', 'true');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    res.setHeader('Access-Control-Expose-Headers', EXPOSED_HEADERS);
+  }
+}
+// M-A（2026-10-11 复审）：生产若仍信任 localhost，说明 `NODE_ENV`/`JAI_PROD` 没设（部署模板曾遗漏）→ 启动即告警
+if (IS_PROD === false) {
+  const devTrusted = [...CORS_ORIGINS].filter((o) => /localhost|127\.0\.0\.1/.test(o));
+  if (devTrusted.length) {
+    console.warn(`[安全] 当前非生产模式，CORS 信任本机来源：${devTrusted.join(', ')}`
+      + ' —— 若这是生产部署，请在服务环境里设置 NODE_ENV=production（或 JAI_PROD=1）。');
   }
 }
 
@@ -1361,7 +1372,7 @@ const server = http.createServer(async (req, res) => {
     if (mailTplReset && req.method === 'POST') {
       const a = guard(req, res, 'menu:templates');
       if (!a.ok) return;
-      const r = admin.resetMailTemplate(decodeURIComponent(mailTplReset[1]));
+      const r = admin.resetMailTemplate(decodeURIComponent(mailTplReset[1]), body);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
 
@@ -1397,6 +1408,15 @@ const server = http.createServer(async (req, res) => {
       const r = await admin.sendUnlockCode(a.user);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
+    // POST /api/admin/ai-group/code 加入「AI 测试组」验证码发送（发到**被加入账号**的邮箱，用途桶 aigroup）
+    // body：{ user_ids:[...] } 已有账号（批量逐个发）| { email } 代开账号（新账号邮箱）
+    if (p === '/admin/ai-group/code') {
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
+      if (!rateLimit(req, res, { bucket: 'aigroup', key: a.user.id, limit: 10, windowMs: 60_000, label: '操作' })) return;
+      const r = await admin.sendAiGroupCode(body);
+      return sendJson(res, r.ok ? r : { error: r.error }, r.ok ? 200 : r.status || 400);
+    }
     // POST /api/admin/users/:id/email/code 改绑邮箱第一步：发验证码到新邮箱
     const emailCodeRoute = /^\/admin\/users\/([^/]+)\/email\/code$/.exec(p);
     if (emailCodeRoute) {
@@ -1425,6 +1445,22 @@ const server = http.createServer(async (req, res) => {
       const isConsole = user.role === 'admin';
       if (scope === 'console') return isConsole ? null : '该账号不是中台账号，请到用户端登录';
       return isConsole ? '该账号是中台账号，请从中台登录' : null;
+    };
+
+    /**
+     * 「加入 AI 测试组」双重安全校验（2026-10-11）：图形验证码 + 邮箱验证码。
+     * 邮箱验证码发到**被加入账号**的邮箱（批量时每个账号各一个，**全部通过**才放行）。
+     * 仅「把用户端账号加入 AI 测试组」（`db.AI_TEST_GROUP_ID`）需要；
+     * **移出** AI 测试组、以及任何其他分组的调整一律不校验（不受影响）。
+     * @param {object} body 请求体（含 captchaId / captcha）
+     * @param {Array<{email:string, code:string}>} items 目标账号邮箱 + 各自验证码
+     */
+    const verifyAiGroupJoin = (body, items) => {
+      const cap = captcha.verify(body.captchaId, body.captcha);
+      if (!cap.ok) return { ok: false, status: 400, error: cap.error };
+      const vc = emailCode.verifyCodes(items, 'aigroup');
+      if (!vc.ok) return { ok: false, status: vc.status || 400, error: vc.error };
+      return { ok: true };
     };
 
     // POST /api/auth/login（用户名或邮箱 + 密码 + 图形验证码 → token）
@@ -1764,6 +1800,11 @@ const server = http.createServer(async (req, res) => {
         if (!g) return sendJson(res, { error: '所属分组不存在' }, 400);
         groupId = g.id;
       }
+      // 加入「AI 测试组」需双重校验（图形验证码 + 发到**新账号邮箱**的邮箱验证码）；其他分组不受影响
+      if (groupId === db.AI_TEST_GROUP_ID) {
+        const v = verifyAiGroupJoin(body, [{ email, code: body.emailCode }]);
+        if (!v.ok) return sendJson(res, { error: v.error }, v.status);
+      }
       const user = {
         id: `u_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
         username,
@@ -1792,6 +1833,19 @@ const server = http.createServer(async (req, res) => {
         const g = db.findUserGroupById(body.group_id);
         if (!g) return sendJson(res, { error: '所属分组不存在' }, 400);
         groupId = g.id;
+      }
+      // 目标 = AI 测试组 → 双重校验：图形验证码 + **每个账号各自**的邮箱验证码（全对才放行）
+      if (groupId === db.AI_TEST_GROUP_ID) {
+        const codes = (body.codes && typeof body.codes === 'object') ? body.codes : {};
+        const items = [];
+        for (const id of ids) {
+          const u = db.findEndUser(id);
+          if (!u) return sendJson(res, { error: '账号不存在' }, 404);
+          if (!u.email) return sendJson(res, { error: `账号「${u.username}」未绑定邮箱，无法加入 AI 测试组` }, 400);
+          items.push({ email: u.email, code: codes[id] });
+        }
+        const v = verifyAiGroupJoin(body, items);
+        if (!v.ok) return sendJson(res, { error: v.error }, v.status);
       }
       let moved = 0;
       for (const id of ids.slice(0, 500)) {
@@ -1828,6 +1882,12 @@ const server = http.createServer(async (req, res) => {
         const g = db.findUserGroupById(body.group_id);
         if (!g) return sendJson(res, { error: '所属分组不存在' }, 400);
         groupId = g.id;
+      }
+      // 目标 = AI 测试组 → 双重校验（邮箱验证码发到**该账号**邮箱）；移出 / 其他分组一律不校验
+      if (groupId === db.AI_TEST_GROUP_ID) {
+        if (!target.email) return sendJson(res, { error: '该账号未绑定邮箱，无法加入 AI 测试组' }, 400);
+        const v = verifyAiGroupJoin(body, [{ email: target.email, code: body.emailCode }]);
+        if (!v.ok) return sendJson(res, { error: v.error }, v.status);
       }
       db.saveUser({ ...target, group_id: groupId });
       return sendJson(res, { ok: true, user: db.publicUser({ ...target, group_id: groupId }) });
@@ -2520,6 +2580,22 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, locked);
     }
 
+    // POST /api/my/tasks/:taskId/retry（失败任务**重新发起**：用原始需求重跑，非「继续迭代」）
+    // 需登录 + 归属校验；**仅 FAILED 状态**可重试（成功返回新 taskId，前端重拉列表定位新版本）
+    const myRetryMatch = /^\/my\/tasks\/([^/]+)\/retry$/.exec(p);
+    if (myRetryMatch) {
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
+      const task = build.getTask(myRetryMatch[1]) || db.loadTask(myRetryMatch[1]);
+      if (!task) return sendJson(res, { error: '任务不存在' }, 404);
+      if (!ownsTask(task, a.user) && !isAdminUser(a.user)) {
+        return sendJson(res, { error: '无权操作该项目' }, 403);
+      }
+      if (task.status !== 'FAILED') return sendJson(res, { error: '仅失败的任务可以重试' }, 400);
+      const r = await admin.retryTask(myRetryMatch[1]);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+
     // POST /api/my/tasks/:taskId/description（改项目描述；需登录 + 归属校验）
     // 存量项目（改造前创建）的 description 在建会话时被丢掉了，这里给一条补录/修改的路径。
     const myDescMatch = /^\/my\/tasks\/([^/]+)\/description$/.exec(p);
@@ -2614,9 +2690,27 @@ const server = http.createServer(async (req, res) => {
 
 // 直接运行时监听；被 require（QA 测试 listen(0) 随机端口）时不自动监听
 if (require.main === module) {
-  server.listen(PORT, () => {
-    logger.info('server started', { port: PORT, url: `http://localhost:${PORT}` });
+  /**
+   * 监听地址（安全复审 2026-10-11 M-B）。
+   * 背景：Node 默认绑 `0.0.0.0` → 若云安全组误放行 3101，即可**绕过 Nginx**（限流、TLS、安全响应头、
+   * body 上限）直连后端；且模板设了 `JAI_TRUST_PROXY=1`，直连者可伪造 `X-Real-IP`/`X-Forwarded-For`
+   * 绕过全部按 IP 的限流（登录爆破、发码轰炸）。
+   * 默认策略：**生产绑回环**（由 Nginx 反代访问，与部署手册「3101 仅内网」一致）；
+   *           需要「单端口 IP 直访」等直连形态时显式设 `JAI_BIND=0.0.0.0`。
+   */
+  const BIND = String(process.env.JAI_BIND || (IS_PROD ? '127.0.0.1' : '0.0.0.0')).trim();
+  const isLoopback = BIND === '127.0.0.1' || BIND === 'localhost' || BIND === '::1';
+  server.listen(PORT, BIND, () => {
+    logger.info('server started', { port: PORT, bind: BIND, url: `http://localhost:${PORT}` });
   });
+  if (!isLoopback) {
+    logger.warn('服务监听在非回环地址', {
+      bind: BIND,
+      hint: '确认云安全组/防火墙**未**放行该端口，否则可绕过 Nginx 直连后端（限流/TLS/安全头均失效）',
+    });
+    // 同时用 console 打一遍：运维看 systemd 日志时更容易注意到（logger 是单行 JSON）
+    console.warn(`[安全] 3101 监听 ${BIND}（非回环）。请确认安全组未放行 3101；如需直连请显式设置 JAI_BIND。`);
+  }
 
   // R-2：产物定时清理（默认 TTL 72h）。isActive 让正在构建的任务免于被清。
   gc.startGc({ isActive: (taskId) => build.tasks.has(taskId) });

@@ -48,6 +48,8 @@ const MAIL_KEYS = [
   'mail_from', 'mail_from_name', 'mail_secure',
   // 邮件品牌样式（2026-10-02）：站点访问地址（拼图片绝对链接）+ 顶部 Banner + 底部 Logo
   'mail_site_url', 'mail_banner_url', 'mail_logo_mode', 'mail_logo_url',
+  // 默认发送语言（2026-10-11 多语言邮件）：zh / en；收件人语言不可识别时用它选模板语言版本
+  'mail_lang',
 ];
 
 /** 常用邮箱服务商预设（中台「邮件服务」页下拉用） */
@@ -80,6 +82,20 @@ function requireMenu(req, menuKey) {
   return a;
 }
 
+/**
+ * 任务「类型」= 任务**自身的工作流 mode**（中台「工作流」配置里的那个名字）。列表 / 详情共用。
+ *
+ * ⚠️ 2026-10-11 二次修正：**删掉「同项目非首版一律改写成『继续迭代』」的旧口径**（两处都错）：
+ *   · **多余**：真正的「继续迭代」任务，其 mode 本就是 `iterate`（用户端点「继续迭代」→ `startIterate` 传
+ *     `type: 'iterate'`）→ 直接显示 `iterate` 即「继续迭代」，无需按版本序号改写；
+ *   · **误导**：**重试**（T55：就地重启同一任务，mode 不变）、**同项目重名再建**、以及问答型 / 单次任务型
+ *     的**新建版本**（T56），它们的 mode 仍是**原工作流** —— 被强行显示成「继续迭代」是错的。
+ *     （用户 2026-10-11 反馈：重试后类型应显示**原来的模式名称**，不是继续迭代。）
+ *
+ * ⇒ 类型列只认任务自身 mode，**不再按版本序号改写**；「继续迭代」只在任务真的是 iterate 工作流时出现。
+ */
+const taskTypeOf = (t) => t.mode || t.answerJson?.meta?.type || t.prd?.project?.type || null;
+
 /** 任务总览：tasks 表 join sessions 表 → 用户名 + 项目名 */
 function listTasks() {
   // 2026-10-07 性能优化：会话批量取（原为每条任务 loadSession 一次 = N+1）。
@@ -101,29 +117,20 @@ function listTasks() {
     session: t.sessionId ? (sessMap.get(String(t.sessionId)) || null) : null,
   }));
   const versionOf = buildVersionMap(entries);
-  // 类型列 = **工作流模式**（中台「工作流」配置里的那个名字）；同一项目非首版 = 继续迭代
-  const firstOfProject = new Map(); // 「项目名+用户」→ 首版 taskId
-  for (const { t, session } of entries) {
-    const k = `${t.projectName || ''}|${session?.meta?.username || ''}`;
-    const cur = firstOfProject.get(k);
-    if (!cur || String(t.startedAt || t.createdAt || '') < String(cur.at || '')) {
-      firstOfProject.set(k, { taskId: t.taskId, at: t.startedAt || t.createdAt || '' });
-    }
-  }
+  // 归属用户名兜底（session → task.sessionUsername → userId 反查）：问答型 sessionId=null 只能走兜底
+  const nameOfEntry = ({ t, session }) => session?.meta?.username || t.sessionUsername || uidName.get(String(t.userId)) || null;
   return entries
     .map(({ t, session }) => {
       // 归属用户：**session 取不到时回退任务自带的 sessionUsername / userId**（startBuild 与 createQaTask 都会写），
       // 否则历史/已清理 session 的任务、以及问答型（sessionId=null）任务会显示成「（未登录）」（2026-10-10 用户反馈）
-      const username = session?.meta?.username || t.sessionUsername || uidName.get(String(t.userId)) || null;
+      const username = nameOfEntry({ t, session });
       const nickname = session?.meta?.nickname || null;
-      const pk = `${t.projectName || ''}|${username || ''}`;
-      const isFirst = firstOfProject.get(pk)?.taskId === t.taskId;
       return {
         taskId: t.taskId,
         projectName: t.projectName || '未命名',
-        projectType: (!isFirst && firstOfProject.has(pk))
-          ? build.ITERATE_MODE
-          : (t.mode || t.answerJson?.meta?.type || t.prd?.project?.type || null),
+        projectType: taskTypeOf(t),
+        // 工作形态（full 项目型 / result 单次任务型 / answer 问答型）—— 中台列表「形态」列
+        flow: t.flow || build.flowOf(t.mode || ''),
         // 版本号：同名同用户每跑一次任务 +0.1（历史任务按序号补算）
         version: t.version || versionOf.get(t.taskId) || null,
         status: t.status,
@@ -148,14 +155,15 @@ function taskDetail(taskId) {
   if (!raw) return null;
   const t = raw;
   const session = t.sessionId ? db.loadSession(t.sessionId) : null;
-  // 版本号与列表同口径（详情是低频操作，直接复用列表的补算结果）
-  const version = t.version || listTasks().find((x) => x.taskId === taskId)?.version || null;
+  // 版本号与类型均与列表同口径（详情是低频操作，直接复用列表结果，避免两处口径分叉）
+  const listRow = listTasks().find((x) => x.taskId === taskId);
+  const version = t.version || listRow?.version || null;
   return {
     taskId: t.taskId,
     sessionId: t.sessionId,
     projectName: t.projectName || '未命名',
-    // 类型 = 工作流模式（与列表同口径；该任务非首版时列表会按「继续迭代」呈现）
-    projectType: t.mode || t.answerJson?.meta?.type || t.prd?.project?.type || null,
+    // 类型 = 工作流模式（与列表同口径：任务自身 mode；不按版本序号改写成「继续迭代」）
+    projectType: listRow ? listRow.projectType : taskTypeOf(t),
     version,
     status: t.status,
     username: session?.meta?.username || t.sessionUsername || uidName.get(String(t.userId)) || null,
@@ -211,24 +219,20 @@ async function optimizeAiInstruction(instruction, workflow) {
   }
 }
 
-/** 失败任务重试：停旧任务 → 用原 prd+answerJson 重新 startBuild → 返回新 taskId */
+/**
+ * 失败任务重试 = **重新发起（就地重启同一个任务）**，**不是「继续迭代」**。
+ *
+ * ⚠️ 2026-10-11 修正：原实现走 `startBuild` → 每次都生成**新 taskId / 新版本**（v+0.1），
+ *    用户在中台点「重试」看到版本号一路涨，与「继续迭代」完全一样（用户反馈）。
+ *    现改为 `build.restartTask`：**同 taskId / 同版本号**复位后重跑，不新增版本、不继承上一版文件。
+ *
+ * 项目型（full）需 prd + answerJson；**单次任务型（result）无需求书，仅需 answerJson**。
+ * 中台「任务总览」与用户端「版本详情」共用本实现 —— 两端语义一致。
+ */
 async function retryTask(taskId) {
-  const raw = db.loadTask(taskId) || build.getTask(taskId);
-  if (!raw) return { ok: false, status: 404, error: '任务不存在' };
-  const prd = raw.prd;
-  const answerJson = raw.answerJson;
-  if (!prd || !answerJson) return { ok: false, status: 400, error: '任务缺少 prd/answerJson，无法重试' };
-  // 停掉可能还活着的旧沙箱
-  if (raw.c3Result?.pidHandle) build.stopBuild(taskId);
-  // 直接传 prd/answerJson 重跑（不依赖 session 是否还活着）
-  // 归属用户随重试带过去（否则新任务 sessionUsername 为 null → 用户端「我的项目」看不到它，
-  // 版本号也会被分到无归属分组里）。C-2：userId 一并带上，新任务才能通过归属校验。
-  const origSession = raw.sessionId ? db.loadSession(raw.sessionId) : null;
-  const owner = raw.sessionUsername || origSession?.meta?.username || null;
-  const ownerId = raw.userId || origSession?.meta?.userId || null;
-  const started = await build.startBuild({ prd, answerJson, sessionId: raw.sessionId, sessionUsername: owner, sessionUserId: ownerId });
-  if (!started.ok) return { ok: false, status: 400, error: started.error };
-  return { ok: true, taskId: started.taskId, status: started.status };
+  const r = await build.restartTask(taskId);
+  if (!r.ok) return { ok: false, status: r.error === '任务不存在' ? 404 : 400, error: r.error };
+  return { ok: true, taskId: r.taskId, status: r.status };
 }
 
 // 注（2026-10-02 移除）：原「模板库总览」（扫描 scaffolds/ 目录）已随脚手架机制移除。
@@ -345,15 +349,24 @@ function getBrand() {
  * 读取邮件服务配置。授权码不回显明文（只给 mail_passSet 布尔），
  * source='db' 表示中台配置生效、'env' 表示环境变量兜底、null 表示未配置（发信走开发模式）。
  */
-// ---- 邮件模板（可配置发信主题/正文，渲染套统一 HTML 壳）----
-function listMailTemplates() { return { ok: true, templates: mailTpl.listMailTemplates() }; }
+// ---- 邮件模板（可配置发信主题/正文，多语言 zh/en，渲染套统一 HTML 壳）----
+/** 模板清单 + 支持语言 + 当前默认发送语言（中台「邮件服务 → 邮件模板」页） */
+function listMailTemplates() {
+  return {
+    ok: true,
+    templates: mailTpl.listMailTemplates(),
+    langs: mailTpl.LANGS,
+    langLabels: mailTpl.LANG_LABEL,
+    defaultLang: mailTpl.defaultLang(),
+  };
+}
 function saveMailTemplate(key, body) {
   const r = mailTpl.saveMailTemplate(String(key || ''), body);
-  return r.ok ? { ok: true, templates: mailTpl.listMailTemplates() } : r;
+  return r.ok ? listMailTemplates() : r;
 }
-function resetMailTemplate(key) {
-  const r = mailTpl.resetMailTemplate(String(key || ''));
-  return r.ok ? { ok: true, templates: mailTpl.listMailTemplates() } : r;
+function resetMailTemplate(key, body) {
+  const r = mailTpl.resetMailTemplate(String(key || ''), body || {});
+  return r.ok ? listMailTemplates() : r;
 }
 
 /**
@@ -764,6 +777,39 @@ async function sendUnlockCode(adminUser) {
 }
 
 /**
+ * 「加入 AI 测试组」验证码发送（2026-10-11；同日修订：**改发到被加入账号的邮箱**，不再是操作管理员邮箱）。
+ * 用途桶 = aigroup（与注册/登录/重置分桶，互不通用）。
+ * @param {{user_ids?:string[], email?:string}} body
+ *   · user_ids —— 把已有账号加入：给**每个账号**的邮箱各发一封（批量需逐个填写各自验证码）
+ *   · email    —— 代开账号：新账号的邮箱（此时账号尚未创建）
+ * @returns {Promise<{ok:boolean, sent?:Array<{email:string,username:string|null,devCode:string|null}>, count?:number, status?:number, error?:string}>}
+ */
+async function sendAiGroupCode(body = {}) {
+  const ids = Array.isArray(body.user_ids) ? body.user_ids.map(String).filter(Boolean) : [];
+  const targets = [];
+  if (ids.length) {
+    for (const id of ids.slice(0, 200)) {
+      const u = db.findEndUser(id);
+      if (!u) return { ok: false, status: 404, error: '账号不存在' };
+      if (!u.email) return { ok: false, status: 400, error: `账号「${u.username}」未绑定邮箱，无法接收验证码` };
+      targets.push({ email: u.email, username: u.username });
+    }
+  } else {
+    const email = String(body.email || '').trim().toLowerCase();
+    if (!emailCode.EMAIL_RE.test(email)) return { ok: false, status: 400, error: '请填写正确的邮箱地址' };
+    targets.push({ email, username: null });
+  }
+  if (!targets.length) return { ok: false, status: 400, error: '请先选择要加入 AI 测试组的账号' };
+  const sent = [];
+  for (const it of targets) {
+    const r = await emailCode.sendCode(it.email, 'aigroup');
+    if (!r.ok) return { ok: false, status: r.status || 400, error: r.error };
+    sent.push({ email: it.email, username: it.username, devCode: r.devCode || null });
+  }
+  return { ok: true, sent, count: sent.length };
+}
+
+/**
  * 改绑账号邮箱（账号管理）：**验证码发到新邮箱**验证归属后保存。
  * 步骤 1：POST /admin/users/:id/email/code {email} → 发码
  * 步骤 2：POST /admin/users/:id/email {email, code} → 校验 + 保存
@@ -948,7 +994,8 @@ function setWorkflowCover(mode, body) {
 
 /** 「AI 生成工作流」提示词：内联可选输入方式 / 产出物及适用场景 / 四节点职责（见设计文档 §7.7） */
 // ---- 生成语言（2026-10-07 调整）：AI 生成工作流/Skill 时**跟随「输入内容」的语言** ----
-const LANG_NAME = { zh: '简体中文', en: 'English', fr: 'Français', ms: 'Bahasa Melayu', th: 'ไทย' };
+// 语言名映射与「输入语言判定」收敛到 llm.cjs 单一来源（ai-test「工作流指令化」共用同一口径）
+const LANG_NAME = llm.LANG_NAME;
 /**
  * 拼在 prompt 最前面的语言要求（最高优先级）。
  * 语义（2026-10-07 按用户要求调整）：**产出语言跟随表单里「输入内容」的语言**；账号语言 `lang` 仅作兜底。
@@ -962,13 +1009,12 @@ const LANG_NAME = { zh: '简体中文', en: 'English', fr: 'Français', ms: 'Bah
  */
 function langLine(lang, sample) {
   const fallback = LANG_NAME[String(lang || 'zh')] || LANG_NAME.zh;
-  const s = String(sample || '').trim();
-  let verdict = `本次输入内容无法判定语言，此时使用 ${fallback}。`;
-  if (s) {
-    verdict = /[\u4e00-\u9fff]/.test(s)
-      ? '本次输入内容使用的是**中文**，因此输出用简体中文。'
-      : '本次输入内容**没有使用中文**（用的是其它语言）—— 输出必须使用与输入内容相同的语言，**绝对不要输出中文**。';
-  }
+  const v = llm.detectInputLang(sample); // 判定口径与 ai-test 同源（llm.cjs）
+  const verdict = v === 'zh'
+    ? '本次输入内容使用的是**中文**，因此输出用简体中文。'
+    : v === 'non-zh'
+      ? '本次输入内容**没有使用中文**（用的是其它语言）—— 输出必须使用与输入内容相同的语言，**绝对不要输出中文**。'
+      : `本次输入内容无法判定语言，此时使用 ${fallback}。`;
   return [
     '【语言要求（最高优先级）】**输出语言只由「输入内容」决定**，与其它一切无关。',
     '⚠️ 本提示词本身是用中文写成的（其中的中文字段说明、JSON 示例同理）—— 那只是提示词的语言，**不代表你的输出语言**。',
@@ -1947,7 +1993,7 @@ module.exports = {
   getStorageSettings, saveStorageSettings,
   getMenuConfig, saveMenuConfig,
   listModes, saveMode, createMode, copyMode, deleteMode, moveMode, appTypesWithOverrides, setWorkflowCover,
-  setModeLocked, sendUnlockCode, verifyUnlockCredentials, requestEmailChange, confirmEmailChange,
+  setModeLocked, sendUnlockCode, sendAiGroupCode, verifyUnlockCredentials, requestEmailChange, confirmEmailChange,
   listSkills, saveSkill, deleteSkill, draftSkill,
   listArtifacts, draftWorkflow, optimizeWorkflow,
   draftWorkflowsBatch, createModesBatch, buildBatchDraftPrompt,

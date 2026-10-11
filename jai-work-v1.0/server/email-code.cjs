@@ -19,6 +19,12 @@ const net = require('node:net');
 const crypto = require('node:crypto');
 const db = require('./db.cjs');
 
+/**
+ * 生产判定（与 `index.cjs` / `auth.cjs` 同口径）。
+ * 安全复审 2026-10-11 H-B：**生产环境绝不下发明文验证码** —— 见 `sendCode` 中的守卫。
+ */
+const IS_PROD = process.env.NODE_ENV === 'production' || process.env.JAI_PROD === '1';
+
 const CODE_TTL_MS = 10 * 60 * 1000;      // 验证码有效期 10 分钟
 const RESEND_COOLDOWN_MS = 60 * 1000;    // 重发冷却 60s
 const MAX_ATTEMPTS = 5;                  // 每个码最多尝试次数
@@ -28,17 +34,43 @@ const MAX_ATTEMPTS = 5;                  // 每个码最多尝试次数
 // 2026-10-05 起按**用途隔离**：注册码不能拿去登录、登录码不能拿去重置密码
 const store = new Map();
 
-const PURPOSES = ['register', 'login', 'reset'];
+const PURPOSES = ['register', 'login', 'reset', 'aigroup'];
+// 每种用途的邮件文案：中文（默认）+ en 英文；用于「模板渲染失败」时的兜底主题与正文，以及 {{code_note}} 小字
 const PURPOSE_COPY = {
-  register: { subject: 'JAI-work 注册验证码', label: '注册账号', note: '该代码用于注册账号，有效时间 10 分钟。' },
-  login: { subject: 'JAI-work 登录验证码', label: '登录账号', note: '该代码用于登录账号，有效时间 10 分钟。' },
-  reset: { subject: 'JAI-work 重置密码验证码', label: '重置登录密码', note: '该代码用于重置登录密码，有效时间 10 分钟。' },
+  register: {
+    subject: 'JAI-work 注册验证码', label: '注册账号', note: '该代码用于注册账号，有效时间 10 分钟。',
+    en: { subject: 'JAI-work sign-up code', label: 'creating your account', note: 'This code is for creating your account. Valid for 10 minutes.' },
+  },
+  login: {
+    subject: 'JAI-work 登录验证码', label: '登录账号', note: '该代码用于登录账号，有效时间 10 分钟。',
+    en: { subject: 'JAI-work sign-in code', label: 'signing in', note: 'This code is for signing in. Valid for 10 minutes.' },
+  },
+  reset: {
+    subject: 'JAI-work 重置密码验证码', label: '重置登录密码', note: '该代码用于重置登录密码，有效时间 10 分钟。',
+    en: { subject: 'JAI-work password reset code', label: 'resetting your password', note: 'This code is for resetting your password. Valid for 10 minutes.' },
+  },
+  // 加入「AI 测试组」的安全校验（2026-10-11）：发到操作管理员邮箱，与注册/登录/重置分桶、互不通用
+  aigroup: {
+    subject: 'JAI-work 加入 AI 测试组验证码', label: '将账号加入 AI 测试组', note: '该代码用于将账号加入 AI 测试组，有效时间 10 分钟。',
+    en: { subject: 'JAI-work AI-test group code', label: 'adding an account to the AI test group', note: 'This code is for adding an account to the AI test group. Valid for 10 minutes.' },
+  },
 };
 /** 归一化用途：未知值回落到 register（兼容不传 purpose 的老前端） */
 const normPurpose = (p) => (PURPOSES.includes(String(p)) ? String(p) : 'register');
 const storeKey = (email, purpose) => `${purpose}:${email}`;
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+/**
+ * 收件人语言（用于选邮件模板语言版本）：按邮箱反查已注册用户的语言偏好。
+ * 查不到（如注册前的验证码）→ null，由 mail-template 回落到「默认发送语言」。
+ */
+function recipientLang(rawEmail) {
+  try {
+    const u = db.findUserByEmail(String(rawEmail || '').trim().toLowerCase());
+    return u ? (db.getUserLang(u.id) || null) : null;
+  } catch { return null; }
+}
 
 /**
  * 把一份「扁平配置对象」规整成发信参数；host / user / pass 三者齐才算有效。
@@ -192,6 +224,14 @@ async function sendCode(rawEmail, purpose = 'register') {
   const copy = PURPOSE_COPY[pur];
   const email = String(rawEmail || '').trim().toLowerCase();
   if (!EMAIL_RE.test(email)) return { ok: false, status: 400, error: '请填写正确的邮箱地址' };
+  // 安全复审 2026-10-11 H-B：**生产未配 SMTP → 直接失败，绝不回传明文验证码**。
+  // 原实现：未配 SMTP 时把 `devCode` 随响应返回（`/auth/email-code` 原样透传）→ 生产漏配邮件服务
+  // 即可「取任意邮箱的验证码」→ `/auth/login-code` 登录任意账号、`/auth/reset-password` 重置任意账号口令
+  // （含中台管理员，其邮箱有默认值）。现改为：生产下不生成、不落库、不返回，直接 503。
+  const conf0 = smtpConf();
+  if (!conf0 && IS_PROD) {
+    return { ok: false, status: 503, error: '邮件服务未配置，暂时无法发送验证码，请联系管理员' };
+  }
   const key = storeKey(email, pur);
   const rec = store.get(key);
   if (rec && Date.now() - rec.lastSent < RESEND_COOLDOWN_MS) {
@@ -201,22 +241,29 @@ async function sendCode(rawEmail, purpose = 'register') {
   const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
   store.set(key, { code, exp: Date.now() + CODE_TTL_MS, lastSent: Date.now(), attempts: 0 });
 
-  const conf = smtpConf();
+  const conf = conf0; // 已在函数开头取过（生产未配 → 上面已 503 返回，走不到这里）
   if (!conf) {
+    // 仅**非生产**（本地联调 / QA）才会到这里：验证码打印控制台并随响应返回，便于无邮件服务时跑通流程
     console.log(`[email-code] 开发模式（未配置 SMTP）→ ${email}（${copy.label}）验证码：${code}`);
     return { ok: true, dev: true, devCode: code, message: '未配置邮件服务，验证码已显示在页面（开发模式）' };
   }
-  const text = `你的 JAI-work 验证码是：${code}\n\n该代码用于${copy.label}，10 分钟内有效。如果不是你本人操作，请忽略本邮件。`;
+  // 邮件语言：收件人语言可识别且该语言有模板 → 用之；否则用默认发送语言（中台「邮件服务」页配置）
+  let lang = recipientLang(email);
+  try { lang = require('./mail-template.cjs').pickLang(lang, 'verify_code'); } catch { lang = 'zh'; }
+  const copyL = (lang === 'en' && copy.en) ? { ...copy, ...copy.en } : copy;
+  const text = lang === 'en'
+    ? `Your JAI-work verification code is: ${code}\n\nThis code is for ${copyL.label}. It is valid for 10 minutes. If you did not request it, please ignore this email.`
+    : `你的 JAI-work 验证码是：${code}\n\n该代码用于${copyL.label}，10 分钟内有效。如果不是你本人操作，请忽略本邮件。`;
   // 套用可配置邮件模板（verify_code）渲染 HTML；模板缺失/渲染异常回退纯文本
   let html = null;
-  let subject = copy.subject;
+  let subject = copyL.subject;
   try {
     const mailTpl = require('./mail-template.cjs');
     const rendered = mailTpl.renderMail('verify_code', {
       user: email.split('@')[0],
       code,
-      code_note: copy.note,
-    });
+      code_note: copyL.note,
+    }, { lang });
     if (rendered) { html = rendered.html; subject = rendered.subject; }
   } catch { /* 模板渲染失败不影响发码主流程 */ }
   try {
@@ -280,6 +327,33 @@ function peekCode(rawEmail, purpose = 'register') {
   return rec && rec.exp > Date.now() ? rec.code : null;
 }
 
+/**
+ * 批量校验并消费（**全对才消费**）。用途：一次操作涉及多个收件人（如批量把多个账号加入 AI 测试组），
+ * 逐个账号各填一个验证码 —— 若其中一个错，不能把其余正确的码一起烧掉，故先整体只读校验、再统一消费。
+ * @param {Array<{email:string, code:string}>} items
+ * @returns {{ok:true} | {ok:false, status:number, error:string}}
+ */
+function verifyCodes(items, purpose = 'register') {
+  const list = Array.isArray(items) ? items.filter((x) => x && String(x.email || '').trim()) : [];
+  if (!list.length) return { ok: false, status: 400, error: '请先获取邮箱验证码' };
+  const pur = normPurpose(purpose);
+  const norm = list.map((x) => ({ email: String(x.email).trim().toLowerCase(), code: String(x.code == null ? '' : x.code).trim() }));
+  // 第一阶段：只读校验（不消费）
+  for (const it of norm) {
+    const rec = store.get(storeKey(it.email, pur));
+    if (!rec) return { ok: false, status: 400, error: `请先获取 ${it.email} 的邮箱验证码` };
+    if (Date.now() > rec.exp) { store.delete(storeKey(it.email, pur)); return { ok: false, status: 400, error: `${it.email} 的验证码已过期，请重新获取` }; }
+    if (String(rec.code) !== it.code) {
+      rec.attempts += 1;
+      if (rec.attempts > MAX_ATTEMPTS) store.delete(storeKey(it.email, pur));
+      return { ok: false, status: 400, error: `${it.email} 的验证码不正确` };
+    }
+  }
+  // 第二阶段：全部通过 → 一次性消费
+  for (const it of norm) store.delete(storeKey(it.email, pur));
+  return { ok: true };
+}
+
 /** 校验并消费验证码（一次性）。purpose 必须与发码时一致，否则查不到记录 */
 function verifyCode(rawEmail, rawCode, purpose = 'register') {
   const email = String(rawEmail || '').trim().toLowerCase();
@@ -296,6 +370,6 @@ function verifyCode(rawEmail, rawCode, purpose = 'register') {
 }
 
 module.exports = {
-  sendCode, verifyCode, sendMail, sendTestMail, peekCode,
+  sendCode, verifyCode, verifyCodes, sendMail, sendTestMail, peekCode,
   isSmtpConfigured, smtpSource, normalizeConf, EMAIL_RE,
 };

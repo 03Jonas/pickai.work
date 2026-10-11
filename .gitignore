@@ -30,6 +30,12 @@ jai-c4/
 
 # 服务端运行时数据（SQLite 库文件 + 品牌图片上传）
 jai-work-v1.0/server/data/
+# ⚠️ 数据目录的**一切变体**（`data-local-backup-*` 等本地备份同样含 `.secret` + 全量 DB）
+jai-work-v1.0/server/data*/
+# 凭证主密钥：`.secret` 是 BYOK Key / SMTP 授权码 / 平台模型 Key 的 AES 主密钥 + 附件 HMAC 密钥，
+# **任何位置都不允许入库**（安全复审 2026-10-11 M-C：原 `.gitignore` 只忽略了 `server/data/`，
+# 备份目录里的 `.secret` 是「未忽略」状态 → `git add -A` 即泄露全量解密能力）
+**/.secret
 
 # 系统文件
 .DS_Store

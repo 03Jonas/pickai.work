@@ -27,7 +27,11 @@ try {
   // L-②：首次创建即收紧为 0600（`mode` 仅对**新建**文件生效；已存在的老文件由 harden.cjs 启动时收紧）
   try { fs.writeFileSync(SECRET_FILE, SECRET, { encoding: 'utf8', mode: 0o600 }); } catch { /* 只读环境退回进程内随机 */ }
 }
-const TOKEN_TTL_MS = 7 * 24 * 3600 * 1000; // 7 天
+// M-⑥（2026-10-11）：7 天 → **24 小时** + **滑动续期**（活跃会话自动续，闲置 24h 才失效）。
+// 缩短窗口的理由：token 无服务端撤销列表，泄露后的有效窗口即「最长 TTL」；
+// 续期阈值取一半（剩余 < 12h 时重签），保证每天活跃一次的用户永不掉线。
+const TOKEN_TTL_MS = 24 * 3600 * 1000;              // 24 小时
+const TOKEN_RENEW_AFTER_MS = TOKEN_TTL_MS / 2;      // 剩余不足一半 → 滑动续期
 
 function hashPassword(password) {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -93,7 +97,13 @@ function requireAuth(req) {
   if (payload.pv && payload.pv !== pwFingerprint(user.password_hash)) {
     return { ok: false, error: '登录状态已失效，请重新登录' };
   }
-  return { ok: true, user, payload };
+  const out = { ok: true, user, payload };
+  // M-⑥ 滑动续期：剩余有效期不足一半 → 重新签发（由 guard.cjs 以 `X-Renewed-Token` 响应头下发，
+  // 前端 shared/api 静默替换本地 token）。这样 TTL 可以短，而活跃用户不会被动掉线。
+  if (payload.exp - Date.now() < TOKEN_RENEW_AFTER_MS) {
+    try { out.renewed = createToken(user); } catch { /* 续期失败不影响本次请求 */ }
+  }
+  return out;
 }
 
 /**
@@ -126,9 +136,16 @@ function isPlaceholderPassword(v) {
 function resolveSeedPassword({ isProd = false, envPass = '' } = {}) {
   const given = String(envPass || '');
   const placeholder = isPlaceholderPassword(given);
+  // ① 显式设置了**非占位符**口令 → 用它
   if (given && !placeholder) return { password: given, generated: false, placeholder: false };
-  if (isProd) return { password: crypto.randomBytes(15).toString('base64url'), generated: true, placeholder };
-  return { password: '<weak-default-pwd>', generated: false, placeholder };
+  // ② **占位符**（如部署模板的 `CHANGE_ME_STRONG_PASSWORD`）→ **一律随机生成**，绝不回落 <weak-default-pwd>。
+  //    安全复审 2026-10-11 H-A：原实现把占位符当作「未设置」后走 `isProd ? 随机 : <weak-default-pwd>`，
+  //    而部署模板**并未设置** `NODE_ENV`/`JAI_PROD` → isProd=false → 生产首次上线即 `admin/<weak-default-pwd>`
+  //    （仓库里公开已知的口令）。现在「占位符」不再依赖环境变量判定，任何环境都随机。
+  if (placeholder) return { password: crypto.randomBytes(15).toString('base64url'), generated: true, placeholder: true };
+  // ③ 完全未设置 → 生产随机；开发保留 <weak-default-pwd>（本地联调便利，且本机不对外）
+  if (isProd) return { password: crypto.randomBytes(15).toString('base64url'), generated: true, placeholder: false };
+  return { password: '<weak-default-pwd>', generated: false, placeholder: false };
 }
 
 function ensureAdminSeed() {

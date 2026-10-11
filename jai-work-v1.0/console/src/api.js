@@ -37,6 +37,9 @@ export const api = {
   sendEmailCode(email, purpose = 'register') { return post('/auth/email-code', { email, purpose }); },
   // 登录图形验证码：GET /api/auth/captcha → { id, svg }
   getCaptcha() { return get('/auth/captcha'); },
+  // 加入「AI 测试组」验证码：POST /api/admin/ai-group/code（发到**被加入账号**的邮箱，用途桶 aigroup）
+  // payload：{ user_ids:[...] } 已有账号（批量逐个发）| { email } 代开账号（新账号邮箱）
+  sendAiGroupCode(payload = {}) { return post('/admin/ai-group/code', payload); },
   // 校验当前 token：GET /api/auth/me
   me() { return get('/auth/me'); },
   // 保存中台账号的语言偏好（登录；AI 生成按它输出）
@@ -59,8 +62,9 @@ export const api = {
   createUserGroup(payload) { return post('/admin/user-groups', payload); },
   updateUserGroup(id, payload) { return post(`/admin/user-groups/${id}`, payload); },
   deleteUserGroup(id) { return post(`/admin/user-groups/${id}/delete`, {}); },
-  setUserGroup(userId, groupId) { return post(`/admin/users/${userId}/group`, { group_id: groupId }); },
-  batchSetUserGroup(userIds, groupId) { return post('/admin/users/batch-group', { user_ids: userIds, group_id: groupId }); },
+  // extra：加入「AI 测试组」时附带的安全校验字段 { captchaId, captcha, emailCode }
+  setUserGroup(userId, groupId, extra = {}) { return post(`/admin/users/${userId}/group`, { group_id: groupId, ...extra }); },
+  batchSetUserGroup(userIds, groupId, extra = {}) { return post('/admin/users/batch-group', { user_ids: userIds, group_id: groupId, ...extra }); },
   // ---- B1 邀请码 ----
   listInvites() { return get('/admin/invites'); },
   createInvites(payload) { return post('/admin/invites', payload); },
@@ -74,7 +78,8 @@ export const api = {
   // 邮件模板（模板库页：验证码 / 任务通知邮件的主题与正文）
   listMailTemplates() { return get('/admin/mail-templates'); },
   saveMailTemplate(key, payload) { return post(`/admin/mail-templates/${encodeURIComponent(key)}`, payload); },
-  resetMailTemplate(key) { return post(`/admin/mail-templates/${encodeURIComponent(key)}/reset`, {}); },
+  // payload 可选：{ lang } → 只重置该语言版本；不传 → 重置该模板全部语言
+  resetMailTemplate(key, payload = {}) { return post(`/admin/mail-templates/${encodeURIComponent(key)}/reset`, payload); },
   toggleModel(id, status) { return post(`/admin/models/${id}/status`, { status }); },
   setDefaultModel(id, isDefault) { return post(`/admin/models/${id}/default`, { isDefault }); },
   deleteModel(id) { return post(`/admin/models/${id}/delete`, {}); },

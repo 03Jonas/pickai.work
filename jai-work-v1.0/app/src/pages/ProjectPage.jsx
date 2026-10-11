@@ -39,6 +39,7 @@ import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
 import PushPinOutlinedIcon from '@mui/icons-material/PushPinOutlined';
+import ReplayRoundedIcon from '@mui/icons-material/ReplayRounded';
 import { statusKey, statusColor, ACTIVE } from '@shared/constants/taskStatus';
 import { CARD_SX, CARD_SHADOW } from '@shared/theme/styles';
 import { MONO_FAMILY } from '@shared/theme';
@@ -151,6 +152,8 @@ export default function ProjectPage({
   const [delVerBusy, setDelVerBusy] = useState(false);
   // ---- 置顶项目（项目名集合；作用于整个项目，全部版本一起置顶）----
   const [pinned, setPinned] = useState(() => new Set());
+  // ---- 失败重试（重新发起：用原始需求重跑，非继续迭代）----
+  const [retrying, setRetrying] = useState(false);
 
   // 版本/状态数据（可重入：点版本或点项目时重拉，保证看到最新状态）
   const loadTasks = () => {
@@ -162,6 +165,15 @@ export default function ProjectPage({
     loadTasks();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // 有版本在构建中（含刚点完「重试」）→ 每 3s 轮询一次状态；构建结束自动停
+  const anyBusy = useMemo(() => (tasks || []).some((v) => BUSY_STATES.has(v.status)), [tasks]);
+  useEffect(() => {
+    if (!anyBusy) return undefined;
+    const timer = setInterval(() => loadTasks(), 3000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [anyBusy]);
 
   useEffect(() => {
     let alive = true;
@@ -313,6 +325,24 @@ export default function ProjectPage({
     } finally {
       setDelVerBusy(false);
     }
+  };
+
+  // ---- 失败任务重试（**重新发起**：**同一个任务就地重跑**，不是「继续迭代」）----
+  // 重试沿用同 taskId / 同版本号（不新增版本），原失败态被复位；成功后重拉列表让状态变回「构建中」。
+  const doRetry = async (task) => {
+    if (!task || retrying) return;
+    setRetrying(true); setError(null);
+    try {
+      const r = await api.retryTask(task.taskId);
+      if (!r.ok) throw new Error(r.error || t('proj_retry'));
+      const d = await api.myTasks();
+      setTasks(d.tasks || []);
+      setPinned(new Set(d.pinnedProjects || []));
+      setSelProject(task.projectName);              // 留在原项目
+      setSelTaskId(r.taskId || task.taskId);        // 仍是同一个任务（版本不变）
+      setDescDraft(null); setCmDraft('');
+    } catch (e) { setError(e?.message || String(e)); }
+    finally { setRetrying(false); }
   };
 
   // ---- 项目描述（跟随选中版本）----
@@ -591,13 +621,12 @@ export default function ProjectPage({
                     <Typography variant="body2" noWrap sx={{ fontWeight: on ? 700 : 500 }}>
                       {g.name}
                     </Typography>
-                    {/* 副标题：左「最近活动」右「容量」两端对齐 —— 时间固定可见（flexShrink:0），
-                        极窄时先省略容量；容量不带「占用」二字，纯数字更省宽度 */}
-                    <Stack direction="row" alignItems="center" spacing={0.5} sx={{ mt: 0.25 }}>
+                    {/* 副标题：「最近活动 + 容量」**统一左对齐**（时间与容量相邻，不做两端对齐）——
+                        时间固定可见（flexShrink:0），极窄时先省略容量；容量不带「占用」二字，纯数字更省宽度 */}
+                    <Stack direction="row" alignItems="center" spacing={1.5} sx={{ mt: 0.25 }}>
                       <Typography variant="caption" color="text.disabled" noWrap sx={{ flexShrink: 0 }}>
                         {g.latest?.createdAt ? fmtMsgTime(g.latest.createdAt) : ''}
                       </Typography>
-                      <Box sx={{ flex: 1 }} />
                       <Typography variant="caption" color="text.disabled" noWrap sx={{ minWidth: 0 }}>
                         {fmtSize(g.totalBytes)}
                       </Typography>
@@ -699,16 +728,24 @@ export default function ProjectPage({
                     }}
                   >
                     <Box sx={{ flex: 1, minWidth: 0 }}>
-                      {/* 第一行：版本号（状态已移除 —— 右栏详情已显示状态） */}
-                      <Typography variant="body2" noWrap sx={{ fontFamily: MONO_FAMILY, fontWeight: on ? 700 : 400 }}>
-                        {h.version || '—'}
-                      </Typography>
-                      {/* 第二行：时间（左）+ 容量（右）—— 与项目行同序（先时间后容量） */}
-                      <Stack direction="row" alignItems="center" spacing={0.5} sx={{ mt: 0.25 }}>
+                      {/* 第一行：版本号 + 版本状态（灰色椭圆标签，不随状态变色，与右栏状态 Chip 区分） */}
+                      <Stack direction="row" alignItems="center" spacing={0.75} sx={{ minWidth: 0 }}>
+                        <Typography variant="body2" noWrap sx={{ fontFamily: MONO_FAMILY, fontWeight: on ? 700 : 400, minWidth: 0 }}>
+                          {h.version || '—'}
+                        </Typography>
+                        <Box component="span" sx={{
+                          flexShrink: 0, px: 0.75, py: '1px', borderRadius: '999px',
+                          bgcolor: 'action.hover', color: 'text.secondary',
+                          fontSize: 11, lineHeight: 1.6, whiteSpace: 'nowrap',
+                        }}>
+                          {t(statusKey(h.status))}
+                        </Box>
+                      </Stack>
+                      {/* 第二行：时间 + 容量 —— **统一左对齐**（相邻排列，与项目行同款；不做两端对齐） */}
+                      <Stack direction="row" alignItems="center" spacing={1.5} sx={{ mt: 0.25 }}>
                         <Typography variant="caption" color="text.disabled" noWrap sx={{ flexShrink: 0 }}>
                           {h.createdAt ? fmtMsgTime(h.createdAt) : ''}
                         </Typography>
-                        <Box sx={{ flex: 1 }} />
                         {/* 该版本容量（交付 zip + 源码目录；口径与头像菜单「空间使用」一致） */}
                         <Tooltip title={t('proj_used', { size: fmtSize(h.sizeBytes || 0) })}>
                           <Typography variant="caption" color="text.disabled" noWrap sx={{ minWidth: 0 }}>
@@ -823,13 +860,28 @@ export default function ProjectPage({
                 </Typography>
               </Stack>
 
-              {/* 失败原因（2026-10-10 用户要求）：状态为 FAILED 时展示 error（可读详情） + 必要的引导 */}
-              {ver.status === 'FAILED' && (ver.error || ver.errorCode) && (
+              {/* 失败原因 + 重试（2026-10-10 展示原因；2026-10-11 加重试入口）：
+                  状态为 FAILED 时展示失败原因（错误码 + 可读详情）并提供「重试」——
+                  **重试 = 重新发起**（用原始需求重跑），不是「继续迭代」。 */}
+              {ver.status === 'FAILED' && (
                 <Alert severity="error" sx={{ mt: 1.5, alignItems: 'flex-start' }}>
                   <Typography sx={{ fontSize: 12.5, fontWeight: 700, mb: 0.25 }}>{t('proj_fail_title')}</Typography>
+                  {ver.errorCode && (
+                    <Typography variant="caption" sx={{ display: 'block', color: 'text.secondary', mb: 0.25 }}>
+                      {t('proj_fail_code', { code: ver.errorCode })}
+                    </Typography>
+                  )}
                   <Typography variant="body2" sx={{ lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>
-                    {ver.error || t('build_fail_alert', { err: '?' })}
+                    {ver.error || t('proj_fail_unknown')}
                   </Typography>
+                  <Button
+                    size="small" color="error" variant="contained" disabled={retrying}
+                    startIcon={retrying ? <CircularProgress size={14} color="inherit" /> : <ReplayRoundedIcon />}
+                    onClick={() => doRetry(ver)}
+                    sx={{ mt: 1.25, boxShadow: 'none', '&:hover': { boxShadow: 'none' } }}
+                  >
+                    {t('proj_retry')}
+                  </Button>
                 </Alert>
               )}
 

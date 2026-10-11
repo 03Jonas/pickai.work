@@ -119,6 +119,9 @@ export const api = {
   // 删除项目：DELETE /api/my/tasks/:taskId（物理删除，不可恢复；进行中项目须先停止）
   // 注：参数是 taskId，删的是**单个版本**；删除整个项目时由前端循环调用（同名全版本）。
   deleteProject(taskId) { return del(`/my/tasks/${taskId}`); },
+  // 失败任务重试：POST /api/my/tasks/:taskId/retry
+  // **重新发起**（用原始需求重跑），不是「继续迭代」；仅 FAILED 状态可重试，返回新 taskId。
+  retryTask(taskId) { return post(`/my/tasks/${taskId}/retry`, {}); },
   // 置顶 / 取消置顶项目：POST /api/my/projects/pin（作用于整个项目，同名项目全部版本一起置顶）
   pinProject(name, pinned) { return post('/my/projects/pin', { name, pinned }); },
   // GET /api/meta：应用类型 + 行业模板

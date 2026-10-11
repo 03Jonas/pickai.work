@@ -167,11 +167,15 @@ db.exec(`
     k TEXT PRIMARY KEY,
     v TEXT NOT NULL
   );
+  -- 邮件模板（2026-10-11 起支持**多语言**）：同一 key 可有 zh / en 两套主题与正文。
+  -- 无行 = 用内置默认（mail-template.cjs DEFAULTS）；默认发送语言存 mail_settings.mail_lang。
   CREATE TABLE IF NOT EXISTS mail_templates (
-    key        TEXT PRIMARY KEY,  -- verify_code / task_done / task_failed
+    key        TEXT NOT NULL,                 -- verify_code / task_done / task_failed
+    lang       TEXT NOT NULL DEFAULT 'zh',    -- zh / en
     subject    TEXT NOT NULL,
     body       TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (key, lang)
   );
   -- B4：行业模板（向导第 2 步「你要做什么」的选项）。原先硬编码在 question-bank.cjs，
   -- 现落库由中台维护；首次启动按内置清单播种一次（见 seedIndustryTemplatesIfEmpty）。
@@ -297,6 +301,25 @@ for (const migration of [
 ]) {
   try { db.exec(migration); } catch { /* 列已存在，跳过 */ }
 }
+
+// 邮件模板双语迁移（2026-10-11，幂等）：主键由 key → (key, lang)，支持中/英两套模板。
+// 存量行（旧表无 lang 列）一律视为中文，重建表后原样保留；新库建表已含 lang 列 → 直接跳过。
+// 用 try/catch + 事务：迁移失败不阻断启动（退化为「读不到模板 → 用内置默认」，功能仍可用）。
+try {
+  const cols = db.prepare('PRAGMA table_info(mail_templates)').all().map((c) => c.name);
+  if (!cols.includes('lang')) {
+    db.exec('BEGIN');
+    db.exec(`CREATE TABLE mail_templates_new (
+      key TEXT NOT NULL, lang TEXT NOT NULL DEFAULT 'zh',
+      subject TEXT NOT NULL, body TEXT NOT NULL, updated_at TEXT NOT NULL,
+      PRIMARY KEY (key, lang))`);
+    db.exec("INSERT INTO mail_templates_new (key, lang, subject, body, updated_at) SELECT key, 'zh', subject, body, updated_at FROM mail_templates");
+    db.exec('DROP TABLE mail_templates');
+    db.exec('ALTER TABLE mail_templates_new RENAME TO mail_templates');
+    db.exec('COMMIT');
+    console.log('[邮件模板] 已升级为多语言（中/英），存量模板归入中文');
+  }
+} catch { try { db.exec('ROLLBACK'); } catch { /* 忽略 */ } }
 
 // 任务归属查询索引（2026-10-07 性能优化）。
 // 背景：/api/my/tasks 原为「loadTasks() 全表 JSON.parse → JS 过滤」，任务总量增长后线性变慢。
@@ -1133,21 +1156,30 @@ function setUserLang(userId, code) {
 function kvSet(k, v) { kvSetStmt.run(String(k), String(v)); }
 
 // ---- 邮件模板（mail_templates：管理员自定义的邮件主题/正文；无行 = 用内置默认）----
+// 2026-10-11 起按 (key, lang) 存储：同一封邮件可有 zh / en 两套自定义内容。
 const upsertMailTpl = db.prepare(`
-  INSERT INTO mail_templates (key, subject, body, updated_at) VALUES (?, ?, ?, ?)
-  ON CONFLICT(key) DO UPDATE SET subject = excluded.subject, body = excluded.body, updated_at = excluded.updated_at
+  INSERT INTO mail_templates (key, lang, subject, body, updated_at) VALUES (?, ?, ?, ?, ?)
+  ON CONFLICT(key, lang) DO UPDATE SET subject = excluded.subject, body = excluded.body, updated_at = excluded.updated_at
 `);
-const getMailTplStmt = db.prepare('SELECT * FROM mail_templates WHERE key = ?');
-const delMailTpl = db.prepare('DELETE FROM mail_templates WHERE key = ?');
+const getMailTplStmt = db.prepare('SELECT * FROM mail_templates WHERE key = ? AND lang = ?');
+const listMailTplStmt = db.prepare('SELECT * FROM mail_templates WHERE key = ?');
+const delMailTpl = db.prepare('DELETE FROM mail_templates WHERE key = ? AND lang = ?');
+const delMailTplAll = db.prepare('DELETE FROM mail_templates WHERE key = ?');
 
-function saveMailTemplate(key, subject, body) {
-  upsertMailTpl.run(String(key), String(subject), String(body), now());
+function saveMailTemplate(key, lang, subject, body) {
+  upsertMailTpl.run(String(key), String(lang || 'zh'), String(subject), String(body), now());
 }
-function getMailTemplate(key) {
-  const r = getMailTplStmt.get(String(key));
-  return r ? { subject: r.subject, body: r.body, updatedAt: r.updated_at } : null;
+function getMailTemplate(key, lang) {
+  const r = getMailTplStmt.get(String(key), String(lang || 'zh'));
+  return r ? { subject: r.subject, body: r.body, lang: r.lang, updatedAt: r.updated_at } : null;
 }
-function deleteMailTemplate(key) { delMailTpl.run(String(key)); }
+/** 某模板的全部语言版本行（中台模板页回显用） */
+function listMailTemplateRows(key) { return listMailTplStmt.all(String(key)); }
+/** 删除：给了 lang 只删该语言版本；不给则删该模板的全部语言 */
+function deleteMailTemplate(key, lang) {
+  if (lang) delMailTpl.run(String(key), String(lang));
+  else delMailTplAll.run(String(key));
+}
 
 // ---- 邀请码（invite_codes）----
 const insInvite = db.prepare('INSERT OR REPLACE INTO invite_codes (code, note, group_id, created_at) VALUES (?, ?, ?, ?)');
@@ -1841,7 +1873,7 @@ module.exports = {
   listConsoleAccounts, findConsoleAccount, saveConsoleAccount, listEndUsers, findEndUser,
   listSupportAgents, parseSupportTypes,
   listUserGroups, findUserGroupById, resolveUserGroupId, saveUserGroup, updateUserGroup, deleteUserGroup,
-  expandGroupsWithDescendants, userGroupChain, UNGROUPED_USER_GROUP_ID,
+  expandGroupsWithDescendants, userGroupChain, UNGROUPED_USER_GROUP_ID, AI_TEST_GROUP_ID,
   createInvite, listInvites, consumeInvite, consumeInvitePrecheck, deleteInvite,
   saveModel, findModel, listModels, setDefaultModel, deleteModel, defaultModel, publicModel,
   saveWord, findWordById, findWordByText, listWords, updateWord, deleteWord, wordsByLevel,
@@ -1852,7 +1884,7 @@ module.exports = {
   saveWorkflow, loadWorkflow, listWorkflows, deleteWorkflow, kvGet, kvSet,
   getUserLang, setUserLang, LANG_CODES,
   getUserPrefs, setUserPrefs, PREF_SCHEMA,
-  saveMailTemplate, getMailTemplate, deleteMailTemplate,
+  saveMailTemplate, getMailTemplate, listMailTemplateRows, deleteMailTemplate,
   listIndustryTemplates, findIndustryTemplate, saveIndustryTemplate, deleteIndustryTemplate,
   countIndustryTemplates, groupIndustryTemplates, seedIndustryTemplatesIfEmpty,
   listKnowledgeBases, findKnowledgeBase, saveKnowledgeBase, deleteKnowledgeBase, countKnowledgeBases,

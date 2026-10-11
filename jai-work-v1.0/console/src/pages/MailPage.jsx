@@ -7,6 +7,7 @@ import React, { useEffect, useState } from 'react';
 import {
   Box, Paper, Typography, TextField, Button, Alert, Stack, CircularProgress,
   MenuItem, FormControlLabel, Switch, Chip, Radio,
+  ToggleButton, ToggleButtonGroup,
 } from '@mui/material';
 import ErrorAlert from '@shared/components/ErrorAlert';
 import SendOutlinedIcon from '@mui/icons-material/SendOutlined';
@@ -56,9 +57,13 @@ export default function MailPage() {
   const [testTo, setTestTo] = useState('');
   const [testing, setTesting] = useState(false);
   const [testMsg, setTestMsg] = useState(null);    // { severity, text }
-  // 邮件模板（发信主题与正文；2026-10-02 由「模板库」页迁来）
+  // 邮件模板（发信主题与正文，多语言 zh/en；2026-10-02 由「模板库」页迁来，2026-10-11 支持双语）
   const [mailTemplates, setMailTemplates] = useState([]);
-  const [mailEdit, setMailEdit] = useState(null);   // {key, subject, body}
+  const [mailLangs, setMailLangs] = useState(['zh', 'en']);
+  const [langLabels, setLangLabels] = useState({ zh: '中文', en: 'English' });
+  const [defaultLang, setDefaultLang] = useState('zh');   // 默认发送语言（存 mail_settings.mail_lang）
+  const [langMsg, setLangMsg] = useState(null);           // { severity, text }
+  const [mailEdit, setMailEdit] = useState(null);         // {key, lang, subject, body}
   const [mailError, setMailError] = useState('');
   const [mailSaving, setMailSaving] = useState(false);
   // 邮件品牌样式（Banner/Logo/站点地址；存 mail_settings，保存即对下一次发信生效）
@@ -90,10 +95,35 @@ export default function MailPage() {
     }
   };
 
+  const applyTemplates = (d) => {
+    setMailTemplates(d.templates || []);
+    if (Array.isArray(d.langs) && d.langs.length) setMailLangs(d.langs);
+    if (d.langLabels) setLangLabels(d.langLabels);
+    if (d.defaultLang) setDefaultLang(d.defaultLang);
+  };
+
   const loadMailTemplates = () => {
-    api.listMailTemplates()
-      .then((d) => setMailTemplates(d.templates || []))
-      .catch(() => {});
+    api.listMailTemplates().then(applyTemplates).catch(() => {});
+  };
+
+  const langLabel = (lg) => langLabels[lg] || lg;
+
+  /** 打开模板编辑：默认定位到「默认发送语言」版本 */
+  const openMailEdit = (tpl, lang) => {
+    const lg = lang || defaultLang || mailLangs[0] || 'zh';
+    const v = (tpl.variants && tpl.variants[lg]) || {};
+    setMailError('');
+    setMailEdit({ key: tpl.key, lang: lg, subject: v.subject || '', body: v.body || '' });
+  };
+
+  /** 编辑弹窗内切换语言：载入该语言版本的当前内容 */
+  const switchMailEditLang = (lg) => {
+    setMailEdit((s) => {
+      if (!s) return s;
+      const tpl = mailTemplates.find((x) => x.key === s.key);
+      const v = (tpl && tpl.variants && tpl.variants[lg]) || {};
+      return { ...s, lang: lg, subject: v.subject || '', body: v.body || '' };
+    });
   };
 
   const saveMailTemplate = async () => {
@@ -101,14 +131,26 @@ export default function MailPage() {
     setMailSaving(true);
     setMailError('');
     try {
-      const r = await api.saveMailTemplate(mailEdit.key, { subject: mailEdit.subject, body: mailEdit.body });
+      const r = await api.saveMailTemplate(mailEdit.key, { lang: mailEdit.lang, subject: mailEdit.subject, body: mailEdit.body });
       if (!r.ok) { setMailError(r.error || t('mt_save_fail')); return; }
-      setMailTemplates(r.templates || []);
+      applyTemplates(r);
       setMailEdit(null);
     } catch (err) {
       setMailError(err.message);
     } finally {
       setMailSaving(false);
+    }
+  };
+
+  /** 默认发送语言：即时保存（仅写 mail_settings.mail_lang） */
+  const saveDefaultLang = async (lg) => {
+    setDefaultLang(lg);
+    setLangMsg(null);
+    try {
+      await api.saveMail({ mail_lang: lg });
+      setLangMsg({ severity: 'success', text: t('mt_lang_saved') });
+    } catch (e) {
+      setLangMsg({ severity: 'error', text: e.message });
     }
   };
 
@@ -118,7 +160,7 @@ export default function MailPage() {
     if (!(await confirm(t('mt_reset_confirm')))) return;
     try {
       const r = await api.resetMailTemplate(key);
-      setMailTemplates(r.templates || []);
+      applyTemplates(r);
     } catch (err) {
       setError(err.message);
     }
@@ -369,11 +411,20 @@ export default function MailPage() {
         </Button>
       </Paper>
 
-      {/* 邮件模板（2026-10-02 由「模板库」页迁来）：验证码 / 任务通知的发信主题与正文。
-          与上方三块同款大卡片风格：单个 Paper，模板行以分隔线区分 */}
+      {/* 邮件模板（多语言 zh/en）：验证码 / 任务通知的发信主题与正文，中英各一套。
+          顶部「默认发送语言」决定收件人语言无法识别时用哪套；模板行按语言逐条列出主题 */}
       <Paper variant="outlined" sx={{ p: 2.5, mt: 2 }}>
         <Typography sx={{ fontWeight: 800, fontSize: 15 }}>{t('mt_section')}</Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>{t('mt_section_desc')}</Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{t('mt_section_desc')}</Typography>
+
+        <Box sx={{ mb: 1 }}>
+          <TextField select size="small" sx={{ minWidth: 220 }} label={t('mt_default_lang')}
+            value={defaultLang} onChange={(e) => saveDefaultLang(e.target.value)}>
+            {mailLangs.map((lg) => <MenuItem key={lg} value={lg}>{langLabel(lg)}</MenuItem>)}
+          </TextField>
+        </Box>
+        {langMsg && <Alert severity={langMsg.severity} sx={{ mb: 2 }} onClose={() => setLangMsg(null)}>{langMsg.text}</Alert>}
+
         {mailTemplates.map((tpl, i) => (
           <Stack key={tpl.key} direction="row" alignItems="center" justifyContent="space-between" spacing={1}
             sx={{ py: 2, borderTop: i ? '1px solid' : 'none', borderColor: 'divider' }}>
@@ -384,19 +435,28 @@ export default function MailPage() {
                   <Chip size="small" label={t('mt_customized')} color="warning" variant="outlined" />
                 )}
               </Stack>
-              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, mb: 0.5 }}>
                 {t(MT_DESC[tpl.key])}
               </Typography>
-              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 520 }}>
-                {t('mt_subject_label')}：{tpl.subject}
-              </Typography>
+              {mailLangs.map((lg) => (
+                <Stack key={lg} direction="row" spacing={1} alignItems="center" sx={{ mt: 0.25 }}>
+                  <Typography variant="caption" color="text.secondary" sx={{ minWidth: 56, flexShrink: 0 }}>
+                    {langLabel(lg)}
+                  </Typography>
+                  <Typography variant="caption" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 440 }}>
+                    {tpl.variants?.[lg]?.subject || ''}
+                  </Typography>
+                  {tpl.variants?.[lg]?.customized && (
+                    <Chip size="small" label={t('mt_customized')} color="warning" variant="outlined" sx={{ height: 18 }} />
+                  )}
+                </Stack>
+              ))}
             </Box>
             <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
               {tpl.customized && (
                 <Button size="small" onClick={() => resetMailTemplate(tpl.key)}>{t('mt_reset')}</Button>
               )}
-              <Button size="small" variant="contained"
-                onClick={() => setMailEdit({ key: tpl.key, subject: tpl.subject, body: tpl.body })}>
+              <Button size="small" variant="contained" onClick={() => openMailEdit(tpl)}>
                 {t('mt_edit')}
               </Button>
             </Stack>
@@ -413,6 +473,13 @@ export default function MailPage() {
         onSubmit={saveMailTemplate}
       >
         <Stack spacing={2} sx={{ mt: 1 }}>
+          {/* 语言切换：中/英各一套模板，切换即载入该语言当前内容 */}
+          <ToggleButtonGroup exclusive size="small" value={mailEdit?.lang}
+            onChange={(_, v) => { if (v) switchMailEditLang(v); }}>
+            {mailLangs.map((lg) => (
+              <ToggleButton key={lg} value={lg} sx={{ px: 3, py: 0.4, fontSize: 13 }}>{langLabel(lg)}</ToggleButton>
+            ))}
+          </ToggleButtonGroup>
           <TextField label={t('mt_subject')} size="small" fullWidth
             value={mailEdit?.subject || ''} onChange={(e) => setMailEdit((s) => ({ ...s, subject: e.target.value }))} />
           <TextField label={t('mt_body')} multiline minRows={9} maxRows={18} fullWidth

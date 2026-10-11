@@ -231,7 +231,8 @@ async function main() {
     // ---- 6. 真收到的码能走完注册（端到端闭合）----
     db.createInvite(CODE, 'mail-config.test');
     const reg = auth.registerUser({
-      username: U('reg'), email: mailNew, code: m[1], password: '123456', inviteCode: CODE,
+      // 口令需满足统一强度策略（≥8 位且含字母+数字，L-① 2026-10-07）—— 原用 '123456' 已被策略拒绝
+      username: U('reg'), email: mailNew, code: m[1], password: 'Test1234', inviteCode: CODE,
     });
     assert.strictEqual(reg.ok, true, `用邮件里收到的码应能注册成功：${reg.error || ''}`);
     console.log('  ✅ 端到端：邮件中读出的验证码可直接完成注册');

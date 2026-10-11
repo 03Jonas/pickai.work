@@ -58,6 +58,12 @@ export function createApiClient({ tokenKey, userKey, basePath = '/api', requestE
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
     });
+    // M-⑥（2026-10-11）token 滑动续期：服务端在临近过期时用 `X-Renewed-Token` 下发新 token，
+    // 这里静默替换本地存储 → 用户无感续期（服务端 TTL 可以短，活跃会话不会掉线）。
+    try {
+      const renewed = res.headers.get('X-Renewed-Token');
+      if (renewed) localStorage.setItem(tokenKey, renewed);
+    } catch { /* 忽略（无 localStorage / 头不存在） */ }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       const err = new Error(data.error || errText(res.status));

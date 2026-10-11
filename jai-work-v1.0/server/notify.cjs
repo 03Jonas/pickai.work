@@ -19,11 +19,24 @@
 const db = require('./db.cjs');
 const { sendMail, isSmtpConfigured } = require('./email-code.cjs');
 
+// 失败原因说明（中/英）：随收件人语言选择（2026-10-11 多语言邮件）
 const ERROR_HINTS = {
-  NO_LLM_KEY: '还没有绑定 AI 模型的 API Key。绑定你自己的 Key 后重新构建即可。',
-  GEN_FAILED: 'AI 生成的内容没有通过校验（已自动重试若干轮）。可以直接重试。',
-  TEST_FAILED: '生成结果没有通过自检（已自动修复若干轮）。可以直接重试。',
-  CONTENT_BLOCKED: '生成的内容触发了平台合规词库。可以调整需求描述后重试。',
+  NO_LLM_KEY: {
+    zh: '还没有绑定 AI 模型的 API Key。绑定你自己的 Key 后重新构建即可。',
+    en: 'No AI model API key is bound yet. Bind your own key and rebuild.',
+  },
+  GEN_FAILED: {
+    zh: 'AI 生成的内容没有通过校验（已自动重试若干轮）。可以直接重试。',
+    en: 'The AI-generated content did not pass validation (already retried several times). You can retry directly.',
+  },
+  TEST_FAILED: {
+    zh: '生成结果没有通过自检（已自动修复若干轮）。可以直接重试。',
+    en: 'The generated result did not pass self-checks (already auto-fixed several times). You can retry directly.',
+  },
+  CONTENT_BLOCKED: {
+    zh: '生成的内容触发了平台合规词库。可以调整需求描述后重试。',
+    en: 'The generated content triggered the platform compliance filter. Adjust the request and retry.',
+  },
 };
 
 /** 收件邮箱：按会话用户名反查用户表 */
@@ -36,44 +49,72 @@ function resolveEmail(task) {
   }
 }
 
+/** 收件人语言：优先 task.userId，其次会话用户名反查；查不到 → null（回落默认发送语言） */
+function resolveLang(task) {
+  try {
+    let uid = task.userId || null;
+    if (!uid && task.sessionUsername) {
+      const u = db.findUserByUsername(task.sessionUsername);
+      uid = u && u.id;
+    }
+    return uid ? (db.getUserLang(uid) || null) : null;
+  } catch { return null; }
+}
+
 function countTests(report) {
   const list = Array.isArray(report) ? report : [];
   const passed = list.filter((t) => t.ok).length;
   return { passed, total: list.length };
 }
 
-/** 组装邮件内容：{ subject, text } */
-function buildMail(task, event) {
-  const name = task.projectName || '未命名项目';
+/** 组装邮件内容：{ subject, text }（lang = 'zh' | 'en'，静态文案随语言切换） */
+function buildMail(task, event, lang = 'zh') {
+  const en = lang === 'en';
+  const name = task.projectName || (en ? 'Untitled project' : '未命名项目');
 
   if (event === 'failed') {
     const code = task.errorCode ? String(task.errorCode) : null;
-    const hint = code && ERROR_HINTS[code] ? `\n说明：${ERROR_HINTS[code]}\n` : '';
+    const hintText = code && ERROR_HINTS[code] ? (ERROR_HINTS[code][en ? 'en' : 'zh'] || ERROR_HINTS[code].zh) : '';
+    const hint = hintText ? (en ? `\nNote: ${hintText}\n` : `\n说明：${hintText}\n`) : '';
     return {
-      subject: `【JAI-work】「${name}」构建失败`,
-      text: [
+      subject: en ? `[JAI-work] Build failed for "${name}"` : `【JAI-work】「${name}」构建失败`,
+      text: (en ? [
+        `Your project "${name}" failed to build.`,
+        '',
+        `Reason: ${task.error || 'Unknown error'}`,
+        code ? `Error code: ${code}` : '',
+        hint,
+        // 「You can sign in…」引导语由邮件模板 task_failed 统一提供，此处不再重复
+      ] : [
         `你的项目「${name}」构建失败了。`,
         '',
         `原因：${task.error || '未知错误'}`,
         code ? `错误码：${code}` : '',
         hint,
         // 「你可以登录…」引导语由邮件模板 task_failed 统一提供，此处不再重复
-      ].filter((l) => l !== '').join('\n'),
+      ]).filter((l) => l !== '').join('\n'),
     };
   }
 
   // 默认：待验收（READY_FOR_REVIEW）
   const { passed, total } = countTests(task.testReport);
   return {
-    subject: `【JAI-work】「${name}」已生成，等待验收`,
-    text: [
+    subject: en ? `[JAI-work] "${name}" is ready for review` : `【JAI-work】「${name}」已生成，等待验收`,
+    text: (en ? [
+      `Your project "${name}" is ready for your review.`,
+      '',
+      task.previewUrl ? `Preview: ${task.previewUrl}` : '',
+      total ? `Self-check: ${passed}/${total} passed` : '',
+      task.packagePath ? `Package: ${task.packagePath}` : '',
+      // 「Next step…」引导语与署名由邮件模板 task_done 统一提供，此处不再重复
+    ] : [
       `你的项目「${name}」已经做好了，等你验收。`,
       '',
       task.previewUrl ? `预览地址：${task.previewUrl}` : '',
       total ? `自检结果：${passed}/${total} 项通过` : '',
       task.packagePath ? `交付包：${task.packagePath}` : '',
       // 「下一步…」引导语与署名由邮件模板 task_done 统一提供，此处不再重复
-    ].filter((l) => l !== '').join('\n'),
+    ]).filter((l) => l !== '').join('\n'),
   };
 }
 
@@ -97,9 +138,9 @@ registerChannel('email', async (task, event, mail) => {
     const mailTpl = require('./mail-template.cjs');
     const rendered = mailTpl.renderMail(event === 'failed' ? 'task_failed' : 'task_done', {
       user: to.split('@')[0],
-      project_name: task.projectName || '未命名项目',
+      project_name: task.projectName || (mail.lang === 'en' ? 'Untitled project' : '未命名项目'),
       detail: mail.text,
-    });
+    }, { lang: mail.lang });
     if (rendered) html = rendered.html;
   } catch { /* 模板渲染失败不影响通知主流程 */ }
   const r = await sendMail(to, mail.subject, mail.text, null, html);
@@ -120,7 +161,11 @@ async function notifyTask(task, event) {
   if (!task) return { ok: false, skipped: 'no-task' };
   if (process.env.JAI_NOTIFY === '0') return { ok: false, skipped: 'disabled' };
 
-  const mail = buildMail(task, event);
+  // 邮件语言：收件人语言可识别且该语言有模板 → 用之；否则默认发送语言
+  let lang = resolveLang(task);
+  try { lang = require('./mail-template.cjs').pickLang(lang, event === 'failed' ? 'task_failed' : 'task_done'); } catch { lang = 'zh'; }
+  const mail = buildMail(task, event, lang);
+  mail.lang = lang;
   const results = [];
   for (const [name, fn] of CHANNELS) {
     try {

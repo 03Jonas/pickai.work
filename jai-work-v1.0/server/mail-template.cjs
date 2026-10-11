@@ -9,48 +9,131 @@ const fs = require('node:fs');
 const path = require('node:path');
 const db = require('./db.cjs');
 
+/**
+ * 内置默认模板（**多语言**）：每个 key 有 zh / en 两套 {subject, body}。
+ * 2026-10-11 起支持中英双语 —— 发送时按「收件人语言（可识别时）→ 默认发送语言」选择对应版本；
+ * db.mail_templates 按 (key, lang) 存管理员自定义版本，无存档 → 用这里的默认。
+ */
+const LANGS = ['zh', 'en'];
+const LANG_LABEL = { zh: '中文', en: 'English' };
+
 const DEFAULTS = {
   verify_code: {
-    subject: 'JAI-work 邮箱验证码',
-    body: [
-      '{{user}}，您好：',
-      '',
-      '请输入这个 6 位代码，以验证您的身份：',
-      '{{code}}',
-      '如果您没有请求这个代码，请忽略本邮件。',
-      '',
-      '感谢您！',
-      'JAI-work 团队',
-    ].join('\n'),
     placeholders: '{{user}} {{code}}',
+    zh: {
+      subject: 'JAI-work 邮箱验证码',
+      body: [
+        '{{user}}，您好：',
+        '',
+        '请输入这个 6 位代码，以验证您的身份：',
+        '{{code}}',
+        '如果您没有请求这个代码，请忽略本邮件。',
+        '',
+        '感谢您！',
+        'JAI-work 团队',
+      ].join('\n'),
+    },
+    en: {
+      subject: 'JAI-work verification code',
+      body: [
+        'Hi {{user}},',
+        '',
+        'Enter this 6-digit code to verify your identity:',
+        '{{code}}',
+        "If you didn't request this code, you can safely ignore this email.",
+        '',
+        'Thanks,',
+        'The JAI-work Team',
+      ].join('\n'),
+    },
   },
   task_done: {
-    subject: '【JAI-work】「{{project_name}}」已生成，等待验收',
-    body: [
-      '{{user}}，您好：',
-      '',
-      '{{detail}}',
-      '下一步：登录 JAI-work，打开预览确认效果没问题后点「验收」，即可下载部署包。',
-      '',
-      '感谢您！',
-      'JAI-work 团队',
-    ].join('\n'),
     placeholders: '{{user}} {{project_name}} {{detail}}',
+    zh: {
+      subject: '【JAI-work】「{{project_name}}」已生成，等待验收',
+      body: [
+        '{{user}}，您好：',
+        '',
+        '{{detail}}',
+        '下一步：登录 JAI-work，打开预览确认效果没问题后点「验收」，即可下载部署包。',
+        '',
+        '感谢您！',
+        'JAI-work 团队',
+      ].join('\n'),
+    },
+    en: {
+      subject: '[JAI-work] "{{project_name}}" is ready for review',
+      body: [
+        'Hi {{user}},',
+        '',
+        '{{detail}}',
+        'Next step: sign in to JAI-work, open the preview to confirm it looks right, then click "Accept" to download the deployment package.',
+        '',
+        'Thanks,',
+        'The JAI-work Team',
+      ].join('\n'),
+    },
   },
   task_failed: {
-    subject: '【JAI-work】「{{project_name}}」构建失败',
-    body: [
-      '{{user}}，您好：',
-      '',
-      '{{detail}}',
-      '你可以登录 JAI-work，在「我的应用」里查看详情并一键重试。',
-      '',
-      '感谢您！',
-      'JAI-work 团队',
-    ].join('\n'),
     placeholders: '{{user}} {{project_name}} {{detail}}',
+    zh: {
+      subject: '【JAI-work】「{{project_name}}」构建失败',
+      body: [
+        '{{user}}，您好：',
+        '',
+        '{{detail}}',
+        '你可以登录 JAI-work，在「我的应用」里查看详情并一键重试。',
+        '',
+        '感谢您！',
+        'JAI-work 团队',
+      ].join('\n'),
+    },
+    en: {
+      subject: '[JAI-work] Build failed for "{{project_name}}"',
+      body: [
+        'Hi {{user}},',
+        '',
+        '{{detail}}',
+        'You can sign in to JAI-work, open "My Apps" to see the details, and retry with one click.',
+        '',
+        'Thanks,',
+        'The JAI-work Team',
+      ].join('\n'),
+    },
   },
 };
+
+/** 归一化语言码：只认 zh / en（其余返回 null，交由默认语言兜底） */
+const normLang = (l) => {
+  const v = String(l || '').trim().toLowerCase();
+  return LANGS.includes(v) ? v : null;
+};
+
+/** 默认发送语言：读 mail_settings.mail_lang（中台「邮件服务」页配置），缺省/非法 → zh */
+function defaultLang() {
+  let s = {};
+  try { s = db.getMailSettings ? db.getMailSettings() : {}; } catch { s = {}; }
+  return normLang(s && s.mail_lang) || 'zh';
+}
+
+/** 该 (key, lang) 是否「有版本可用」：有自定义行 或 有内置默认 */
+function hasTemplate(key, lang) {
+  const def = DEFAULTS[key];
+  if (!def) return false;
+  if (db.getMailTemplate && db.getMailTemplate(key, lang)) return true;
+  return !!def[lang];
+}
+
+/**
+ * 选定发送语言：**收件人语言优先**（仅当该语言有版本可用），否则回落**默认发送语言**。
+ * @param {string} recipientLang 收件人语言（zh/en/fr/ms/th…；无法识别传 null）
+ * @param {string} key 模板 key
+ */
+function pickLang(recipientLang, key) {
+  const want = normLang(recipientLang);
+  if (want && hasTemplate(key, want)) return want;
+  return defaultLang();
+}
 
 function escapeHtml(s) {
   return String(s == null ? '' : s)
@@ -167,22 +250,35 @@ function renderBody(bodyText, vars, codeNote) {
   return parts.join('');
 }
 
-/** 取生效模板：DB 存档优先，缺省回退默认 */
-function resolveTemplate(key) {
+/** 取生效模板（指定语言）：DB 存档优先，缺省回退该语言内置默认，再回退 zh */
+function resolveTemplate(key, lang) {
   const def = DEFAULTS[key];
   if (!def) return null;
-  const row = db.getMailTemplate ? db.getMailTemplate(key) : null;
-  return { subject: (row && row.subject) || def.subject, body: (row && row.body) || def.body, placeholders: def.placeholders };
+  const l = normLang(lang) || defaultLang();
+  const row = db.getMailTemplate ? db.getMailTemplate(key, l) : null;
+  const builtin = def[l] || def.zh;
+  return { lang: l, subject: (row && row.subject) || builtin.subject, body: (row && row.body) || builtin.body, placeholders: def.placeholders };
 }
 
-/** 渲染某类邮件 → { subject, html, text }（text 为纯文本兜底/存档用） */
-function renderMail(key, vars = {}) {
-  const tpl = resolveTemplate(key);
+/**
+ * 渲染某类邮件 → { lang, subject, html, text }（text 为纯文本兜底/存档用）
+ * @param {string} key 模板 key
+ * @param {object} vars 占位符变量
+ * @param {{lang?:string}} [opts] opts.lang = **收件人语言**（可选）；未传/不支持 → 用默认发送语言
+ */
+function renderMail(key, vars = {}, opts = {}) {
+  const lang = pickLang(opts && opts.lang, key);
+  const tpl = resolveTemplate(key, lang);
   if (!tpl) return null;
   const subject = applyVars(tpl.subject, vars).replace(/&[a-z]+;/g, (m) => m); // subject 变量已转义，保持
   const codeNote = vars.code_note || '';
   const bodyHtml = renderBody(tpl.body, vars, codeNote);
-  return { subject, html: shell(bodyHtml), text: String(tpl.body).split('\n').map((l) => applyVars(l, vars)).join('\n') };
+  return {
+    lang: tpl.lang,
+    subject,
+    html: shell(bodyHtml),
+    text: String(tpl.body).split('\n').map((l) => applyVars(l, vars)).join('\n'),
+  };
 }
 
 /** 任意 HTML 片段套统一外壳（工单汇总等非模板邮件用） */
@@ -191,35 +287,49 @@ function renderFreeform(innerHtml, plainText) {
 }
 
 // ---- CRUD（db 层委托，避免 admin-api 直接碰表）----
+/** 模板清单：每 key 含 zh / en 两套 variants（含是否已自定义）+ 占位符说明 */
 function listMailTemplates() {
   return Object.keys(DEFAULTS).map((key) => {
-    const row = db.getMailTemplate(key);
-    return {
-      key,
-      subject: (row && row.subject) || DEFAULTS[key].subject,
-      body: (row && row.body) || DEFAULTS[key].body,
-      placeholders: DEFAULTS[key].placeholders,
-      customized: !!row,
-    };
+    const def = DEFAULTS[key];
+    const variants = {};
+    let customized = false;
+    for (const lang of LANGS) {
+      const row = db.getMailTemplate ? db.getMailTemplate(key, lang) : null;
+      const builtin = def[lang] || {};
+      variants[lang] = {
+        subject: (row && row.subject) || builtin.subject || '',
+        body: (row && row.body) || builtin.body || '',
+        customized: !!row,
+      };
+      if (row) customized = true;
+    }
+    return { key, placeholders: def.placeholders, variants, customized };
   });
 }
 
-function saveMailTemplate(key, { subject, body } = {}) {
+/** 保存某模板的**指定语言**版本 {lang, subject, body} */
+function saveMailTemplate(key, { lang, subject, body } = {}) {
   const def = DEFAULTS[key];
   if (!def) return { ok: false, status: 404, error: '邮件模板不存在' };
+  const l = normLang(lang);
+  if (!l) return { ok: false, status: 400, error: '语言需为 zh 或 en' };
   const sub = String(subject || '').trim();
   const bodyText = String(body || '');
   if (!sub) return { ok: false, status: 400, error: '邮件主题必填' };
   if (!bodyText.trim()) return { ok: false, status: 400, error: '邮件正文必填' };
   if (bodyText.length > 64 * 1024) return { ok: false, status: 400, error: '邮件正文超限（上限 64KB）' };
-  db.saveMailTemplate(key, sub, bodyText);
+  db.saveMailTemplate(key, l, sub, bodyText);
   return { ok: true };
 }
 
-function resetMailTemplate(key) {
+/** 恢复默认：给了 lang 只重置该语言版本；不给则重置该模板全部语言 */
+function resetMailTemplate(key, { lang } = {}) {
   if (!DEFAULTS[key]) return { ok: false, status: 404, error: '邮件模板不存在' };
-  db.deleteMailTemplate(key);
+  db.deleteMailTemplate(key, normLang(lang) || null);
   return { ok: true };
 }
 
-module.exports = { renderMail, renderFreeform, listMailTemplates, saveMailTemplate, resetMailTemplate, DEFAULTS };
+module.exports = {
+  renderMail, renderFreeform, listMailTemplates, saveMailTemplate, resetMailTemplate,
+  DEFAULTS, LANGS, LANG_LABEL, defaultLang, pickLang,
+};

@@ -694,7 +694,16 @@ async function startBuild({ sessionId, prd, answerJson, getSession, sessionUsern
   log(task, `工作流: 模式 ${mode}，LLM 生成，修复上限 ${wf.maxFixAttempts} 轮，领域知识包 ${(wf.nodeSkills.generate || []).length} 个`);
   db.saveTask(task); // 创建即落库
 
-  // 异步推进（不 await）：先取构建槽位（生产多用户防打爆），再跑管线
+  kickPipeline(task); // 异步推进（不 await）
+
+  return { ok: true, taskId, status: task.status };
+}
+
+/**
+ * 异步推进管线（取构建槽位 → runPipeline；异常落 FAILED + 失败通知）。
+ * startBuild / restartTask 共用，保证两条入口的排队与失败处理完全一致。
+ */
+function kickPipeline(task) {
   if (activeBuilds >= maxConcurrent() || buildQueue.length > 0) {
     log(task, `⏳ 已排队（前方 ${buildQueue.length} 个构建等待，并发上限 ${maxConcurrent()}）`);
     db.saveTask(task);
@@ -718,8 +727,64 @@ async function startBuild({ sessionId, prd, answerJson, getSession, sessionUsern
       } catch { /* 通知是旁路，忽略 */ }
     })
     .finally(() => releaseBuildSlot());
+}
 
-  return { ok: true, taskId, status: task.status };
+/**
+ * 重新发起（重试）：**就地重启同一个任务** —— 沿用同 taskId / 同版本号 / 同项目名 / 同归属，
+ * 用任务自带的**原始需求**（prd / answerJson）重跑管线。
+ *
+ * ⚠️ 与「继续迭代」的本质区别（2026-10-11 用户明确）：
+ *   · 重试 = 同一个任务重跑（**不新增版本**、不继承上一版文件）；
+ *   · 继续迭代 = 新增一个版本（v+0.1）并在上一版基础上做增量修改。
+ * 原先的重试走 startBuild → 每次生成**新 taskId/新版本**，看起来与继续迭代无异 → 已改为本实现。
+ *
+ * @param {string} taskId
+ * @returns {Promise<{ok:boolean, taskId?:string, status?:string, error?:string}>}
+ */
+async function restartTask(taskId) {
+  const id = String(taskId || '');
+  const task = tasks.get(id) || db.loadTask(id);
+  if (!task) return { ok: false, error: '任务不存在' };
+  const isResult = flowOf(task.flow || task.answerJson?.meta?.type || '') === 'result';
+  if (!task.answerJson && !task.prd) return { ok: false, error: '任务缺少需求数据（prd/answerJson），无法重试' };
+  if (!task.prd && !isResult) return { ok: false, error: '任务缺少需求书（prd），无法重试' };
+  // 同项目防互踩（与 startBuild 同口径 B-112）：workdir 按 projectId 共享，别的版本正在构建时不得重跑
+  const projId = task.projectId;
+  if (projId) {
+    const ACTIVE_STATUSES = [STATUS.BUILDING, STATUS.TESTING, STATUS.PACKAGING, STATUS.READY_FOR_REVIEW];
+    for (const t of tasks.values()) {
+      if (t.taskId !== id && t.projectId === projId && ACTIVE_STATUSES.includes(t.status)) {
+        return { ok: false, error: `项目「${t.projectName}」已有进行中的构建（任务 ${t.taskId}，状态 ${t.status}），请先停止或验收后再重试` };
+      }
+    }
+  }
+  // 停掉可能还活着的旧沙箱
+  if (task.c3Result && task.c3Result.pidHandle) stopBuild(id);
+
+  // 复位到初始态（保留 taskId / 版本号 / 项目名 / 归属 / 需求数据 / 工作流快照）
+  task.status = STATUS.PRD_READY;
+  task.currentStage = 0;
+  task.stages = STAGES.map((s) => ({ ...s, status: 'pending', startedAt: null, finishedAt: null }));
+  task.error = null;
+  task.errorCode = null;
+  task.finishedAt = null;
+  task.startedAt = new Date().toISOString();
+  task.attempt = 1;
+  task.buildSource = null;
+  task.prevFiles = null;
+  task.lastErrors = null;
+  task.c3Result = null;
+  task.previewUrl = null;
+  task.testReport = null;
+  task.packagePath = null;
+  task.packageName = null;
+  task.logs = [];
+  tasks.set(id, task);
+  log(task, '🔁 重新发起（重试）：沿用原需求重跑，不新增版本');
+  db.saveTask(task);
+
+  kickPipeline(task);
+  return { ok: true, taskId: id, status: task.status };
 }
 
 /** 主管线（T6：while 循环支持修复回跳 BUILDING） */
@@ -1566,5 +1631,5 @@ for (const w of db.listWorkflows()) {
   }
 }
 
-module.exports = { createQaTask, STATUS, STAGES, startBuild, stopBuild, acceptBuild, getTask, saveTask, getTaskBySession, deleteProject, runPackage, computeVersion, sanitizeFileName, ITERATE_MODE, CHAT_MODE, baseModeOf, tasks, WORKFLOW_MODES: BUILTIN_MODES, BUILTIN_MODES, WORKFLOW_DEFAULTS, NODE_KEYS, WORKFLOW_FLOWS, DEFAULT_FLOW, flowOf, NODE_TOGGLES, MODE_TO_C2_TYPE, MODE_PAGES, MODE_TEMPLATE_SKILL, CONFIG_VERSION, normalizeWorkflowConfig, getWorkflowConfig, llmNodeExtras, allowsTemplateSkills, isBuiltinMode, isValidModeKey, normalizeModeKey, customModes, allModes, nextSortOrder, sortOrderOf, resolveBaseMode, modePages, c2TypeOf, pickRuntime,
+module.exports = { createQaTask, STATUS, STAGES, startBuild, restartTask, stopBuild, acceptBuild, getTask, saveTask, getTaskBySession, deleteProject, runPackage, computeVersion, sanitizeFileName, ITERATE_MODE, CHAT_MODE, baseModeOf, tasks, WORKFLOW_MODES: BUILTIN_MODES, BUILTIN_MODES, WORKFLOW_DEFAULTS, NODE_KEYS, WORKFLOW_FLOWS, DEFAULT_FLOW, flowOf, NODE_TOGGLES, MODE_TO_C2_TYPE, MODE_PAGES, MODE_TEMPLATE_SKILL, CONFIG_VERSION, normalizeWorkflowConfig, getWorkflowConfig, llmNodeExtras, allowsTemplateSkills, isBuiltinMode, isValidModeKey, normalizeModeKey, customModes, allModes, nextSortOrder, sortOrderOf, resolveBaseMode, modePages, c2TypeOf, pickRuntime,
   __setLlmCallerResolver: (fn) => { llmCallerResolver = fn; } };

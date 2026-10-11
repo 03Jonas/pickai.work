@@ -11,6 +11,9 @@ import {
   Typography, Box, Alert, LinearProgress,
 } from '@mui/material';
 import ErrorAlert from '@shared/components/ErrorAlert';
+import CaptchaField from '@shared/components/CaptchaField';
+import SendCodeButton from '@shared/components/SendCodeButton';
+import useCountdown from '@shared/hooks/useCountdown';
 import AddIcon from '@mui/icons-material/Add';
 import BlockIcon from '@mui/icons-material/Block';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
@@ -32,6 +35,8 @@ import { useConfirm } from '@shared/components/ConfirmDialog';
 // 系统兜底组（与 server/db.cjs UNGROUPED_USER_GROUP_ID 对应）
 const GROUP_ALL = 'all';
 const GROUP_NONE = 'ug_uncategorized';
+// 「AI 测试组」（与 server/db.cjs AI_TEST_GROUP_ID 对应）：加入该组需双重安全验证（图形 + 邮箱验证码）
+const AI_TEST_GROUP_ID = 'ug_ai_test';
 
 /** 平铺分组行 → 按层级排序（父在前子缩进，同层按 sort）；几十行，内存递归足够 */
 function sortGroupsTree(groups) {
@@ -160,18 +165,126 @@ export default function UsersPage() {
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
 
+  // ---- 「加入 AI 测试组」安全验证（2026-10-11；同日修订：验证码发到**被加入账号**的邮箱）----
+  // 仅当目标分组 = AI 测试组时需要：图形验证码 + 邮箱验证码（**逐个账号各一个**，全部通过才放行）。
+  // 移出 AI 测试组 / 其他分组一律不显示、不校验。
+  const [aiCap, setAiCap] = useState(null);        // { id, svg }
+  const [aiCapInput, setAiCapInput] = useState('');
+  const [aiCodes, setAiCodes] = useState({});      // key（账号 id 或邮箱）→ 该账号的验证码
+  const [aiHint, setAiHint] = useState(null);
+  const [aiSending, setAiSending] = useState(false);
+  const [aiCountdown, setAiCountdown] = useCountdown();
+
+  const loadAiCaptcha = React.useCallback(() => {
+    api.getCaptcha().then((d) => { setAiCap(d); setAiCapInput(''); }).catch(() => {});
+  }, []);
+  // 打开弹窗时重置并预取一张图形验证码
+  const resetAiVerify = () => { setAiCodes({}); setAiHint(null); loadAiCaptcha(); };
+  const setAiCode = (key, val) => setAiCodes((m) => ({ ...m, [key]: val }));
+
+  /** 发送验证码：给每个目标账号的邮箱各发一封（代开账号 → 新账号邮箱） */
+  const sendAiCode = async (targets) => {
+    setAiHint(null);
+    if (!targets.length) { setAiHint({ severity: 'warning', text: t('ugroup_ai_verify_required') }); return; }
+    setAiSending(true);
+    try {
+      const payload = targets[0].kind === 'email'
+        ? { email: targets[0].email }
+        : { user_ids: targets.map((x) => x.id) };
+      const r = await api.sendAiGroupCode(payload);
+      const sent = Array.isArray(r.sent) ? r.sent : [];
+      const filled = {};
+      let dev = null;
+      for (const s of sent) {
+        const tg = targets.find((x) => String(x.email).toLowerCase() === String(s.email).toLowerCase());
+        if (tg && s.devCode) { filled[tg.key] = s.devCode; dev = s.devCode; }
+      }
+      if (Object.keys(filled).length) {
+        setAiCodes((m) => ({ ...m, ...filled }));
+        setAiHint({ severity: 'info', text: t('dev_code_hint', { code: dev }) });
+      } else {
+        setAiHint({ severity: 'success', text: t('ugroup_ai_sent', { n: targets.length }) });
+      }
+      setAiCountdown(60);
+    } catch (err) {
+      setAiHint({ severity: 'error', text: err.message });
+    } finally {
+      setAiSending(false);
+    }
+  };
+
+  /** 校验是否已填写（图形码 + 每个目标账号的邮箱码）；未填 → 返回错误文案 */
+  const aiGroupMissing = (targets) => {
+    if (!aiCapInput.trim()) return t('ugroup_ai_verify_required');
+    if (targets.some((tg) => !String(aiCodes[tg.key] || '').trim())) return t('ugroup_ai_verify_required');
+    return '';
+  };
+
+  /** 提交字段：代开账号（单个邮箱码） */
+  const aiEmailExtra = (targets) => ({
+    captchaId: aiCap?.id, captcha: aiCapInput.trim(),
+    emailCode: String(aiCodes[targets[0]?.key] || '').trim(),
+  });
+  /** 提交字段：批量移动（每账号一个邮箱码，键 = 用户 id） */
+  const aiCodesExtra = (targets) => ({
+    captchaId: aiCap?.id, captcha: aiCapInput.trim(),
+    codes: Object.fromEntries(targets.map((tg) => [tg.key, String(aiCodes[tg.key] || '').trim()])),
+  });
+
+  /** 加入 AI 测试组的验证输入块：图形验证码（1 个）+ 每个账号一个邮箱验证码 */
+  const renderAiVerify = (targets) => (
+    <Box sx={{ mt: 2, pt: 1.5, borderTop: '1px dashed', borderColor: 'divider' }}>
+      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
+        {t('ugroup_ai_verify_hint')}
+      </Typography>
+      {aiHint && <Alert severity={aiHint.severity} sx={{ mb: 1.5 }}>{aiHint.text}</Alert>}
+      <CaptchaField
+        value={aiCapInput} onChange={(e) => setAiCapInput(e.target.value)}
+        svg={aiCap?.svg} onRefresh={loadAiCaptcha}
+        label={t('captcha')} placeholder={t('captcha_ph')} refreshTitle={t('captcha_refresh')}
+        sx={{ mb: 1.5 }} />
+      <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.5 }}>
+        <SendCodeButton size="small" variant="outlined" sending={aiSending} cooldown={aiCountdown}
+          onSend={() => sendAiCode(targets)} labelSend={t('send_code')} labelResend={(s) => t('resend_in', { s })} />
+        <Typography variant="caption" color="text.secondary">
+          {t('ugroup_ai_send_hint', { n: targets.length })}
+        </Typography>
+      </Stack>
+      {targets.map((tg) => (
+        <Stack key={tg.key} direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
+          <Typography variant="caption" title={`${tg.label}${tg.email ? `（${tg.email}）` : ''}`}
+            sx={{ width: 150, flexShrink: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {tg.label}
+          </Typography>
+          <TextField size="small" fullWidth label={t('email_code')} autoComplete="one-time-code"
+            value={aiCodes[tg.key] || ''} onChange={(e) => setAiCode(tg.key, e.target.value)}
+            inputProps={{ inputMode: 'numeric', maxLength: 6 }} />
+        </Stack>
+      ))}
+    </Box>
+  );
+
+  // 代开账号时的验证目标 = 表单里填的新账号邮箱
+  const createEmailKey = form.email.trim().toLowerCase();
+  const createAiTargets = createEmailKey
+    ? [{ key: createEmailKey, email: createEmailKey, label: form.email.trim(), kind: 'email' }]
+    : [];
+
   const createUser = async () => {
     setFormError('');
     if (!form.username.trim() || form.password.length < 6 || !form.email.trim()) {
       setFormError(t('users_err_form'));
       return;
     }
+    const joinAiGroup = form.groupId === AI_TEST_GROUP_ID;
+    if (joinAiGroup) { const miss = aiGroupMissing(createAiTargets); if (miss) { setFormError(miss); return; } }
     setSaving(true);
     try {
       await api.createUser({
         username: form.username.trim(), password: form.password,
         email: form.email.trim(),
         group_id: form.groupId === GROUP_NONE ? '' : form.groupId,
+        ...(joinAiGroup ? aiEmailExtra(createAiTargets) : {}),
       });
       setOpen(false);
       setForm({ username: '', password: '', email: '', groupId: curGroup === GROUP_ALL ? GROUP_NONE : curGroup });
@@ -179,6 +292,7 @@ export default function UsersPage() {
       loadGroups(); // 分组计数变化
     } catch (err) {
       setFormError(err.message);
+      if (joinAiGroup) loadAiCaptcha(); // 图形验证码一次性，失败即换图
     } finally {
       setSaving(false);
     }
@@ -186,25 +300,33 @@ export default function UsersPage() {
 
   // ---- 批量调整分组（多选模式：工具栏进按钮 → 列表勾选 → 弹窗选目标组，一次批量移动）----
   const [moveMode, setMoveMode] = useState(false);
-  const [selected, setSelected] = useState(() => new Set());
+  const [selected, setSelected] = useState(() => new Map());
   const [moveOpen, setMoveOpen] = useState(false);
   const [moveGroupId, setMoveGroupId] = useState(GROUP_NONE);
   const [moveError, setMoveError] = useState('');
   const [moving, setMoving] = useState(false);
 
-  const toggleRow = (id) => setSelected((s) => {
-    const n = new Set(s);
-    if (n.has(id)) n.delete(id); else n.add(id);
+  // selected 存 Map(id → 用户对象)：加入 AI 测试组时要按账号展示邮箱验证码输入，需 username/email
+  const toggleRow = (u) => setSelected((m) => {
+    const n = new Map(m);
+    if (n.has(u.id)) n.delete(u.id); else n.set(u.id, u);
     return n;
   });
   const allChecked = list.rows.length > 0 && list.rows.every((u) => selected.has(u.id));
-  const toggleAll = () => setSelected(allChecked ? new Set() : new Set(list.rows.map((u) => u.id)));
-  const exitMoveMode = () => { setMoveMode(false); setSelected(new Set()); };
+  const toggleAll = () => setSelected(allChecked ? new Map() : new Map(list.rows.map((u) => [u.id, u])));
+  const exitMoveMode = () => { setMoveMode(false); setSelected(new Map()); };
+  // 批量移动的验证目标：每个被选账号（key = 用户 id）
+  const moveTargets = [...selected.values()].map((u) => ({
+    key: u.id, id: u.id, email: u.email || '', label: u.username, kind: 'user',
+  }));
   const doMove = async () => {
     setMoveError('');
+    const joinAiGroup = moveGroupId === AI_TEST_GROUP_ID;
+    if (joinAiGroup) { const miss = aiGroupMissing(moveTargets); if (miss) { setMoveError(miss); return; } }
     setMoving(true);
     try {
-      const r = await api.batchSetUserGroup([...selected], moveGroupId === GROUP_NONE ? '' : moveGroupId);
+      const r = await api.batchSetUserGroup([...selected.keys()], moveGroupId === GROUP_NONE ? '' : moveGroupId,
+        joinAiGroup ? aiCodesExtra(moveTargets) : {});
       if (!r.ok) throw new Error(r.error || t('ugroup_save_fail'));
       setMoveOpen(false);
       exitMoveMode();
@@ -212,6 +334,7 @@ export default function UsersPage() {
       loadGroups(); // 分组计数变化
     } catch (err) {
       setMoveError(err.message);
+      if (joinAiGroup) loadAiCaptcha(); // 图形验证码一次性，失败即换图
     } finally {
       setMoving(false);
     }
@@ -249,7 +372,7 @@ export default function UsersPage() {
           <>
             <Button variant="contained" startIcon={<AddIcon />} onClick={() => {
               setForm({ username: '', password: '', email: '', groupId: curGroup === GROUP_ALL ? GROUP_NONE : curGroup });
-              setFormError(''); setOpen(true);
+              setFormError(''); resetAiVerify(); setOpen(true);
             }}>
               {t('users_btn_add')}
             </Button>
@@ -257,7 +380,7 @@ export default function UsersPage() {
               <>
                 <Button variant="contained" startIcon={<DriveFileMoveOutlinedIcon />}
                   disabled={selected.size === 0}
-                  onClick={() => { setMoveGroupId(GROUP_NONE); setMoveError(''); setMoveOpen(true); }}>
+                  onClick={() => { setMoveGroupId(GROUP_NONE); setMoveError(''); resetAiVerify(); setMoveOpen(true); }}>
                   {t('ugroup_move')}
                 </Button>
                 <Button variant="text" onClick={exitMoveMode}>{t('btn_cancel')}</Button>
@@ -358,7 +481,7 @@ export default function UsersPage() {
                   <TableRow key={u.id} hover>
                   <TableCell sx={{ whiteSpace: 'nowrap' }}>
                     {moveMode ? (
-                      <Checkbox size="small" sx={{ p: 0.5 }} checked={selected.has(u.id)} onChange={() => toggleRow(u.id)} />
+                      <Checkbox size="small" sx={{ p: 0.5 }} checked={selected.has(u.id)} onChange={() => toggleRow(u)} />
                     ) : (
                       <>
                         <Tooltip title={t('users_tip_reset')}>
@@ -455,6 +578,7 @@ export default function UsersPage() {
             <MenuItem key={g.id} value={g.id}>{groupNameOf(g)}</MenuItem>
           ))}
         </TextField>
+        {moveGroupId === AI_TEST_GROUP_ID && renderAiVerify(moveTargets)}
       </FormDialog>
 
       {/* 代开账号弹窗 */}
@@ -481,6 +605,7 @@ export default function UsersPage() {
               <MenuItem key={g.id} value={g.id}>{groupNameOf(g)}</MenuItem>
             ))}
           </TextField>
+          {form.groupId === AI_TEST_GROUP_ID && renderAiVerify(createAiTargets)}
         </Stack>
       </FormDialog>
 

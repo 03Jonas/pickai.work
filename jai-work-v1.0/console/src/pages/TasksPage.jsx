@@ -14,6 +14,7 @@ import { api } from '../api';
 import PagedList from '../components/PagedList';
 import { useT } from '../i18n';
 import { statusKey, statusColor, RUNNING } from '@shared/constants/taskStatus';
+import { workflowFlowColor } from '../constants';
 import { fmtDateTime } from '@shared/utils/format';
 import EmptyState from '@shared/components/EmptyState';
 
@@ -210,13 +211,14 @@ export default function TasksPage({ initialFilterReq }) {
               <TableCell>{t('tasks_col_version')}</TableCell>
               <TableCell>{t('tasks_col_user')}</TableCell>
               <TableCell>{t('tasks_col_type')}</TableCell>
+              <TableCell>{t('tasks_col_flow')}</TableCell>
               <TableCell>{t('tasks_col_started')}</TableCell>
               <TableCell>{t('tasks_col_finished')}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
             {shown.length === 0 && !loading && (
-              <EmptyState variant="row" colSpan={9}
+              <EmptyState variant="row" colSpan={10}
                 title={rows.length === 0 ? t('tasks_empty') : t('tasks_empty_filter')} />
             )}
             {/* 注意：行变量必须叫 row —— 叫 t 会遮蔽 i18n 的 t 函数，渲染数据行时直接崩（09-30 白屏根因） */}
@@ -246,6 +248,11 @@ export default function TasksPage({ initialFilterReq }) {
                       按账号看才一致；无账号才退回昵称，都没有则显示「未登录」 */}
                   <TableCell>{row.username || row.nickname || t('never_logged')}</TableCell>
                   <TableCell sx={{ whiteSpace: 'nowrap' }}>{typeText(row.projectType)}</TableCell>
+                  {/* 形态 = 工作形态（项目型 / 单次任务型 / 问答型），与「工作流」列表同一套标签与配色 */}
+                  <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                    <Chip size="small" variant="outlined" color={workflowFlowColor(row.flow)}
+                      label={t(`wf_flow_${row.flow || 'full'}`)} />
+                  </TableCell>
                   <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
                     {row.createdAt ? fmtDateTime(row.createdAt) : '-'}
                   </TableCell>

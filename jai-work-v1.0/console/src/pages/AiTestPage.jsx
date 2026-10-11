@@ -262,6 +262,7 @@ export default function AiTestPage() {
               <Box>
                 <TextField label={t('ai_f_instruction')} size="small" multiline minRows={3} maxRows={8} fullWidth
                   placeholder={t('ai_f_instruction_ph')}
+                  helperText={t('ai_f_instruction_lang_hint')}
                   value={form.instruction} onChange={(e) => setForm({ ...form, instruction: e.target.value })} />
                 <Stack direction="row" justifyContent="flex-end" sx={{ mt: 0.5 }}>
                   <Button size="small" variant="text" disabled={optimizing || !form.instruction.trim()}

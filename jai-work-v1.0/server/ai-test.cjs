@@ -72,9 +72,17 @@ function makeProjectName(instruction) {
 
 /**
  * 中台 LLM 扮演用户，回答一个需求澄清问题
+ *
+ * **按输入语言执行**（2026-10-11 补充）：答案语言必须与**中台指令**的语言一致 ——
+ * 需求对话的答案会一路流进 C1 摘要 / C2 需求书 / 生成提示词，是「整条工作流产出语言」的源头。
+ * 只靠 `chat()` 自动追加的 `LANG_FOLLOW`（「跟随用户输入」）**不够**：本函数给模型的 body 里
+ * 混着中文脚手架（【问题】【要求】等），模型会跟着脚手架走 → 英文指令照样答出中文。
+ * 故由调用方传入 `langRule`（`llm.langRuleLine(run.instruction, 回退语言)`）显式钉死输出语言。
+ *
+ * @param {string} [langRule] 语言要求串（最高优先级）；缺省则退化为 LANG_FOLLOW 的默认行为
  * @returns {{questionId:string, value?:string|string[], raw?:string}}
  */
-async function answerQuestion(caller, q, run) {
+async function answerQuestion(caller, q, run, langRule) {
   const kind = q.value || 'free';
   const options = Array.isArray(q.options) ? q.options : [];
   // ⚠️ 选项的取值字段是 **`key`**（问题库 / wrapQuestion 给的都是 {key,label,desc}，前端 ChatPage 也用 o.key），
@@ -86,7 +94,10 @@ async function answerQuestion(caller, q, run) {
   const opts = options
     .map((o) => `${(o && (o.key ?? o.value)) ?? ''} = ${(o && (o.label || o.desc)) || ''}`)
     .filter((s) => !s.startsWith('undefined'));
-  const head = `你在扮演一位真实用户，正在回答产品需求澄清问题。只输出答案本身，不要解释、不要加引号。`;
+  const head = [
+    '你在扮演一位真实用户，正在回答产品需求澄清问题。只输出答案本身，不要解释、不要加引号。',
+    langRule, // 「按指令语言执行」（最高优先级）：见 answerQuestion 文档注释
+  ].filter(Boolean).join('\n\n');
   const body = [
     `【本次测试的需求（来自中台指令）】\n${run.instruction}`,
     `【问题】${q.label || ''}\n${q.text || ''}`,
@@ -178,6 +189,17 @@ async function runOne(run) {
   if (!user) throw new Error('账号不存在或已被删除');
   const api = mkApi(auth.createToken(user));
 
+  // ---- 「按输入语言执行」（2026-10-11 补充）----
+  // **适用范围**：本次 run 的**全流程** —— 需求对话（中台 LLM 答题）→ 需求书 → 生成/自检/打包；
+  //   即凡「以内容语言为准」的环节都跟随指令语言（用户端 C1 出题 / C2 / c5 生成本就遵循输入语言）。
+  // **判定**：`llm.detectInputLang(指令)` —— 含汉字=中文；不含汉字=「非中文」（按指令原文匹配具体语种）。
+  // **不一致时**：指令语言**优先**，账号语言（工作流默认语言）只在指令无法判定语言时兜底。
+  // **回退**：指令为空已被 startRun 拦下；纯符号/数字等无法判定 → 用账号语言；账号未设语言 → 简体中文。
+  const insLang = llm.detectInputLang(run.instruction);
+  const fallbackName = llm.LANG_NAME[db.getUserLang(user.id) || 'zh'] || llm.LANG_NAME.zh;
+  const langRule = llm.langRuleLine(run.instruction, fallbackName);
+  log(run, `指令语言：${insLang === 'zh' ? '中文' : insLang === 'non-zh' ? '非中文（按指令原文匹配）' : `无法判定 → 回退「${fallbackName}」`}｜本次执行全程按该语言产出`);
+
   // 1) 建会话（项目名 AI+…）
   // nickname：服务端对缺省值有兜底文案「朋友」（`c1-mock.cjs` 的 `rest.nickname || '朋友'`）——
   // AI 测试显式传**该账号的用户名**，与用户端向导（默认填用户名）语义一致。
@@ -207,7 +229,7 @@ async function runOne(run) {
     if (turns > MAX_TURNS) throw new Error(`对话轮次超过上限（${MAX_TURNS}），疑似未收敛`);
     const q = cur.question;
     setStep(run, `需求对话（第 ${turns} 问：${q.label || q.id}）`);
-    const answer = await answerQuestion(caller, q, run);
+    const answer = await answerQuestion(caller, q, run, langRule);
     // 日志显示人话：选项类带出 label（AI 出题模式的 key 是 opt1/opt2 这种序号，光看 key 认不出内容）
     const shown = answer.value !== undefined
       ? (Array.isArray(answer.value) ? answer.value : [answer.value])

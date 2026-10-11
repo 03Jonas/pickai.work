@@ -58,6 +58,19 @@ function hardenDataDir(dataDir) {
     } catch { /* 同上，跳过 */ }
   }
   try { fs.chmodSync(dataDir, 0o700); } catch { /* 同上 */ }
+  // 3) M-C（2026-10-11）：**同级的其它数据目录变体**（如 `data-local-backup-*` 本地备份）同样含
+  //    `.secret` + 全量 DB —— 一并收紧为 0700，降低「同机其它用户可读」的风险。
+  //    （备份目录是否保留由人工决定，这里只做权限收紧，不删除任何文件。）
+  try {
+    const parent = path.dirname(dataDir);
+    const base = path.basename(dataDir);
+    for (const name of fs.readdirSync(parent)) {
+      if (name === base) continue;
+      if (!/^data[-_].*/.test(name)) continue;
+      const fp = path.join(parent, name);
+      try { if (fs.statSync(fp).isDirectory()) { fs.chmodSync(fp, 0o700); chmoded.push(`${name}/`); } } catch { /* 跳过 */ }
+    }
+  } catch { /* 父目录不可读 → 跳过 */ }
   return { ok: true, chmoded };
 }
 

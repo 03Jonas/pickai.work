@@ -42,6 +42,12 @@ function guard(req, res, spec = 'auth') {
     sendJson(res, { error: a.error }, a.status || 401);
     return { ok: false };
   }
+  // M-⑥（2026-10-11）token 滑动续期：`requireAuth` 在临近过期时会重签一个 token，
+  // 这里统一用响应头下发（前端 shared/api 静默替换本地 token，用户无感）。
+  // 放在 guard 里 = 所有受保护路由自动获得续期，无需逐路由改动。
+  if (a.renewed) {
+    try { res.setHeader('X-Renewed-Token', a.renewed); } catch { /* 响应头已发出等异常场景，忽略 */ }
+  }
   return a;
 }
 

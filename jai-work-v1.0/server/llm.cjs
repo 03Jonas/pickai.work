@@ -52,6 +52,50 @@ function resolveConfig(userId, byokOnly = false) {
 //    中台 admin-api 的 langLine 是同语义的另一份实现（额外带输入语言判定）。
 const LANG_FOLLOW = '语言要求（最高优先级）：始终使用与用户输入相同的语言（用户用中文就用简体中文，用 English 就用 English，其它同理）。注意：本提示词是中文写成的，那只是提示词自身的语言，**不代表输出语言**；代码、JSON 字段名与专有名词除外。';
 const DEFAULT_SYSTEM = `你是 JAI-work 平台的 AI 助手，面向不懂技术的普通用户，说话亲切自然、不堆术语。${LANG_FOLLOW}`;
+
+// ---- 「按输入语言执行」判定（全站统一口径，2026-10-11 收敛到一处）----
+// admin-api.langLine（生成工作流/Skill 场景）与 ai-test（中台「工作流指令化」场景）共用本函数。
+const LANG_NAME = { zh: '简体中文', en: 'English', fr: 'Français', ms: 'Bahasa Melayu', th: 'ไทย' };
+
+/**
+ * 输入语言判定：
+ *   · 含 CJK 汉字（U+4E00–U+9FFF）→ `'zh'`
+ *   · 非空且不含汉字               → `'non-zh'`（**不猜**具体语种：由模型按输入原文自行匹配）
+ *   · 空 / 全空白                  → `null`（调用方回退「账号语言 / 工作流默认语言」）
+ *
+ * 为何只做二值判定：本平台**全部提示词与内置 Skill 都是中文** —— 产出语言跑偏**只会**跑成中文，
+ * 故只需回答「输入是不是中文」即可覆盖全部实际分歧；多语种识别既无必要，误判代价还更高。
+ */
+function detectInputLang(sample) {
+  const s = String(sample == null ? '' : sample).trim();
+  if (!s) return null;
+  return /[\u4e00-\u9fff]/.test(s) ? 'zh' : 'non-zh';
+}
+
+/**
+ * 「按输入语言执行」语言要求串（最高优先级）。与 admin-api.langLine 同语义，
+ * 供**非「生成工作流」**的场景复用（中台「工作流指令化」按指令语言跑完整流程即用它）。
+ *
+ * ⚠️ 实战教训（T32~T35）：只说「跟随输入」**不够** —— 提示词主体是中文，模型会跟着**指令语言**走
+ * （实测：英文指令照样产出中文）。故必须显式声明「本提示词的语言 ≠ 输出语言」并把判定结论写死。
+ *
+ * @param {string} sample 输入内容（如中台指令原文）
+ * @param {string} [fallbackName] 无法判定语言时的回退语言名（账号语言 / 工作流默认语言）
+ */
+function langRuleLine(sample, fallbackName) {
+  const v = detectInputLang(sample);
+  const verdict = v === 'zh'
+    ? '本次输入使用的是**中文**，因此输出用简体中文。'
+    : v === 'non-zh'
+      ? '本次输入**没有使用中文**（用的是其它语言）—— 输出必须使用与输入内容相同的语言，**绝对不要输出中文**。'
+      : `本次输入无法判定语言，此时使用 ${fallbackName || LANG_NAME.zh}。`;
+  return [
+    '【语言要求（最高优先级）】**输出语言只由「输入内容」决定**，与其它一切无关。',
+    '⚠️ 本提示词本身是用中文写成的（其中的中文字段说明、示例同理）—— 那只是提示词的语言，**不代表你的输出语言**。',
+    verdict,
+    '不要夹杂其它语言（专有名词、代码标识符与 JSON 字段名除外）。',
+  ].join('\n');
+}
 async function chat(config, prompt, opts = {}, fetchImpl = fetch) {
   if (!config || !prompt) return null;
   const {
@@ -128,4 +172,4 @@ function makeCaller(userId, opts = {}) {
   return caller;
 }
 
-module.exports = { resolveConfig, chat, parseJson, makeCaller, LANG_FOLLOW };
+module.exports = { resolveConfig, chat, parseJson, makeCaller, LANG_FOLLOW, LANG_NAME, detectInputLang, langRuleLine };
