@@ -300,7 +300,7 @@ export default function WorkflowsPage() {
   const doDelete = async () => {
     setSaving(true);
     try {
-      await api.deleteMode(delTarget);
+      await api.deleteMode(delTarget.mode);
       setDelTarget(null);
       crud.load();
     } catch (e) {
@@ -445,7 +445,12 @@ export default function WorkflowsPage() {
             <DialogTitle sx={{ fontWeight: 700 }}>{t('wf_delete')}</DialogTitle>
             <DialogContent>
               <Typography variant="body2">{t('wf_delete_confirm')}</Typography>
-              <Typography variant="body2" sx={{ mt: 1, fontFamily: 'monospace' }}>{delTarget}</Typography>
+              <Typography variant="body2" sx={{ mt: 1, fontWeight: 700 }}>
+                {delTarget?.meta?.name || delTarget?.name || delTarget?.mode}
+              </Typography>
+              <Typography variant="caption" sx={{ fontFamily: 'monospace', color: 'text.secondary' }}>
+                {delTarget?.mode}
+              </Typography>
             </DialogContent>
             <DialogActions>
               <Button onClick={() => setDelTarget(null)}>{t('btn_cancel')}</Button>
@@ -572,7 +577,7 @@ export default function WorkflowsPage() {
                   </Tooltip>
                   <Tooltip title={row.builtin ? t('wf_builtin_locked') : (row.locked ? t('wf_locked_delete') : t('wf_delete'))}>
                     <span>
-                      <IconButton size="small" color="error" disabled={row.builtin || row.locked} onClick={() => setDelTarget(row.mode)}>
+                      <IconButton size="small" color="error" disabled={row.builtin || row.locked} onClick={() => setDelTarget(row)}>
                         <DeleteOutlineIcon fontSize="small" />
                       </IconButton>
                     </span>

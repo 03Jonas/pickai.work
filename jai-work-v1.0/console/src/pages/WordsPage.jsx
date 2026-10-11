@@ -369,6 +369,7 @@ export default function WordsPage() {
             value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
         </Stack>
       </FormDialog>
+      {confirmDialog}
     </Box>
   );
 }

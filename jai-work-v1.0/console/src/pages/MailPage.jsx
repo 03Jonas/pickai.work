@@ -487,6 +487,7 @@ export default function MailPage() {
             helperText={mailEdit ? t(`mt_ph_${mailEdit.key}`) : ''} />
         </Stack>
       </FormDialog>
+      {confirmDialog}
     </Box>
   );
 }

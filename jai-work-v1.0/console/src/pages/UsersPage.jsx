@@ -145,6 +145,8 @@ export default function UsersPage() {
     }
   };
 
+  const [confirmDialog, confirm] = useConfirm();
+
   const delGroup = async (g) => {
     const n = g.count || 0;
     const msg = n > 0
@@ -627,6 +629,7 @@ export default function UsersPage() {
           value={resetPwd} onChange={(e) => setResetPwd(e.target.value)}
           name="u_reset_pwd" autoComplete="new-password" />
       </FormDialog>
+      {confirmDialog}
     </Box>
   );
 }
