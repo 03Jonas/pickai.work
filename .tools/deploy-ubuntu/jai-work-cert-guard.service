@@ -1,0 +1,8 @@
+[Unit]
+Description=JAI-work HTTPS certificate expiry guard
+Documentation=file:/opt/jai-work/cert-guard.cjs
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/node /opt/jai-work/cert-guard.cjs 3

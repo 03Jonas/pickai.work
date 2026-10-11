@@ -74,7 +74,7 @@ cd console && npm install && npm run build && cd ..
    sudo CERTBOT_EMAIL=you@example.com bash setup-https.sh app.example.com admin.example.com
    ```
 
-3. **证书就位后**，再用 `nginx-jai-work-ssl.conf` 替换 HTTP 配置（它含「80 挑战 + 全量 301 跳转 + 443 站点」）：
+3. **证书就位后**，再用 `nginx-jai-work-ssl.conf` 替换 HTTP 配置（它含「80 挑战 + 全量 302 跳转 + 443 站点」）：
    把 `app.example.com` / `admin.example.com` 改成真实域名，然后 `sudo nginx -t && sudo systemctl reload nginx`。
 4. 证书落在 `/etc/letsencrypt/live/<第一个域名>/`，两个 server 共用；脚本内置
    `--deploy-hook "systemctl reload nginx"`，续期后自动 reload。

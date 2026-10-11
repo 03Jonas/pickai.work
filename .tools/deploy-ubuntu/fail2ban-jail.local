@@ -1,0 +1,19 @@
+# JAI-work fail2ban jail (authoritative template)
+# 部署位置：/etc/fail2ban/jail.local
+# 说明：出口 IP 不固定，故不设 ignoreip 白名单（避免形成固定依赖而误锁自己）。
+#       systemd backend 用于 Ubuntu 24（sshd 日志走 journald）。
+
+[DEFAULT]
+bantime  = 1h
+findtime = 10m
+maxretry = 5
+backend  = systemd
+# 本地回环永远豁免
+ignoreip = 127.0.0.1/8 ::1
+
+[sshd]
+enabled  = true
+port     = ssh
+maxretry = 5
+bantime  = 1h
+findtime = 10m
