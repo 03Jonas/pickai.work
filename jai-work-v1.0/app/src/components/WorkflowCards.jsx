@@ -50,6 +50,35 @@ export default function WorkflowCards({ types = [], onPick, onBack = null }) {
     try { localStorage.setItem(VIEW_KEY, v); } catch { /* 隐私模式：静默 */ }
   };
 
+  // ---- 分组标签（2026-10-12）----
+  // 分组由中台维护、随卡片下发（wfGroupId / wfGroupName）；用户端只做**展示与筛选**，不改可见性：
+  // 能看到的卡片 = 服务端已按可见范围（公开 / 分组 / 个人）过滤过的集合，标签只在这个集合内再切分。
+  // 规则：只列出「该用户可见工作流」实际涉及的分组（空组不出现）；未分组的工作流归入「其他」；
+  //       标签行仅在多于一个标签时渲染（只有「全部」时隐藏，不给界面添噪音）。
+  const groupTags = React.useMemo(() => {
+    const map = new Map(); // groupId → { id, name, count }
+    let noneCount = 0;
+    for (const tp of types) {
+      if (tp.wfGroupId && tp.wfGroupName) {
+        const it = map.get(tp.wfGroupId) || { id: tp.wfGroupId, name: tp.wfGroupName, count: 0 };
+        it.count += 1;
+        map.set(tp.wfGroupId, it);
+      } else noneCount += 1;
+    }
+    const tags = [{ id: 'all', name: null, count: types.length }];
+    for (const g of map.values()) tags.push(g);
+    if (noneCount) tags.push({ id: '__none__', name: null, count: noneCount });
+    return tags;
+  }, [types, t]);
+
+  const [tag, setTag] = React.useState('all');
+  const effTag = groupTags.some((g) => g.id === tag) ? tag : 'all'; // 卡片集合变化后标签失效 → 自动回「全部」
+  const shownTypes = effTag === 'all'
+    ? types
+    : types.filter((tp) => (effTag === '__none__'
+      ? !(tp.wfGroupId && tp.wfGroupName)
+      : tp.wfGroupId === effTag));
+
   /** 封面：中台配图优先，否则双色文件夹 SVG（卡片/列表共用一份画法） */
   const renderCover = (tp, w, h, radius) => (tp.cover ? (
     <Box
@@ -139,10 +168,27 @@ export default function WorkflowCards({ types = [], onPick, onBack = null }) {
         </Tooltip>
       </Box>
 
+      {/* 分组标签：点击仅显示该组下可见的工作流（单组时不渲染，避免视觉噪音） */}
+      {groupTags.length > 1 && (
+        <Stack direction="row" spacing={0.75} sx={{ mb: 1.25, flexWrap: 'wrap', rowGap: 0.75 }}>
+          {groupTags.map((g) => (
+            <Chip
+              key={g.id}
+              size="small"
+              clickable
+              label={`${g.id === 'all' ? t('w_tag_all') : (g.id === '__none__' ? t('w_tag_other') : g.name)} · ${g.count}`}
+              color={effTag === g.id ? 'primary' : 'default'}
+              variant={effTag === g.id ? 'filled' : 'outlined'}
+              onClick={() => setTag(g.id)}
+            />
+          ))}
+        </Stack>
+      )}
+
       {/* 列表视图：一行一个（紧凑，工作流多时快速找） */}
       {view === 'list' ? (
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75 }}>
-          {types.map((tp) => (
+          {shownTypes.map((tp) => (
             <Box
               key={tp.key}
               onClick={() => onPick && onPick(tp)}
@@ -180,7 +226,7 @@ export default function WorkflowCards({ types = [], onPick, onBack = null }) {
       ) : (
         /* 卡片视图（默认）：网格 */
         <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(3, 1fr)', md: 'repeat(4, 1fr)' } }}>
-          {types.map((tp) => {
+          {shownTypes.map((tp) => {
             const card = (
               <Box
                 onClick={() => onPick && onPick(tp)}

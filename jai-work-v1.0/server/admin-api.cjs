@@ -517,6 +517,94 @@ function modeMeta(mode) {
   };
 }
 
+/** 工作流分组的显示名（空/未知 → null = 未分组） */
+function groupNameOf(groupId) {
+  const gid = String(groupId || '').trim();
+  if (!gid) return null;
+  const g = db.findWorkflowGroupById(gid);
+  return g ? g.name : null;
+}
+
+/**
+ * 工作流分组列表（2026-10-12）：含各组工作流数。
+ * 分组是**组织维度**（中台两栏管理 + 用户端标签），**不参与授权** ——
+ * 可见性仍逐条由工作流的 audience（公开/分组/个人）决定。
+ */
+function listWorkflowGroups() {
+  const counts = new Map();
+  for (const { mode } of build.allModes()) {
+    const gid = build.getWorkflowConfig(mode).wfGroupId || '';
+    counts.set(gid, (counts.get(gid) || 0) + 1);
+  }
+  const ungrouped = counts.get('') || 0;
+  const groups = db.listWorkflowGroups().map((g) => ({
+    ...g,
+    count: (counts.get(g.id) || 0) + (g.id === db.UNGROUPED_WF_GROUP_ID ? ungrouped : 0),
+  }));
+  return { ok: true, groups, total: build.allModes().length };
+}
+
+/** 新建（无 id）/ 改名（带 id）工作流分组 */
+function saveWorkflowGroup(body) {
+  const id = String((body && body.id) || '').trim();
+  if (id) return db.updateWorkflowGroup(id, { name: body && body.name });
+  return db.saveWorkflowGroup(body && body.name);
+}
+
+/** 删除分组：组内工作流自动回到「未分组」（清空 config.groupId），再删组行 */
+function deleteWorkflowGroupApi(id) {
+  const g = db.findWorkflowGroupById(id);
+  if (!g) return { ok: false, status: 404, error: '分组不存在' };
+  if (g.system) return { ok: false, status: 400, error: '系统分组不可删除' };
+  let moved = 0;
+  for (const { mode } of build.allModes()) {
+    const cfg = build.getWorkflowConfig(mode);
+    if ((cfg.wfGroupId || '') === g.id) {
+      delete cfg.wfGroupId;
+      db.saveWorkflow(mode, cfg);
+      moved += 1;
+    }
+  }
+  const r = db.deleteWorkflowGroup(g.id);
+  return r.ok ? { ok: true, moved } : r;
+}
+
+/** 批量移动工作流到分组（对齐用户管理「批量调整分组」；上限 200）：返回 { moved } 实际移动数 */
+function batchMoveWorkflowsToGroup(modes, wfGroupId) {
+  const list = (Array.isArray(modes) ? modes : []).map((x) => String(x || '').trim()).filter(Boolean);
+  if (!list.length) return { ok: false, status: 400, error: '请先选择工作流' };
+  if (list.length > 200) return { ok: false, status: 400, error: '单次最多移动 200 个' };
+  const gid = String(wfGroupId || '').trim();
+  if (gid && gid !== db.UNGROUPED_WF_GROUP_ID && !db.findWorkflowGroupById(gid)) {
+    return { ok: false, status: 400, error: '目标分组不存在' };
+  }
+  let moved = 0;
+  for (const mode of [...new Set(list)]) {
+    if (!build.allModes().some((x) => x.mode === mode)) continue;
+    const cfg = build.getWorkflowConfig(mode);
+    if (!gid || gid === db.UNGROUPED_WF_GROUP_ID) delete cfg.wfGroupId;
+    else cfg.wfGroupId = gid;
+    db.saveWorkflow(mode, cfg);
+    moved += 1;
+  }
+  return { ok: true, moved };
+}
+
+/** 把某个工作流移动到分组（groupId 空/系统兜底组 → 归未分组） */
+function moveWorkflowToGroup(mode, groupId) {
+  const m = String(mode || '').trim();
+  if (!build.allModes().some((x) => x.mode === m)) return { ok: false, status: 404, error: '工作流不存在' };
+  const gid = String(groupId || '').trim();
+  if (gid && gid !== db.UNGROUPED_WF_GROUP_ID && !db.findWorkflowGroupById(gid)) {
+    return { ok: false, status: 400, error: '目标分组不存在' };
+  }
+  const cfg = build.getWorkflowConfig(m);
+  if (!gid || gid === db.UNGROUPED_WF_GROUP_ID) delete cfg.wfGroupId;
+  else cfg.wfGroupId = gid;
+  db.saveWorkflow(m, cfg);
+  return { ok: true, mode: m, wfGroupId: cfg.wfGroupId || null, wfGroupName: groupNameOf(cfg.wfGroupId) };
+}
+
 /** 模式列表：5 个工作模式全量（文案 + 生效配置 + 更新时间） */
 /**
  * 模式列表：内置 5 个 + 中台新建的自定义模式，**按 sortOrder 升序**。
@@ -536,6 +624,9 @@ function listModes() {
         baseMode: build.resolveBaseMode(m.mode),
         pages: build.modePages(m.mode),
         meta: modeMeta(m.mode),
+        // 分组（2026-10-12）：groupId 空 = 未分组；groupName 供表格直接展示
+        wfGroupId: build.getWorkflowConfig(m.mode).wfGroupId || null,
+        wfGroupName: groupNameOf(build.getWorkflowConfig(m.mode).wfGroupId),
         config: build.getWorkflowConfig(m.mode),
         updatedAt: saved.get(m.mode)?.updatedAt || null,
         createdAt: saved.get(m.mode)?.createdAt || null, // 首次落库时间（内置模式未存档过 → null）
@@ -962,6 +1053,9 @@ function appTypesWithOverrides(user = null) {
         // v4：工作形态（截断位）—— 用户端按它决定走哪套外壳（full 项目型 / result 单次任务型 / answer 问答型）
         flow: build.flowOf(mode),
         cover: ov.cover || null, // 封面图（无 → 默认文件夹占位）
+        // 分组标签（2026-10-12）：用户端按 groupName 聚合出标签行；未分组 → null（用户端归入「其他」）
+        wfGroupId: cfg.wfGroupId || null,
+        wfGroupName: groupNameOf(cfg.wfGroupId),
       };
     });
 }
@@ -1993,6 +2087,7 @@ module.exports = {
   getStorageSettings, saveStorageSettings,
   getMenuConfig, saveMenuConfig,
   listModes, saveMode, createMode, copyMode, deleteMode, moveMode, appTypesWithOverrides, setWorkflowCover,
+  listWorkflowGroups, saveWorkflowGroup, deleteWorkflowGroupApi, moveWorkflowToGroup, batchMoveWorkflowsToGroup,
   setModeLocked, sendUnlockCode, sendAiGroupCode, verifyUnlockCredentials, requestEmailChange, confirmEmailChange,
   listSkills, saveSkill, deleteSkill, draftSkill,
   listArtifacts, draftWorkflow, optimizeWorkflow,

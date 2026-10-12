@@ -156,6 +156,13 @@ export const api = {
 
   // 提需求工单 → AI 自动建工作流（仅提交者可见；幂等）
   autoProcessTicket(id) { return post(`/admin/tickets/${encodeURIComponent(id)}/auto-process`); },
+
+  // 工作流分组（2026-10-12）：组织维度，不参与授权
+  listWorkflowGroups() { return get('/admin/workflow-groups'); },
+  saveWorkflowGroup(payload) { return post('/admin/workflow-groups', payload); }, // {id?} 有 id 改名，无 id 新建
+  deleteWorkflowGroup(id) { return post(`/admin/workflow-groups/${encodeURIComponent(id)}/delete`); },
+  moveWorkflowToGroup(mode, groupId) { return post(`/admin/modes/${encodeURIComponent(mode)}/group`, { wfGroupId: groupId }); },
+  batchMoveWorkflowsToGroup(modes, groupId) { return post('/admin/modes/batch-group', { modes, wfGroupId: groupId }); }, // 批量移动（上限 200）
   moveMode(mode, dir) { return post(`/admin/modes/${encodeURIComponent(mode)}/move`, { dir }); },
   copyMode(mode) { return post(`/admin/modes/${encodeURIComponent(mode)}/copy`, {}); }, // 复制工作流（副本初始为草稿）
   testWorkflow(mode) { return post('/admin/workflow/test', { mode }); },

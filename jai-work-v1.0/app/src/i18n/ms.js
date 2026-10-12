@@ -175,6 +175,8 @@ export default {
   w_doc_multi_name: '{n} fail',
   w_doc_read_fail: 'Gagal membaca fail',
   w_doc_parse_fail: 'Gagal menghurai',
+  w_tag_all: "Semua",
+  w_tag_other: "Lain-lain",
   w_back: 'Langkah sebelumnya',
   w_back_home: 'Kembali ke laman utama',
   flow_full: 'Pembangunan projek',

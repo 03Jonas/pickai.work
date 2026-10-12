@@ -171,6 +171,8 @@ export default {
   w_doc_multi_name: '{n} files',
   w_doc_read_fail: 'Failed to read the file',
   w_doc_parse_fail: 'Parsing failed',
+  w_tag_all: "All",
+  w_tag_other: "Others",
   w_back: 'Back',
   w_back_home: 'Back to home',
   flow_full: 'Project build',

@@ -610,6 +610,13 @@ const server = http.createServer(async (req, res) => {
       if (!a.ok) return;
       return sendJson(res, { ok: true, words: db.listWords() });
     }
+    // GET /api/admin/workflow-groups 工作流分组列表（含各组工作流数）——须在 405 守卫之前
+    if (p === '/admin/workflow-groups' && req.method === 'GET') {
+      const a = guard(req, res, 'menu:workflows');
+      if (!a.ok) return;
+      return sendJson(res, admin.listWorkflowGroups());
+    }
+
     // GET /api/admin/word-groups 分组列表（含组内词条计数）
     if (p === '/admin/word-groups' && req.method === 'GET') {
       const a = guard(req, res, 'admin');
@@ -1630,6 +1637,38 @@ const server = http.createServer(async (req, res) => {
       if (r.ok) { console.log('[sse] 工作流变更广播 workflows，在线数:', sse.clientCount ? sse.clientCount() : '-'); sse.toAll({ type: 'workflows' }); }
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
+    // POST /api/admin/workflow-groups 新建 / 改名（带 id）工作流分组 {id?, name}
+    if (p === '/admin/workflow-groups') {
+      const a = guard(req, res, 'menu:workflows');
+      if (!a.ok) return;
+      const r = admin.saveWorkflowGroup(body);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // POST /api/admin/workflow-groups/:id/delete 删除分组（组内工作流回「未分组」；系统组拒绝）
+    const wgDel = /^\/admin\/workflow-groups\/([^/]+)\/delete$/.exec(p);
+    if (wgDel) {
+      const a = guard(req, res, 'menu:workflows');
+      if (!a.ok) return;
+      const r = admin.deleteWorkflowGroupApi(decodeURIComponent(wgDel[1]));
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // POST /api/admin/modes/batch-group 批量移动工作流到分组 {modes:[], wfGroupId}（空 = 未分组；上限 200）
+    if (p === '/admin/modes/batch-group') {
+      const a = guard(req, res, 'menu:workflows');
+      if (!a.ok) return;
+      const r = admin.batchMoveWorkflowsToGroup(body && body.modes, body && body.wfGroupId);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+
+    // POST /api/admin/modes/:mode/group 把工作流移动到分组 {wfGroupId}（空 = 未分组）
+    const modeGroup = /^\/admin\/modes\/([^/]+)\/group$/.exec(p);
+    if (modeGroup && req.method === 'POST') {
+      const a = guard(req, res, 'menu:workflows');
+      if (!a.ok) return;
+      const r = admin.moveWorkflowToGroup(decodeURIComponent(modeGroup[1]), body && body.wfGroupId);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+
     // POST /api/admin/modes/:mode/move 排序 {dir:'up'|'down'}（直接决定用户端向导卡片顺序）
     const moveModeM = /^\/admin\/modes\/([^/]+)\/move$/.exec(p);
     if (moveModeM && req.method === 'POST') {

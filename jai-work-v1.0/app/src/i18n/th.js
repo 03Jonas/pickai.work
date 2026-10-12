@@ -171,6 +171,8 @@ export default {
   w_doc_multi_name: '{n} ไฟล์',
   w_doc_read_fail: 'อ่านไฟล์ไม่สำเร็จ',
   w_doc_parse_fail: 'แยกวิเคราะห์ไม่สำเร็จ',
+  w_tag_all: "ทั้งหมด",
+  w_tag_other: "อื่น ๆ",
   w_back: 'ย้อนกลับ',
   w_back_home: 'กลับหน้าแรก',
   flow_full: 'พัฒนาโครงการ',

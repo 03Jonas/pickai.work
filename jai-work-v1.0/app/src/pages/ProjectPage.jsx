@@ -21,10 +21,10 @@
  *   ② 中栏版本行显示**该版本占用**（交付 zip + 源码目录；口径与头像菜单「空间使用」一致，服务端算好下发）；
  *   ③ 中栏版本行 hover 出删除 → 二次确认弹窗 → 删该版本（走 DELETE /api/my/tasks/:taskId）。
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Box, Paper, Typography, Chip, Stack, Button, TextField, IconButton, Tooltip,
-  Dialog, DialogTitle, DialogContent, DialogActions, Divider, CircularProgress, Alert,
+  Dialog, DialogTitle, DialogContent, DialogActions, Divider, CircularProgress, Alert, useMediaQuery,
 } from '@mui/material';
 import { alpha, useTheme } from '@mui/material/styles';
 import AddRoundedIcon from '@mui/icons-material/AddRounded';
@@ -55,6 +55,11 @@ import { fmtDateTime, fmtMsgTime, fmtSize } from '@shared/utils/format';
 /** 构建进行中的状态：这些版本不允许被删除（须先停止，服务端同样拦截） */
 const BUSY_STATES = new Set(['BUILDING', 'TESTING', 'PACKAGING']);
 
+/** 三栏分隔线统一色（2026-10-12）：横线（列表行）/竖线（拖拽手柄）共用。
+ *  浅色下比主题默认 divider（rgba(0,0,0,0.12)）再浅一档，避免线条过重压过内容；
+ *  暗色下 divider 本身是浅色低透明（起发光线作用）→ 沿用。 */
+const SEP_LINE = (th) => (th.palette.mode === 'dark' ? th.palette.divider : 'rgba(0,0,0,0.08)');
+
 /** 列表行：预留 3px 透明左条 → 选中时换成品牌橙，文字不会横向跳动（与消息中心 ROW_SX 同款） */
 const ROW_SX = {
   display: 'flex',
@@ -65,8 +70,10 @@ const ROW_SX = {
   cursor: 'pointer',
   position: 'relative',
   borderLeft: '3px solid transparent',
-  borderBottom: '1px solid',
-  borderBottomColor: 'divider',
+  // 行间横线：2026-10-12 用户要求去掉看效果（保留 hover / 选中背景区分行）。
+  // 要恢复的话把下面两行解注即可（颜色统一走 SEP_LINE）：
+  // borderBottom: '1px solid',
+  // borderBottomColor: SEP_LINE,
   '&:last-of-type': { borderBottom: 'none' },
 };
 
@@ -110,10 +117,12 @@ const selBg = (p) => (th) => (
  * 这里用 `transparent` 而非 `border: none`，仍占住 1px，卡片尺寸不变、不会跳版。
  * 暗色下 divider 是浅色低透明（起发光线作用）→ 保留，去掉反而糊成一团。
  */
-const RAISED_SX = {
-  boxShadow: CARD_SHADOW,
-  borderColor: (th) => (th.palette.mode === 'dark' ? th.palette.divider : 'transparent'),
-};
+// 2026-10-12：三栏已无缝合并为一个整体（gap 0 + 相邻边圆角打通），浮起阴影统一挂容器 sx，
+// 本常量暂不引用（保留备「单卡片浮起」场景）：
+// const RAISED_SX = {
+//   boxShadow: CARD_SHADOW,
+//   borderColor: (th) => (th.palette.mode === 'dark' ? th.palette.divider : 'transparent'),
+// };
 
 const byNewest = (a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
 
@@ -138,7 +147,9 @@ export default function ProjectPage({
   const [qOpen, setQOpen] = useState(false);
   const [q, setQ] = useState('');
   // ---- 新建态：右栏出工作流卡片列表，点卡片交给新建向导页（风格1 流程 UI）----
-  const [creating, setCreating] = useState(false);
+  // 默认进入即为新建态（2026-10-12 用户定盘）：打开首页直接看到「新建项目」卡片列表；
+  // 点左栏任一项目即退出新建态（pickProject 内 setCreating(false)），取消按钮同样可退出。
+  const [creating, setCreating] = useState(true);
   // ---- 描述编辑 ----
   const [descDraft, setDescDraft] = useState(null); // null = 非编辑态
   // ---- 版本评论 ----
@@ -515,6 +526,58 @@ export default function ProjectPage({
     ) : null}
   </>);
 
+  // ---- 三栏可拖拽调宽（2026-10-12）----
+  // 左栏 w1 / 中栏 w2 受控；右栏 flex:1 自动补偿 → 拖任一手柄时相邻栏联动、总宽不变。宽度持久化。
+  const isMd = useMediaQuery((th) => th.breakpoints.up('md'));
+  // v2（2026-10-12）：默认比例改为 左 330 / 中 195 / 右自适应（用户定盘）——key 加版本号，
+  // 让新默认对所有人生效一次（旧 key 存过的拖拽宽度不再沿用；之后拖拽照常记忆）。
+  const COLS_KEY = 'jai_proj_cols_v2';
+  const W1_DEF = 330, W2_DEF = 195;
+  const [w1, setW1] = useState(() => { try { const v = JSON.parse(localStorage.getItem(COLS_KEY) || '{}'); return Number(v.w1) || W1_DEF; } catch { return W1_DEF; } });
+  const [w2, setW2] = useState(() => { try { const v = JSON.parse(localStorage.getItem(COLS_KEY) || '{}'); return Number(v.w2) || W2_DEF; } catch { return W2_DEF; } });
+  useEffect(() => {
+    try { localStorage.setItem(COLS_KEY, JSON.stringify({ w1, w2 })); } catch { /* 隐私模式：静默 */ }
+  }, [w1, w2]);
+  const W1_MIN = 180, W1_MAX = 460, W2_MIN = 160, W2_MAX = 380;
+  const dragRef = useRef(null);
+  /** which: 1 = 左|中 手柄（改左栏宽），2 = 中|右 手柄（改中栏宽） */
+  const startDrag = (which) => (e) => {
+    if (!isMd) return;
+    e.preventDefault();
+    dragRef.current = { which, startX: e.clientX, startW: which === 1 ? w1 : w2 };
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+    const move = (ev) => {
+      const d = dragRef.current;
+      if (!d) return;
+      const dx = ev.clientX - d.startX;
+      if (d.which === 1) setW1(Math.max(W1_MIN, Math.min(W1_MAX, d.startW + dx)));
+      else setW2(Math.max(W2_MIN, Math.min(W2_MAX, d.startW + dx)));
+    };
+    const up = () => {
+      dragRef.current = null;
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      document.removeEventListener('mousemove', move);
+      document.removeEventListener('mouseup', up);
+    };
+    document.addEventListener('mousemove', move);
+    document.addEventListener('mouseup', up);
+  };
+  /** 1px 分隔线 + 9px 命中区；只在桌面端显示（移动端三栏纵向堆叠，无需拖拽） */
+  const ColResizer = ({ onStart }) => (
+    <Box
+      onMouseDown={onStart}
+      sx={{
+        display: { xs: 'none', md: 'block' },
+        position: 'relative', width: '1px', flexShrink: 0, cursor: 'col-resize',
+        bgcolor: SEP_LINE, transition: 'background-color 0.15s ease',
+        '&::after': { content: '""', position: 'absolute', top: 0, bottom: 0, left: -4, right: -4 },
+        '&:hover, &:active': { bgcolor: 'primary.main' },
+      }}
+    />
+  );
+
   const panelH = { xs: 'auto', md: 'calc(100vh - 150px)' };
   const loading = tasks === null;
   // 问答型版本：右栏整体换成对话面板（点版本即见对话，不用再跳问答页）
@@ -524,12 +587,21 @@ export default function ProjectPage({
     <Box sx={{ maxWidth: 1280, mx: 'auto' }}>
       <ErrorAlert error={error} onClose={() => setError(null)} />
 
-      <Box sx={{ display: 'flex', gap: 2, alignItems: 'stretch', flexDirection: { xs: 'column', md: 'row' } }}>
+      {/* 三栏无缝整体：桌面端 gap 0 + 相邻边圆角打通，浮起阴影统一挂在本容器；移动端恢复各自卡片（gap 2） */}
+      <Box sx={{
+        display: 'flex', gap: { xs: 2, md: 0 }, alignItems: 'stretch', flexDirection: { xs: 'column', md: 'row' },
+        borderRadius: '16px', boxShadow: { xs: 'none', md: CARD_SHADOW },
+      }}>
         {/* ================= 左栏 · 我的项目 ================= */}
         <Paper
           elevation={0}
           sx={{
-            ...CARD_SX, ...RAISED_SX, bgcolor: barBg(barP), width: { xs: '100%', md: 236 }, flexShrink: 0,
+            ...CARD_SX, bgcolor: barBg(barP), flexShrink: 0,
+            boxShadow: { xs: CARD_SHADOW, md: 'none' }, // 桌面端浮起由容器统一承担
+            width: { xs: '100%', md: w1 }, // 可拖拽：见 startDrag(1)
+            borderColor: (th) => (th.palette.mode === 'dark' ? th.palette.divider : 'transparent'),
+            borderTopRightRadius: { xs: '16px', md: 0 }, borderBottomRightRadius: { xs: '16px', md: 0 },
+            borderRight: { md: 'none' }, // 与中栏无缝相接（分隔线由手柄承担）
             display: 'flex', flexDirection: 'column', overflow: 'hidden',
             height: { xs: 'auto', md: panelH.md }, maxHeight: { xs: 420, md: 'none' }, minHeight: { md: 460 },
           }}
@@ -683,12 +755,19 @@ export default function ProjectPage({
           </Box>
         </Paper>
 
+        <ColResizer onStart={startDrag(1)} />
+
         {/* ================= 中栏 · 版本（新建态收起）================= */}
         {!creating && (
           <Paper
             elevation={0}
             sx={{
-              ...CARD_SX, ...RAISED_SX, bgcolor: barBg(versP), width: { xs: '100%', md: 196 }, flexShrink: 0,
+              ...CARD_SX, bgcolor: barBg(versP), flexShrink: 0,
+              boxShadow: { xs: CARD_SHADOW, md: 'none' },
+              width: { xs: '100%', md: w2 }, // 可拖拽：见 startDrag(2)
+              borderColor: (th) => (th.palette.mode === 'dark' ? th.palette.divider : 'transparent'),
+              borderRadius: { xs: '16px', md: 0 },
+              borderLeft: { md: 'none' }, borderRight: { md: 'none' },
               display: 'flex', flexDirection: 'column', overflow: 'hidden',
               height: { xs: 'auto', md: panelH.md }, maxHeight: { xs: 420, md: 'none' }, minHeight: { md: 460 },
             }}
@@ -788,11 +867,17 @@ export default function ProjectPage({
           </Paper>
         )}
 
+        {!creating && <ColResizer onStart={startDrag(2)} />}
+
         {/* ================= 右栏 · 版本详情 / 新建表单 ================= */}
         <Paper
           elevation={0}
           sx={{
-            ...CARD_SX, ...RAISED_SX, flex: 1, minWidth: 0,
+            ...CARD_SX, flex: 1, minWidth: 0,
+            boxShadow: { xs: CARD_SHADOW, md: 'none' },
+            borderColor: (th) => (th.palette.mode === 'dark' ? th.palette.divider : 'transparent'),
+            borderTopLeftRadius: { xs: '16px', md: 0 }, borderBottomLeftRadius: { xs: '16px', md: 0 },
+            borderLeft: { md: 'none' },
             // 问答型：右栏整块交给对话面板（面板自带头部与内滚，外层不能再补内边距）
             p: isQa ? 0 : { xs: 2, md: 2.5 },
             height: { xs: 'auto', md: panelH.md }, minHeight: { md: 460 },
@@ -827,6 +912,7 @@ export default function ProjectPage({
               onFeedback={onFeedback}
               headerMode="desc"
               onSaveDescription={saveDesc}
+              bare // 首页右栏已是卡片：不再自带外框与分隔线（去掉上下两处线框）
             />
           ) : !ver ? (
             /* ---------- 空态 ---------- */

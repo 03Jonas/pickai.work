@@ -131,6 +131,14 @@ db.exec(`
     system     INTEGER NOT NULL DEFAULT 0, -- 1=系统兜底组「未分组」（不可删/不可改名）
     created_at TEXT NOT NULL
   );
+  -- 工作流分组（2026-10-12）：中台两栏管理 + 用户端标签；**仅组织维度，不参与授权**
+  CREATE TABLE IF NOT EXISTS workflow_groups (
+    id         TEXT PRIMARY KEY,
+    name       TEXT NOT NULL UNIQUE,      -- 分组名（唯一；系统组「未分组」由 system 标记）
+    sort       INTEGER NOT NULL DEFAULT 10,
+    system     INTEGER NOT NULL DEFAULT 0, -- 1=系统兜底组（不可删/不可改名）
+    created_at TEXT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS brand_settings (
     key        TEXT PRIMARY KEY,
     value      TEXT,
@@ -1304,6 +1312,66 @@ function wordsByLevel(level) {
   return db.prepare('SELECT * FROM sensitive_words WHERE level = ? AND enabled = 1').all(String(level));
 }
 
+// ---- 工作流分组（workflow_groups，2026-10-12）----
+// 归属存在 workflows.data.groupId（工作流表无独立列）；分组仅作组织维度，权限仍由各工作流 audience 决定
+const UNGROUPED_WF_GROUP_ID = 'wg_uncategorized';
+const insWfGroup = db.prepare('INSERT INTO workflow_groups (id, name, sort, system, created_at) VALUES (?, ?, ?, ?, ?)');
+const getWfGroup = db.prepare('SELECT * FROM workflow_groups WHERE id = ?');
+const getWfGroupByName = db.prepare('SELECT * FROM workflow_groups WHERE name = ?');
+const allWfGroups = db.prepare('SELECT * FROM workflow_groups ORDER BY system DESC, sort, created_at');
+const maxWfGroupSort = db.prepare('SELECT COALESCE(MAX(sort), 0) AS m FROM workflow_groups');
+const updWfGroup = db.prepare('UPDATE workflow_groups SET name = ?, sort = ? WHERE id = ?');
+const delWfGroup = db.prepare('DELETE FROM workflow_groups WHERE id = ?');
+
+function listWorkflowGroups() { return allWfGroups.all(); }
+function findWorkflowGroupById(id) { return getWfGroup.get(String(id || '')) || null; }
+function findWorkflowGroupByName(name) { return getWfGroupByName.get(String(name || '')) || null; }
+/** 按名取组 id：存在即复用，否则新建（导入/批量场景用） */
+function ensureWorkflowGroupByName(name) {
+  const nm = String(name || '').trim().slice(0, 40);
+  if (!nm) return UNGROUPED_WF_GROUP_ID;
+  const hit = findWorkflowGroupByName(nm);
+  if (hit) return hit.id;
+  const id = `wg_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  insWfGroup.run(id, nm, (maxWfGroupSort.get().m || 0) + 10, 0, now());
+  return id;
+}
+function saveWorkflowGroup(name) {
+  const nm = String(name || '').trim().slice(0, 40);
+  if (!nm) return { ok: false, status: 400, error: '请填写分组名称' };
+  if (findWorkflowGroupByName(nm)) return { ok: false, status: 409, error: '分组名已存在' };
+  const id = `wg_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  insWfGroup.run(id, nm, (maxWfGroupSort.get().m || 0) + 10, 0, now());
+  return { ok: true, group: findWorkflowGroupById(id) };
+}
+function updateWorkflowGroup(id, patch) {
+  const g = findWorkflowGroupById(id);
+  if (!g) return { ok: false, status: 404, error: '分组不存在' };
+  if (g.system) return { ok: false, status: 400, error: '系统分组不可修改' };
+  let nm = g.name;
+  if (patch && patch.name !== undefined) {
+    nm = String(patch.name || '').trim().slice(0, 40);
+    if (!nm) return { ok: false, status: 400, error: '请填写分组名称' };
+    const dup = findWorkflowGroupByName(nm);
+    if (dup && dup.id !== g.id) return { ok: false, status: 409, error: '分组名已存在' };
+  }
+  const sort = (patch && Number.isFinite(Number(patch.sort))) ? Number(patch.sort) : g.sort;
+  updWfGroup.run(nm, sort, g.id);
+  return { ok: true, group: findWorkflowGroupById(g.id) };
+}
+/** 删组：仅删组行（组内工作流的 groupId 由调用方清空 → 自动回到「未分组」） */
+function deleteWorkflowGroup(id) {
+  const g = findWorkflowGroupById(id);
+  if (!g) return { ok: false, status: 404, error: '分组不存在' };
+  if (g.system) return { ok: false, status: 400, error: '系统分组不可删除' };
+  delWfGroup.run(g.id);
+  return { ok: true };
+}
+/** 启动幂等：确保系统兜底组存在 */
+function migrateWorkflowGroups() {
+  if (!getWfGroup.get(UNGROUPED_WF_GROUP_ID)) insWfGroup.run(UNGROUPED_WF_GROUP_ID, '未分组', 0, 1, now());
+}
+
 // ---- 敏感词分组（word_groups）----
 const insGroup = db.prepare('INSERT INTO word_groups (id, name, sort, system, created_at) VALUES (?, ?, ?, ?, ?)');
 const getGroup = db.prepare('SELECT * FROM word_groups WHERE id = ?');
@@ -1700,6 +1768,7 @@ function loadKnowledgeText(kbIds, budget = KB_BUDGET_CHARS) {
 
 // 播种内置模板 Skill（幂等；须在 upsertSkill 定义之后执行）
 seedBuiltinSkills();
+migrateWorkflowGroups(); // 工作流分组：确保系统兜底组「未分组」存在（幂等）
 
 // 敏感词分组迁移（幂等；建「未分组」系统组 + category 文本 → 分组实体）
 migrateWordGroups();
@@ -1887,6 +1956,8 @@ module.exports = {
   saveMailTemplate, getMailTemplate, listMailTemplateRows, deleteMailTemplate,
   listIndustryTemplates, findIndustryTemplate, saveIndustryTemplate, deleteIndustryTemplate,
   countIndustryTemplates, groupIndustryTemplates, seedIndustryTemplatesIfEmpty,
+  listWorkflowGroups, findWorkflowGroupById, findWorkflowGroupByName, ensureWorkflowGroupByName,
+  saveWorkflowGroup, updateWorkflowGroup, deleteWorkflowGroup, migrateWorkflowGroups, UNGROUPED_WF_GROUP_ID,
   listKnowledgeBases, findKnowledgeBase, saveKnowledgeBase, deleteKnowledgeBase, countKnowledgeBases,
   listKnowledgeDocs, findKnowledgeDoc, saveKnowledgeDoc, deleteKnowledgeDoc, deleteKnowledgeDocsBatch, countKnowledgeDocs,
   loadKnowledgeText, KB_ITEM_MAX_CHARS, KB_BUDGET_CHARS,

@@ -377,6 +377,11 @@ function normalizeWorkflowConfig(mode, input) {
     cfg.disabledNodes = [...new Set(input.disabledNodes.filter((k) => NODE_TOGGLES.includes(k)))];
   }
   // 可见范围（15-用户分组与工作流授权）：public | group（groupIds）| user（userIds）
+  // 工作流分组归属（2026-10-12）：config.wfGroupId（空 = 未分组）。⚠️ 与 audience.groupIds（可见范围=用户分组）语义不同，勿混
+  if (input.wfGroupId !== undefined) {
+    const gid = String(input.wfGroupId || '').trim().slice(0, 40);
+    if (gid) cfg.wfGroupId = gid;
+  }
   // 存量 scope='role' 已废弃 → 归一化为 public（role 只有两值，实际无人配置过）
   if (input.audience && typeof input.audience === 'object') {
     const scope = String(input.audience.scope || '');

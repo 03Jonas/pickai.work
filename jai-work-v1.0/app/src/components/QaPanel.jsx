@@ -38,6 +38,8 @@ export default function QaPanel({
   headerMode = 'full',
   // desc 模式下传了才给编辑按钮（保存由父组件落库，返回 Promise<boolean> 决定是否退出编辑态）
   onSaveDescription,
+  // bare = 无框模式（2026-10-12）：嵌在已有卡片里（首页右栏）时不再自带边框与分隔线，避免「框中框」
+  bare = false,
 }) {
   const t = useT();
   const [msgs, setMsgs] = useState([]); // [{ role: 'user'|'assistant', content, error? }]
@@ -100,9 +102,9 @@ export default function QaPanel({
     <Box
       sx={(th) => ({
         bgcolor: 'background.paper',
-        border: '1px solid',
+        border: bare ? 'none' : '1px solid',
         borderColor: th.palette.mode === 'dark' ? '#343A45' : '#EDF0F5',
-        borderRadius: '16px', overflow: 'hidden',
+        borderRadius: bare ? 0 : '16px', overflow: 'hidden',
         display: 'flex', flexDirection: 'column', minHeight: 360,
         // 传了 height → 独立页固定高；没传 → 撑满父容器（首页右栏）
         ...(height ? { height } : { flex: 1, minHeight: 0 }),
@@ -111,7 +113,7 @@ export default function QaPanel({
       {/* 头部（不随对话滚动，工单同款）：独立页=工作流名/形态标签/AI 身份行；
           首页右栏=项目描述（工作流名与形态在左中栏已可见，再重复一遍纯属占位） */}
       {headerMode === 'desc' ? (
-        <Box sx={{ px: 2, pt: 1.5, pb: 1.5, borderBottom: '1px solid', borderColor: 'divider', flexShrink: 0 }}>
+        <Box sx={{ px: 2, pt: 1.5, pb: 1.5, borderBottom: bare ? 'none' : '1px solid', borderColor: 'divider', flexShrink: 0 }}>
           <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 0.5 }}>
             <Typography variant="subtitle2" color="primary" sx={{ fontWeight: 700 }}>
               {t('proj_desc_t')}
@@ -168,7 +170,7 @@ export default function QaPanel({
           )}
         </Box>
       ) : (
-      <Box sx={{ px: 2, pt: 1.5, pb: 1.5, borderBottom: '1px solid', borderColor: 'divider', flexShrink: 0 }}>
+      <Box sx={{ px: 2, pt: 1.5, pb: 1.5, borderBottom: bare ? 'none' : '1px solid', borderColor: 'divider', flexShrink: 0 }}>
         <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.25 }}>
           <Typography sx={{ fontSize: 18, fontWeight: 700 }} noWrap>
             {typeName || mode}
@@ -224,7 +226,7 @@ export default function QaPanel({
       </Box>
 
       {/* 输入区 */}
-      <Box sx={{ p: 1.5, borderTop: '1px solid', borderColor: 'divider', bgcolor: 'background.paper', flexShrink: 0 }}>
+      <Box sx={{ p: 1.5, borderTop: bare ? 'none' : '1px solid', borderColor: 'divider', bgcolor: 'background.paper', flexShrink: 0 }}>
         {lastIsAssistant && !busy && (
           <Alert severity="info" icon={<SupportAgentOutlinedIcon fontSize="inherit" />}
             sx={{ mb: 1.25, py: 0.25 }}

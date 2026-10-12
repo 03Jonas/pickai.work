@@ -175,6 +175,8 @@ export default {
   w_doc_multi_name: '{n} fichiers',
   w_doc_read_fail: 'Échec de la lecture du fichier',
   w_doc_parse_fail: 'Échec de l’analyse',
+  w_tag_all: "Tous",
+  w_tag_other: "Autres",
   w_back: 'Étape précédente',
   w_back_home: 'Retour à l’accueil',
   flow_full: 'Projet complet',

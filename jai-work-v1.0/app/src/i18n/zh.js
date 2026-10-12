@@ -175,6 +175,8 @@ export default {
   w_doc_multi_name: '{n} 个文件',
   w_doc_read_fail: '文件读取失败',
   w_doc_parse_fail: '解析失败',
+  w_tag_all: "全部",
+  w_tag_other: "其他",
   w_back: '上一步',
   w_back_home: '返回首页',
   flow_full: '项目开发',

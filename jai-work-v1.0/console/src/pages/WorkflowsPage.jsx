@@ -6,12 +6,12 @@
  * - 2026-10-08：排序由弹窗改**独立二级页**（工具行「排序」进入，见 pages/WorkflowSortPage）——
  *   支持按分组 / 按人员（用户端用户）两种检索维度，排序操作作用于全量顺序
  */
-import React, { useState } from 'react';
+import React, { useState, useRef, useMemo, useEffect } from 'react';
 import {
   Typography, Table, TableHead, TableBody, TableRow, TableCell,
   Button, Stack, Chip, Alert, Tooltip, IconButton,
   Dialog, DialogTitle, DialogContent, DialogActions, TextField, CircularProgress,
-  Checkbox, FormControlLabel, Box,
+  Checkbox, FormControlLabel, Box, Menu, MenuItem,
 } from '@mui/material';
 import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
@@ -30,11 +30,16 @@ import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import LockOpenOutlinedIcon from '@mui/icons-material/LockOpenOutlined';
 import ContentCopyOutlinedIcon from '@mui/icons-material/ContentCopyOutlined';
 import SortOutlinedIcon from '@mui/icons-material/SortOutlined';
+import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
+import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown';
 import { fmtDateTime } from '@shared/utils/format';
 import { workflowStatusColor, workflowFlowColor, FLOW_PRESET, WORKFLOW_FLOWS, flowLabelKey, flowDescKey } from '../constants';
 import { api } from '../api';
 import { useT } from '../i18n';
-import CrudPage from '../components/CrudPage';
+import PageToolbar from '@shared/components/PageToolbar';
+import PagedList from '../components/PagedList';
+import GroupSidebar from '../components/GroupSidebar';
+import ErrorAlert from '@shared/components/ErrorAlert';
 import FilterChips from '@shared/components/FilterChips';
 import UnlockDialog from '../components/UnlockDialog';
 import BatchWorkflowDialog from '../components/BatchWorkflowDialog';
@@ -51,8 +56,35 @@ export default function WorkflowsPage() {
   const t = useT();
 
   // 列表状态（拉取 / 分页 / 状态筛选 / 搜索）统一交给公共 hook
+  // ---- 工作流分组（2026-10-12）：左栏管理 + 归属筛选 ----
+  // 分组是**组织维度**（中台左栏 + 用户端标签），不参与授权：可见性逐条由工作流 audience 决定。
+  // ⚠️ 与「可见范围」里的用户分组（audience.groupIds）是两回事，字段名刻意区分（wfGroupId）。
+  const WF_UNGROUPED = 'wg_uncategorized'; // 系统兜底组（与 server UNGROUPED_WF_GROUP_ID 对应）
+  const [curGroup, setCurGroup] = useState('all'); // 'all' | 分组 id
+  const curGroupRef = useRef('all');
+  const [groupList, setGroupList] = useState([]);
+  const [allTotal, setAllTotal] = useState(0);
+  const [groupDialog, setGroupDialog] = useState(null); // { id?, name }
+  const [groupError, setGroupError] = useState('');
+  const [groupSaving, setGroupSaving] = useState(false);
+  // 批量移动到分组（对齐用户管理「批量调整分组」：工具栏进按钮 → 列表勾选 → 弹窗选目标组）
+  const [newMenuEl, setNewMenuEl] = useState(null); // 「新建工作流」下拉菜单锚点
+  const [moveMode, setMoveMode] = useState(false);
+  const [sel, setSel] = useState(() => new Map()); // mode → row
+  const [moveOpen, setMoveOpen] = useState(false);
+  const [moveToId, setMoveToId] = useState(WF_UNGROUPED);
+  const [moveError, setMoveError] = useState('');
+  const [moving, setMoving] = useState(false);
+  const [delGroupTarget, setDelGroupTarget] = useState(null);
+
   const crud = useCrudList({
-    fetcher: async () => (await api.listModes()).modes || [],
+    fetcher: async () => {
+      const all = (await api.listModes()).modes || [];
+      const g = curGroupRef.current;
+      if (g === 'all') return all;
+      if (g === WF_UNGROUPED) return all.filter((m) => !m.wfGroupId);
+      return all.filter((m) => m.wfGroupId === g);
+    },
     filterFn: (f) => (row) => {
       if (f === 'all') return true;
       if (f === 'locked') return !!row.locked;
@@ -61,6 +93,75 @@ export default function WorkflowsPage() {
     searchFn: (kw) => (row) => [row.mode, row.meta?.name, row.meta?.desc]
       .some((s) => String(s || '').toLowerCase().includes(kw)),
   });
+
+  const loadGroups = async () => {
+    try {
+      const r = await api.listWorkflowGroups();
+      setGroupList(r.groups || []);
+      setAllTotal(r.total || 0);
+    } catch { /* 分组加载失败不影响主列表 */ }
+  };
+  useEffect(() => { loadGroups(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** 左栏项：虚拟「全部」+ 各分组（含系统兜底组） */
+  const groupSidebarItems = useMemo(() => ([
+    { id: 'all', name: t('wf_group_all'), count: allTotal, virtual: true },
+    ...groupList.map((g) => ({ id: g.id, name: g.name, count: g.count, system: !!g.system })),
+  ]), [groupList, allTotal, t]);
+
+  const changeGroup = (gid) => {
+    curGroupRef.current = gid;
+    setCurGroup(gid);
+    crud.setPage(0);
+    crud.load();
+  };
+
+  const openGroupAdd = () => { setGroupDialog({ id: null, name: '' }); setGroupError(''); };
+  const openGroupRename = (g) => { setGroupDialog({ id: g.id, name: g.name }); setGroupError(''); };
+  const saveGroup = async () => {
+    const nm = String(groupDialog?.name || '').trim();
+    if (!nm) { setGroupError(t('wf_group_name_required')); return; }
+    setGroupSaving(true);
+    try {
+      await api.saveWorkflowGroup({ id: groupDialog.id || undefined, name: nm });
+      setGroupDialog(null);
+      await loadGroups();
+    } catch (e) { setGroupError(e.message); } finally { setGroupSaving(false); }
+  };
+
+  const doDelGroup = async () => {
+    const g = delGroupTarget;
+    setDelGroupTarget(null);
+    if (!g) return;
+    try {
+      await api.deleteWorkflowGroup(g.id);
+      if (curGroupRef.current === g.id) changeGroup('all'); else crud.load();
+      loadGroups();
+    } catch (e) { crud.setError(e.message); }
+  };
+
+  // ---- 批量移动到分组 ----
+  const toggleRow = (row) => setSel((m) => {
+    const n = new Map(m);
+    if (n.has(row.mode)) n.delete(row.mode); else n.set(row.mode, row);
+    return n;
+  });
+  const allChecked = crud.pagedRows.length > 0 && crud.pagedRows.every((r) => sel.has(r.mode));
+  const toggleAll = () => setSel(allChecked ? new Map() : new Map(crud.pagedRows.map((r) => [r.mode, r])));
+  const exitMoveMode = () => { setMoveMode(false); setSel(new Map()); };
+
+  const doBatchMove = async () => {
+    setMoveError('');
+    setMoving(true);
+    try {
+      const r = await api.batchMoveWorkflowsToGroup([...sel.keys()], moveToId === WF_UNGROUPED ? '' : moveToId);
+      if (!r || !r.ok) throw new Error((r && r.error) || t('wf_group_move_fail'));
+      setMoveOpen(false);
+      exitMoveMode();
+      crud.load();
+      loadGroups(); // 分组计数变化
+    } catch (e) { setMoveError(e.message); } finally { setMoving(false); }
+  };
 
   const [editing, setEditing] = useState(null);   // 进入工作流编辑器的模式
   const [metaEdit, setMetaEdit] = useState(null); // 文案编辑弹窗 {mode, meta}
@@ -330,24 +431,33 @@ export default function WorkflowsPage() {
   }
 
   return (
-    <CrudPage
-      list={crud}
-      banners={createMsg ? (
-        <Alert severity={createMsg.type} sx={{ mb: 2, flexShrink: 0 }} onClose={() => setCreateMsg(null)}>
-          {createMsg.text}
-        </Alert>
-      ) : null}
+    <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+      <PageToolbar
       primary={(
         <Stack direction="row" spacing={1} alignItems="center">
-          <Button variant="contained" startIcon={<AddIcon />} onClick={() => { setDraft(EMPTY_DRAFT); setDraftFlow('full'); setFlowEdited(false); setPendingDraft(null); setScene(''); setDraftMsg(null); setCreateMsg(null); setCreateOpen(true); }}>
+          {/* 新建：下拉菜单（单个 / 批量），避免顶部堆积过多按钮 */}
+          <Button variant="contained" startIcon={<AddIcon />} endIcon={<ArrowDropDownIcon />}
+            onClick={(e) => { setCreateMsg(null); setNewMenuEl(e.currentTarget); }}>
             {t('wf_new')}
-          </Button>
-          <Button variant="contained" startIcon={<AutoAwesomeOutlinedIcon />} onClick={() => { setCreateMsg(null); setBatchOpen(true); }}>
-            {t('wf_batch')}
           </Button>
           <Button variant="outlined" startIcon={<SortOutlinedIcon />} onClick={() => setSortView(true)}>
             {t('wf_sort')}
           </Button>
+          {moveMode ? (
+            <>
+              <Button variant="contained" color="primary" disabled={sel.size === 0 || moving}
+                startIcon={<FolderOutlinedIcon />}
+                onClick={() => { setMoveError(''); setMoveToId(WF_UNGROUPED); setMoveOpen(true); }}>
+                {t('wf_group_move')}（{sel.size}）
+              </Button>
+              <Button variant="text" onClick={exitMoveMode}>{t('btn_cancel')}</Button>
+            </>
+          ) : (
+            <Button variant="outlined" startIcon={<FolderOutlinedIcon />}
+              onClick={() => { setSel(new Map()); setMoveMode(true); }}>
+              {t('wf_group_move')}
+            </Button>
+          )}
         </Stack>
       )}
       right={(
@@ -368,9 +478,131 @@ export default function WorkflowsPage() {
           onChange={crud.setFilter}
         />
       )}
-      searchPlaceholder={t('wf_search_ph')}
-      dialogs={(
+        search={{ placeholder: t('wf_search_ph'), value: crud.q, onChange: (e) => crud.setQ(e.target.value) }}
+      />
+      {createMsg && (
+        <Alert severity={createMsg.type} sx={{ mb: 2, flexShrink: 0 }} onClose={() => setCreateMsg(null)}>
+          {createMsg.text}
+        </Alert>
+      )}
+      {crud.error && <ErrorAlert error={crud.error} sx={{ flexShrink: 0 }} onClose={() => crud.setError('')} />}
+      {(
         <>
+          {/* 「新建工作流」下拉：单个 / 批量（方案 A：图标底衬 + 说明行，悬停高亮） */}
+          <Menu
+            anchorEl={newMenuEl} open={!!newMenuEl} onClose={() => setNewMenuEl(null)}
+            slotProps={{
+              paper: {
+                sx: {
+                  mt: 0.75, minWidth: 264, p: 0.75, borderRadius: '14px',
+                  border: '1px solid', borderColor: 'divider',
+                  boxShadow: '0 12px 32px rgba(31,41,55,0.12)',
+                  '& .MuiList-root': { p: 0 },
+                },
+              },
+            }}
+          >
+            <MenuItem sx={{
+                alignItems: 'flex-start', gap: 1.25, py: 1, px: 1.25, borderRadius: '10px',
+                '&:hover': { bgcolor: 'rgba(255,102,51,0.07)' },
+                '&:hover .wf-new-ico': { bgcolor: '#FFE3D6', color: '#FF6633' },
+                '&:hover .wf-new-title': { color: '#FF6633' },
+            }} onClick={() => {
+              setNewMenuEl(null);
+              setDraft(EMPTY_DRAFT); setDraftFlow('full'); setFlowEdited(false);
+              setPendingDraft(null); setScene(''); setDraftMsg(null); setCreateMsg(null);
+              setCreateOpen(true);
+            }}>
+              <Box className="wf-new-ico" sx={{
+  width: 32, height: 32, borderRadius: '9px', flexShrink: 0,
+  bgcolor: 'action.hover', color: 'text.secondary', display: 'flex', alignItems: 'center', justifyContent: 'center',
+  transition: 'all 0.15s ease',
+              }}>
+                <AddIcon sx={{ fontSize: 17 }} />
+              </Box>
+              <Box sx={{ minWidth: 0 }}>
+                <Typography className="wf-new-title" sx={{ fontSize: 13.5, fontWeight: 600, lineHeight: 1.4 }}>
+                  {t('wf_new_single')}
+                </Typography>
+                <Typography sx={{ fontSize: 12, color: 'text.secondary', lineHeight: 1.5 }}>
+                  {t('wf_new_single_desc')}
+                </Typography>
+              </Box>
+            </MenuItem>
+            <MenuItem sx={{
+                alignItems: 'flex-start', gap: 1.25, py: 1, px: 1.25, borderRadius: '10px',
+                '&:hover': { bgcolor: 'rgba(255,102,51,0.07)' },
+                '&:hover .wf-new-ico': { bgcolor: '#FFE3D6', color: '#FF6633' },
+                '&:hover .wf-new-title': { color: '#FF6633' },
+            }} onClick={() => {
+              setNewMenuEl(null);
+              setCreateMsg(null); setBatchOpen(true);
+            }}>
+              <Box className="wf-new-ico" sx={{
+  width: 32, height: 32, borderRadius: '9px', flexShrink: 0,
+  bgcolor: 'action.hover', color: 'text.secondary', display: 'flex', alignItems: 'center', justifyContent: 'center',
+  transition: 'all 0.15s ease',
+              }}>
+                <AutoAwesomeOutlinedIcon sx={{ fontSize: 17 }} />
+              </Box>
+              <Box sx={{ minWidth: 0 }}>
+                <Typography className="wf-new-title" sx={{ fontSize: 13.5, fontWeight: 600, lineHeight: 1.4 }}>
+                  {t('wf_new_batch')}
+                </Typography>
+                <Typography sx={{ fontSize: 12, color: 'text.secondary', lineHeight: 1.5 }}>
+                  {t('wf_new_batch_desc')}
+                </Typography>
+              </Box>
+            </MenuItem>
+          </Menu>
+
+          {/* 分组：新建 / 重命名（组名唯一，系统分组不可改） */}
+          <Dialog open={!!groupDialog} onClose={() => setGroupDialog(null)} maxWidth="xs" fullWidth>
+            <DialogTitle sx={{ fontWeight: 700 }}>{groupDialog?.id ? t('wf_group_rename') : t('wf_group_add')}</DialogTitle>
+            <DialogContent>
+              <TextField label={t('wf_group_name')} size="small" fullWidth sx={{ mt: 1 }} autoFocus
+                value={groupDialog?.name || ''}
+                onChange={(e) => { setGroupDialog((s) => ({ ...s, name: e.target.value })); setGroupError(''); }}
+                error={!!groupError} helperText={groupError || ' '} />
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={() => setGroupDialog(null)}>{t('btn_cancel')}</Button>
+              <Button variant="contained" disabled={groupSaving} onClick={saveGroup}>{t('save')}</Button>
+            </DialogActions>
+          </Dialog>
+
+          {/* 分组：删除确认（组内工作流自动回到「未分组」） */}
+          <Dialog open={!!delGroupTarget} onClose={() => setDelGroupTarget(null)} maxWidth="xs" fullWidth>
+            <DialogTitle sx={{ fontWeight: 700 }}>{t('wf_group_del')}</DialogTitle>
+            <DialogContent>
+              <Typography variant="body2">{t('wf_group_del_confirm', { name: delGroupTarget?.name || '', n: delGroupTarget?.count || 0 })}</Typography>
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={() => setDelGroupTarget(null)}>{t('btn_cancel')}</Button>
+              <Button color="error" variant="contained" onClick={doDelGroup}>{t('delete')}</Button>
+            </DialogActions>
+          </Dialog>
+
+          {/* 批量移动到分组：确认目标分组（对齐用户管理交互） */}
+          <Dialog open={moveOpen} onClose={() => setMoveOpen(false)} maxWidth="xs" fullWidth>
+            <DialogTitle sx={{ fontWeight: 700 }}>{t('wf_group_move')}</DialogTitle>
+            <DialogContent>
+              <Typography variant="body2" sx={{ mb: 2 }}>{t('wf_group_move_for', { n: sel.size })}</Typography>
+              <TextField select size="small" fullWidth autoFocus label={t('wf_group_col')}
+                value={moveToId} onChange={(e) => { setMoveToId(e.target.value); setMoveError(''); }}>
+                {groupList.filter((g) => !g.system).map((g) => (
+                  <MenuItem key={g.id} value={g.id}>{g.name}</MenuItem>
+                ))}
+                <MenuItem value={WF_UNGROUPED}>{t('wf_group_none')}</MenuItem>
+              </TextField>
+              {moveError && <Alert severity="error" sx={{ mt: 1.5 }}>{moveError}</Alert>}
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={() => setMoveOpen(false)}>{t('btn_cancel')}</Button>
+              <Button variant="contained" disabled={moving} onClick={doBatchMove}>{t('btn_confirm')}</Button>
+            </DialogActions>
+          </Dialog>
+
           {/* 新建工作流（派生自定义模式：主流程不变，差异靠提示词 + Skill） */}
           <Dialog open={createOpen} onClose={() => setCreateOpen(false)} maxWidth="sm" fullWidth>
             <DialogTitle sx={{ fontWeight: 700 }}>{t('wf_new_title')}</DialogTitle>
@@ -515,16 +747,53 @@ export default function WorkflowsPage() {
           </Dialog>
         </>
       )}
-    >
+      {/* 左右两栏：左分组 / 右工作流表 */}
+      <Box sx={{ flex: 1, minHeight: 0, display: 'flex', gap: 2 }}>
+        <GroupSidebar
+          items={groupSidebarItems}
+          selected={curGroup}
+          onSelect={changeGroup}
+          onAdd={openGroupAdd}
+          addLabel={t('wf_group_add')}
+          onEdit={openGroupRename}
+          editLabel={t('wf_group_rename')}
+          onDelete={(g) => setDelGroupTarget(g)}
+          delLabel={t('wf_group_del')}
+          renderName={(g) => (g.virtual ? g.name : (g.system ? (
+            <Stack direction="row" spacing={0.75} alignItems="center">
+              <span>{g.name}</span>
+              <Typography component="span" sx={{ fontSize: 10, color: 'text.disabled', border: '1px solid', borderColor: 'divider', borderRadius: '4px', px: 0.5 }}>
+                {t('wf_group_sys')}
+              </Typography>
+            </Stack>
+          ) : g.name))}
+        />
+        <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+          <PagedList
+            page={crud.page}
+            rowsPerPage={crud.rowsPerPage}
+            count={crud.total}
+            loading={crud.loading}
+            onPageChange={crud.setPage}
+            onRowsPerPageChange={crud.changeRowsPerPage}
+          >
       {/* minWidth：列较多时给表格一个下限宽度，窄屏由外层 TableContainer 横向滚动（左右滑动查看） */}
       <Table size="small" stickyHeader sx={{ minWidth: 1280 }}>
         <TableHead>
           <TableRow>
+            {moveMode && (
+              <TableCell sx={{ width: 44, pr: 0 }}>
+                <Checkbox size="small" checked={allChecked}
+                  indeterminate={!allChecked && crud.pagedRows.some((r) => sel.has(r.mode))}
+                  onChange={toggleAll} />
+              </TableCell>
+            )}
             <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('col_op')}</TableCell>
             <TableCell sx={{ width: 56 }}>#</TableCell>
             <TableCell>{t('col_status')}</TableCell>
             <TableCell>{t('wf_flow_col')}</TableCell>
             <TableCell>{t('wf_audience')}</TableCell>
+            <TableCell>{t('wf_group_col')}</TableCell>
             <TableCell>{t('wf_meta_name')}</TableCell>
             <TableCell>{t('wf_meta_desc')}</TableCell>
             <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('wf_max_fix')}</TableCell>
@@ -533,7 +802,7 @@ export default function WorkflowsPage() {
         </TableHead>
         <TableBody>
           {crud.rows.length === 0 && !crud.loading && (
-            <TableRow><TableCell colSpan={9} align="center" sx={{ py: 4, color: 'text.secondary' }}>
+            <TableRow><TableCell colSpan={moveMode ? 11 : 10} align="center" sx={{ py: 4, color: 'text.secondary' }}>
               {t('wf_empty')}
             </TableCell></TableRow>
           )}
@@ -541,7 +810,12 @@ export default function WorkflowsPage() {
           {crud.pagedRows.map((row, idx) => {
             const globalIdx = crud.page * crud.rowsPerPage + idx;
             return (
-              <TableRow key={row.mode} hover>
+              <TableRow key={row.mode} hover selected={moveMode && sel.has(row.mode)}>
+                {moveMode && (
+                  <TableCell sx={{ width: 44, pr: 0 }}>
+                    <Checkbox size="small" checked={sel.has(row.mode)} onChange={() => toggleRow(row)} />
+                  </TableCell>
+                )}
                 <TableCell sx={{ whiteSpace: 'nowrap' }}>
                   <Tooltip title={t('wf_edit_flow')}>
                     <IconButton size="small" onClick={() => setEditing(row.mode)}>
@@ -575,6 +849,7 @@ export default function WorkflowsPage() {
                       </IconButton>
                     </span>
                   </Tooltip>
+
                   <Tooltip title={row.builtin ? t('wf_builtin_locked') : (row.locked ? t('wf_locked_delete') : t('wf_delete'))}>
                     <span>
                       <IconButton size="small" color="error" disabled={row.builtin || row.locked} onClick={() => setDelTarget(row)}>
@@ -595,6 +870,11 @@ export default function WorkflowsPage() {
                 <TableCell sx={{ whiteSpace: 'nowrap' }}>
                   <Typography variant="caption" color="text.secondary">{audienceLabel(row.config?.audience)}</Typography>
                 </TableCell>
+                <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                  {row.wfGroupName
+                    ? <Chip size="small" variant="outlined" label={row.wfGroupName} />
+                    : <Typography variant="caption" color="text.disabled">{t('wf_group_none')}</Typography>}
+                </TableCell>
                 <TableCell sx={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
                   {row.meta.name}
                 </TableCell>
@@ -610,6 +890,9 @@ export default function WorkflowsPage() {
           })}
         </TableBody>
       </Table>
-    </CrudPage>
+          </PagedList>
+        </Box>
+      </Box>
+    </Box>
   );
 }
