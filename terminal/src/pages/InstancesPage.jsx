@@ -83,9 +83,9 @@ export default function InstancesPage() {
     // 状态筛选（工具行 Chip）；分组过滤在 fetcher 里按左栏选中分组向后端取
     filterFn: (f) => (row) => f === 'all' || row.status === f,
     searchFn: (kw) => (row) => String(row.name || '').toLowerCase().includes(kw),
-    // 默认筛选「运行中」（2026-10-14 用户要求）：日常最常关注在跑的实例；
-    // 需要看全部 / 草稿 / 已停止时，点上方状态 Chip 切换即可。
-    initialFilter: 'running',
+    // 默认筛选「全部」（2026-10-15 用户要求）：进场即见全部状态实例，
+    // 需要聚焦运行中 / 草稿 / 已停止时，点上方状态 Chip 切换即可。
+    initialFilter: 'all',
   });
 
   function emptyForm() {
