@@ -1,9 +1,12 @@
 #!/usr/bin/env node
 /**
- * i18n 一致性检查（三类）：
+ * i18n 一致性检查（四类）：
  *   1) **语法校验** —— i18n 文件必须是合法 JS（正则提 key 的盲解析发现不了语法错误）。
  *   2) **key 对齐**   —— 各语言 key 集合必须与基准语言（zh）完全一致。
- *   3) **占位符一致** —— 同一 key 的 `{xxx}` 占位符集合必须跨语言一致。
+ *   3) **重复 key**   —— 同一字典里同名 key 出现多次。字典是**对象字面量**，后者静默覆盖前者。
+ *       真实踩坑（2026-10-14）：`st_active` 既在列表状态组定义「启用」，又在任务状态组定义「进行中」
+ *       → 后者生效，导致 Skill 仓库/知识库/账号/模型四页状态列错显「进行中」，key 对齐与扫描都发现不了。
+ *   4) **占位符一致** —— 同一 key 的 `{xxx}` 占位符集合必须跨语言一致。
  *       为什么重要：若 zh 写 `剩余 {pct}%` 而 fr 漏成 `{pct}% restants`→ 缺 `pct`，
  *       运行时插值拿不到值，用户直接看到 `{pct}` 原文（静默错乱，不易发现）。
  *   另有 **疑似未翻译**（值与 zh 完全相同且含中文）只做提示，不判失败。
@@ -11,7 +14,7 @@
  * 语言文件**自动发现**：i18n 目录下的「两位小写字母.js」（zh / en / th / ms / fr …），
  * 新增语言后无需改本脚本。
  * 用法：node QA/jai-work-v1.0/tools/check-i18n.mjs
- * 通过 exit 0；语法 / key / 占位符 不一致 exit 1 并打印清单。
+ * 通过 exit 0；语法 / key / 占位符 / 重复 key 不一致 exit 1 并打印清单。
  */
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -57,11 +60,20 @@ for (const { name, dir } of targets) {
       console.error(`✗ ${name}/${code}.js 语法错误：${err.text || e.message}${err.location ? ' @L' + err.location.line : ''}`);
     }
     const keys = [...src.matchAll(/^\s{2}([A-Za-z_$][\w$]*)\s*:/gm)].map((m) => m[1]);
+    // ---- 3) 重复 key（对象字面量同名后者静默覆盖前者）----
+    const seenAt = new Map();
+    const dups = [];
+    for (const m of src.matchAll(/^\s{2}([A-Za-z_$][\w$]*)\s*:/gm)) {
+      const k = m[1];
+      const line = src.slice(0, m.index).split('\n').length;
+      if (seenAt.has(k)) dups.push(`${k}（行 ${seenAt.get(k)} 与行 ${line} 同名 → 后者生效并静默覆盖）`);
+      else seenAt.set(k, line);
+    }
     // 值提取（供占位符 / 未翻译检查）：只取**单行**的 `key: '...'` / `key: "..."` 形式
     const entries = new Map();
     const re = /^[ \t]+([A-Za-z_$][\w$]*)\s*:\s*(['"])((?:\\.|(?!\2).)*)\2\s*,?[ \t]*$/gm;
     for (const m of src.matchAll(re)) entries.set(m[1], m[3]);
-    return { keys: new Set(keys), entries };
+    return { keys: new Set(keys), entries, dups };
   };
 
   const dicts = new Map(langs.map((c) => [c, load(c)]));
@@ -84,7 +96,20 @@ for (const { name, dir } of targets) {
     console.log(`✓ ${name} ${langs.length} 语对齐（${sizes}）`);
   }
 
-  // ---- 3) 占位符一致性 ----
+  // ---- 3) 重复 key ----
+  const dupOut = [];
+  for (const code of langs) {
+    for (const d of dicts.get(code).dups) dupOut.push(`  ${code}.js: ${d}`);
+  }
+  if (dupOut.length) {
+    failed = true;
+    console.error(`✗ ${name} 存在重复 key（字典是对象字面量，后者会静默覆盖前者）：`);
+    console.error(dupOut.join('\n'));
+  } else {
+    console.log(`✓ ${name} 无重复 key`);
+  }
+
+  // ---- 4) 占位符一致性 ----
   const baseEntries = dicts.get(BASE).entries;
   const phOut = [];
   for (const [k, zhVal] of baseEntries) {

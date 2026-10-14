@@ -2,7 +2,14 @@
 
 **JAI-work**：AI 自动编程平台 —— 普通人用中文对话 → AI 产出 PRD → 确认后全自动开发 → 自动测试 → 打包 → 私有化部署交付。
 
-> 当前版本：**jai-work v1.0**（本次开发的正式版，可直接部署到服务器）。
+> **两个版本并存（2026-10-12 起）**：
+>
+> | 版本 | 定位 | 状态 |
+> |---|---|---|
+> | **jai-work v1.0** | 业务系统 = **实例形态**（用户端 + 中台 + 业务后端），可直接部署 | 2026-10-12 起**冻结为维护模式**（只修 bug，不加功能） |
+> | **jai-work v2.0** | **终端管理平台**（母体）：怎么造 / 发给谁 / 能用到几号 | 建设中，M1–M4 已完成，2.5 未开始 |
+>
+> V2.0 的权威源在 `docs/jai-work-v2.0/`；v1.0 的权威源在 `docs/jai-work-v1.0/`（继续沿用其业务逻辑与硬规范，不重写）。
 
 ---
 
@@ -18,7 +25,7 @@
 │   └── deploy-ubuntu/             #   Ubuntu 生产部署包（Nginx 反代 / systemd 守护 / certbot HTTPS）
 ├── common/                        # 公共层 · 跨版本跨产品共享的模板与配置
 ├── docs/
-│   └── jai-work-v1.0/             # 归档层 · v1.0 产品文档（发布后冻结）
+│   ├── jai-work-v1.0/             # 归档层 · v1.0 产品文档（发布后冻结）
 │       ├── 01-业务需求/           #   PRD、功能清单、战略定盘、双端落地计划、S1.4 验收报告
 │       ├── 02-原型说明/           #   对话脚本、应用模板骨架、流程内核
 │       ├── 03-指标定义/           #   平台指标（待补，见 06 任务表 P3-1）
@@ -38,13 +45,20 @@
 │       ├── 17-设计规范/           #   ★ 视觉/交互/组件/代码/文档规范（从现网代码反向沉淀）
 │       ├── 18-对外资料/           #   平台介绍 V2.1 / 操作 QA V2.0 / 销售话术 V2.1（2026-10-07）
 │       ├── 19-优化评估/           #   2026-10-07 全项目体检（按 ROI 排序）
+│       ├── 20-QA回归/             #   T15/T16 批次回归脚本与报告（2026-10-11）
 │       └── 99-归档/               #   ⛔ 已废弃的技术路线 + 已砍功能 + 过时方案（不是待办）
+│   └── jai-work-v2.0/             # 归档层 · V2.0 文档（终端管理平台）
+│       ├── 01-设计说明/           #   ★ V2.0 唯一设计基线 + 对外地址方案（子域名，2026-10-14 定案）
+│       └── 02-开发任务表/         #   ★ V2.0 唯一权威任务源（M1–M4 已完成）
 ├── QA/
-│   └── jai-work-v1.0/             # 归档层 · v1.0 测试与缺陷（发布后冻结）
+│   ├── jai-work-v1.0/             # 归档层 · v1.0 测试与缺陷（发布后冻结）
 │       ├── tests/                 #   测试用例 + fixtures/ + screenshots/ + artifacts/（gitignore）＋ tests/99-归档/（废弃用例）
 │       ├── tools/                 #   check-i18n / scan-undefined-refs 等扫描工具（＋99-归档/ 一次性脚本，勿执行）
 │       └── bugs/                  #   BUGS.md 缺陷清单
-├── jai-work-v1.0/                   # 代码层 · v1.0 正式版完整源代码（可直接部署）
+│   └── jai-work-v2.0/             # 归档层 · V2.0 测试（终端平台回归脚本）
+│       ├── tests/                 #   m3-agent / m4-license / package / pkg-instances / slug / term-accounts / mail-brand / brand-default（可复跑）
+│       └── tools/99-归档/         #   一次性探针脚本（勿执行）
+├── jai-work-v1.0/                   # 代码层 · v1.0 正式版完整源代码（可直接部署 · = 实例形态）
 │   ├── server/                    #   共享后端（3101）：C1 对话 / build 编排 / SQLite 落库 / 鉴权 / 中台 API
 │   │                              #   ＋ 生产加固：凭证加密（keyvault）/ 端点限流（rate-limit）/ WAL / 并发闸门
 │   ├── app/                       #   用户端前端（5175）：向导 / 对话 / PRD 确认 / 构建进度
@@ -57,6 +71,15 @@
 │   ├── tools/                     #   ★ 运维脚本：clear-test-data.cjs（清测试数据，自带备份/dry-run/不碰配置表）
 │   ├── start-jai-work.cjs         #   本地一键启动（同时拉起三端，Ctrl+C 全停）
 │   └── start-jai-work.bat
+├── jai-work-v2.0/                   # 代码层 · V2.0 终端管理平台（母体；独立进程 / 独立库 / 独立前端）
+│   ├── term-server/               #   终端后端（3200）：账号 / 分组 / 实例台账 / 品牌 / 配置下发 / 授权签发 / 邮件通知
+│   │   ├── keys/                  #   ⚠️ Ed25519 签发主私钥（600，**不进 git / 镜像**）
+│   │   ├── instances/             #   ⚠️ 实例运行时目录（库 / 授权 / PID / 日志，**不入库**）
+│   │   ├── drivers/               #   驱动层：container 优先 / process 回退
+│   │   └── assets/                #   内置默认图片（品牌 logo / 壁纸）
+│   ├── terminal/                  #   终端前端（5181）：Vite5 + React18 + MUI5，经 alias 复用 v1.0 的 shared/
+│   ├── tools/                     #   部署资产（systemd 单元 + nginx + 备份脚本 + 部署说明）
+│   └── start-terminal.cjs / .bat  #   终端平台一键启动
 ├── .gitignore
 └── README.md                      # 本文件（目录规范权威源）
 ```
@@ -66,7 +89,7 @@
 | 问题 | 去向 |
 |---|---|
 | 这份文档/记录**属于某个版本**？ | → `docs/jai-work-vX/` 或 `QA/jai-work-vX/` |
-| 是**跟随某段代码活着**的说明？ | → 留在 `jai-work-v1.0/` 代码目录内 |
+| 是**跟随某段代码活着**的说明？ | → 留在 `jai-work-v1.0/` 或 `jai-work-v2.0/` 代码目录内 |
 | 多个版本/产品**都要复用**？ | → `common/` |
 | 是**运行本仓库的动作**（起服务/清端口/跑测试/部署）？ | → `.tools/` |
 | 仓库级元配置（.gitignore/README）？ | → 仓库根 |
@@ -78,6 +101,7 @@
 **代码随版本目录归档**（交付物级隔离）：
 
 - **代码**：每个正式版本一份完整代码目录（`jai-work-v1.0/` 为当前正式版，可直接部署）；该版本停更后目录**冻结为档案**，线上缺陷修复直接改对应版本目录并重新部署，不改动其他版本。
+  - ⚠️ **V2.0 的例外（2026-10-12 决策）**：`jai-work-v2.0/` **只装终端管理平台**（`terminal/` + `term-server/` + `tools/`）；业务代码（`app`/`console`/`server`）**继续留在 `jai-work-v1.0/`**，不复制、不搬移 —— 它是终端平台生出来的「实例形态」，两侧同处一个 git 仓库、共享 `shared/`。因此 `jai-work-v1.0/` 在维护模式下**仍会因 V2.0 需要而改动**（如 M2 的 `server/paths.cjs` 多实例隔离改造）。
 - **文档/测试**：与代码版本一一对应归档（`docs/jai-work-v1.0/`、`QA/jai-work-v1.0/`），发布后**冻结**（线上缺陷修复记录仍追加进该版本 `bugs/BUGS.md`）。
 - **git 配合**：目录名即版本号；tag 仅作发布节点标记（如 `release-v1.0`），不承担版本区分职责。
 
@@ -89,6 +113,8 @@
 2. 复制演进：`cp -r jai-work-v1.0 jai-work-v2.0` 作为 v2.0 开发基线；同步新建 `docs/jai-work-v2.0/`、`QA/jai-work-v2.0/`（结构与 v1.0 完全一致）。
 3. 开发期文档与测试直接写入 v2.0 目录；v2.0 部署上线后同样冻结并打 `git tag release-v2.0`。查历史翻 v1.0，看当前进 v2.0。
 
+> **实际执行记录（2026-10-12 建立 V2.0 时）**：第 1 步已做（v1.0 三目录冻结为维护模式），但**第 2 步未按「复制演进」执行** —— 用户拍板改为「母体 + 实例」双形态：`jai-work-v2.0/` 只装终端平台，业务代码原地留在 v1.0（理由见上节例外说明）。`docs/jai-work-v2.0/`、`QA/jai-work-v2.0/` 结构与 v1.0 **不完全一致**（V2.0 只有 `01-设计说明/`、`02-开发任务表/` 与 `tests/`）。后续新增版本若仍是「平台 + 实例」关系，沿用此法；若是「同一产品的下一版」，则按上述三步复制演进。
+
 ---
 
 ## 常用命令
@@ -97,6 +123,20 @@
 # 本地一键启动三端（后端 3101 / 用户端 5175 / 中台 5180，中台登录 admin / <weak-default-pwd>）
 cd jai-work-v1.0 && node start-jai-work.cjs
 # 或直接双击 start-jai-work.bat
+
+# 本地一键启动终端管理平台（V2.0：终端后端 3200 / 终端前端 5181）
+cd jai-work-v2.0 && node start-terminal.cjs
+# 或直接双击 start-terminal.bat
+
+# V2.0 终端平台回归（纯终端侧、秒级可复跑；含真机端到端）
+node QA/jai-work-v2.0/tests/m3-agent-verify.cjs        # M3 配置下发（26 项）
+node QA/jai-work-v2.0/tests/m4-license-verify.cjs      # M4 授权与期限（34 项）
+node QA/jai-work-v2.0/tests/package-verify.cjs         # 套餐权限与配额（44 项）
+node QA/jai-work-v2.0/tests/pkg-instances-verify.cjs   # 套餐占用/停用守卫（19 项）
+node QA/jai-work-v2.0/tests/slug-verify.cjs            # slug 规则（36 项）
+node QA/jai-work-v2.0/tests/term-accounts-verify.cjs   # 终端账号管理（25 项）
+node QA/jai-work-v2.0/tests/mail-brand-verify.cjs      # 邮件品牌样式（15 项）
+node QA/jai-work-v2.0/tests/brand-default-verify.cjs   # 品牌默认固化（14 项）
 
 # 跑某套测试（模块级，独立可跑）
 node QA/jai-work-v1.0/tests/knowledge.test.js     # 知识库（B13）
@@ -136,12 +176,31 @@ node jai-work-v1.0/tools/clear-test-data.cjs --yes       # 确认清空
 | `JAI_PROD` | 关 | 设 `1` 等价生产模式（见上，与 `NODE_ENV=production` 二者其一必设） |
 | `JAI_ALLOW_PRIVATE_LLM` | 关 | 设 `1` 允许 BYOK 的 API 地址指向内网（默认关闭以防 SSRF）；仅自建内网网关时开启 |
 
+**V2.0 · 终端平台侧**（`term-server`，生产在 systemd 单元里设）
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `JAI_TERM_PORT` | `3200` | 终端后端端口 |
+| `JAI_TERM_PUBLIC_URL` | `http://127.0.0.1:3200` | 终端平台自身对外地址（供实例 Agent 心跳与品牌图绝对地址使用；生产务必设为 `https://super.<域名>`） |
+| `JAI_PUBLIC_DOMAIN` | 无 | **对外地址方案的业务域名**（如 `example.com`）→ 实例对外地址 = `https://<slug>.<域名>`；未设置则终端不生成 nginx 映射、界面提示「未配置域名」 |
+
+**V2.0 · 实例侧**（由终端平台在部署时注入，**无需手工设置**）
+
+| 变量 | 说明 |
+|---|---|
+| `JAI_DATA_DIR` | 实例数据根目录（库 / 上传 / `.secret`）；**不设时行为与改造前完全一致**（仍是 `server/data`）→ 对既有部署零影响 |
+| `JAI_DELIVER_ROOT` / `JAI_GEN_ROOT` | 沙箱与交付产物根目录；多实例部署必须由终端注入隔离路径（否则同名任务互相覆盖产物） |
+| `JAI_TERMINAL_URL` / `JAI_INSTANCE_ID` / `JAI_CHANNEL_KEY` | Agent 出站通道（注册 / 心跳 / 拉配置）；**未设 `JAI_TERMINAL_URL` 则 Agent 不启动** → 独立部署零影响 |
+| `JAI_ADMIN_USER` / `JAI_ADMIN_PASS` | 实例初始管理员（终端新建实例时填写并注入，**不落盘**；实例侧仅在账号表为空时播种） |
+
 ## 产品与设计文档入口
 
-> **先读 `docs/jai-work-v1.0/06-开发任务表/06-开发任务表.md`** —— 它是全项目唯一权威任务源，
-> 含「文档地图」（每份文档是现行/历史/废弃）+「任务全景矩阵」（功能清单逐条落地状态）+「待办」。
+> **v1.0 先读 `docs/jai-work-v1.0/06-开发任务表/06-开发任务表.md`** —— v1.0 唯一权威任务源（2026-10-12 起冻结为维护模式：只修 bug，不加功能）。
+> **V2.0 先读 `docs/jai-work-v2.0/02-开发任务表/02-开发任务表（V2.0）.md`** —— V2.0 唯一权威任务源，设计基线见同版本 `01-设计说明/`。
 
-- **任务与进度**（权威） → `docs/jai-work-v1.0/06-开发任务表/06-开发任务表.md`
+### v1.0（业务系统 = 实例形态）
+
+- **任务与进度**（权威 · 已冻结维护模式） → `docs/jai-work-v1.0/06-开发任务表/06-开发任务表.md`
 - 产品战略与 PRD → `docs/jai-work-v1.0/01-业务需求/`
 - 对话脚本与骨架 → `docs/jai-work-v1.0/02-原型说明/`
 - 技术方案 → `docs/jai-work-v1.0/04-技术方案/`、`docs/jai-work-v1.0/07-LLM生成闭环-技术方案/`、`docs/jai-work-v1.0/09-工作流v2/`
@@ -156,3 +215,12 @@ node jai-work-v1.0/tools/clear-test-data.cjs --yes       # 确认清空
 - **优化评估**（2026-10-07 全项目体检）→ `docs/jai-work-v1.0/19-优化评估/`
 - **公共组件收编**（已实施）→ `docs/jai-work-v1.0/16-公共组件收编/`
 - ⛔ **已废弃方案 / 已砍功能** → `docs/jai-work-v1.0/99-归档/`（**不是待办**，别照着做）
+
+### V2.0（终端管理平台 · 母体）
+
+- **★ 设计基线（唯一）** → `docs/jai-work-v2.0/01-设计说明/01-V2.0设计说明.md`（定位 / 架构 / 数据模型 / 套餐 / 授权 / 硬约束）
+- **★ 对外地址方案（子域名，2026-10-14 定案）** → `docs/jai-work-v2.0/01-设计说明/02-对外地址方案（子域名）.md`
+- **任务与进度**（权威） → `docs/jai-work-v2.0/02-开发任务表/02-开发任务表（V2.0）.md`（M1–M4 已完成，2.5 未开始；§8 变更记录是逐条实现史）
+- **部署资产** → `jai-work-v2.0/tools/`（systemd 单元 + nginx + 备份脚本 + `部署说明.md`）
+- **回归脚本** → `QA/jai-work-v2.0/tests/`（8 套，纯终端侧、秒级可复跑）
+- ⚠️ v1.0 既有硬规范**全部继续适用**（`.cjs` 后缀 / 改 `.cjs` 必重启 / `node:sqlite` 的 `exec()` 不支持参数绑定 / QA 串行 等）
