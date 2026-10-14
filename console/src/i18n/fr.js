@@ -466,7 +466,7 @@ export default {
   mt_subject: 'Objet de l’e-mail',
   mt_body: 'Corps de l’e-mail',
   mt_ph_verify_code: 'Variables disponibles : {{user}} destinataire, {{code}} code de vérification (sur une ligne seule, affiché en grand sur fond gris)',
-  mt_ph_task_done: 'Variables disponibles : {{user}} destinataire, {{project_name}} nom du projet, {{detail}} détails de la tâche (aperçu/auto-test/livrable)',
+  mt_ph_task_done: 'Variables disponibles : {{user}} destinataire, {{project_name}} nom du projet, {{detail}} détails de la tâche (aperçu/auto-test)',
   mt_ph_task_failed: 'Variables disponibles : {{user}} destinataire, {{project_name}} nom du projet, {{detail}} détails de l’échec (cause/code)',
   wf_sort: 'Tri',
   wf_sort_title: 'Ajuster l’ordre des flux de travail',

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import RowActions from '@shared/components/RowActions';
 import {
   Table, TableHead, TableBody, TableRow, TableCell,
   Chip, Button, TextField, Stack, IconButton, Tooltip,
@@ -199,15 +200,16 @@ export default function ModelsPage() {
           {list.pagedRows.map((m, idx) => (
             <TableRow key={m.id} hover>
               <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                <Tooltip title={t('btn_edit')}>
-                  <IconButton size="small" onClick={() => openEdit(m)}><EditOutlinedIcon fontSize="small" /></IconButton>
-                </Tooltip>
-                <Tooltip title={m.status === 'active' ? t('st_disabled') : t('models_enable_exclusive')}>
-                  <IconButton size="small" color={m.status === 'active' ? 'warning' : 'success'} onClick={() => toggle(m)}>
-                    {m.status === 'active' ? <BlockOutlinedIcon fontSize="small" /> : <PlayCircleOutlineIcon fontSize="small" />}
-                  </IconButton>
-                </Tooltip>
-                <Tooltip title={t('btn_del')}><IconButton size="small" color="error" onClick={() => del(m)}><DeleteOutlineIcon fontSize="small" /></IconButton></Tooltip>
+                <RowActions actions={[
+                  { icon: <EditOutlinedIcon fontSize="small" />, title: t('btn_edit'), onClick: () => openEdit(m) },
+                  {
+                    icon: m.status === 'active' ? <BlockOutlinedIcon fontSize="small" /> : <PlayCircleOutlineIcon fontSize="small" />,
+                    title: m.status === 'active' ? t('st_disabled') : t('models_enable_exclusive'),
+                    color: m.status === 'active' ? 'warning' : 'success',
+                    onClick: () => toggle(m),
+                  },
+                  { icon: <DeleteOutlineIcon fontSize="small" />, title: t('btn_del'), onClick: () => del(m), danger: true },
+                ]} />
               </TableCell>
               <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>{list.page * list.rowsPerPage + idx + 1}</TableCell>
               <TableCell>

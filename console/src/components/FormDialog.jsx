@@ -1,38 +1,7 @@
 /**
- * 表单弹窗骨架（中台标准件）
- * 标题 + 顶部错误条 + 内容(children) + 底部「取消 / 提交（busy 转圈）」
- * 成功类动态提示（如重置密码的 ✓ 提示）由 children 自带 Alert，error 传空即可。
+ * 已上提公共层（2026-10-14）：实现见 shared/components/FormDialog.jsx
+ *
+ * 本文件保留为转发壳，使中台既有 `import FormDialog from '../components/FormDialog'`
+ * 的全部调用点零改动。公共件默认 maxWidth='xs'（与中台原值一致）。
  */
-import React from 'react';
-import {
-  Dialog, DialogTitle, DialogContent, DialogActions, Button,
-} from '@mui/material';
-import ErrorAlert from '@shared/components/ErrorAlert';
-import BusyButton from '@shared/components/BusyButton';
-import { useT } from '../i18n';
-
-export default function FormDialog({
-  open, onClose, title, children,
-  busy = false, error = '', submitLabel, onSubmit,
-  maxWidth = 'xs',
-}) {
-  const t = useT();
-  return (
-    <Dialog open={open} onClose={onClose} maxWidth={maxWidth} fullWidth>
-      <DialogTitle sx={{ fontWeight: 700 }}>{title}</DialogTitle>
-      {/* ⚠️ MUI v5 对「DialogTitle 紧邻 DialogContent」这组结构会把内容区 paddingTop 归零
-          （DialogContent 源码里 `.MuiDialogTitle-root + &` 规则）——所以 children 的**第一个元素
-          必须自带 mt: 1**，否则输入框的浮动标签上沿会越出滚动容器被裁掉，表现为标签「缺一半」。 */}
-      <DialogContent>
-        {!!error && <ErrorAlert error={error} sx={{ mt: 1 }} />}
-        {children}
-      </DialogContent>
-      <DialogActions sx={{ px: 3, pb: 2 }}>
-        <Button onClick={onClose} disabled={busy}>{t('btn_cancel')}</Button>
-        <BusyButton variant="contained" onClick={onSubmit} busy={busy}>
-          {submitLabel || t('btn_confirm')}
-        </BusyButton>
-      </DialogActions>
-    </Dialog>
-  );
-}
+export { default } from '@shared/components/FormDialog';

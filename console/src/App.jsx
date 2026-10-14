@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  Box, Drawer, List, ListItemButton, ListItemIcon, ListItemText,
-  CssBaseline, Typography, Toolbar, Divider, CircularProgress, Alert,
+  Box, CssBaseline, Typography, CircularProgress, Alert,
 } from '@mui/material';
 import AssignmentOutlinedIcon from '@mui/icons-material/AssignmentOutlined';
 import PeopleOutlineIcon from '@mui/icons-material/PeopleOutline';
@@ -9,7 +8,6 @@ import InsightsOutlinedIcon from '@mui/icons-material/InsightsOutlined';
 import SmartToyOutlinedIcon from '@mui/icons-material/SmartToyOutlined';
 import GppGoodOutlinedIcon from '@mui/icons-material/GppGoodOutlined';
 import LogoutIcon from '@mui/icons-material/Logout';
-import PersonAddAlt1Icon from '@mui/icons-material/PersonAddAlt1';
 import RocketLaunchOutlinedIcon from '@mui/icons-material/RocketLaunchOutlined';
 import ManageAccountsOutlinedIcon from '@mui/icons-material/ManageAccountsOutlined';
 import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined';
@@ -29,6 +27,7 @@ import { buildMenus, visibleMenus } from './menus';
 import { useEventStream } from '@shared/hooks/useEventStream';
 import { useT, getLang, setLang } from './i18n';
 import PushOverlay from '@shared/components/PushOverlay';
+import AppShell, { SidebarItem } from '@shared/components/AppShell';
 import { useBrand } from '@shared/hooks/useBrand';
 import { usePushTransition, pushTransform } from '@shared/hooks/usePushTransition';
 import SidePanel from './components/SidePanel';
@@ -53,7 +52,7 @@ import AnnouncementsPage from './pages/AnnouncementsPage';
 import ErrorBoundary from '@shared/components/ErrorBoundary';
 import ErrorPage from '@shared/components/ErrorPage';
 
-const DRAWER_W = 220;
+// 侧栏宽度由公共件 AppShell 统一（两端一致），见 shared/components/AppShell.jsx
 
 // 可路由页面 key（与下方渲染分支一一对应）；未命中即 404 —— 保证"打不开"有反馈而非空白
 const PAGES = ['stats', 'tasks', 'users', 'tickets', 'announcements', 'invites', 'models', 'words', 'workflows', 'aiTest', 'skills', 'knowledge', 'accounts', 'mail', 'brand'];
@@ -99,10 +98,22 @@ const MENU_ICONS = {
   mail: <MarkEmailReadOutlinedIcon />,
 };
 
-// 用户端入口地址（部署不写死）：构建时可用 VITE_APP_URL 覆盖；
-// 默认按「同主机 5180↔5175 相邻端口」推导，适配本地与同机端口部署
-const APP_URL = import.meta.env.VITE_APP_URL
-  || `${window.location.origin.replace(/:5180$/, ':5175')}/`;
+/**
+ * 「设置 / 工具」类页面：主区保持 1280 居中（表单 / 测试台过宽会难读）；
+ * 其余（列表 / 表格类）传 maxWidth=false 撑满可用宽度，避免宽屏两侧留大片空白。
+ */
+const NARROW_PAGES = ['aiTest', 'brand', 'mail'];
+
+// 用户端入口地址（部署不写死），优先级：
+//   ① 终端下发的 agent.appUrl（最准 —— 它知道实例的用户端端口 / 子域）；
+//   ② 构建期 VITE_APP_URL；
+//   ③ 本地兜底推导：生产是「中台在 /jaios/ 下、用户端在同源根」，本地开发是 5180↔5175 相邻端口。
+const FALLBACK_APP_URL = (() => {
+  if (import.meta.env.VITE_APP_URL) return import.meta.env.VITE_APP_URL;
+  const { origin, pathname } = window.location;
+  if (pathname.startsWith('/jaios')) return `${origin}/`;
+  return `${origin.replace(/:5180$/, ':5175')}/`;
+})();
 
 export default function App({ mode = 'light', onToggleMode }) {
   const t = useT();
@@ -122,6 +133,8 @@ export default function App({ mode = 'light', onToggleMode }) {
   const [enabledMenus, setEnabledMenus] = useState(null); // M3-04：终端下发的启用清单（null = 未接管 → 全量）
   const [menuSource, setMenuSource] = useState(null);     // M3-04：'terminal' = 菜单由终端管理（只读）
   const [perms, setPerms] = useState(null);               // V2.0 套餐：动作权限 + 三类配额（null = 未挂套餐 → 一律放行）
+  const [agentAppUrl, setAgentAppUrl] = useState('');     // 终端下发的「用户端」地址（空 → 回落到 FALLBACK_APP_URL）
+  const [packageName, setPackageName] = useState('');     // 终端下发的套餐名称（右上角账号标签显示；空 → 回落角色名）
   const [lic, setLic] = useState(null);                   // M4-06：授权状态（横幅）
   const [licBannerClosed, setLicBannerClosed] = useState(false); // 临期横幅「本次会话不再提示」
   const [taskFilterReq, setTaskFilterReq] = useState(null); // 侧栏快捷卡 → 任务总览筛选（{key, ts}，ts 保证重复点击也生效）
@@ -151,9 +164,21 @@ export default function App({ mode = 'light', onToggleMode }) {
       .catch(() => {});
   }, []);
 
-  // 套餐权限：终端下发的「菜单 → 动作」+ 三类配额（未挂套餐时 managed=false → 前端全部放行）
+  // 套餐权限 + 用户端地址：均由终端下发（未挂套餐时 managed=false → 前端全部放行）
   useEffect(() => {
-    api.agentStatus().then((d) => setPerms((d && d.perms) || null)).catch(() => {});
+    api.agentStatus().then((d) => {
+      const p = (d && d.perms) || null;
+      setPerms(p);
+      // 用户端地址由终端算准（中台前端推不出实例的用户端端口）；未下发 → 回落 FALLBACK_APP_URL
+      setAgentAppUrl((d && d.agent && d.agent.appUrl) || '');
+      // 套餐名（右上角账号标签）；未挂套餐或未下发 → 空 → 回落角色名
+      setPackageName((p && p.packageName) || '');
+      // ⚠️ 终端下发的「启用菜单清单」（套餐的菜单开关）—— 侧栏据此收窄。
+      //    修 2026-10-14：此前只声明了 enabledMenus 却**从未 setEnabledMenus** → 恒为 null →
+      //    侧栏永远全量菜单（与后端按套餐拦截不一致，表现为「菜单看得见、点进去 403」）。
+      //    未挂套餐（managed=false）→ null = 全量，界面与独立部署完全一致。
+      setEnabledMenus(p && p.managed && Array.isArray(p.menus) ? p.menus : null);
+    }).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -295,131 +320,70 @@ export default function App({ mode = 'light', onToggleMode }) {
     }}>
       <CssBaseline />
 
-      {/* 左侧深色导航栏 */}
-      <Drawer variant="permanent" sx={{
-        width: DRAWER_W,
-        flexShrink: 0,
-        '& .MuiDrawer-paper': {
-          width: DRAWER_W, boxSizing: 'border-box',
-          bgcolor: 'sidebar.bg', color: 'sidebar.text',
-          borderRight: 'none',
-          // 侧栏纵向三段式：品牌（固定）+ 菜单（独立滚动）+ 底部入口（固定）
-          display: 'flex', flexDirection: 'column', overflow: 'hidden',
-        },
-      }}>
-        {/* 品牌（标题/logo 来自品牌管理配置，未配置用默认） */}
-        <Toolbar sx={{ px: 2, py: 1, display: 'flex', alignItems: 'center', gap: 1.2 }}>
-          <Box component="img" src={brand?.console_logo || '/api/uploads/logo.png'} alt="logo"
-            sx={{ width: 32, height: 32, borderRadius: '8px', objectFit: 'contain', bgcolor: 'background.paper' }} />
-          <Box>
-            <Typography sx={{ fontWeight: 800, fontSize: 16, color: 'sidebar.text', lineHeight: 1.1 }}>
-              {brand?.console_page_title || '业务中台'}
-            </Typography>
-            <Typography sx={{ fontSize: 11, color: 'sidebar.textMuted', lineHeight: 1.2 }}>
-              {brand?.console_slogan || t('sidebar_sub')}
-            </Typography>
-          </Box>
-        </Toolbar>
-        <Divider sx={{ borderColor: 'sidebar.border' }} />
-
-        {/* 菜单（按账号权限过滤）：独占剩余高度并**独立滚动**，品牌与底部入口固定不动 */}
-        <List sx={{ pt: 1.5, px: 1, flex: 1, minHeight: 0, overflowY: 'auto' }}>
-          {menus.map((m) => {
-            const active = page === m.key;
-            return (
-              <ListItemButton key={m.key} onClick={() => setPage(m.key)}
-                sx={{
-                  borderRadius: '8px', mb: 0.5, px: 1.5,
-                  color: active ? 'sidebar.text' : 'sidebar.textMuted',
-                  bgcolor: active ? 'sidebar.bgActive' : 'transparent',
-                  '&:hover': { bgcolor: active ? 'sidebar.bgActive' : 'sidebar.bgHover', color: 'sidebar.text' },
-                  '& .MuiListItemIcon-root': { color: 'inherit', minWidth: 36 },
-                }}>
-                <ListItemIcon>{MENU_ICONS[m.key]}</ListItemIcon>
-                {/* label 已由 buildMenus 统一解析（自定义名 > i18n 默认名 > 中文兜底）；工单管理有待处理时追加数字提醒 */}
-                <ListItemText primary={m.key === 'tickets' && ticketPending > 0 ? `${m.label}（${ticketPending}）` : m.label}
-                  primaryTypographyProps={{ fontSize: 14, fontWeight: active ? 700 : 500 }} />
-              </ListItemButton>
-            );
-          })}
-        </List>
-
-        {/* 底部快捷入口 */}
-        <Box sx={{ mt: 'auto', p: 2, borderTop: '1px solid', borderColor: 'sidebar.border' }}>
-          <ListItemButton onClick={onToggleMode} sx={{
-            borderRadius: '8px', px: 1.5, color: 'sidebar.textMuted',
-            '&:hover': { bgcolor: 'sidebar.bgHover', color: 'sidebar.text' },
-            '& .MuiListItemIcon-root': { color: 'inherit', minWidth: 36 },
-          }}>
-            <ListItemIcon>
-              {mode === 'light' ? <DarkModeOutlinedIcon /> : <LightModeOutlinedIcon />}
-            </ListItemIcon>
-            <ListItemText
-              primary={mode === 'light' ? t('theme_dark_label') : t('theme_light_label')}
-              primaryTypographyProps={{ fontSize: 13 }}
+      {/* 后台外壳（公共层）：左侧深色侧栏 + 主区，骨架与终端一致 */}
+      <AppShell
+        drawerWidth={220}
+        maxWidth={NARROW_PAGES.includes(page) ? 1280 : false}
+        brand={{
+          logo: brand?.console_logo || '/api/uploads/logo.png',
+          title: brand?.console_page_title || '业务中台',
+          subtitle: brand?.console_slogan || t('sidebar_sub'),
+        }}
+        menus={menus.map((m) => ({
+          key: m.key,
+          icon: MENU_ICONS[m.key],
+          // 工单管理有待处理时追加数字提醒（label 已由 buildMenus 解析：自定义名 > i18n > 中文兜底）
+          label: m.key === 'tickets' && ticketPending > 0 ? `${m.label}（${ticketPending}）` : m.label,
+        }))}
+        activeKey={page}
+        onSelect={setPage}
+        sidebarFooter={(
+          <>
+            <SidebarItem
+              icon={mode === 'light' ? <DarkModeOutlinedIcon /> : <LightModeOutlinedIcon />}
+              label={mode === 'light' ? t('theme_dark_label') : t('theme_light_label')}
+              onClick={onToggleMode}
             />
-          </ListItemButton>
-          <ListItemButton sx={{
-            borderRadius: '8px', px: 1.5, color: 'sidebar.textMuted',
-            '&:hover': { bgcolor: 'sidebar.bgHover', color: 'sidebar.text' },
-            '& .MuiListItemIcon-root': { color: 'inherit', minWidth: 36 },
-          }} onClick={() => window.open(APP_URL, '_blank')}>
-            <ListItemIcon><RocketLaunchOutlinedIcon /></ListItemIcon>
-            <ListItemText primary={t('console_entry')} primaryTypographyProps={{ fontSize: 13 }} />
-          </ListItemButton>
-          <ListItemButton onClick={handleLogout} sx={{
-            borderRadius: '8px', px: 1.5, color: 'sidebar.textMuted',
-            '&:hover': { bgcolor: 'sidebar.bgHover', color: 'sidebar.text' },
-            '& .MuiListItemIcon-root': { color: 'inherit', minWidth: 36 },
-          }}>
-            <ListItemIcon><LogoutIcon /></ListItemIcon>
-            <ListItemText primary={t('logout')} primaryTypographyProps={{ fontSize: 13 }} />
-          </ListItemButton>
-        </Box>
-      </Drawer>
-
-      {/* 主区（米色背景；整页不滚，滚动收敛在各列表区域内部） */}
-      <Box component="main" sx={{
-        flexGrow: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden',
-        p: { xs: 2.5, md: 3.5 }, maxWidth: 1280, mx: 'auto', width: '100%',
-      }}>
-        {/* M4-06 授权横幅：临期（黄，可关）/ 宽限（橙，**不可关**）；
-            锁定态不走这里 —— 那一步在登录页就被拦住了（服务仍在运行、数据不动） */}
-        {lic && lic.state === 'expiring' && !licBannerClosed && (
-          <Alert severity="warning" onClose={() => setLicBannerClosed(true)} sx={{ mb: 2, flexShrink: 0 }}>
-            {t('lic_expiring', { date: lic.expiresAtText || '—', n: lic.daysLeft == null ? '' : lic.daysLeft })}
-          </Alert>
+            <SidebarItem
+              icon={<RocketLaunchOutlinedIcon />}
+              label={t('console_entry')}
+              onClick={() => window.open(agentAppUrl || FALLBACK_APP_URL, '_blank')}
+            />
+            <SidebarItem icon={<LogoutIcon />} label={t('logout')} onClick={handleLogout} />
+          </>
         )}
-        {lic && lic.state === 'grace' && (
-          <Alert severity="warning" sx={{
-            mb: 2, flexShrink: 0,
-            bgcolor: '#FFF3E0', color: '#9A3412',
-            '& .MuiAlert-icon': { color: '#EA580C' },
-          }}>
-            {t('lic_grace')}
-          </Alert>
+        banners={(
+          <>
+            {/* M4-06 授权横幅：临期（黄，可关）/ 宽限（橙，**不可关**）；
+                锁定态不走这里 —— 那一步在登录页就被拦住了（服务仍在运行、数据不动） */}
+            {lic && lic.state === 'expiring' && !licBannerClosed && (
+              <Alert severity="warning" onClose={() => setLicBannerClosed(true)} sx={{ mb: 2, flexShrink: 0 }}>
+                {t('lic_expiring', { date: lic.expiresAtText || '—', n: lic.daysLeft == null ? '' : lic.daysLeft })}
+              </Alert>
+            )}
+            {lic && lic.state === 'grace' && (
+              <Alert severity="warning" sx={{
+                mb: 2, flexShrink: 0,
+                bgcolor: '#FFF3E0', color: '#9A3412',
+                '& .MuiAlert-icon': { color: '#EA580C' },
+              }}>
+                {t('lic_grace')}
+              </Alert>
+            )}
+          </>
         )}
-
-        {/* 顶栏（页面标题；账号入口统一收进右侧边栏头像，避免双头像重复） */}
-        <Box sx={{ mb: 3, flexShrink: 0 }}>
-          <Typography variant="h5" sx={{ fontWeight: 800, color: 'text.primary' }}>
-            {menus.find((m) => m.key === page)?.label || 'JAI 业务中台'}
-          </Typography>
-          {/* 副标题：定制页带平台合计（users/knowledge/accounts），拉取失败时 i18n 兜底 */}
-          <Typography variant="body2" color="text.secondary">
-            {(() => {
-              const key = PAGE_SUBTITLES[page];
-              if (!key) return t('default_sub', { n: tasks.length });
-              const params = {
-                users: subCounts.users,
-                knowledge: subCounts.kbDocs,
-                accounts: subCounts.accounts,
-              }[page];
-              return params != null ? t(key, { n: params }) : t(key);
-            })()}
-          </Typography>
-        </Box>
-
+        title={menus.find((m) => m.key === page)?.label || 'JAI 业务中台'}
+        subtitle={(() => {
+          const key = PAGE_SUBTITLES[page];
+          if (!key) return t('default_sub', { n: tasks.length });
+          const params = {
+            users: subCounts.users,
+            knowledge: subCounts.kbDocs,
+            accounts: subCounts.accounts,
+          }[page];
+          return params != null ? t(key, { n: params }) : t(key);
+        })()}
+      >
         {/* 页面级错误边界：key=page 让切换页面时自动重置错误态（某页崩了仍能切走） */}
         <ErrorBoundary key={page}>
           <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
@@ -461,10 +425,10 @@ export default function App({ mode = 'light', onToggleMode }) {
             )}
           </Box>
         </ErrorBoundary>
-      </Box>
+      </AppShell>
 
       {/* 右侧辅助面板（账号菜单整合在头像处） */}
-      <SidePanel user={user} onNavigate={handleNavigate} tasks={tasks} onLogout={handleLogout} onRefresh={refreshTasks} />
+      <SidePanel user={user} packageName={packageName} onNavigate={handleNavigate} tasks={tasks} onLogout={handleLogout} onRefresh={refreshTasks} />
 
       {/* M3-05：终端下发的账号在首登时强制改密（不可关闭；改完标记清零） */}
       {authed && user && user.mustChangePassword && (

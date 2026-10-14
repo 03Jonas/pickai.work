@@ -17,9 +17,15 @@ export default {
   btn_logout: 'Sign out',
   btn_close: 'Close',
   delete: 'Delete',
+  // sidebar footer entries (aligned with console AppShell)
+  theme_dark_label: 'Dark mode',
+  theme_light_label: 'Light mode',
+  lang_switch: 'Switch language',
   del_confirm: 'Delete this item? This cannot be undone.',
   loading: 'Loading…',
-  rows_per_page: 'Rows per page',
+  // pagination labels: aligned with shared PagedList (rows_per_page retired with ListShell)
+  per_page: 'Per page',
+  pager_info: '{from}-{to} of {n}',
   err_request: 'Request failed ({status})',
   need_login: 'Please sign in first',
 
@@ -360,6 +366,8 @@ export default {
 
   // shared components
   captcha: 'Captcha',
+  captcha_ph: 'Case-insensitive',
+  captcha_refresh: 'Click to refresh',
   link: 'Link',
   resend_in: 'Resend in {n}s',
   send_code: 'Send code',
@@ -385,6 +393,8 @@ export default {
   pkg_col_instances: 'Instances',
   pkg_f_name: 'Package name',
   pkg_f_desc: 'Description (optional)',
+  pkg_f_note: 'Note (optional)',
+  pkg_col_note: 'Note',
   pkg_f_quotas: 'Quota limits',
   pkg_f_quotas_hint: 'Leave empty or 0 for unlimited. Once the limit is reached the instance refuses new items (existing data is untouched).',
   pkg_q_wf_hint: 'Default 100; 0 means unlimited',

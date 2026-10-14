@@ -15,6 +15,7 @@ import SendOutlinedIcon from '@mui/icons-material/SendOutlined';
 import UploadOutlinedIcon from '@mui/icons-material/UploadOutlined';
 import { useConfirm } from '@shared/components/ConfirmDialog';
 import FormShell from '../components/FormShell';
+import MailStyleSection from '@shared/components/MailStyleSection';
 import { api } from '../api';
 import { useT } from '../i18n';
 
@@ -261,81 +262,15 @@ export default function MailPage() {
         {testMsg && <Alert severity={testMsg.severity} sx={{ mt: 2 }}>{testMsg.text}</Alert>}
       </Paper>
 
-      {/* ③ 邮件品牌样式（与中台同款：站点地址 + 顶部 Banner + 底部 Logo） */}
-      <Paper variant="outlined" sx={{ p: 2.5, mt: 2 }}>
-        <Typography sx={{ fontWeight: 800, fontSize: 15 }}>{t('mail_style_title')}</Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{t('mail_style_desc')}</Typography>
-        {styleMsg && <Alert severity={styleMsg.severity} sx={{ mb: 2 }} onClose={() => setStyleMsg(null)}>{styleMsg.text}</Alert>}
-
-        <TextField size="small" fullWidth sx={{ mb: 2 }} label={t('mail_style_site')}
-          placeholder="https://term.your-domain.com" value={form.mail_site_url || ''}
-          onChange={(e) => set('mail_site_url', e.target.value)}
-          helperText={t('mail_style_site_hint')} />
-
-        <Typography sx={{ fontWeight: 700, fontSize: 13.5, mb: 1 }}>{t('mail_style_banner')}</Typography>
-        {form.mail_banner_url ? (
-          <Box component="img" src={form.mail_banner_url} alt="banner"
-            sx={{ display: 'block', width: '100%', maxWidth: 400, mb: 1, borderRadius: '8px', border: '1px solid', borderColor: 'divider' }} />
-        ) : (
-          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
-            {t('mail_style_banner_none')}
-          </Typography>
-        )}
-        <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }}>
-          <Button size="small" variant="outlined" component="label" startIcon={<UploadOutlinedIcon />}>
-            {form.mail_banner_url ? t('mail_style_replace') : t('mail_style_upload')}
-            <input type="file" accept=".png,.jpg,.jpeg" hidden
-              onChange={(e) => {
-                pickImage(e.target.files?.[0], BANNER_MAX, (d) => uploadStyleImage(d, 'mail_banner_url'),
-                  (m) => setStyleMsg({ severity: 'error', text: m }));
-                e.target.value = '';
-              }} />
-          </Button>
-          {form.mail_banner_url && (
-            <Button size="small" color="error" onClick={() => set('mail_banner_url', '')}>{t('mail_style_remove')}</Button>
-          )}
-        </Stack>
-        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 2 }}>
-          {t('mail_style_banner_hint')}
-        </Typography>
-
-        <Typography sx={{ fontWeight: 700, fontSize: 13.5, mb: 1 }}>{t('mail_style_logo')}</Typography>
-        <FormControlLabel control={<Radio size="small" checked={form.mail_logo_mode !== 'custom'}
-          onChange={() => set('mail_logo_mode', 'brand')} />}
-          label={<Typography variant="body2">{t('mail_style_logo_brand')}</Typography>} />
-        <FormControlLabel control={<Radio size="small" checked={form.mail_logo_mode === 'custom'}
-          onChange={() => set('mail_logo_mode', 'custom')} />}
-          label={<Typography variant="body2">{t('mail_style_logo_custom')}</Typography>} />
-        {form.mail_logo_mode === 'custom' && (
-          <Box sx={{ mt: 1 }}>
-            {form.mail_logo_url && (
-              <Box component="img" src={form.mail_logo_url} alt="logo"
-                sx={{ display: 'block', height: 44, mb: 1, borderRadius: '8px', border: '1px solid', borderColor: 'divider', p: 0.5 }} />
-            )}
-            <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }}>
-              <Button size="small" variant="outlined" component="label" startIcon={<UploadOutlinedIcon />}>
-                {form.mail_logo_url ? t('mail_style_replace') : t('mail_style_upload')}
-                <input type="file" accept=".png,.jpg,.jpeg" hidden
-                  onChange={(e) => {
-                    pickImage(e.target.files?.[0], LOGO_MAX, (d) => uploadStyleImage(d, 'mail_logo_url'),
-                      (m) => setStyleMsg({ severity: 'error', text: m }));
-                    e.target.value = '';
-                  }} />
-              </Button>
-              {form.mail_logo_url && (
-                <Button size="small" color="error" onClick={() => set('mail_logo_url', '')}>{t('mail_style_remove')}</Button>
-              )}
-            </Stack>
-          </Box>
-        )}
-        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 2 }}>
-          {t('mail_style_logo_hint')}
-        </Typography>
-
-        <Button variant="contained" onClick={saveStyle} disabled={styleSaving}>
-          {styleSaving ? <CircularProgress size={18} color="inherit" /> : t('mail_style_save')}
-        </Button>
-      </Paper>
+      {/* ③ 邮件品牌样式（公共件 MailStyleSection，2026-10-14 上提：与中台同款） */}
+      <MailStyleSection
+        form={form} set={set}
+        styleMsg={styleMsg} setStyleMsg={setStyleMsg}
+        saving={styleSaving} onSave={saveStyle}
+        uploadImage={uploadStyleImage}
+        bannerField="mail_banner_url" logoField="mail_logo_url"
+        sitePlaceholder="https://term.your-domain.com"
+      />
 
       {/* ④ 到期通知模板（zh/en 两套；按 key 每行一组，编辑弹窗内切语言） */}
       <Paper variant="outlined" sx={{ p: 2.5, mt: 2 }}>

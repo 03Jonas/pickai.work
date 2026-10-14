@@ -1,0 +1,27 @@
+{
+  "name": "jai-work",
+  "version": "1.0.0",
+  "private": true,
+  "description": "JAI·work 单仓库 · npm workspaces：业务后端 / 用户端 / 业务中台 / 终端平台共享依赖。终端平台为唯一实例（不做独立交付）；中台 + 用户端为多套实例、支持独立部署",
+  "workspaces": [
+    "server",
+    "app",
+    "console",
+    "terminal"
+  ],
+  "scripts": {
+    "start": "node start-all.cjs",
+    "start:check": "node start-all.cjs --check",
+    "build": "npm run build -w app && npm run build -w console",
+    "build:app": "npm run build -w app",
+    "build:console": "npm run build -w console",
+    "build:terminal": "cd terminal && npm run build",
+    "check": "npm run check:i18n && npm run check:keys && npm run check:refs",
+    "check:i18n": "node QA/tools/check-i18n.mjs",
+    "check:keys": "node QA/tools/scan-i18n-keys.mjs",
+    "check:refs": "node QA/tools/scan-undefined-refs.mjs"
+  },
+  "engines": {
+    "node": ">=22.5"
+  }
+}

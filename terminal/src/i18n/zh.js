@@ -19,9 +19,15 @@ export default {
   btn_logout: '退出登录',
   btn_close: '关闭',
   delete: '删除',
+  // 侧栏底部入口（与中台 AppShell 同款文案）
+  theme_dark_label: '深夜模式',
+  theme_light_label: '正常模式',
+  lang_switch: '切换语言',
   del_confirm: '确定删除吗？删除后不可恢复。',
   loading: '加载中…',
-  rows_per_page: '每页',
+  // 分页文案：与公共层 PagedList 的口径一致（原 rows_per_page 已随 ListShell 上提而废弃）
+  per_page: '每页',
+  pager_info: '第 {from}-{to} 条，共 {n} 条',
   err_request: '请求失败（{status}）',
   need_login: '请先登录',
 
@@ -362,6 +368,8 @@ export default {
 
   // 公共组件（shared）用到的 key —— 勿删
   captcha: '验证码',
+  captcha_ph: '不区分大小写',
+  captcha_refresh: '看不清？点击刷新',
   link: '链接',
   resend_in: '{n} 秒后重发',
   send_code: '发送验证码',
@@ -387,6 +395,8 @@ export default {
   pkg_col_instances: '占用实例',
   pkg_f_name: '套餐名称',
   pkg_f_desc: '说明（可选）',
+  pkg_f_note: '备注（可选）',
+  pkg_col_note: '备注',
   pkg_f_quotas: '数量上限',
   pkg_f_quotas_hint: '留空或 0 表示不限；达到上限时实例侧拒绝新增（已有数据不受影响）',
   pkg_q_wf_hint: '默认 100；填 0 表示不限',

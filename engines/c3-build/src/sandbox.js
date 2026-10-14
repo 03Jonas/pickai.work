@@ -70,7 +70,8 @@ const server = http.createServer((req, res) => {
   // 防止目录穿越
   const safe = path.normalize(urlPath).replace(/^[\\\\/]+/, '');
   let filePath = path.join(ROOT, safe);
-  if (!filePath.startsWith(ROOT)) {
+  // 前缀判定必须带 path.sep：否则 ROOT=/tmp/x 与 /tmp/xy 会被误判为「在根内」（安全审计 2026-10-14 · L-2）
+  if (filePath !== ROOT && !filePath.startsWith(ROOT + path.sep)) {
     res.writeHead(403); res.end('Forbidden'); return;
   }
 

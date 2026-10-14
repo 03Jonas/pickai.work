@@ -163,8 +163,7 @@ function sortOrderOf(mode, cfg) {
 }
 
 /**
- * 全部模式 = **workflows 表全部行**（系统内置仅「继续迭代」不可删；「随便聊聊」首启预置但**可删**，
- * 删后用户端头脑风暴入口消失，可重建；其余行均可删——删除后不复活），按 sortOrder 升序。
+ * 全部模式 = **workflows 表全部行**（系统内置仅「继续迭代」不可删；其余行均可删——删除后不复活），按 sortOrder 升序。
  * 用户端向导卡片顺序与中台工作流列表顺序的**唯一权威源**。
  * @returns {Array<{mode:string, builtin:boolean, sortOrder:number}>}  builtin 标记系统内置工作流（不可删）
  */
@@ -177,12 +176,13 @@ function allModes() {
 
 /**
  * 播种系统预置工作流：**仅首次**（kv 标记 seed_workflows_v1）——
- * 预置两个：「随便聊聊」（chat，用户端头脑风暴入口，**可删除**）+「继续迭代」（iterate，项目详情触发，**系统内置不可删**）；
- * 其余模式不再预置（中台可自行新建/AI 生成，均可删除）。已存在的行不动（保留管理员的修改）。
+ * 只预置「继续迭代」（iterate，项目详情触发，**系统内置不可删**）。
+ * ⚠️ 2026-10-14 起**不再预置「随便聊聊」（chat）**：新建中台的工作流列表里不带它（用户要求）；
+ * 需要时可在中台自行新建（题组与前端卡片逻辑均保留，建回即恢复用户端头脑风暴入口）。
+ * 已存在的行不动（保留管理员的修改）；**存量实例里已有的 chat 不会被自动删除**。
  */
 function seedBuiltinWorkflows() {
   if (db.kvGet('seed_workflows_v1')) return;
-  if (!db.loadWorkflow(CHAT_MODE)) db.saveWorkflow(CHAT_MODE, defCfg(CHAT_MODE));
   if (!db.loadWorkflow(ITERATE_MODE)) {
     const cfg = defCfg('site');
     cfg.meta = { ...(cfg.meta || {}), name: '继续迭代', type_name: 'iterate', desc: '对已交付项目做增量修改：先理清本轮改什么，再产出下一版' };

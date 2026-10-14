@@ -15,6 +15,7 @@ import { api } from '../api';
 import PagedList from '../components/PagedList';
 import { useT } from '../i18n';
 import { statusKey, statusColor, RUNNING } from '@shared/constants/taskStatus';
+import StatusChip from '@shared/components/StatusChip';
 import { workflowFlowColor } from '../constants';
 import { fmtDateTime } from '@shared/utils/format';
 import EmptyState from '@shared/components/EmptyState';
@@ -262,7 +263,7 @@ export default function TasksPage({ initialFilterReq }) {
                     )}
                   </TableCell>
                   <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>{seq}</TableCell>
-                  <TableCell><Chip size="small" label={t(statusKey(row.status))} color={statusColor(row.status)} variant="outlined" /></TableCell>
+                  <TableCell><StatusChip status={row.status} /></TableCell>
                   <TableCell sx={{ fontWeight: 600 }}>{row.projectName}</TableCell>
                   <TableCell sx={{ fontFamily: 'monospace', fontSize: 12.5, whiteSpace: 'nowrap' }}>
                     {row.version || '—'}
@@ -301,7 +302,7 @@ export default function TasksPage({ initialFilterReq }) {
               <DetailRow k={t('tasks_k_project')} v={`${detailData.projectName}（${detailData.projectType ? typeText(detailData.projectType) : t('tasks_unknown_type')}）`} />
               <DetailRow k={t('tasks_k_version')} v={detailData.version || '—'} mono />
               <DetailRow k={t('tasks_k_user')} v={detailData.username || detailData.nickname || '-'} />
-              <DetailRow k={t('col_status')} v={<Chip size="small" label={t(statusKey(detailData.status))} color={statusColor(detailData.status)} variant="outlined" />} />
+              <DetailRow k={t('col_status')} v={<StatusChip status={detailData.status} />} />
               <DetailRow k={t('tasks_k_pages')} v={detailData.prdSummary ? `${t('tasks_pages_n', { n: detailData.prdSummary.pages })} / ${t('tasks_func_n', { n: detailData.prdSummary.features })}` : '-'} />
               <DetailRow k={t('tasks_k_created')} v={detailData.createdAt ? fmtDateTime(detailData.createdAt) : '-'} />
               <DetailRow k={t('tasks_k_finished')} v={detailData.finishedAt ? fmtDateTime(detailData.finishedAt) : t('tasks_not_finished')} />

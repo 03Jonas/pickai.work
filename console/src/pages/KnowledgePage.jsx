@@ -9,6 +9,7 @@
  * 设计见 docs/03-功能设计/。
  */
 import React, { useState } from 'react';
+import RowActions from '@shared/components/RowActions';
 import {
   Table, TableHead, TableBody, TableRow, TableCell, Button, IconButton, Typography,
   Stack, TextField, Dialog, DialogTitle, DialogContent, DialogActions, Chip, Alert,
@@ -209,26 +210,17 @@ function KnowledgeList({ onOpen }) {
           {crud.pagedRows.map((row, idx) => (
             <TableRow key={row.id} hover sx={{ opacity: row.enabled ? 1 : 0.5 }}>
               <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                <Tooltip title={t('kb_manage_docs')}>
-                  <IconButton size="small" color="primary" onClick={() => onOpen(row)}>
-                    <MenuBookOutlinedIcon fontSize="small" />
-                  </IconButton>
-                </Tooltip>
-                <Tooltip title={t('btn_edit')}>
-                  <IconButton size="small" onClick={() => setEditing({ ...row })}>
-                    <EditOutlinedIcon fontSize="small" />
-                  </IconButton>
-                </Tooltip>
-                <Tooltip title={row.enabled ? t('kb_disable') : t('kb_enable')}>
-                  <IconButton size="small" color={row.enabled ? 'warning' : 'success'} onClick={() => toggle(row)}>
-                    {row.enabled ? <BlockOutlinedIcon fontSize="small" /> : <PlayCircleOutlineIcon fontSize="small" />}
-                  </IconButton>
-                </Tooltip>
-                <Tooltip title={t('btn_del')}>
-                  <IconButton size="small" color="error" onClick={() => setConfirmDel(row)}>
-                    <DeleteOutlineIcon fontSize="small" />
-                  </IconButton>
-                </Tooltip>
+                <RowActions actions={[
+                  { icon: <MenuBookOutlinedIcon fontSize="small" />, title: t('kb_manage_docs'), color: 'primary', onClick: () => onOpen(row) },
+                  { icon: <EditOutlinedIcon fontSize="small" />, title: t('btn_edit'), onClick: () => setEditing({ ...row }) },
+                  {
+                    icon: row.enabled ? <BlockOutlinedIcon fontSize="small" /> : <PlayCircleOutlineIcon fontSize="small" />,
+                    title: row.enabled ? t('kb_disable') : t('kb_enable'),
+                    color: row.enabled ? 'warning' : 'success',
+                    onClick: () => toggle(row),
+                  },
+                  { icon: <DeleteOutlineIcon fontSize="small" />, title: t('btn_del'), danger: true, onClick: () => setConfirmDel(row) },
+                ]} />
               </TableCell>
               <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>{crud.page * crud.rowsPerPage + idx + 1}</TableCell>
               <TableCell>
@@ -461,18 +453,10 @@ function KnowledgeDetail({ kb, onBack }) {
                     onChange={() => toggleRow(row.id)}
                   />
                 ) : (
-                  <>
-                    <Tooltip title={t('btn_edit')}>
-                      <IconButton size="small" onClick={() => setEditing({ ...row })}>
-                        <EditOutlinedIcon fontSize="small" />
-                      </IconButton>
-                    </Tooltip>
-                    <Tooltip title={t('btn_del')}>
-                      <IconButton size="small" color="error" onClick={() => setConfirmDel(row)}>
-                        <DeleteOutlineIcon fontSize="small" />
-                      </IconButton>
-                    </Tooltip>
-                  </>
+                  <RowActions actions={[
+                    { icon: <EditOutlinedIcon fontSize="small" />, title: t('btn_edit'), onClick: () => setEditing({ ...row }) },
+                    { icon: <DeleteOutlineIcon fontSize="small" />, title: t('btn_del'), danger: true, onClick: () => setConfirmDel(row) },
+                  ]} />
                 )}
               </TableCell>
               <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>{crud.page * crud.rowsPerPage + idx + 1}</TableCell>

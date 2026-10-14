@@ -23,6 +23,7 @@ const K_MENUS = 'terminal:menu_keys';
 const K_FEATURES = 'terminal:menu_features';
 const K_QUOTAS = 'terminal:quotas';
 const K_PKG = 'terminal:package_id';
+const K_PKG_NAME = 'terminal:package_name';
 
 /** 四类配额：种类 → 下发字段名 + 中文名 + 现有计数（计数走 db 语义函数） */
 const QUOTA_KINDS = {
@@ -33,8 +34,15 @@ const QUOTA_KINDS = {
 };
 
 /**
- * 单功能按钮守卫（**只有这 3 个**；key 必须与终端 menu-catalog.cjs 的 MENU_FEATURES 对齐）
+ * 单功能按钮守卫（key 必须与终端 menu-catalog.cjs 的 MENU_FEATURES 对齐）
  * 只在**写请求**上判 —— 读取类接口（如 GET /admin/menus 供前端渲染侧栏名称）不受影响。
+ *
+ * ⚠️ 另有 5 个「**仅显示层**」单功能（2026-10-14 新增）：
+ *   brand: console / brand: app / brand: legal（品牌管理页的三个板块）、
+ *   mail: style（邮件品牌样式）、mail: templates（邮件模板）。
+ *   它们控制的是**同一页面内的板块显隐**，数据都走**同一个保存接口**（POST /admin/brand、
+ *   POST /admin/mail），无法按板块区分写请求 → **刻意不进本表**（进了会误拦整个保存）。
+ *   前端由 console/src/perm.jsx 的 `<PermFeature>` 控制渲染；未挂套餐一律放行。
  */
 const FEATURE_GUARDS = [
   { path: '/admin/workflows/optimize', methods: ['POST'], menu: 'workflows', feature: 'optimize', label: 'AI 优化工作流' },
@@ -82,6 +90,9 @@ function parseJson(v, dft) {
 function managed() { return !!db.kvGet(K_MENUS); }
 
 function packageId() { return db.kvGet(K_PKG) || null; }
+
+/** 套餐名称（终端下发；中台右上角账号标签显示「当前实例的套餐」用） */
+function packageName() { return db.kvGet(K_PKG_NAME) || null; }
 
 /** 启用的菜单；未挂套餐 → null（不限制） */
 function enabledMenus() {
@@ -210,6 +221,7 @@ function status() {
   return {
     managed: managed(),
     packageId: packageId(),
+    packageName: packageName(),
     menus: enabledMenus(),
     features: featuresTable(),
     quotas: quotas(),
@@ -219,7 +231,7 @@ function status() {
 
 module.exports = {
   K_MENUS, K_FEATURES, K_QUOTAS, K_PKG, QUOTA_KINDS, FEATURE_GUARDS, PATH_MENU,
-  managed, packageId, enabledMenus, featuresTable, menuEnabled, featureEnabled,
+  managed, packageId, packageName, enabledMenus, featuresTable, menuEnabled, featureEnabled,
   menuOfPath, requireMenu, requireFeature, guardWrite,
   quotas, limitOf, usageOf, checkQuota, requireQuota, summary, status,
 };

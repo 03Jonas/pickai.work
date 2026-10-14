@@ -5,6 +5,7 @@
  * 列表形态与「模型管理」一致：工具行 + 分页表格（CrudPage / useCrudList）。
  */
 import React, { useState } from 'react';
+import RowActions from '@shared/components/RowActions';
 import {
   Table, TableHead, TableBody, TableRow, TableCell,
   Button, Chip, Alert, Dialog, DialogTitle, DialogContent, DialogActions,
@@ -262,23 +263,28 @@ export default function SkillsPage() {
             return (
               <TableRow key={row.id} hover>
                 <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                  <Tooltip title={t('edit')}>
-                    <IconButton size="small" onClick={() => setEditing({ ...row })}><EditOutlinedIcon fontSize="small" /></IconButton>
-                  </Tooltip>
-                  <Tooltip title={row.enabled ? t('sk_disable') : t('sk_enable')}>
-                    <IconButton size="small" color={row.enabled ? 'warning' : 'success'} onClick={() => toggle(row)}>
-                      {row.enabled ? <BlockOutlinedIcon fontSize="small" /> : <PlayCircleOutlineIcon fontSize="small" />}
-                    </IconButton>
-                  </Tooltip>
-                  <Tooltip title={row.locked ? t('sk_unlock') : t('sk_lock')}>
-                    <IconButton size="small" color={row.locked ? 'warning' : 'default'}
-                      onClick={() => (row.locked ? setUnlockTarget(row) : doLock(row))}>
-                      {row.locked ? <LockOutlinedIcon fontSize="small" /> : <LockOpenOutlinedIcon fontSize="small" />}
-                    </IconButton>
-                  </Tooltip>
-                  <Tooltip title={row.locked ? t('sk_locked_delete') : t('delete')}>
-                    <IconButton size="small" color="error" disabled={row.locked} onClick={() => setConfirmDel(row)}><DeleteOutlineIcon fontSize="small" /></IconButton>
-                  </Tooltip>
+                  <RowActions actions={[
+                    { icon: <EditOutlinedIcon fontSize="small" />, title: t('edit'), onClick: () => setEditing({ ...row }) },
+                    {
+                      icon: row.enabled ? <BlockOutlinedIcon fontSize="small" /> : <PlayCircleOutlineIcon fontSize="small" />,
+                      title: row.enabled ? t('sk_disable') : t('sk_enable'),
+                      color: row.enabled ? 'warning' : 'success',
+                      onClick: () => toggle(row),
+                    },
+                    {
+                      icon: row.locked ? <LockOutlinedIcon fontSize="small" /> : <LockOpenOutlinedIcon fontSize="small" />,
+                      title: row.locked ? t('sk_unlock') : t('sk_lock'),
+                      color: row.locked ? 'warning' : 'default',
+                      onClick: () => (row.locked ? setUnlockTarget(row) : doLock(row)),
+                    },
+                    {
+                      icon: <DeleteOutlineIcon fontSize="small" />,
+                      title: row.locked ? t('sk_locked_delete') : t('delete'),
+                      danger: true,
+                      disabled: row.locked,
+                      onClick: () => setConfirmDel(row),
+                    },
+                  ]} />
                 </TableCell>
                 <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>{crud.page * crud.rowsPerPage + idx + 1}</TableCell>
                 <TableCell>

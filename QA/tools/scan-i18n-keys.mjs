@@ -19,6 +19,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const ENDS = [
   { name: 'console', src: 'console/src', i18n: 'console/src/i18n/zh.js' },
   { name: 'app', src: 'app/src', i18n: 'app/src/i18n/zh.js' },
+  { name: 'terminal', src: 'terminal/src', i18n: 'terminal/src/i18n/zh.js' },
 ];
 
 function walk(dir) {

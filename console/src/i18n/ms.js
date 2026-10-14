@@ -466,7 +466,7 @@ export default {
   mt_subject: 'Subjek e-mel',
   mt_body: 'Badan e-mel',
   mt_ph_verify_code: 'Pemegang tempat tersedia: {{user}} penerima, {{code}} kod pengesahan (baris berasingan akan dipaparkan sebagai blok kod latar kelabu)',
-  mt_ph_task_done: 'Pemegang tempat tersedia: {{user}} penerima, {{project_name}} nama projek, {{detail}} butiran tugasan (pratonton/ujian sendiri/pakej penghantaran)',
+  mt_ph_task_done: 'Pemegang tempat tersedia: {{user}} penerima, {{project_name}} nama projek, {{detail}} butiran tugasan (pratonton/ujian sendiri)',
   mt_ph_task_failed: 'Pemegang tempat tersedia: {{user}} penerima, {{project_name}} nama projek, {{detail}} butiran kegagalan (sebab/kod ralat)',
   wf_sort: 'Susunan',
   wf_sort_title: 'Laraskan susunan aliran kerja',

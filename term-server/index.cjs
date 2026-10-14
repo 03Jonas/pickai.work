@@ -17,11 +17,11 @@
 
 const http = require('node:http');
 const fs = require('node:fs');
-const path = require('node:path');
 
 const db = require('./db.cjs');
 const logger = require('./logger.cjs');
 const auth = require('./auth.cjs');
+const captcha = require('./captcha.cjs');
 const termApi = require('./term-api.cjs');
 const packageApi = require('./package-api.cjs');
 const catalog = require('./menu-catalog.cjs');
@@ -99,22 +99,22 @@ function reply(res, r, okStatus = 200) {
 // GET 路由
 // ---------------------------------------------------------------------------
 
-/** 健康检查（探活用；同时暴露库自检结果） */
+/** 健康检查（探活用） */
 route('GET', '/health', async (req, res) => {
+  // 安全审计 2026-10-14 · L-3：公开探活接口**不回库表明细**（原返回 file / tables / missing）
   const sc = db.selfCheck();
   return sendJson(res, {
     ok: sc.ok,
     service: SERVICE,
     version: VERSION,
     uptimeSec: Math.round((Date.now() - STARTED_AT) / 1000),
-    db: { file: path.basename(db.DB_FILE), tables: db.EXPECTED_TABLES.length, missing: sc.missing },
   }, sc.ok ? 200 : 503);
 });
 
-/** 终端平台自身信息（自检 / 排障用；不含任何敏感值） */
+/** 终端平台自身信息（自检 / 排障用；**不回库表明细**，防信息泄露 · 安全审计 2026-10-14 · L-3） */
 route('GET', '/api/term/health', async (req, res) => {
   const sc = db.selfCheck();
-  return sendJson(res, { ok: sc.ok, service: SERVICE, version: VERSION, db: sc }, sc.ok ? 200 : 503);
+  return sendJson(res, { ok: sc.ok, service: SERVICE, version: VERSION }, sc.ok ? 200 : 503);
 });
 
 /** 会话校验（前端每次进入用它判断登录态是否有效） */
@@ -204,6 +204,24 @@ route('GET', '/api/term/instances', async (req, res, params) => {
   return sendJson(res, { ok: true, instances: termApi.listInstances({ groupId }) });
 });
 
+/**
+ * 终端平台**自身品牌**的公开只读子集（未登录可读）。
+ *
+ * 为什么单独开这个口：终端登录页与浏览器标签在**登录前**就要展示品牌（背景 / logo / 名称 / 版权 / 备案），
+ * 而下面 /api/term/brand 需要鉴权 → 未登录一律 401，前端只能退化成内置默认样式。
+ *
+ * ⚠️ 只返回 TERMINAL_BRAND_KEYS（终端自己的界面字段），刻意**不含**：
+ *    · 实例默认品牌（console_* / app_*）—— 属实例侧配置，不该由控制平面公开；
+ *    · keys（字段清单）与 meta（默认固化状态）—— 属内部信息。
+ * 管理页（BrandPage）仍走鉴权接口取全量 + keys + meta。
+ */
+route('GET', '/api/term/brand/public', async (req, res) => {
+  const all = termApi.getBrand();
+  const brand = {};
+  for (const k of termApi.TERMINAL_BRAND_KEYS) brand[k] = all[k] || '';
+  return sendJson(res, { ok: true, brand });
+});
+
 /** 母品牌默认档（实例首建时继承为默认值） */
 route('GET', '/api/term/brand', async (req, res) => {
   const a = guard(req, res);
@@ -286,9 +304,20 @@ route('DELETE', '/api/term/instances/:id', async (req, res, params) => {
 // POST 路由
 // ---------------------------------------------------------------------------
 
-/** 登录（不限流以外的任何前置鉴权） */
+/** 登录图形验证码（与 v1.0 `server/captcha.cjs` 同构）：返回 { id, svg }；5 分钟有效、一次性 */
+route('GET', '/api/term/auth/captcha', async (req, res) => {
+  const c = captcha.generate();
+  const payload = { ok: true, id: c.id, svg: c.svg };
+  if (process.env.JAI_CAPTCHA_DEV === '1') payload.devText = c.text;
+  return sendJson(res, payload);
+});
+
+/** 登录（账号 + 密码 + 图形验证码；失败锁定在 auth.cjs：同 IP + 账号连续失败 5 次锁 10 分钟） */
 route('POST', '/api/term/auth/login', async (req, res) => {
   const body = await readBody(req);
+  // 图形验证码在账号密码校验**之前**一次性消费（防撞库；无论密码对错都作废）
+  const cap = captcha.verify(body && body.captchaId, body && body.captcha);
+  if (!cap.ok) return sendJson(res, { ok: false, error: cap.error }, 401);
   const r = auth.login({
     username: body && body.username,
     password: body && body.password,
@@ -623,6 +652,12 @@ route('POST', '/api/term/instances/:id/purge', async (req, res, params) => {
 // 注意：这三个接口**不经过 guard**——实例侧没有终端账号，身份由签名保证。
 // ---------------------------------------------------------------------------
 route('POST', '/api/agent/register', async (req, res) => {
+  // 安全审计 2026-10-14 · M-3：免登录接口 → 按 IP 限流（防实例 id 枚举 / 无节流打点）。
+  // 阈值刻意宽松（120/分钟）：本机 process 驱动下**多实例共用同一出口 IP**，收紧会误伤批量注册。
+  const gate = agentApi.regThrottle(auth.clientIp(req));
+  if (!gate.ok) {
+    return sendJson(res, { error: `请求过于频繁，请 ${Math.ceil(gate.retryAfterMs / 1000)} 秒后再试` }, 429);
+  }
   const raw = await readRaw(req);
   return reply(res, agentApi.register(parseJson(raw)));
 });

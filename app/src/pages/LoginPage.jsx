@@ -33,8 +33,8 @@ import { ErrorAlert } from '../components/ui';
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 /** 登录页底部版权/备案号默认值（与中台品牌管理的默认文案保持一致） */
-const DEF_COPYRIGHT = '© 2026-现在 JAI-work.com 版权所有';
-const DEF_ICP = '粤ICP备20260930123456号';
+// 版权/备案号默认值已上提公共层（2026-10-14）：与品牌页共用同一份，避免三端各写一遍
+import { DEF_COPYRIGHT, DEF_ICP } from '@shared/components/BrandForm';
 
 // 验证码倒计时已上提公共层（@shared/hooks/useCountdown）——两端原本各写一份**逐字相同**的实现
 

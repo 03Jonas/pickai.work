@@ -636,7 +636,7 @@ const server = http.createServer(async (req, res) => {
     // 注（2026-10-02 移除）：原 GET /api/admin/templates（模板库总览）随脚手架机制移除
     // GET /api/admin/industry-templates 行业模板（B4：向导第 2 步「你要做什么」的选项，可增删改）
     if (p === '/admin/industry-templates' && req.method === 'GET') {
-      const a = guard(req, res, 'menu:templates');
+      const a = guard(req, res, 'menu:workflows');
       if (!a.ok) return;
       return sendJson(res, admin.listIndustryTemplates());
     }
@@ -1002,7 +1002,7 @@ const server = http.createServer(async (req, res) => {
     // DELETE /api/admin/industry-templates/:id 删除行业模板（B4）
     const delIndTpl = /^\/admin\/industry-templates\/([^/]+)$/.exec(p);
     if (delIndTpl && req.method === 'DELETE') {
-      const a = guard(req, res, 'menu:templates');
+      const a = guard(req, res, 'menu:workflows');
       if (!a.ok) return;
       const r = admin.deleteIndustryTemplate(decodeURIComponent(delIndTpl[1]));
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
@@ -1048,9 +1048,9 @@ const server = http.createServer(async (req, res) => {
       if (!a.ok) return;
       return sendJson(res, admin.getMailConfig());
     }
-    // GET /api/admin/mail-templates 邮件模板清单（模板库页回显）
+    // GET /api/admin/mail-templates 邮件模板清单（「邮件服务」页回显）
     if (p === '/admin/mail-templates' && req.method === 'GET') {
-      const a = guard(req, res, 'menu:templates');
+      const a = guard(req, res, 'menu:mail');
       if (!a.ok) return;
       return sendJson(res, admin.listMailTemplates());
     }
@@ -1449,7 +1449,7 @@ const server = http.createServer(async (req, res) => {
     // POST /api/admin/mail-templates/:key 保存邮件模板 {subject, body}
     const mailTplKey = /^\/admin\/mail-templates\/([^/]+)$/.exec(p);
     if (mailTplKey && req.method === 'POST') {
-      const a = guard(req, res, 'menu:templates');
+      const a = guard(req, res, 'menu:mail');
       if (!a.ok) return;
       const r = admin.saveMailTemplate(decodeURIComponent(mailTplKey[1]), body);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
@@ -1457,7 +1457,7 @@ const server = http.createServer(async (req, res) => {
     // POST /api/admin/mail-templates/:key/reset 恢复默认
     const mailTplReset = /^\/admin\/mail-templates\/([^/]+)\/reset$/.exec(p);
     if (mailTplReset && req.method === 'POST') {
-      const a = guard(req, res, 'menu:templates');
+      const a = guard(req, res, 'menu:mail');
       if (!a.ok) return;
       const r = admin.resetMailTemplate(decodeURIComponent(mailTplReset[1]), body);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
@@ -1852,7 +1852,7 @@ const server = http.createServer(async (req, res) => {
 
     // POST /api/admin/industry-templates 新增/编辑行业模板（B4）{id?, mode, name, desc?, sort_order?, enabled?}
     if (p === '/admin/industry-templates') {
-      const a = guard(req, res, 'menu:templates');
+      const a = guard(req, res, 'menu:workflows');
       if (!a.ok) return;
       const r = admin.saveIndustryTemplate(body);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);

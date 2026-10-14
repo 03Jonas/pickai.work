@@ -7,6 +7,7 @@
  *   支持按分组 / 按人员（用户端用户）两种检索维度，排序操作作用于全量顺序
  */
 import React, { useState, useRef, useMemo, useEffect } from 'react';
+import RowActions from '@shared/components/RowActions';
 import {
   Typography, Table, TableHead, TableBody, TableRow, TableCell,
   Button, Stack, Chip, Alert, Tooltip, IconButton,
@@ -817,46 +818,35 @@ export default function WorkflowsPage() {
                   </TableCell>
                 )}
                 <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                  <Tooltip title={t('wf_edit_flow')}>
-                    <IconButton size="small" onClick={() => setEditing(row.mode)}>
-                      <TuneOutlinedIcon fontSize="small" />
-                    </IconButton>
-                  </Tooltip>
-                  <Tooltip title={t('wf_edit_meta')}>
-                    <IconButton size="small" onClick={() => setMetaEdit({ mode: row.mode, meta: { ...row.meta } })}>
-                      <EditOutlinedIcon fontSize="small" />
-                    </IconButton>
-                  </Tooltip>
-                  <Tooltip title={t('wf_copy')}>
-                    <span>
-                      <IconButton size="small" disabled={copying === row.mode} onClick={() => doCopy(row)}>
-                        <ContentCopyOutlinedIcon fontSize="small" />
-                      </IconButton>
-                    </span>
-                  </Tooltip>
-                  <Tooltip title={row.config?.status === 'active' ? t('wf_disable') : t('wf_enable')}>
-                    <IconButton size="small" color={row.config?.status === 'active' ? 'warning' : 'success'} onClick={() => toggleStatus(row)}>
-                      {row.config?.status === 'active'
-                        ? <BlockOutlinedIcon fontSize="small" />
-                        : <PlayCircleOutlineIcon fontSize="small" />}
-                    </IconButton>
-                  </Tooltip>
-                  <Tooltip title={row.locked ? t('wf_unlock') : t('wf_lock')}>
-                    <span>
-                      <IconButton size="small" color={row.locked ? 'warning' : 'default'}
-                        onClick={() => (row.locked ? setUnlockTarget(row) : doLock(row))}>
-                        {row.locked ? <LockOutlinedIcon fontSize="small" /> : <LockOpenOutlinedIcon fontSize="small" />}
-                      </IconButton>
-                    </span>
-                  </Tooltip>
-
-                  <Tooltip title={row.builtin ? t('wf_builtin_locked') : (row.locked ? t('wf_locked_delete') : t('wf_delete'))}>
-                    <span>
-                      <IconButton size="small" color="error" disabled={row.builtin || row.locked} onClick={() => setDelTarget(row)}>
-                        <DeleteOutlineIcon fontSize="small" />
-                      </IconButton>
-                    </span>
-                  </Tooltip>
+                  <RowActions actions={[
+                    { icon: <TuneOutlinedIcon fontSize="small" />, title: t('wf_edit_flow'), onClick: () => setEditing(row.mode) },
+                    { icon: <EditOutlinedIcon fontSize="small" />, title: t('wf_edit_meta'), onClick: () => setMetaEdit({ mode: row.mode, meta: { ...row.meta } }) },
+                    {
+                      icon: <ContentCopyOutlinedIcon fontSize="small" />,
+                      title: t('wf_copy'),
+                      disabled: copying === row.mode,
+                      onClick: () => doCopy(row),
+                    },
+                    {
+                      icon: row.config?.status === 'active' ? <BlockOutlinedIcon fontSize="small" /> : <PlayCircleOutlineIcon fontSize="small" />,
+                      title: row.config?.status === 'active' ? t('wf_disable') : t('wf_enable'),
+                      color: row.config?.status === 'active' ? 'warning' : 'success',
+                      onClick: () => toggleStatus(row),
+                    },
+                    {
+                      icon: row.locked ? <LockOutlinedIcon fontSize="small" /> : <LockOpenOutlinedIcon fontSize="small" />,
+                      title: row.locked ? t('wf_unlock') : t('wf_lock'),
+                      color: row.locked ? 'warning' : 'default',
+                      onClick: () => (row.locked ? setUnlockTarget(row) : doLock(row)),
+                    },
+                    {
+                      icon: <DeleteOutlineIcon fontSize="small" />,
+                      title: row.builtin ? t('wf_builtin_locked') : (row.locked ? t('wf_locked_delete') : t('wf_delete')),
+                      danger: true,
+                      disabled: row.builtin || row.locked,
+                      onClick: () => setDelTarget(row),
+                    },
+                  ]} />
                 </TableCell>
                 <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>{globalIdx + 1}</TableCell>
                 <TableCell>

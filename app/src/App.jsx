@@ -218,7 +218,10 @@ export default function App({ mode = 'light', onToggleMode }) {
     ? Math.min(100, Math.round((storage.usedBytes / storage.quotaBytes) * 100))
     : 0;
 
-  const needsByok = (u) => !!(u && u.byokRequired && !u.apiKeyVerified);
+  // API Key 门禁（2026-10-14 用户口径：「没绑就弹」）：只判**未绑定 / 未验证**，不再要求 byokRequired。
+  // 原因：byokRequired 只覆盖「新注册用户 + 一次性迁移过的无 Key 用户」，历史 / 代开账号会漏网
+  // —— 表现为「登录后发现没绑 Key，却不弹绑定」。用户端登录的都是普通用户（管理员在中台），无需按 role 排除。
+  const needsByok = (u) => !!(u && !u.apiKeyVerified);
 
   /** 应用账号记住的语言（2026-10-04）：与本地不同才切换（服务端异常时保持本地） */
   const applyAccountLang = (u) => {
@@ -228,7 +231,7 @@ export default function App({ mode = 'light', onToggleMode }) {
   // 登录上推动画（公共层 hook）：pre = 主界面垫到视口下方 + 登录页覆盖其上；run = 两页一起上移
   const { pushPhase, enterWithPush } = usePushTransition();
 
-  // 登录 / 注册成功的落地动作：新注册用户（byokRequired）直接进绑定门禁
+  // 登录 / 注册成功的落地动作：**未绑定 / 未验证 Key** 的用户直接进绑定门禁（判定见 needsByok）
   const finishAuth = (u) => {
     setUser(u);
     setAuthOpen(false);
@@ -711,12 +714,12 @@ export default function App({ mode = 'light', onToggleMode }) {
                   <ListItemIcon><WallpaperRoundedIcon fontSize="small" /></ListItemIcon>
                   {t('menu_bg')}
                 </MenuItem>
-                {user.byokRequired && (
-                  <MenuItem onClick={() => { setUserMenu(null); setByokMode('manage'); setByokOpen(true); }}>
-                    <ListItemIcon><VpnKeyOutlinedIcon fontSize="small" /></ListItemIcon>
-                    {user.apiKeyVerified ? `API Key：${user.apiKeyMasked || t('api_key_bound')}` : t('bind_api_key')}
-                  </MenuItem>
-                )}
+                {/* API Key 入口**常驻**（不再只在 byokRequired 时出现）：
+                    已绑 → 显示脱敏 Key 便于核对；未绑 → 显示「绑定 API Key」。与门禁同一口径。 */}
+                <MenuItem onClick={() => { setUserMenu(null); setByokMode('manage'); setByokOpen(true); }}>
+                  <ListItemIcon><VpnKeyOutlinedIcon fontSize="small" /></ListItemIcon>
+                  {user.apiKeyVerified ? `API Key：${user.apiKeyMasked || t('api_key_bound')}` : t('bind_api_key')}
+                </MenuItem>
                 <MenuItem onClick={handleLogout}>
                   <LogoutIcon fontSize="small" sx={{ mr: 1 }} />{t('logout')}
                 </MenuItem>

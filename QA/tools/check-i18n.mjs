@@ -26,10 +26,17 @@ const BASE = 'zh';
 const targets = [
   { name: 'console', dir: resolve(root, 'console/src/i18n') },
   { name: 'app', dir: resolve(root, 'app/src/i18n') },
+  { name: 'terminal', dir: resolve(root, 'terminal/src/i18n') },
 ];
 
-// esbuild 复用 console 的依赖：仅用于 i18n 文件语法校验
-const esbuild = createRequire(import.meta.url)(resolve(root, 'console/node_modules/esbuild'));
+// esbuild：仅用于 i18n 文件语法校验。
+// 路径兼容两种布局 —— npm workspaces 下依赖提升到**仓库根** node_modules（2026-10-14 起）；
+// 若为各包独立安装的旧结构，则在 console/node_modules。
+const esbuildDir = [
+  resolve(root, 'console/node_modules/esbuild'),
+  resolve(root, 'node_modules/esbuild'),
+].find((p) => existsSync(p));
+const esbuild = createRequire(import.meta.url)(esbuildDir || resolve(root, 'node_modules/esbuild'));
 
 /** 提取 `{name}` 占位符集合 */
 const placeholdersOf = (value) => new Set([...String(value).matchAll(/\{(\w+)\}/g)].map((m) => m[1]));

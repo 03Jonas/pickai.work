@@ -24,6 +24,8 @@ const db = require('./db.cjs');
 const logger = require('./logger.cjs');
 const auth = require('./auth.cjs');
 const license = require('./license.cjs'); // M4：授权文件落盘 + 状态上报
+const { UPLOADS_DIR } = require('./paths.cjs'); // 邮件图片本地化落盘目录
+const outbound = require('./outbound.cjs');     // SSRF 守卫（安全审计 2026-10-14 · L-1）
 
 const TERMINAL_URL = String(process.env.JAI_TERMINAL_URL || '').trim().replace(/\/+$/, '');
 const INTERVAL_MS = Math.max(15000, Number(process.env.JAI_AGENT_INTERVAL_MS) || 60000);
@@ -36,8 +38,11 @@ const K_MENU_KEYS = 'terminal:menu_keys';     // 终端下发的启用菜单（J
 const K_FEATURES = 'terminal:menu_features';  // 套餐下发的单功能按钮 { menu: ['optimize', ...] }（无此项 = 未接套餐，不限制）
 const K_QUOTAS = 'terminal:quotas';           // 套餐下发的四类配额（maxUsers/maxInvites/maxWorkflows/maxConsoleAccounts；0 = 不限）
 const K_PKG = 'terminal:package_id';          // 当前生效的套餐 id（仅用于展示）
+const K_PKG_NAME = 'terminal:package_name';   // 当前生效的套餐**名称**（中台右上角账号标签展示用）
 const K_SOURCE = 'terminal:config_source';    // 'terminal' = 配置由终端接管（中台侧只读展示）
 const K_BRAND_SEEDED = 'terminal:brand_seeded';         // 品牌「只做默认」：写一次即打标
+const K_MAIL_SEEDED = 'terminal:mail_seeded';           // 邮件服务配置「只做默认」：写一次即打标
+const K_APP_URL = 'terminal:app_url';                   // 终端下发的「用户端」对外地址（中台「打开用户端」跳转用）
 const K_ADMIN_TPL = 'terminal:admin_template_applied';  // admin 模板：写一次即打标
 const K_APPLIED = 'terminal:applied_version';           // 已应用的期望配置版本
 
@@ -130,6 +135,109 @@ function nonEmpty(obj) {
   return out;
 }
 
+/**
+ * 把**外链图片**本地化：下载到本实例 uploads 目录，返回本地相对路径 `/api/uploads/<name>`。
+ *
+ * 为什么必须做：邮件模板靠 `inlineLocalImage()`「**读本地文件 → base64 内嵌**」来保证
+ * 收件人在任何邮箱都能看到图（不依赖站点可达性）。而邮件 Banner / Logo 原本存在**终端**，
+ * 实例本地并没有该文件 → 不本地化就只能在邮件里放外链，外部收件人（QQ / 163 等）打不开 → **图裂**。
+ *
+ * 已相对路径 / data URI / 下载失败 → **原样返回**（降级，不影响其余配置写入）。
+ */
+async function localizeImage(url) {
+  const u = String(url || '').trim();
+  if (!/^https?:\/\//i.test(u)) return u;
+  // 安全审计 2026-10-14 · L-1：终端下发的图片地址同样要过 SSRF 守卫 ——
+  // 防止「终端被攻破 / 填入内网地址」时，实例被当作内网探测或下载跳板。
+  // 命中内网 / 保留地址 → 原样返回（降级：邮件仍引用该地址，但不落盘到实例）。
+  if (outbound.isBlockedUrlSync(u)) {
+    logger.warn('[agent] 邮件图片地址被 SSRF 守卫拒绝，跳过本地化', { url: u.slice(0, 200) });
+    return u;
+  }
+  const name = String((u.split('?')[0].split('/').pop()) || '');
+  if (!/^[a-z0-9_-]+\.(png|jpg|jpeg|gif|webp|svg)$/i.test(name)) return u;
+  const fp = path.join(UPLOADS_DIR, name);
+  try {
+    if (fs.existsSync(fp)) return `/api/uploads/${name}`;   // 已本地化过（文件名唯一）→ 跳过下载
+    const res = await fetch(u, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (!res.ok) return u;
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (!buf.length || buf.length > 8 * 1024 * 1024) return u;   // 空 / 过大 → 不落盘
+    fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+    fs.writeFileSync(fp, buf);
+    logger.info('[agent] 邮件图片已本地化（供邮件内嵌）', { name, bytes: buf.length });
+    return `/api/uploads/${name}`;
+  } catch (e) {
+    logger.warn('[agent] 邮件图片本地化失败（保留原地址）', { name, err: String((e && e.message) || e) });
+    return u;
+  }
+}
+
+/**
+ * 邮件服务配置继承（SMTP host/port/user/pass/from/secure + 邮件品牌样式 banner/logo/site/语言）。
+ *
+ * 与品牌同一原则：**只做默认** —— 仅在从未播种过时写一次，此后实例在中台自行管理，
+ * 终端再改也不会覆盖（避免踩掉客户在实例里的本地自定义）。
+ *
+ * 触发点：注册响应 + 每次心跳响应的顶层 `mailConfig`（**刻意不依赖期望配置的版本号** ——
+ * 否则实例若在新版 agent 生效前就回执了版本号，此后永远收不到该配置）；期望配置里带 `mail` 段同样走这里。
+ *
+ * ⚠️ mail_pass 由 db 层自动经 keyvault 加密落库（见 db.cjs 的 MAIL_SECRET_KEYS）。
+ */
+async function applyMailConfig(cfg) {
+  const mailCfg = nonEmpty(cfg);
+  if (!Object.keys(mailCfg).length) return false;
+  if (db.kvGet(K_MAIL_SEEDED)) return false;   // 已播种过 → 不再跟随终端
+  // 邮件里的两张图先**本地化**：图原在终端，实例本地没有 → 邮件无法内嵌 → 收件人图裂
+  for (const k of ['mail_banner_url', 'mail_logo_url']) {
+    if (mailCfg[k]) mailCfg[k] = await localizeImage(mailCfg[k]);
+  }
+  try {
+    db.saveMailSettings(mailCfg);
+    db.kvSet(K_MAIL_SEEDED, '1');
+    logger.info('[agent] 邮件服务配置已继承（只做一次，此后不再跟随终端）', {
+      host: mailCfg.mail_host || '', from: mailCfg.mail_from || '', keys: Object.keys(mailCfg).length,
+    });
+    return true;
+  } catch (e) {
+    logger.warn('[agent] 邮件服务配置写入失败（不影响运行）', { err: String((e && e.message) || e) });
+    return false;
+  }
+}
+
+/**
+ * 用户端对外地址（终端下发，随心跳刷新）。
+ * 与「只做默认」不同 —— 它**持续同步**（改 slug / 换端口都要跟）。
+ * 未下发（独立部署 / 未配域名）返回空串，中台前端回落到自己的推导。
+ */
+function appUrl() {
+  return String(db.kvGet(K_APP_URL) || '');
+}
+function applyAppUrl(url) {
+  const u = String(url || '').trim();
+  if (!u || db.kvGet(K_APP_URL) === u) return false;
+  db.kvSet(K_APP_URL, u);
+  return true;
+}
+
+/**
+ * 套餐名（终端下发，随心跳刷新）—— 中台右上角账号名下的标签展示。
+ * 与 appUrl 同口径：**持续同步**（终端改绑套餐后下一轮心跳即生效，不必等版本号递增）。
+ * 未挂套餐 / 下发空值 → 清掉 kv，标签回落到角色名（管理员 / 普通用户）。
+ */
+function applyPackageName(name) {
+  const v = String(name == null ? '' : name).trim();
+  if (v) {
+    if (db.kvGet(K_PKG_NAME) === v) return false;
+    db.kvSet(K_PKG_NAME, v);
+  } else if (db.kvGet(K_PKG_NAME)) {
+    db.kvDel(K_PKG_NAME);
+  } else {
+    return false;
+  }
+  return true;
+}
+
 /** 应用「期望配置」：菜单只读同步 / 品牌只做默认 / admin 模板首建一次 */
 function applyConfig(payload, version) {
   if (!payload || typeof payload !== 'object') return false;
@@ -145,6 +253,7 @@ function applyConfig(payload, version) {
   //     避免残留旧套餐的约束把实例锁死。
   if (payload.packageId) {
     db.kvSet(K_PKG, String(payload.packageId));
+    db.kvSet(K_PKG_NAME, String(payload.packageName || ''));   // 套餐名（中台右上角标签显示）
     db.kvSet(K_FEATURES, JSON.stringify(payload.features || {}));
     db.kvSet(K_QUOTAS, JSON.stringify(payload.quotas || {}));
     logger.info('[agent] 已应用套餐配置', {
@@ -154,7 +263,9 @@ function applyConfig(payload, version) {
       quotas: payload.quotas || {},
     });
   } else {
+    // 未挂套餐：连套餐名一起清掉 → 右上角标签回落到角色名（避免残留旧套餐名误导）
     db.kvDel(K_PKG);
+    db.kvDel(K_PKG_NAME);
     db.kvDel(K_FEATURES);
     db.kvDel(K_QUOTAS);
   }
@@ -167,6 +278,10 @@ function applyConfig(payload, version) {
     db.kvSet(K_BRAND_SEEDED, '1');
     logger.info('[agent] 品牌默认值已写入（只做一次，此后不再跟随终端）');
   }
+
+  // ②b 邮件服务配置（SMTP + 邮件品牌样式）：见 applyMailConfig（「只做默认」）。
+  //     当前主要由心跳 / 注册响应的顶层 mailConfig 下发；期望配置里若带了 mail 段同样支持。
+  if (payload.mail) applyMailConfig(payload.mail);
 
   // ③ admin 模板：首建写一次（补邮箱等）。账号本身由 auth.ensureAdminSeed 在空表时创建。
   if (payload.adminTemplate && !db.kvGet(K_ADMIN_TPL)) {
@@ -274,6 +389,10 @@ async function doRegister() {
     db.kvSet(K_IDENTITY, JSON.stringify({ url: id.url, instanceId: id.instanceId, channelKey: id.channelKey }));
     db.kvSet(K_REGISTERED, new Date().toISOString());
     if (r.json.config) applyConfig(r.json.config, r.json.configVersion);
+    if (r.json.mailConfig) await applyMailConfig(r.json.mailConfig);
+    if (r.json.appUrl) applyAppUrl(r.json.appUrl);
+    // 套餐名：注册即拿到（老实例等下一轮心跳也会补上）
+    if ('packageName' in r.json) applyPackageName(r.json.packageName);
     if (r.json.adminReset) applyAdminReset(r.json.adminReset);
     applyLicense(r.json); // M4：注册响应同样带授权包
     logger.info('[agent] 已向终端注册', { instanceName: r.json.instanceName || id.instanceId });
@@ -307,6 +426,12 @@ async function tick() {
     applied = applyConfig(r.json.pendingConfig.payload, r.json.pendingConfig.configVersion);
     logger.info('[agent] 已应用终端下发的期望配置', { version: r.json.pendingConfig.configVersion });
   }
+  // 邮件服务配置：心跳每次实时携带（不依赖版本号）→ 首次收到即继承，之后由实例自行管理
+  // ⚠️ applyMailConfig 是 async（内部要把图片下载到本地供邮件内嵌）→ 必须 await
+  if (r.json.mailConfig) await applyMailConfig(r.json.mailConfig);
+  if (r.json.appUrl) applyAppUrl(r.json.appUrl);
+  // 套餐名：每次心跳实时同步（终端改绑套餐 → 下一轮心跳即更新右上角标签）
+  if ('packageName' in r.json) applyPackageName(r.json.packageName);
   if (r.json.adminReset) {
     adminResetDone = applyAdminReset(r.json.adminReset);
   }
@@ -369,13 +494,14 @@ function status() {
     appliedVersion: Number(db.kvGet(K_APPLIED) || 0),
     configSource: configSource(),
     menuKeys: effectiveMenuKeys(),
+    appUrl: appUrl(),          // 终端下发的用户端地址（中台「打开用户端」按钮用；空 = 未下发）
     lastError,
     intervalMs: INTERVAL_MS,
   };
 }
 
 module.exports = {
-  start, syncNow, status,
+  start, syncNow, status, appUrl,
   effectiveMenuKeys, configSource,
-  __internals: { signBase, applyConfig, applyAdminReset, identity, collectReport },
+  __internals: { signBase, applyConfig, applyMailConfig, applyAppUrl, applyPackageName, applyAdminReset, identity, collectReport },
 };

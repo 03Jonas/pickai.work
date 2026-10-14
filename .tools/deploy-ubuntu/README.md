@@ -28,10 +28,15 @@ sudo apt install -y docker.io
 
 ```bash
 cd /opt/jai-work/repo
-cd server  && npm install && cd ..
-cd app     && npm install && npm run build && cd ..
-cd console && npm install && npm run build && cd ..
+npm install                      # npm workspaces：一次装齐 server / app / console 的依赖
+cd app     && npm run build && cd ..
+cd console && npm run build && cd ..
 ```
+
+> 依赖于 2026-10-14 起改为 **npm workspaces**（根 `package.json` 声明 `server` / `app` / `console` 三个成员）：
+> 三端共享同一份 `node_modules`，服务器磁盘占用显著下降。
+> ⚠️ **上传交付包时必须包含仓库根的 `package.json`**，否则脚本回退为各端独立安装（仍可用，但不省空间）。
+> ⚠️ `terminal`（终端平台）**不在 workspaces 内** —— 它保持独立 `npm install`，以便单独拷贝交付。
 
 构建后 `app/dist`、`console/dist` 为纯静态产物，交由 Nginx 直接托管（不跑 Vite dev）。
 

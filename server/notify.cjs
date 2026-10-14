@@ -105,14 +105,14 @@ function buildMail(task, event, lang = 'zh') {
       '',
       task.previewUrl ? `Preview: ${task.previewUrl}` : '',
       total ? `Self-check: ${passed}/${total} passed` : '',
-      task.packagePath ? `Package: ${task.packagePath}` : '',
+      // 交付包本地路径不再进邮件（2026-10-14）：对收件人是无意义的服务器/本机绝对路径，且暴露内部目录结构
       // 「Next step…」引导语与署名由邮件模板 task_done 统一提供，此处不再重复
     ] : [
       `你的项目「${name}」已经做好了，等你验收。`,
       '',
       task.previewUrl ? `预览地址：${task.previewUrl}` : '',
       total ? `自检结果：${passed}/${total} 项通过` : '',
-      task.packagePath ? `交付包：${task.packagePath}` : '',
+      // 交付包本地路径不再进邮件（2026-10-14）：对收件人是无意义的服务器/本机绝对路径，且暴露内部目录结构
       // 「下一步…」引导语与署名由邮件模板 task_done 统一提供，此处不再重复
     ]).filter((l) => l !== '').join('\n'),
   };

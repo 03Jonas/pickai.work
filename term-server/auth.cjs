@@ -123,9 +123,22 @@ const LOGIN_WINDOW_MS = 10 * 60 * 1000;
 const LOGIN_MAX_FAILS = 5;
 const loginFails = new Map(); // key -> { n, until }
 
+/**
+ * 客户端 IP（登录 / 注册限流的计数键）。
+ *
+ * ⚠️ 安全审计 2026-10-14 · M-3：**只在「请求来自本机回环（即经 nginx 反代）」或显式
+ *    `JAI_TRUST_PROXY=1` 时才采信 `X-Forwarded-For`**。否则直连终端后端（绕过 nginx）的
+ *    客户端可自带伪造 XFF 头 → 每次换一个假 IP → 限流形同虚设。
+ *    v1.0 的 `rate-limit.cjs` 早已有此开关，此处补齐同类防护。
+ */
 function clientIp(req) {
-  return String((req.headers['x-forwarded-for'] || '').split(',')[0].trim()
-    || req.socket.remoteAddress || 'unknown');
+  const direct = String((req.socket && req.socket.remoteAddress) || '');
+  const isLoopback = direct === '127.0.0.1' || direct === '::1' || direct === '::ffff:127.0.0.1';
+  if (process.env.JAI_TRUST_PROXY === '1' || isLoopback) {
+    const xff = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+    if (xff) return xff;
+  }
+  return direct || 'unknown';
 }
 
 function loginBlocked(ip, username) {

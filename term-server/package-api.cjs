@@ -20,6 +20,7 @@ const catalog = require('./menu-catalog.cjs');
 const QUOTA_MAX = 100000;
 const NAME_MAX = 30;
 const DESC_MAX = 200;
+const NOTE_MAX = 500;
 
 // ---------------------------------------------------------------------------
 // 读写
@@ -39,6 +40,7 @@ function publicPackage(row) {
     id: row.id,
     name: row.name,
     description: row.description || '',
+    note: row.note || '',
     menus: parseMenus(row.menus_json),
     maxUsers: Number(row.max_users) || 0,
     maxInvites: Number(row.max_invites) || 0,
@@ -107,6 +109,10 @@ function validateInput(body, exceptId) {
   const description = String(b.description == null ? '' : b.description).trim();
   if (description.length > DESC_MAX) return { ok: false, error: `套餐说明不能超过 ${DESC_MAX} 个字` };
 
+  // 备注：运营内部自由文本（与「说明」分开，不对外展示）
+  const note = String(b.note == null ? '' : b.note).trim();
+  if (note.length > NOTE_MAX) return { ok: false, error: `备注不能超过 ${NOTE_MAX} 个字` };
+
   // 菜单（整体开关）+ 单功能：先规范化（丢未知菜单 / 丢该菜单不存在的单功能），再要求至少一个菜单
   const menus = catalog.normalizeMenus(b.menus);
   const mv = catalog.validateMenus(menus);
@@ -126,7 +132,7 @@ function validateInput(body, exceptId) {
 
   const status = b.status === 'disabled' ? 'disabled' : 'active';
 
-  return { ok: true, clean: { name, description, menus, quotas, status } };
+  return { ok: true, clean: { name, description, note, menus, quotas, status } };
 }
 
 // ---------------------------------------------------------------------------
@@ -152,6 +158,7 @@ function createPackage(body) {
     id: nextPackageId(),
     name: c.name,
     description: c.description,
+    note: c.note,
     menus_json: JSON.stringify(c.menus),
     max_users: q.maxUsers,
     max_invites: q.maxInvites,
@@ -185,6 +192,7 @@ function updatePackage(id, body) {
     ...cur,
     name: c.name,
     description: c.description,
+    note: c.note,
     menus_json: JSON.stringify(c.menus),
     max_users: q.maxUsers,
     max_invites: q.maxInvites,

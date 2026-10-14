@@ -28,7 +28,7 @@ import CheckIcon from '@mui/icons-material/Check';
 import { api } from '../api';
 import { LANGS, useT, getLang, setLang } from '../i18n';
 import FlagIcon from '@shared/components/FlagIcon';
-import { DEF_COPYRIGHT, DEF_ICP } from './BrandPage';
+import { DEF_COPYRIGHT, DEF_ICP } from '@shared/components/BrandForm';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 

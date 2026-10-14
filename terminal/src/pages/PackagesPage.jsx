@@ -27,6 +27,7 @@ import FilterChips from '@shared/components/FilterChips';
 import ListShell from '../components/ListShell';
 import FormShell from '../components/FormShell';
 import { STATUS_COLOR } from '../statusStyle';
+import RowActions from '@shared/components/RowActions';
 import { api } from '../api';
 import { useT } from '../i18n';
 
@@ -55,7 +56,7 @@ export default function PackagesPage() {
   });
 
   function emptyForm() {
-    return { id: '', name: '', description: '', quotas: {}, menus: {} };
+    return { id: '', name: '', description: '', note: '', quotas: {}, menus: {} };
   }
 
   const flash = (msg) => { setNotice(msg); setTimeout(() => setNotice(''), 3000); };
@@ -93,6 +94,7 @@ export default function PackagesPage() {
       id: pkg.id,
       name: pkg.name || '',
       description: pkg.description || '',
+      note: pkg.note || '',
       quotas: q,
       menus,
     });
@@ -127,6 +129,7 @@ export default function PackagesPage() {
       const payload = {
         name: form.name.trim(),
         description: form.description.trim(),
+        note: form.note.trim(),
         menus: Object.entries(form.menus).map(([key, f]) => ({ key, features: f })),
       };
       for (const d of quotaDefs) {
@@ -223,6 +226,7 @@ export default function PackagesPage() {
               <TableCell sx={{ width: 56 }}>#</TableCell>
               <TableCell>{t('col_status')}</TableCell>
               <TableCell>{t('pkg_col_name')}</TableCell>
+              <TableCell sx={{ minWidth: 160 }}>{t('pkg_col_note')}</TableCell>
               <TableCell>{t('pkg_col_menus')}</TableCell>
               <TableCell>{t('pkg_col_users')}</TableCell>
               <TableCell>{t('pkg_col_invites')}</TableCell>
@@ -236,26 +240,19 @@ export default function PackagesPage() {
             {list.pagedRows.map((p, idx) => (
               <TableRow key={p.id} hover>
                 <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                  <Tooltip title={t('pkg_tip_edit')}>
-                    <IconButton size="small" onClick={() => openEdit(p)}><EditOutlinedIcon sx={{ fontSize: 17 }} /></IconButton>
-                  </Tooltip>
                   {/* 有实例占用时不允许停用（后端同样强制）—— 停用后既不能选用又仍挂在存量实例上，语义矛盾 */}
-                  <Tooltip title={
-                    p.status === 'active' && p.instanceCount > 0
-                      ? t('pkg_tip_disable_blocked', { n: p.instanceCount })
-                      : (p.status === 'active' ? t('pkg_tip_disable') : t('pkg_tip_enable'))
-                  }>
-                    <span>
-                      <IconButton size="small"
-                        color={p.status === 'active' ? 'warning' : 'success'}
-                        disabled={p.status === 'active' && p.instanceCount > 0}
-                        onClick={() => toggleStatus(p)}>
-                        {p.status === 'active'
-                          ? <BlockOutlinedIcon sx={{ fontSize: 17 }} />
-                          : <PlayCircleOutlineIcon sx={{ fontSize: 17 }} />}
-                      </IconButton>
-                    </span>
-                  </Tooltip>
+                  <RowActions actions={[
+                    { icon: <EditOutlinedIcon sx={{ fontSize: 17 }} />, title: t('pkg_tip_edit'), onClick: () => openEdit(p) },
+                    {
+                      icon: p.status === 'active' ? <BlockOutlinedIcon sx={{ fontSize: 17 }} /> : <PlayCircleOutlineIcon sx={{ fontSize: 17 }} />,
+                      title: p.status === 'active' && p.instanceCount > 0
+                        ? t('pkg_tip_disable_blocked', { n: p.instanceCount })
+                        : (p.status === 'active' ? t('pkg_tip_disable') : t('pkg_tip_enable')),
+                      color: p.status === 'active' ? 'warning' : 'success',
+                      disabled: p.status === 'active' && p.instanceCount > 0,
+                      onClick: () => toggleStatus(p),
+                    },
+                  ]} />
                   {!p.isBuiltin && (
                     <Tooltip title={t('pkg_tip_delete')}>
                       <IconButton size="small" color="error" onClick={() => remove(p)}>
@@ -272,6 +269,16 @@ export default function PackagesPage() {
                 <TableCell sx={{ fontWeight: 600 }}>
                   {p.name}
                   {p.isBuiltin && <Chip size="small" label={t('pkg_builtin')} sx={{ ml: 1 }} />}
+                </TableCell>
+                {/* 备注：长文本单行截断，悬停看全文（Tooltip 里保留换行） */}
+                <TableCell sx={{ fontSize: 12, color: 'text.secondary', maxWidth: 220 }}>
+                  {p.note ? (
+                    <Tooltip title={<Box component="span" sx={{ whiteSpace: 'pre-wrap' }}>{p.note}</Box>}>
+                      <Box component="span" sx={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {p.note}
+                      </Box>
+                    </Tooltip>
+                  ) : ''}
                 </TableCell>
                 <TableCell sx={{ fontSize: 12, color: 'text.secondary' }}>
                   {t('pkg_menu_count', { n: p.menus.length })}
@@ -295,7 +302,7 @@ export default function PackagesPage() {
             ))}
             {!list.loading && list.pagedRows.length === 0 && (
               <TableRow>
-                <TableCell colSpan={11} sx={{ py: 5, textAlign: 'center', color: 'text.secondary' }}>{t('pkg_empty')}</TableCell>
+                <TableCell colSpan={12} sx={{ py: 5, textAlign: 'center', color: 'text.secondary' }}>{t('pkg_empty')}</TableCell>
               </TableRow>
             )}
           </TableBody>
@@ -318,6 +325,9 @@ export default function PackagesPage() {
             value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
           <TextField size="small" fullWidth label={t('pkg_f_desc')} multiline minRows={2}
             value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+          {/* 备注：运营内部自由文本，与「说明」分开（不对外展示） */}
+          <TextField size="small" fullWidth label={t('pkg_f_note')} multiline minRows={2}
+            value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
 
           {/* 数量上限：4 类（顺序与文案由后端字典给，避免两端漂移） */}
           <Box>

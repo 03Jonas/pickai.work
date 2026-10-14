@@ -24,6 +24,8 @@ import { api } from '../api';
 import PageToolbar from '@shared/components/PageToolbar';
 import PagedList from '../components/PagedList';
 import FilterChips from '@shared/components/FilterChips';
+import StatusChip from '@shared/components/StatusChip';
+import RowActions from '@shared/components/RowActions';
 import EmptyState from '@shared/components/EmptyState';
 import GroupSidebar from '../components/GroupSidebar';
 import FormDialog from '../components/FormDialog';
@@ -486,31 +488,30 @@ export default function UsersPage() {
                       <Checkbox size="small" sx={{ p: 0.5 }} checked={selected.has(u.id)} onChange={() => toggleRow(u)} />
                     ) : (
                       <>
-                        <Tooltip title={t('users_tip_reset')}>
-                          <span>
-                            <IconButton size="small" onClick={() => { setResetUser(u); setResetPwd(''); setResetMsg(''); }}>
-                              <KeyIcon fontSize="small" />
-                            </IconButton>
-                          </span>
-                        </Tooltip>
-                        <Tooltip title={u.status === 'active' ? t('users_tip_stop') : t('users_tip_enable')}>
-                          <span>
-                            <IconButton size="small" color={u.status === 'active' ? 'error' : 'success'}
-                              disabled={u.username === 'admin'} onClick={() => {
-                                const next = u.status === 'active' ? 'disabled' : 'active';
-                                api.toggleUser(u.id, next).then(() => list.load()).catch((err) => alert(err.message));
-                              }}>
-                              {u.status === 'active' ? <BlockIcon fontSize="small" /> : <CheckCircleOutlineIcon fontSize="small" />}
-                            </IconButton>
-                          </span>
-                        </Tooltip>
+                        <RowActions actions={[
+                          {
+                            icon: <KeyIcon fontSize="small" />,
+                            title: t('users_tip_reset'),
+                            onClick: () => { setResetUser(u); setResetPwd(''); setResetMsg(''); },
+                          },
+                          {
+                            icon: u.status === 'active' ? <BlockIcon fontSize="small" /> : <CheckCircleOutlineIcon fontSize="small" />,
+                            title: u.status === 'active' ? t('users_tip_stop') : t('users_tip_enable'),
+                            color: u.status === 'active' ? 'error' : 'success',
+                            disabled: u.username === 'admin',
+                            onClick: () => {
+                              const next = u.status === 'active' ? 'disabled' : 'active';
+                              api.toggleUser(u.id, next).then(() => list.load()).catch((err) => alert(err.message));
+                            },
+                          },
+                        ]} />
                       </>
                     )}
                   </TableCell>
                     <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>{list.page * list.rowsPerPage + idx + 1}</TableCell>
                     <TableCell>
-                      <Chip size="small" label={u.status === 'active' ? t('chip_normal') : t('chip_disabled')}
-                        color={u.status === 'active' ? 'success' : 'error'} variant="outlined" />
+                      <StatusChip label={u.status === 'active' ? t('chip_normal') : t('chip_disabled')}
+                        color={u.status === 'active' ? 'success' : 'error'} />
                     </TableCell>
                     <TableCell sx={{ fontWeight: 600 }}>{u.username}</TableCell>
                     {/* 用户 ID：支持/排查时按它定位（等宽字体便于核对） */}

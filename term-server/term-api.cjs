@@ -209,6 +209,20 @@ function packageOf(inst) {
   return inst && inst.package_id ? db.findPackage(inst.package_id) : null;
 }
 
+/**
+ * 品牌字段里属于「图片地址」的部分。
+ * ⚠️ 这些图存在**终端**的 uploads 目录，实例本地并没有该文件 —— 下发**相对路径**会让
+ * 实例中台把 `<img src="/api/uploads/x.jpg">` 请求到自己的服务（404 → 图裂）。
+ * 因此下发前一律转成**终端的公开绝对地址**（config.publicUrl）。
+ */
+const BRAND_IMG_KEYS = new Set([
+  'console_logo', 'console_login_bg', 'app_logo', 'app_login_bg', 'app_default_bg',
+]);
+function instBrandValue(k, v) {
+  if (!BRAND_IMG_KEYS.has(k)) return v;
+  return cfg.publicUrl(v);   // 空值 → ''（publicUrl 对空串返回空串）
+}
+
 function buildConfigPayload(inst) {
   const brand = getBrand();
   const pkg = packageOf(inst);
@@ -218,10 +232,14 @@ function buildConfigPayload(inst) {
   const payload = {
     menus: pkg ? menus.map((m) => m.key) : safeJsonArray(inst.menu_keys),
     // ⚠️ 只带**实例用**的品牌字段（剔掉 terminal_*）——终端的品牌不属于实例
-    brand: Object.fromEntries(INSTANCE_BRAND_KEYS.map((k) => [k, brand[k]])),
+    // ⚠️ 图片类字段转**绝对地址**（图存在终端；下发相对路径实例侧 404 → 图裂），见 instBrandValue
+    brand: Object.fromEntries(INSTANCE_BRAND_KEYS.map((k) => [k, instBrandValue(k, brand[k])])),
     adminTemplate: { username: inst.admin_username || 'admin', email: inst.admin_email || null },
     graceDays: Number.isFinite(inst.grace_days) ? inst.grace_days : 7,
     expiresAt: inst.license_expires_at || null,
+    // 注：邮件服务配置（SMTP + 品牌样式）**不走这里** —— 见 agent-api.cjs 的 mailConfigOf()。
+    //     原因：本载荷是「版本号驱动」的快照，实例若在新版 agent 生效前就回执了版本号，就永远补不上；
+    //     而 SMTP 授权码也不该落进 instance_configs。故改由心跳/注册响应**每次实时携带**。
   };
 
   // 套餐额外下发：单功能按钮 + 四类配额（无套餐 → 不附带，实例侧一律放行/不限）
@@ -307,9 +325,28 @@ function migratePackages() {
     const menus = safeJsonArray(row.menus_json);
     const patch = {};
 
+    // ① 旧形状（actions）→ 新形状（features）
+    let shaped = menus;
     if (menus.some((m) => m && Object.prototype.hasOwnProperty.call(m, 'actions'))) {
-      patch.menus_json = JSON.stringify(menus.map((m) => ({ key: m.key, features: catalog.featureKeysOf(m.key) })));
+      shaped = menus.map((m) => ({ key: m.key, features: catalog.featureKeysOf(m.key) }));
+      patch.menus_json = JSON.stringify(shaped);
     }
+
+    // ② 新增单功能补齐（2026-10-14）：品牌管理 3 个板块 + 邮件服务 2 个区块（品牌样式 / 邮件模板）。
+    //    口径同菜单迁移 —— **只放开、不削弱**：套餐里已启用该菜单的，自动补上这些新单功能，
+    //    保持升级前「板块都显示」的现状；要隐藏请到「套餐管理」里取消勾选。
+    const NEW_FEATURES = { brand: catalog.featureKeysOf('brand'), mail: catalog.featureKeysOf('mail') };
+    let added = false;
+    const filled = shaped.map((m) => {
+      const want = NEW_FEATURES[m && m.key];
+      if (!want) return m;
+      const cur = Array.isArray(m.features) ? m.features : [];
+      const missing = want.filter((k) => !cur.includes(k));
+      if (!missing.length) return m;
+      added = true;
+      return { ...m, features: [...cur, ...missing] };
+    });
+    if (added) patch.menus_json = JSON.stringify(filled);
 
     const legacyQuota = Number(row.max_users) === 100 && Number(row.max_console_accounts) === 20;
     if (row.is_builtin && legacyQuota) {
@@ -628,9 +665,13 @@ async function lifecycleInstance(id, action, { createdBy } = {}) {
   const job = db.saveDeployJob({ instance_id: id, action: act, status: 'running', created_by: createdBy || null });
   try {
     const r = await driver[act](inst);
+    // ⚠️ driver 的 `detail` 类型**不一致**：process 驱动返回字符串，container 驱动返回结构化对象
+    //    （{containers:[...], files:bool}）。直接落库会触发 node:sqlite「Provided value cannot be
+    //    bound to SQLite parameter」并中断整个启动流程（2026-10-15 实测）→ 统一转文本后再写。
+    const detailText = (v) => (v == null ? '' : (typeof v === 'string' ? v : JSON.stringify(v)));
     const next = act === 'stop' ? 'stopped' : (r.ok ? 'running' : 'failed');
     db.saveInstance({ ...inst, status: next });
-    db.saveDeployJob({ id: job.id, status: r.ok ? 'done' : 'failed', log: r.detail || '', error: r.ok ? null : r.detail });
+    db.saveDeployJob({ id: job.id, status: r.ok ? 'done' : 'failed', log: detailText(r.detail), error: r.ok ? null : (detailText(r.detail) || null) });
     return { ok: r.ok, status: r.ok ? 200 : 500, instance: publicInstance(db.findInstance(id)), detail: r.detail, driver: driver.NAME };
   } catch (err) {
     db.saveInstance({ ...inst, status: 'failed' });

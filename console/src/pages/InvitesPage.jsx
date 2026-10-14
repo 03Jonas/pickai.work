@@ -13,6 +13,8 @@ import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import { api } from '../api';
 import CrudPage from '../components/CrudPage';
+import StatusChip from '@shared/components/StatusChip';
+import RowActions from '@shared/components/RowActions';
 import FilterChips from '@shared/components/FilterChips';
 import FormDialog from '../components/FormDialog';
 import { useCrudList } from '@shared/hooks/useCrudList';
@@ -188,16 +190,16 @@ export default function InvitesPage() {
             <TableRow key={iv.code} hover>
               <TableCell sx={{ whiteSpace: 'nowrap' }}>
                 {iv.status === 'unused' && (
-                  <>
-                    <Tooltip title={t('btn_copy')}><IconButton size="small" onClick={() => copyCode(iv.code)}><ContentCopyIcon fontSize="small" /></IconButton></Tooltip>
-                    <Tooltip title={t('btn_del')}><IconButton size="small" color="error" onClick={() => del(iv.code)}><DeleteOutlineIcon fontSize="small" /></IconButton></Tooltip>
-                  </>
+                  <RowActions actions={[
+                    { icon: <ContentCopyIcon fontSize="small" />, title: t('btn_copy'), onClick: () => copyCode(iv.code) },
+                    { icon: <DeleteOutlineIcon fontSize="small" />, title: t('btn_del'), onClick: () => del(iv.code), danger: true },
+                  ]} />
                 )}
               </TableCell>
               <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>{list.page * list.rowsPerPage + idx + 1}</TableCell>
               <TableCell>
-                <Chip size="small" label={iv.status === 'used' ? t('invites_st_used') : t('invites_st_unused')}
-                  color={iv.status === 'used' ? 'default' : 'success'} variant="outlined" />
+                <StatusChip label={iv.status === 'used' ? t('invites_st_used') : t('invites_st_unused')}
+                  color={iv.status === 'used' ? 'default' : 'success'} />
               </TableCell>
               <TableCell sx={{ fontFamily: 'monospace', fontWeight: 700 }}>{iv.code}</TableCell>
               <TableCell sx={{ maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{iv.note || '-'}</TableCell>

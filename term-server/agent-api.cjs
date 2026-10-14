@@ -25,6 +25,7 @@ const logger = require('./logger.cjs');
 const licenseApi = require('./license-api.cjs');
 const licenseKeys = require('./license-keys.cjs');
 const notify = require('./notify.cjs');
+const mail = require('./mail.cjs');
 
 const TS_SKEW_MS = 5 * 60 * 1000;
 const NONCE_TTL_MS = 10 * 60 * 1000;
@@ -110,6 +111,55 @@ function pendingOf(inst) {
   return { configVersion: Number(row.config_version) || 0, payload: safeParse(row.payload_json) };
 }
 
+/**
+ * 邮件服务配置下发（2026-10-14）：随**每次心跳 / 注册响应**实时携带，而不是塞进期望配置快照。
+ *
+ * 为什么不走 instance_configs：那条通道由「版本号」驱动 —— 实例若在新版 agent 生效前就回执了
+ * 新版本号，此后不会再收到该配置，存量实例会永远补不上。改为每次响应实时携带，实例侧用
+ * `terminal:mail_seeded` 标记「**只做默认**」：首次写一次，之后由实例在中台自行管理。
+ *
+ * ⚠️ 只有此处带 mail_pass 明文（getConfig 已解密），它**刻意不落 instance_configs**。
+ *    通道是实例的出站请求 —— 生产 HTTPS / 本机 127.0.0.1。
+ */
+function mailConfigOf() {
+  const c = mail.getConfig();
+  // ⚠️ 邮件品牌样式的两张图（Banner / Logo）同样存在**终端**的 uploads 里，
+  //    下发相对路径会让实例侧 404（图裂）→ 转终端的公开绝对地址。
+  for (const k of ['mail_banner_url', 'mail_logo_url']) c[k] = cfg.publicUrl(c[k]);
+  return c;
+}
+
+/**
+ * 实例「**用户端**」的对外地址 —— 随心跳下发给实例，供中台侧栏「打开用户端」按钮跳转。
+ *
+ * 为什么必须由终端算准：中台前端只知道自己跑在 `<slug>.<域名>/jaios/`（本机则是 4201），
+ * **推不出用户端端口**（4101）。旧实现写死「5180→5175」端口替换，在多实例下必然失效。
+ *   · 正式域名 → `https://<slug>.<域名>/`（与中台同源，nginx 按 Host 路由到 app 端口）
+ *   · 本机 localhost（无 nginx）→ `http://<slug>.localhost:<app_port>/`
+ *   · 未配域名 / 无 slug → null（实例侧回落到本地推导）
+ */
+function appUrlOf(inst) {
+  const d = cfg.publicDomain();
+  const slug = inst && inst.slug;
+  if (!d || !slug) return null;
+  const isLocal = d === 'localhost' || d.endsWith('.localhost');
+  return isLocal
+    ? `http://${slug}.${d}:${Number(inst.app_port) || 0}/`
+    : `https://${slug}.${d}/`;
+}
+
+/**
+ * 实例当前套餐名 —— 随**每次**心跳/注册实时下发（中台右上角账号标签展示）。
+ *
+ * 为什么不放在期望态 payload 里：那份是**版本号驱动**的快照，老实例早已回执过当前版本，
+ * 换套餐前不会重发 → 标签会一直停留在旧名。与 mailConfig / appUrl 同口径：实时携带。
+ * 未挂套餐 / 套餐已删 → null（实例侧据此清空 → 标签回落到角色名）。
+ */
+function packageNameOf(inst) {
+  const pkg = inst && inst.package_id ? db.findPackage(inst.package_id) : null;
+  return pkg ? String(pkg.name || '') : null;
+}
+
 /** 待下发的管理员重置口令（有则解密返回；**清空要等 apply-result 回执**） */
 function takeAdminReset(inst) {
   if (!inst || !inst.pending_admin_reset) return null;
@@ -130,20 +180,52 @@ function licenseBundle(inst) {
 // 接口实现
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// 注册接口限流（安全审计 2026-10-14 · M-3）
+// 内存桶按 IP；`/api/agent/register` 免登录，若不限流可被高频打点 / 枚举实例 id。
+// 阈值刻意宽松（120 次/分钟）：本机 process 驱动下多套实例**共用同一出口 IP**，收紧会误伤批量注册。
+// ---------------------------------------------------------------------------
+const REG_WINDOW_MS = 60 * 1000;
+const REG_MAX_HITS = 120;
+const regHits = new Map(); // ip -> { n, until }
+let regLastSweep = 0;
+
+function regThrottle(ip) {
+  const now = Date.now();
+  // 惰性清理（超过 1000 条才扫一遍），避免 Map 无限增长
+  if (regHits.size > 1000 && now - regLastSweep > REG_WINDOW_MS) {
+    regLastSweep = now;
+    for (const [k, rec] of regHits) if (now > rec.until) regHits.delete(k);
+  }
+  const key = String(ip || 'unknown');
+  const rec = regHits.get(key);
+  if (!rec || now > rec.until) {
+    regHits.set(key, { n: 1, until: now + REG_WINDOW_MS });
+    return { ok: true };
+  }
+  rec.n += 1;
+  if (rec.n > REG_MAX_HITS) return { ok: false, retryAfterMs: rec.until - now };
+  return { ok: true };
+}
+
 /** 首次注册：instanceId + 通道密钥明文 → 身份确认，返回完整期望态 */
 function register(body = {}) {
   const id = String(body.instanceId || '').trim();
   const key = String(body.channelKey || '');
   if (!id || !key) return { ok: false, status: 400, error: '缺少 instanceId 或 channelKey' };
 
+  // 安全审计 2026-10-14 · M-3：以下三态（实例不存在 / 无通道密钥 / 密钥错）**统一返回同一条 401**
+  // 且不回显区别 —— 否则未登录者可据 404/403/401 的差异**枚举终端上存在的实例 id**。
+  const deny = { ok: false, status: 401, error: '实例身份校验失败' };
   const inst = db.findInstance(id);
-  if (!inst || inst.status === 'deleted') return { ok: false, status: 404, error: '实例不存在或已删除' };
-
+  if (!inst || inst.status === 'deleted') {
+    logger.warn('实例注册被拒', { instanceId: id, reason: 'unknown-instance' });
+    return deny;
+  }
   const expect = channelKeyOf(inst);
-  if (!expect) return { ok: false, status: 403, error: '该实例未分配通道密钥' };
-  if (!safeEqual(expect, key)) {
-    logger.warn('实例注册被拒：通道密钥不正确', { instanceId: id });
-    return { ok: false, status: 401, error: '通道密钥不正确' };
+  if (!expect || !safeEqual(expect, key)) {
+    logger.warn('实例注册被拒', { instanceId: id, reason: expect ? 'bad-key' : 'no-key' });
+    return deny;
   }
 
   const now = new Date().toISOString();
@@ -164,6 +246,12 @@ function register(body = {}) {
     registeredAt: now,
     configVersion: p.configVersion,
     config: p.payload,
+    // 邮件服务配置（SMTP + 品牌样式）：实时携带，实例侧「只做默认」写入一次
+    mailConfig: mailConfigOf(),
+    // 用户端对外地址：由终端算准（中台前端推不出实例的用户端端口）
+    appUrl: appUrlOf(inst),
+    // 套餐名（实时）：中台右上角账号标签展示；换套餐无需等版本号递增
+    packageName: packageNameOf(inst),
     adminReset: takeAdminReset(inst),
     ...licenseBundle(inst),
   };
@@ -219,6 +307,12 @@ function heartbeat(inst, body = {}) {
     configVersion: p.configVersion,
     appliedVersion,
     pendingConfig,
+    // 邮件服务配置：实时携带（不依赖版本号），实例侧只做默认写入一次
+    mailConfig: mailConfigOf(),
+    // 用户端对外地址（随心跳刷新：slug / 端口都可能变）
+    appUrl: appUrlOf(inst),
+    // 套餐名（实时）：中台右上角账号标签展示；换套餐无需等版本号递增
+    packageName: packageNameOf(inst),
     adminReset: takeAdminReset(inst),
     ...licenseBundle(inst),
   };
@@ -293,4 +387,7 @@ function instanceHealth(instanceId) {
 module.exports = {
   authAgent, register, heartbeat, applyResult,
   setPendingAdminReset, instanceHealth, channelKeyOf, signBase, sign,
+  regThrottle,   // 注册接口按 IP 限流（安全审计 2026-10-14 · M-3）
+  appUrlOf,   // 导出便于单测：决定中台「打开用户端」的跳转地址
+  packageNameOf,
 };

@@ -31,6 +31,8 @@ import FilterChips from '@shared/components/FilterChips';
 import { api } from '../api';
 import { useT } from '../i18n';
 import { STATUS_COLOR, LIVE_STATUS as LIVE } from '../statusStyle';
+import StatusChip from '@shared/components/StatusChip';
+import RowActions from '@shared/components/RowActions';
 import GroupSidebar from '../components/GroupSidebar';
 import ListShell from '../components/ListShell';
 import FormShell from '../components/FormShell';
@@ -81,6 +83,9 @@ export default function InstancesPage() {
     // 状态筛选（工具行 Chip）；分组过滤在 fetcher 里按左栏选中分组向后端取
     filterFn: (f) => (row) => f === 'all' || row.status === f,
     searchFn: (kw) => (row) => String(row.name || '').toLowerCase().includes(kw),
+    // 默认筛选「运行中」（2026-10-14 用户要求）：日常最常关注在跑的实例；
+    // 需要看全部 / 草稿 / 已停止时，点上方状态 Chip 切换即可。
+    initialFilter: 'running',
   });
 
   function emptyForm() {
@@ -176,8 +181,23 @@ export default function InstancesPage() {
     }
   };
 
-  const openSite = (port, basePath) => {
-    // 本机多实例：实例端口绑定在 127.0.0.1，用当前主机名访问
+  /**
+   * 打开实例站点（用户端 / 中台）。
+   * 子域方案（设计说明 §0/§4）：实例对外地址是 `<slug>.<域名>`，而实例端口**只绑 127.0.0.1**
+   *   → 生产上「主机名 + 端口」直连是打不开的，必须走域名（由 nginx 按 Host 路由）。故优先用子域。
+   *   · 已配域名 + 有 slug → 子域地址（本机 localhost 无 nginx/443，退回「子域 + 端口」）
+   *   · 未配域名（降级）→ 退回「当前主机名 + 端口」，仅本机开发可用
+   */
+  const openSite = (row, port, basePath) => {
+    const d = String(domain || '');
+    if (d && row.slug) {
+      const isLocal = d === 'localhost' || d.endsWith('.localhost');
+      const url = isLocal
+        ? `http://${row.slug}.${d}:${port}${basePath}`
+        : `https://${row.slug}.${d}${basePath}`;
+      window.open(url, '_blank', 'noopener');
+      return;
+    }
     window.open(`http://${window.location.hostname}:${port}${basePath}`, '_blank', 'noopener');
   };
 
@@ -511,87 +531,48 @@ export default function InstancesPage() {
                       {moveMode ? (
                         <Checkbox size="small" sx={{ p: 0.5 }} checked={selected.has(row.id)} onChange={() => toggleRow(row)} />
                       ) : (
-                      <>
-                      {/* 状态相关操作 */}
-                      {row.status === 'draft' && (
-                        <Tooltip title={t('inst_deploy')}>
-                          <span>
-                            <IconButton size="small" color="primary" disabled={rowBusy} onClick={() => doDeploy(row)}>
-                              <RocketLaunchOutlinedIcon sx={{ fontSize: 18 }} />
-                            </IconButton>
-                          </span>
-                        </Tooltip>
-                      )}
-                      {live && (
-                        <>
-                          <Tooltip title={t('inst_stop')}>
-                            <span>
-                              <IconButton size="small" disabled={rowBusy} onClick={() => doLifecycle(row, 'stop')}>
-                                <StopCircleOutlinedIcon sx={{ fontSize: 18 }} />
-                              </IconButton>
-                            </span>
-                          </Tooltip>
-                          <Tooltip title={t('inst_restart')}>
-                            <span>
-                              <IconButton size="small" disabled={rowBusy} onClick={() => doLifecycle(row, 'restart')}>
-                                <RestartAltIcon sx={{ fontSize: 18 }} />
-                              </IconButton>
-                            </span>
-                          </Tooltip>
-                        </>
-                      )}
-                      {(row.status === 'stopped' || row.status === 'failed' || row.status === 'expired') && (
-                        <Tooltip title={row.status === 'failed' ? t('inst_retry') : t('inst_start')}>
-                          <span>
-                            <IconButton size="small" color="primary" disabled={rowBusy}
-                              onClick={() => (row.status === 'failed' ? doDeploy(row, true) : doLifecycle(row, 'start'))}>
-                              <PlayArrowIcon sx={{ fontSize: 18 }} />
-                            </IconButton>
-                          </span>
-                        </Tooltip>
-                      )}
-                      {/* 打开站点（仅运行中） */}
-                      {live && (
-                        <>
-                          <Tooltip title={t('inst_open_app')}>
-                            <IconButton size="small" onClick={() => openSite(row.app_port, '/')}>
-                              <WebOutlinedIcon sx={{ fontSize: 17 }} />
-                            </IconButton>
-                          </Tooltip>
-                          <Tooltip title={t('inst_open_console')}>
-                            <IconButton size="small" onClick={() => openSite(row.console_port, '/jaios/')}>
-                              <DashboardOutlinedIcon sx={{ fontSize: 17 }} />
-                            </IconButton>
-                          </Tooltip>
-                        </>
-                      )}
-                      {/* 通用 */}
-                      <Tooltip title={t('hb_title')}>
-                        <IconButton size="small" onClick={() => openHealth(row)}>
-                          <MonitorHeartOutlinedIcon sx={{ fontSize: 17 }} />
-                        </IconButton>
-                      </Tooltip>
-                      <Tooltip title={t('inst_log')}>
-                        <IconButton size="small" onClick={() => openLog(row, 'server')}>
-                          <ArticleOutlinedIcon sx={{ fontSize: 17 }} />
-                        </IconButton>
-                      </Tooltip>
-                      <Tooltip title={t('btn_edit')}>
-                        <IconButton size="small" onClick={() => openEdit(row)}><EditOutlinedIcon sx={{ fontSize: 17 }} /></IconButton>
-                      </Tooltip>
-                      <Tooltip title={t('btn_delete')}>
-                        <IconButton size="small" onClick={() => removeInstance(row)}><DeleteOutlineIcon sx={{ fontSize: 17 }} /></IconButton>
-                      </Tooltip>
-                      </>
+                      <RowActions actions={[
+                        // 状态相关操作
+                        row.status === 'draft' && {
+                          icon: <RocketLaunchOutlinedIcon sx={{ fontSize: 18 }} />, title: t('inst_deploy'),
+                          color: 'primary', disabled: rowBusy, onClick: () => doDeploy(row),
+                        },
+                        live && {
+                          icon: <StopCircleOutlinedIcon sx={{ fontSize: 18 }} />, title: t('inst_stop'),
+                          disabled: rowBusy, onClick: () => doLifecycle(row, 'stop'),
+                        },
+                        live && {
+                          icon: <RestartAltIcon sx={{ fontSize: 18 }} />, title: t('inst_restart'),
+                          disabled: rowBusy, onClick: () => doLifecycle(row, 'restart'),
+                        },
+                        ['stopped', 'failed', 'expired'].includes(row.status) && {
+                          icon: <PlayArrowIcon sx={{ fontSize: 18 }} />,
+                          title: row.status === 'failed' ? t('inst_retry') : t('inst_start'),
+                          color: 'primary', disabled: rowBusy,
+                          onClick: () => (row.status === 'failed' ? doDeploy(row, true) : doLifecycle(row, 'start')),
+                        },
+                        // 打开站点（仅运行中）
+                        live && {
+                          icon: <WebOutlinedIcon sx={{ fontSize: 17 }} />, title: t('inst_open_app'),
+                          onClick: () => openSite(row, row.app_port, '/'),
+                        },
+                        live && {
+                          icon: <DashboardOutlinedIcon sx={{ fontSize: 17 }} />, title: t('inst_open_console'),
+                          onClick: () => openSite(row, row.console_port, '/jaios/'),
+                        },
+                        // 通用
+                        { icon: <MonitorHeartOutlinedIcon sx={{ fontSize: 17 }} />, title: t('hb_title'), onClick: () => openHealth(row) },
+                        { icon: <ArticleOutlinedIcon sx={{ fontSize: 17 }} />, title: t('inst_log'), onClick: () => openLog(row, 'server') },
+                        { icon: <EditOutlinedIcon sx={{ fontSize: 17 }} />, title: t('btn_edit'), onClick: () => openEdit(row) },
+                        { icon: <DeleteOutlineIcon sx={{ fontSize: 17 }} />, title: t('btn_delete'), onClick: () => removeInstance(row) },
+                      ]} />
                       )}
                     </TableCell>
                     <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>{list.page * list.rowsPerPage + idx + 1}</TableCell>
                     <TableCell>
                       <Stack direction="row" spacing={0.5} alignItems="center">
                         {rowBusy && <CircularProgress size={12} />}
-                        <Chip size="small" variant="outlined"
-                          color={STATUS_COLOR[row.status] || 'default'}
-                          label={t(`st_${row.status}`)} />
+                        <StatusChip status={row.status} colorMap={STATUS_COLOR} />
                       </Stack>
                     </TableCell>
                     <TableCell sx={{ fontWeight: 600 }}>{row.name}</TableCell>

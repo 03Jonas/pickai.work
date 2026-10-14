@@ -4,6 +4,7 @@
  * 原「分类」自由文本升级为分组实体（word_groups 表），历史分类由 server 启动时自动迁移。
  */
 import React, { useEffect, useState } from 'react';
+import RowActions from '@shared/components/RowActions';
 import {
   Table, TableHead, TableBody, TableRow, TableCell,
   Chip, Button, TextField, Stack, IconButton, Tooltip, MenuItem,
@@ -302,8 +303,10 @@ export default function WordsPage() {
                   return (
                     <TableRow key={row.id} hover sx={{ opacity: row.enabled ? 1 : 0.5 }}>
                       <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                        <Tooltip title={t('btn_edit')}><IconButton size="small" onClick={() => openEdit(row)}><EditOutlinedIcon fontSize="small" /></IconButton></Tooltip>
-                        <Tooltip title={t('btn_del')}><IconButton size="small" color="error" onClick={() => del(row)}><DeleteOutlineIcon fontSize="small" /></IconButton></Tooltip>
+                        <RowActions actions={[
+                          { icon: <EditOutlinedIcon fontSize="small" />, title: t('btn_edit'), onClick: () => openEdit(row) },
+                          { icon: <DeleteOutlineIcon fontSize="small" />, title: t('btn_del'), onClick: () => del(row), danger: true },
+                        ]} />
                       </TableCell>
                       <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>{crud.page * crud.rowsPerPage + idx + 1}</TableCell>
                       <TableCell>

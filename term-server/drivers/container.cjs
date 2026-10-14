@@ -115,16 +115,22 @@ services:
     command: ["node", "/app/server/index.cjs"]
     environment:
       JAI_SERVER_PORT: "${inst.server_port}"
+      # ⚠️ 容器内**必须**绑 0.0.0.0（不能用生产默认的 127.0.0.1）：web 容器要经容器网络
+      #    api:4301 反代 /api/*；绑容器回环会让「端口映射」与「容器内互访」双双失效
+      #    （2026-10-15 实测：宿主 4301 连不上、/api/* 全部 502）。对外仍由 docker 映射限制在 127.0.0.1。
+      JAI_BIND: "0.0.0.0"
       JAI_DATA_DIR: "/data"
       JAI_DELIVER_ROOT: "/tmp/jai/deliver"
       JAI_GEN_ROOT: "/tmp/jai/gen"
       # 初始管理员：值由宿主进程环境插值（不落盘；未设置时实例侧自行随机并打印到日志）
-      JAI_ADMIN_USER: "${JAI_ADMIN_USER}"
-      JAI_ADMIN_PASS: "${JAI_ADMIN_PASS}"
+      # ⚠️ 必须写 \${...}（转义）：本函数体是 JS 模板字符串，未转义会被 JS 抢先求值并抛
+      #    ReferenceError —— 实测（2026-10-15）容器驱动因此完全不可用，报 "JAI_ADMIN_USER is not defined"。
+      JAI_ADMIN_USER: "\${JAI_ADMIN_USER}"
+      JAI_ADMIN_PASS: "\${JAI_ADMIN_PASS}"
       # M3 · 实例 Agent：终端地址（已改写为容器可达）+ 实例身份 + 通道密钥
-      JAI_TERMINAL_URL: "${JAI_TERMINAL_URL}"
-      JAI_INSTANCE_ID: "${JAI_INSTANCE_ID}"
-      JAI_CHANNEL_KEY: "${JAI_CHANNEL_KEY}"
+      JAI_TERMINAL_URL: "\${JAI_TERMINAL_URL}"
+      JAI_INSTANCE_ID: "\${JAI_INSTANCE_ID}"
+      JAI_CHANNEL_KEY: "\${JAI_CHANNEL_KEY}"
       NODE_ENV: "production"
       TZ: "Asia/Shanghai"
     # 容器内访问宿主上的终端平台（Linux 需 host-gateway；Docker Desktop 原生支持）

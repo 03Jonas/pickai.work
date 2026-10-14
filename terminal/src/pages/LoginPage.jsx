@@ -7,18 +7,27 @@
  * 品牌来自「品牌信息 → 终端」（`terminal_*` 字段）：标题 / Slogan / Logo / 登录背景 / 页脚版权与备案号；
  * 未配置时回落内置默认（默认 Logo 与壁纸由 term-server/assets 提供）。
  */
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Box, Paper, TextField, Typography, Stack, Alert, Button } from '@mui/material';
 import { api } from '../api';
 import { useT } from '../i18n';
-import { DEF_COPYRIGHT, DEF_ICP } from './BrandPage';
+import { DEF_COPYRIGHT, DEF_ICP } from '@shared/components/BrandForm';
+import CaptchaField from '@shared/components/CaptchaField';
 
 export default function LoginPage({ onSuccess, brand }) {
   const t = useT();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [captcha, setCaptcha] = useState(null);        // { id, svg }
+  const [captchaInput, setCaptchaInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+
+  /** 取图形验证码（5 分钟有效、一次性；与 v1.0 / 中台同源实现） */
+  const loadCaptcha = () => {
+    api.getCaptcha().then((d) => setCaptcha(d)).catch(() => setCaptcha(null));
+  };
+  useEffect(() => { loadCaptcha(); }, []);
 
   const loginBg = brand?.terminal_login_bg || '/api/uploads/wallpaper-01-tile.jpg';
   const pageTitle = brand?.terminal_page_title || t('login_title');
@@ -34,10 +43,13 @@ export default function LoginPage({ onSuccess, brand }) {
     setBusy(true);
     setError('');
     try {
-      const r = await api.login(username.trim(), password);
+      const r = await api.login(username.trim(), password, captcha?.id, captchaInput.trim());
       onSuccess(r.user);
     } catch (err) {
       setError(err.message || String(err));
+      // 图形验证码一次性消费：失败即换图（与中台一致）
+      loadCaptcha();
+      setCaptchaInput('');
     } finally {
       setBusy(false);
     }
@@ -81,6 +93,15 @@ export default function LoginPage({ onSuccess, brand }) {
             // Chrome 忽略 password 的 off，必须用 new-password（项目硬规范）
             autoComplete="new-password"
             fullWidth
+          />
+          <CaptchaField
+            value={captchaInput}
+            onChange={(e) => setCaptchaInput(e.target.value)}
+            svg={captcha?.svg}
+            onRefresh={loadCaptcha}
+            label={t('captcha')}
+            placeholder={t('captcha_ph')}
+            refreshTitle={t('captcha_refresh')}
           />
           <Button type="submit" variant="contained" size="large" disabled={busy} fullWidth>
             {busy ? '…' : t('login_btn')}

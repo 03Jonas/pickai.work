@@ -1,83 +1,79 @@
 /**
- * JAI-work · 向导「上传文档」入口 · 文档解析
+ * JAI-work · 向导「上传文档」入口 · 文档解析（**worker 隔离执行**）
+ *
  * 支持：md/markdown/txt 直读；docx（mammoth）；pdf（pdf-parse v2）；xlsx/xls（SheetJS）
  * 输出统一：{ ok, text, chars, truncated, info } / { ok:false, error }
- * 说明：解析库在 server/package.json（mammoth / pdf-parse / xlsx），懒加载避免拖慢启动
+ *
+ * ⚠️ 为什么要 worker 隔离（安全审计 2026-10-14 · M-1）：
+ *   解析库存在已公开的 **DoS** 漏洞（如 `sprintf-js` 无界精度说明符，经 mammoth 解析 .docx 可达）。
+ *   这类 DoS 表现为**同步死循环 / 超大分配**，会**阻塞事件循环** —— 若在主线程解析，
+ *   一次恶意上传即可让整个 3101 卡死（服务不可用），且 `Promise.race` 的定时器**根本来不及触发**。
+ *   因此把解析放进 worker 线程，超时用 `worker.terminate()` **强杀**（terminate 可中断 worker 内的
+ *   同步执行）。主进程由此始终可响应。
+ *
+ * 边界：worker 创建失败（极少数受限环境）→ 退回主线程直接解析（保留大小/格式校验，但失去硬隔离）。
  */
+'use strict';
 
-const MAX_CHARS = 20000;   // 抽取文本上限（入库/带会话体量可控）
-const MAX_BYTES = 10 * 1024 * 1024;
+const path = require('node:path');
+const { Worker } = require('node:worker_threads');
+const core = require('./doc-parse-core.cjs');
 
-function clip(text, maxChars = MAX_CHARS) {
-  const clean = String(text || '')
-    .replace(/\r\n/g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-  if (!clean) return null;
-  const truncated = clean.length > maxChars;
-  return { text: truncated ? clean.slice(0, maxChars) : clean, chars: clean.length, truncated };
+/** 解析超时（毫秒）：正常文档远低于此；超时即视为异常文件并强杀 */
+const DEFAULT_TIMEOUT_MS = 15000;
+
+/**
+ * 在 worker 线程里解析；创建失败返回 null（由调用方降级）。
+ * @returns {Promise<object|null>}
+ */
+function parseDocInWorker(fileName, buf, { maxChars, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
+  return new Promise((resolve) => {
+    let worker;
+    try {
+      worker = new Worker(path.join(__dirname, 'doc-parse-worker.cjs'), {
+        workerData: { fileName, buf, maxChars },
+      });
+    } catch {
+      return resolve(null); // 环境不支持 worker → 降级
+    }
+    let settled = false;
+    // 正常完成/报错：**不主动 terminate** —— worker 已 postMessage 后 close 端口，会自行退出；
+    // 主动 terminate 反而可能与其自然退出形成竞态（在 node:test 等环境表现为进程原生崩溃）。
+    // 只有「超时」这一条路径才强杀（terminate 可中断 worker 内的同步死循环）。
+    const finish = (v, { kill = false } = {}) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (kill) worker.terminate().catch(() => { /* 已退出 */ });
+      resolve(v);
+    };
+    const timer = setTimeout(() => finish({
+      ok: false,
+      error: `解析超时（超过 ${Math.round(timeoutMs / 1000)} 秒），文件可能异常，请更换或拆分后重试`,
+    }, { kill: true }), timeoutMs);
+    worker.on('message', (m) => finish(m && m.ok ? m.result : { ok: false, error: (m && m.error) || '解析失败' }));
+    worker.on('error', (e) => finish({ ok: false, error: `解析失败：${(e && e.message) || e}` }));
+    worker.on('exit', (code) => { if (code !== 0) finish({ ok: false, error: `解析进程异常退出（code=${code}）` }); });
+    return undefined;
+  });
 }
 
 /**
  * @param {string} fileName
  * @param {Buffer} buf
- * @param {{maxChars?:number}} [opts] 抽取文本上限（默认 MAX_CHARS；material 场景可放宽至 100000）
+ * @param {{maxChars?:number, timeoutMs?:number}} [opts]
  */
 async function parseDoc(fileName, buf, opts = {}) {
+  // 轻量前置校验放主线程：格式/大小不对就不必白起一个 worker
   if (!fileName || !Buffer.isBuffer(buf) || buf.length === 0) {
     return { ok: false, error: '缺少文件或文件为空' };
   }
-  if (buf.length > MAX_BYTES) {
+  if (buf.length > core.MAX_BYTES) {
     return { ok: false, error: '文件超过 10MB 上限，请拆分后上传' };
   }
-  const ext = (String(fileName).split('.').pop() || '').toLowerCase();
-  let raw = '';
-  let tables = null; // v3：表格类素材的结构化数据（仅 xlsx/xls 产出）
-  const info = {};
-
-  try {
-    if (['md', 'markdown', 'txt'].includes(ext)) {
-      raw = buf.toString('utf8').replace(/^\uFEFF/, '');
-    } else if (ext === 'docx') {
-      const mammoth = require('mammoth');
-      const r = await mammoth.extractRawText({ buffer: buf });
-      raw = r.value || '';
-    } else if (ext === 'pdf') {
-      const { PDFParse } = require('pdf-parse');
-      const parser = new PDFParse({ data: new Uint8Array(buf) });
-      try {
-        const r = await parser.getText();
-        raw = r.text || '';
-        if (Array.isArray(r.pages)) info.pages = r.pages.length;
-      } finally {
-        await parser.destroy();
-      }
-    } else if (['xlsx', 'xls'].includes(ext)) {
-      const XLSX = require('xlsx');
-      const wb = XLSX.read(buf, { type: 'buffer' });
-      info.sheets = wb.SheetNames;
-      raw = wb.SheetNames
-        .map((n) => `## ${n}\n${XLSX.utils.sheet_to_csv(wb.Sheets[n])}`)
-        .join('\n\n');
-      // v3：额外保留**表格结构** —— 考勤表 / 台账 / 统计表等场景需要行列对应关系，
-      // 纯 CSV 文本会丢掉"哪一列是什么"的语义。最多取前 5 表 × 500 行，控制体量。
-      tables = wb.SheetNames.slice(0, 5).map((n) => ({
-        sheet: n,
-        rows: XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, blankrows: false, defval: '' })
-          .slice(0, 500)
-          .map((r) => (Array.isArray(r) ? r.map((c) => (c == null ? '' : String(c))) : [])),
-      }));
-    } else {
-      return { ok: false, error: '不支持的文件格式，请上传 md / docx / pdf / xlsx' };
-    }
-  } catch (e) {
-    return { ok: false, error: `解析失败：${e.message}` };
-  }
-
-  const maxChars = Number(opts && opts.maxChars) > 0 ? Math.min(Number(opts.maxChars), 100000) : MAX_CHARS;
-  const c = clip(raw, maxChars);
-  if (!c) return { ok: false, error: '没能从文件里读出文字内容' };
-  return { ok: true, ...c, info, ...(tables ? { tables } : {}) };
+  const r = await parseDocInWorker(fileName, buf, opts);
+  if (r) return r;
+  return core.parseDoc(fileName, buf, opts); // 降级：worker 不可用
 }
 
-module.exports = { parseDoc, MAX_CHARS, MAX_BYTES };
+module.exports = { parseDoc, MAX_CHARS: core.MAX_CHARS, MAX_BYTES: core.MAX_BYTES };

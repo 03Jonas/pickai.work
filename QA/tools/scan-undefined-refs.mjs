@@ -14,7 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const DIRS = ['console/src', 'app/src'];
+const DIRS = ['console/src', 'app/src', 'terminal/src'];
 
 function walk(dir) {
   const out = [];

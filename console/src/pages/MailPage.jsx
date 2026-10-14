@@ -14,6 +14,8 @@ import SendOutlinedIcon from '@mui/icons-material/SendOutlined';
 import UploadOutlinedIcon from '@mui/icons-material/UploadOutlined';
 import { api } from '../api';
 import FormDialog from '../components/FormDialog';
+import MailStyleSection from '@shared/components/MailStyleSection';
+import { PermFeature } from '../perm';
 import { useT } from '../i18n';
 import { useConfirm } from '@shared/components/ConfirmDialog';
 
@@ -70,12 +72,12 @@ export default function MailPage() {
   const [styleSaving, setStyleSaving] = useState(false);
   const [styleMsg, setStyleMsg] = useState(null);   // { severity, text }
 
-  /** 上传样式图（复用品牌图片上传接口 → /api/uploads/xxx 公开 URL） */
-  const uploadStyleImage = async (dataUrl, key) => {
+  /** 上传样式图（复用品牌图片上传接口 → /api/uploads/xxx 公开 URL；field 为完整字段名） */
+  const uploadStyleImage = async (dataUrl, field) => {
     try {
       const r = await api.uploadBrandImage(dataUrl);
       if (!r.ok) { setStyleMsg({ severity: 'error', text: r.error || t('mail_style_upload_fail') }); return; }
-      set(`mail_${key}`, r.url);
+      set(field, r.url);
     } catch (e) {
       setStyleMsg({ severity: 'error', text: e.message });
     }
@@ -333,86 +335,23 @@ export default function MailPage() {
         {testMsg && <Alert severity={testMsg.severity} sx={{ mt: 2 }}>{testMsg.text}</Alert>}
       </Paper>
 
-      {/* 邮件品牌样式（2026-10-02）：Banner + 底部 Logo + 站点地址，保存即对下一次发信生效 */}
-      <Paper variant="outlined" sx={{ p: 2.5, mt: 2 }}>
-        <Typography sx={{ fontWeight: 800, fontSize: 15 }}>{t('mail_style_title')}</Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{t('mail_style_desc')}</Typography>
-        {styleMsg && <Alert severity={styleMsg.severity} sx={{ mb: 2 }} onClose={() => setStyleMsg(null)}>{styleMsg.text}</Alert>}
-
-        <TextField size="small" fullWidth sx={{ mb: 2 }} label={t('mail_style_site')}
-          placeholder="https://your-domain.com" value={form.mail_site_url || ''}
-          onChange={(e) => set('mail_site_url', e.target.value)}
-          helperText={t('mail_style_site_hint')} />
-
-        {/* 顶部 Banner */}
-        <Typography sx={{ fontWeight: 700, fontSize: 13.5, mb: 1 }}>{t('mail_style_banner')}</Typography>
-        {form.mail_banner_url ? (
-          <Box component="img" src={form.mail_banner_url} alt="banner"
-            sx={{ display: 'block', width: '100%', maxWidth: 400, mb: 1, borderRadius: '8px', border: '1px solid', borderColor: 'divider' }} />
-        ) : (
-          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
-            {t('mail_style_banner_none')}
-          </Typography>
-        )}
-        <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }}>
-          <Button size="small" variant="outlined" component="label" startIcon={<UploadOutlinedIcon />}>
-            {form.mail_banner_url ? t('mail_style_replace') : t('mail_style_upload')}
-            <input type="file" accept=".png,.jpg,.jpeg" hidden
-              onChange={(e) => {
-                pickImage(e.target.files?.[0], 300, (d) => uploadStyleImage(d, 'banner_url'),
-                  (m) => setStyleMsg({ severity: 'error', text: m }));
-                e.target.value = '';
-              }} />
-          </Button>
-          {form.mail_banner_url && (
-            <Button size="small" color="error" onClick={() => set('mail_banner_url', '')}>{t('mail_style_remove')}</Button>
-          )}
-        </Stack>
-        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 2 }}>
-          {t('mail_style_banner_hint')}
-        </Typography>
-
-        {/* 底部 Logo */}
-        <Typography sx={{ fontWeight: 700, fontSize: 13.5, mb: 1 }}>{t('mail_style_logo')}</Typography>
-        <FormControlLabel control={<Radio size="small" checked={form.mail_logo_mode !== 'custom'}
-          onChange={() => set('mail_logo_mode', 'brand')} />}
-          label={<Typography variant="body2">{t('mail_style_logo_brand')}</Typography>} />
-        <FormControlLabel control={<Radio size="small" checked={form.mail_logo_mode === 'custom'}
-          onChange={() => set('mail_logo_mode', 'custom')} />}
-          label={<Typography variant="body2">{t('mail_style_logo_custom')}</Typography>} />
-        {form.mail_logo_mode === 'custom' && (
-          <Box sx={{ mt: 1 }}>
-            {form.mail_logo_url && (
-              <Box component="img" src={form.mail_logo_url} alt="logo"
-                sx={{ display: 'block', height: 44, mb: 1, borderRadius: '8px', border: '1px solid', borderColor: 'divider', p: 0.5 }} />
-            )}
-            <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }}>
-              <Button size="small" variant="outlined" component="label" startIcon={<UploadOutlinedIcon />}>
-                {form.mail_logo_url ? t('mail_style_replace') : t('mail_style_upload')}
-                <input type="file" accept=".png,.jpg,.jpeg" hidden
-                  onChange={(e) => {
-                    pickImage(e.target.files?.[0], 200, (d) => uploadStyleImage(d, 'logo_url'),
-                      (m) => setStyleMsg({ severity: 'error', text: m }));
-                    e.target.value = '';
-                  }} />
-              </Button>
-              {form.mail_logo_url && (
-                <Button size="small" color="error" onClick={() => set('mail_logo_url', '')}>{t('mail_style_remove')}</Button>
-              )}
-            </Stack>
-          </Box>
-        )}
-        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 2 }}>
-          {t('mail_style_logo_hint')}
-        </Typography>
-
-        <Button variant="contained" onClick={saveBrandStyle} disabled={styleSaving}>
-          {styleSaving ? <CircularProgress size={18} color="inherit" /> : t('mail_style_save')}
-        </Button>
-      </Paper>
+      {/* 邮件品牌样式（公共件 MailStyleSection，2026-10-14 上提）：站点地址 + Banner + 底部 Logo
+          显隐由终端套餐单功能 `mail: style` 控制（未挂套餐 → 一律显示） */}
+      <PermFeature menu="mail" feature="style">
+        <MailStyleSection
+          form={form} set={set}
+          styleMsg={styleMsg} setStyleMsg={setStyleMsg}
+          saving={styleSaving} onSave={saveBrandStyle}
+          uploadImage={uploadStyleImage}
+          bannerField="mail_banner_url" logoField="mail_logo_url"
+          sitePlaceholder="https://your-domain.com"
+        />
+      </PermFeature>
 
       {/* 邮件模板（多语言 zh/en）：验证码 / 任务通知的发信主题与正文，中英各一套。
-          顶部「默认发送语言」决定收件人语言无法识别时用哪套；模板行按语言逐条列出主题 */}
+          顶部「默认发送语言」决定收件人语言无法识别时用哪套；模板行按语言逐条列出主题
+          显隐由终端套餐单功能 `mail: templates` 控制（未挂套餐 → 一律显示） */}
+      <PermFeature menu="mail" feature="templates">
       <Paper variant="outlined" sx={{ p: 2.5, mt: 2 }}>
         <Typography sx={{ fontWeight: 800, fontSize: 15 }}>{t('mt_section')}</Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{t('mt_section_desc')}</Typography>
@@ -463,6 +402,7 @@ export default function MailPage() {
           </Stack>
         ))}
       </Paper>
+      </PermFeature>
 
       {/* 邮件模板编辑弹窗 */}
       <FormDialog

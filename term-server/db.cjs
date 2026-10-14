@@ -194,6 +194,7 @@ db.exec(`
     id                   TEXT PRIMARY KEY,
     name                 TEXT NOT NULL,
     description          TEXT,
+    note                 TEXT,      -- 备注（运营内部自由文本，2026-10-14；与「说明」分开，不对外展示）
     menus_json           TEXT,      -- 启用的菜单 + 其单功能按钮（由 menu-catalog.cjs 规范化后写入）
     max_users            INTEGER,   -- 用户账号数量上限
     max_invites          INTEGER,   -- 邀请码数量上限
@@ -223,6 +224,8 @@ const MIGRATIONS = [
   'ALTER TABLE instances ADD COLUMN registered_at TEXT',
   // 2026-10-14 · 套餐管理：实例挂哪个套餐（决定菜单/单功能/配额）
   'ALTER TABLE instances ADD COLUMN package_id TEXT',
+  // 2026-10-14 · 套餐备注（与「说明 description」分开的运营内部自由文本）
+  'ALTER TABLE packages ADD COLUMN note TEXT',
   // 2026-10-14 · 套餐配额按用户定稿口径扩为四类（新增「邀请码数量」）
   'ALTER TABLE packages ADD COLUMN max_invites INTEGER',
   // 2026-10-14 · 对外地址方案（子域名）：实例对外地址码；存量由 ensureInstanceSlugs() 启动时补齐
@@ -545,11 +548,12 @@ const pkgListStmt = db.prepare('SELECT * FROM packages ORDER BY sort ASC, create
 const pkgByIdStmt = db.prepare('SELECT * FROM packages WHERE id = ?');
 const pkgByNameStmt = db.prepare('SELECT * FROM packages WHERE name = ?');
 const pkgUpsertStmt = db.prepare(`INSERT INTO packages
-  (id, name, description, menus_json, max_users, max_invites, max_workflows, max_console_accounts,
+  (id, name, description, note, menus_json, max_users, max_invites, max_workflows, max_console_accounts,
    status, is_builtin, sort, created_at, updated_at)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT(id) DO UPDATE SET
-    name = excluded.name, description = excluded.description, menus_json = excluded.menus_json,
+    name = excluded.name, description = excluded.description, note = excluded.note,
+    menus_json = excluded.menus_json,
     max_users = excluded.max_users, max_invites = excluded.max_invites,
     max_workflows = excluded.max_workflows,
     max_console_accounts = excluded.max_console_accounts,
@@ -569,7 +573,7 @@ function countInstancesByPackage(id) {
 function savePackage(pkg) {
   const now = new Date().toISOString();
   pkgUpsertStmt.run(
-    String(pkg.id), String(pkg.name), pkg.description || null,
+    String(pkg.id), String(pkg.name), pkg.description || null, pkg.note || null,
     typeof pkg.menus_json === 'string' ? pkg.menus_json : JSON.stringify(pkg.menus_json || []),
     Number(pkg.max_users) || 0, Number(pkg.max_invites) || 0,
     Number(pkg.max_workflows) || 0, Number(pkg.max_console_accounts) || 0,

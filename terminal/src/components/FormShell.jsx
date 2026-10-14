@@ -1,33 +1,13 @@
 /**
- * 终端平台 · 表单弹窗骨架（等价 v1.0 中台的 FormDialog）
- * 标题 + 顶部错误条 + 内容 + 底部「取消 / 提交（busy 转圈）」
+ * 已上提公共层（2026-10-14）：实现见 shared/components/FormDialog.jsx
  *
- * ⚠️ MUI v5 对「DialogTitle 紧邻 DialogContent」会把 content 的 paddingTop 归零，
- *    所以 children 的**第一个元素必须自带 mt: 1**，否则输入框浮动标签会被裁掉一半。
+ * 终端 FormShell 与中台 FormDialog 已合并为公共件。公共件默认 maxWidth='xs'，
+ * 而终端历史上默认 'sm'，故用薄壳覆写默认值 —— 未显式传 maxWidth 的调用点行为不变
+ * （显式传的 maxWidth 仍由 {...props} 覆盖）。
  */
 import React from 'react';
-import { Dialog, DialogTitle, DialogContent, DialogActions, Button } from '@mui/material';
-import ErrorAlert from '@shared/components/ErrorAlert';
-import BusyButton from '@shared/components/BusyButton';
-import { useT } from '../i18n';
+import FormDialog from '@shared/components/FormDialog';
 
-export default function FormShell({
-  open, onClose, title, children, busy = false, error = '', submitLabel, onSubmit, maxWidth = 'sm',
-}) {
-  const t = useT();
-  return (
-    <Dialog open={open} onClose={onClose} maxWidth={maxWidth} fullWidth>
-      <DialogTitle sx={{ fontWeight: 700 }}>{title}</DialogTitle>
-      <DialogContent>
-        {!!error && <ErrorAlert error={error} sx={{ mt: 1 }} />}
-        {children}
-      </DialogContent>
-      <DialogActions sx={{ px: 3, pb: 2 }}>
-        <Button onClick={onClose} disabled={busy}>{t('btn_cancel')}</Button>
-        <BusyButton variant="contained" onClick={onSubmit} busy={busy}>
-          {submitLabel || t('btn_confirm')}
-        </BusyButton>
-      </DialogActions>
-    </Dialog>
-  );
+export default function FormShell(props) {
+  return <FormDialog maxWidth="sm" {...props} />;
 }

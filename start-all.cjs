@@ -28,7 +28,16 @@ const fs = require('node:fs');
 const ROOT = __dirname;                        // 仓库根（本文件所在目录）
 const nodeBin = process.execPath;              // 复用当前 node 进程
 
-const viteCli = (dir) => path.join(dir, 'node_modules', 'vite', 'bin', 'vite.js');
+/**
+ * vite CLI 路径解析：**先本端、再仓库根**。
+ * 原因：`app / console / server` 走 npm workspaces（依赖被提升到根的 node_modules），
+ *       而 `terminal` 保持独立安装（以便可单独拷贝交付）—— 两种位置都要能找到。
+ */
+const viteCli = (dir) => {
+  const local = path.join(dir, 'node_modules', 'vite', 'bin', 'vite.js');
+  if (fs.existsSync(local)) return local;
+  return path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js');
+};
 
 /**
  * 剥离 IDE / 托管运行时注入的 node shim。
@@ -78,10 +87,15 @@ const SERVICES = [
     args: [viteCli(path.join(ROOT, 'console')), '--port', '5180', '--strictPort'],
     url: 'http://localhost:5180' },
   // --- 终端侧：管理平台（母体）---
+  // JAI_PUBLIC_DOMAIN = 对外地址方案的业务域名（设计说明 §0）。
+  //   本机默认 localhost → 实例对外地址形如 `<slug>.localhost`；浏览器默认把 *.localhost 解析到
+  //   127.0.0.1，零配置即可验证子域链路（本机无 nginx，仍带端口访问，如 <slug>.localhost:4201/jaios/）。
+  //   生产由 systemd 单元设置真实域名；此处可用同名环境变量覆盖。
   { group: 'term', name: '终端后端', cwd: path.join(ROOT, 'term-server'), port: 3200,
     entry: path.join(ROOT, 'term-server', 'index.cjs'),
     args: [path.join(ROOT, 'term-server', 'index.cjs')],
-    env: { JAI_TERM_PORT: '3200' }, url: 'http://localhost:3200/health' },
+    env: { JAI_TERM_PORT: '3200', JAI_PUBLIC_DOMAIN: process.env.JAI_PUBLIC_DOMAIN || 'localhost' },
+    url: 'http://localhost:3200/health' },
   { group: 'term', name: '终端前端', cwd: path.join(ROOT, 'terminal'), port: 5181,
     entry: viteCli(path.join(ROOT, 'terminal')),
     args: [viteCli(path.join(ROOT, 'terminal')), '--port', '5181', '--strictPort'],
@@ -99,7 +113,7 @@ for (const s of picked) {
   } else if (!fs.existsSync(s.entry)) {
     const dep = s.entry.includes(`${path.sep}node_modules${path.sep}`);
     skipped.push({ s, why: dep
-      ? '依赖未安装 → 先在该目录跑 npm install'
+      ? '依赖未安装 → 先在仓库根跑 npm install（terminal 为独立安装，需在 terminal 目录单独 npm install）'
       : `入口文件不存在（${path.relative(ROOT, s.entry)}）` });
   } else {
     runnable.push(s);

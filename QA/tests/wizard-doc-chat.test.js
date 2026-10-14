@@ -5,9 +5,15 @@
  * 运行：node QA/tests/wizard-doc-chat.test.js（模块级独立，不依赖 dev server）
  */
 const path = require('node:path');
+const fs = require('node:fs');
 const assert = require('node:assert');
 const SERVER = path.join(__dirname, '..', '..', 'server');
-const XLSX = require(path.join(SERVER, 'node_modules', 'xlsx'));
+// xlsx：兼容两种依赖布局 —— npm workspaces 下提升到仓库根（2026-10-14 起），旧结构在 server/node_modules
+const XLSX = require(
+  fs.existsSync(path.join(SERVER, 'node_modules', 'xlsx'))
+    ? path.join(SERVER, 'node_modules', 'xlsx')
+    : path.join(SERVER, '..', 'node_modules', 'xlsx'),
+);
 
 (async () => {
   // 1) md 解析

@@ -32,7 +32,7 @@ const ready = buildMail({
 check('完成通知：主题含项目名', ready.subject.includes('安心搬家官网'), ready.subject);
 check('完成通知：正文含预览地址', ready.text.includes('http://127.0.0.1:3001'));
 check('完成通知：含自检通过数 2/3', /2\/3/.test(ready.text), ready.text);
-check('完成通知：含交付包路径', ready.text.includes('pkg.zip'));
+check('完成通知：不再包含交付包路径（2026-10-14 移除本地绝对路径）', !ready.text.includes('pkg.zip'));
 
 // ---- 2) 失败通知内容（按错误码给引导）----
 const failed = buildMail({ projectName: '测试站', error: '测试失败（已修复 3 轮）', errorCode: 'TEST_FAILED' }, 'failed');

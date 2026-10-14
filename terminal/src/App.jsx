@@ -1,13 +1,18 @@
 /**
  * JAI-work V2.0 终端管理平台 · 应用外壳
- * 登录态 → 深色侧栏（菜单）→ 顶栏（语言 / 主题 / 账号）→ 页面区
+ *
+ * 登录态 → 左侧深色侧栏（品牌 + 菜单 + 底部 3 入口）→ 主区（页面标题 + 内容）。
+ * 骨架走公共层 AppShell —— 侧栏宽度、菜单样式、主区留白与业务中台**完全一致**（用户 2026-10-14 要求）。
+ * 两端差异只在数据：
+ *   · 菜单 = 本端 5 项（instances / packages / accounts / brand / mail）
+ *   · 底部 3 入口 = 语言切换 / 深浅色 / 账号（终端**没有**「打开用户端」，故与中台不同）
  *
  * 登录是硬前置：终端平台持有授权签发私钥，不提供匿名访问面。
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ThemeProvider, CssBaseline, Box, Drawer, List, ListItemButton, ListItemIcon, ListItemText,
-  Typography, Stack, IconButton, Tooltip, Menu, MenuItem, Divider, TextField, CircularProgress,
+  ThemeProvider, CssBaseline, Box, ListItemIcon, Menu, MenuItem, Divider,
+  TextField, CircularProgress, Stack,
 } from '@mui/material';
 import ShieldOutlinedIcon from '@mui/icons-material/ShieldOutlined';
 import DnsOutlinedIcon from '@mui/icons-material/DnsOutlined';
@@ -21,6 +26,7 @@ import TranslateIcon from '@mui/icons-material/Translate';
 import LogoutIcon from '@mui/icons-material/Logout';
 import PersonOutlineIcon from '@mui/icons-material/PersonOutline';
 import ErrorBoundary from '@shared/components/ErrorBoundary';
+import AppShell, { SidebarItem } from '@shared/components/AppShell';
 import { useBrand } from '@shared/hooks/useBrand';
 import { api, getStoredUser, clearAuth } from './api';
 import { useT, getLang, setLang } from './i18n';
@@ -33,8 +39,6 @@ import AccountsPage from './pages/AccountsPage';
 import PackagesPage from './pages/PackagesPage';
 import FormShell from './components/FormShell';
 
-const DRAWER_W = 236;
-
 const MENUS = [
   { key: 'instances', titleKey: 'menu_instances', icon: <DnsOutlinedIcon fontSize="small" /> },
   { key: 'packages', titleKey: 'menu_packages', icon: <CardGiftcardOutlinedIcon fontSize="small" /> },
@@ -43,15 +47,23 @@ const MENUS = [
   { key: 'mail', titleKey: 'menu_mail', icon: <MailOutlineIcon fontSize="small" /> },
 ];
 
+/**
+ * 「设置 / 表单」类页面：主区保持 1280 居中（表单输入框过宽会难读）；
+ * 其余（列表 / 表格类）传 maxWidth=false 撑满可用宽度，避免宽屏两侧留大片空白。
+ */
+const NARROW_PAGES = ['brand', 'mail'];
+
 export default function App() {
   const t = useT();
   const [mode, setMode] = useState(getInitialMode());
   const theme = useMemo(() => makeTheme(mode), [mode]);
 
-  // 终端平台**自身**品牌（prefix='terminal'）：负责拉取 + 浏览器标签标题与 favicon；
-  // 「品牌信息」页保存后 setBrand 会立刻刷新侧栏 / 登录页 / 标签页，无需刷新页面。
+  // 终端平台**自身**品牌（prefix='terminal'）：负责拉取 + 浏览器标签标题与 favicon。
+  // ⚠️ 走**公开只读**接口 /term/brand/public：终端品牌读取在服务端需鉴权，而登录页 / 浏览器标签在
+  // **登录前**就要展示品牌（背景 / logo / 名称 / 版权），否则只能退化成内置默认样式、且登录后不刷新不生效。
+  // 管理页（BrandPage）仍自行调用鉴权接口取全量 + keys + meta；「品牌信息」页保存后 setBrand 立即刷新侧栏 / 标签页。
   const { brand, setBrand } = useBrand({
-    fetchBrand: async () => (await api.brand()).brand || {},
+    fetchBrand: async () => (await api.publicBrand()).brand || {},
     prefix: 'terminal',
     defaultTitle: t('app_title'),
   });
@@ -109,96 +121,44 @@ export default function App() {
   } else {
     body = (
       <Box sx={{ display: 'flex', height: '100vh', overflow: 'hidden' }}>
-        {/* 深色侧栏 */}
-        <Drawer
-          variant="permanent"
-          sx={{
-            width: DRAWER_W, flexShrink: 0,
-            '& .MuiDrawer-paper': {
-              width: DRAWER_W, boxSizing: 'border-box',
-              bgcolor: 'sidebar.bg', color: 'sidebar.text', borderRight: 'none',
-            },
+        {/* 后台外壳（公共层）：与业务中台同款骨架 */}
+        <AppShell
+          drawerWidth={220}
+          maxWidth={NARROW_PAGES.includes(page) ? 1280 : false}
+          brand={{
+            logo: brand?.terminal_logo,
+            title: brand?.terminal_page_title || t('app_title'),
+            subtitle: brand?.terminal_slogan || 'v2.0 · 母体',
+            fallbackIcon: <ShieldOutlinedIcon sx={{ fontSize: 18 }} />,
           }}
+          menus={MENUS.map((m) => ({ key: m.key, icon: m.icon, label: t(m.titleKey) }))}
+          activeKey={page}
+          onSelect={setPage}
+          sidebarFooter={(
+            <>
+              <SidebarItem icon={<TranslateIcon />} label={t('lang_switch')} onClick={toggleLang} />
+              <SidebarItem
+                icon={mode === 'dark' ? <LightModeOutlinedIcon /> : <DarkModeOutlinedIcon />}
+                label={mode === 'dark' ? t('theme_light_label') : t('theme_dark_label')}
+                onClick={toggleMode}
+              />
+              <SidebarItem
+                icon={<PersonOutlineIcon />}
+                label={t('acct_title')}
+                onClick={(e) => setUserMenuEl(e.currentTarget)}
+              />
+            </>
+          )}
+          title={t(MENUS.find((m) => m.key === page).titleKey)}
         >
-          <Stack direction="row" spacing={1} alignItems="center" sx={{ px: 2, py: 2 }}>
-            {brand?.terminal_logo ? (
-              <Box component="img" src={brand.terminal_logo} alt="logo"
-                sx={{ width: 30, height: 30, borderRadius: '9px', objectFit: 'contain', flexShrink: 0 }} />
-            ) : (
-              <Box sx={{
-                width: 30, height: 30, borderRadius: '9px', bgcolor: 'primary.main',
-                display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', flexShrink: 0,
-              }}>
-                <ShieldOutlinedIcon sx={{ fontSize: 18 }} />
-              </Box>
-            )}
-            <Box sx={{ minWidth: 0 }}>
-              <Typography sx={{ fontSize: 13.5, fontWeight: 700, color: 'sidebar.text' }} noWrap>
-                {brand?.terminal_page_title || t('app_title')}
-              </Typography>
-              <Typography sx={{ fontSize: 11, color: 'sidebar.textMuted' }} noWrap>
-                {brand?.terminal_slogan || 'v2.0 · 母体'}
-              </Typography>
-            </Box>
-          </Stack>
-
-          <List sx={{ px: 1, mt: 1 }}>
-            {MENUS.map((m) => {
-              const active = page === m.key;
-              return (
-                <ListItemButton
-                  key={m.key}
-                  onClick={() => setPage(m.key)}
-                  sx={{
-                    borderRadius: 2, mb: 0.5,
-                    color: active ? 'sidebar.text' : 'sidebar.textMuted',
-                    bgcolor: active ? 'sidebar.bgActive' : 'transparent',
-                    '&:hover': { bgcolor: active ? 'sidebar.bgActive' : 'sidebar.bgHover', color: 'sidebar.text' },
-                  }}
-                >
-                  <ListItemIcon sx={{ minWidth: 34, color: 'inherit' }}>{m.icon}</ListItemIcon>
-                  <ListItemText primary={t(m.titleKey)} primaryTypographyProps={{ fontSize: 14, fontWeight: active ? 700 : 500 }} />
-                </ListItemButton>
-              );
-            })}
-          </List>
-
-          <Box sx={{ flex: 1 }} />
-        </Drawer>
-
-        {/* 主区 */}
-        <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-          <Box sx={{
-            px: 3, py: 1.5, flexShrink: 0,
-            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-            borderBottom: 1, borderColor: 'divider',
-          }}>
-            <Typography variant="h6">{t(MENUS.find((m) => m.key === page).titleKey)}</Typography>
-            <Stack direction="row" spacing={0.5} alignItems="center">
-              <Tooltip title="中文 / English">
-                <IconButton size="small" onClick={toggleLang}><TranslateIcon fontSize="small" /></IconButton>
-              </Tooltip>
-              <Tooltip title={mode === 'dark' ? '浅色' : '深色'}>
-                <IconButton size="small" onClick={toggleMode}>
-                  {mode === 'dark' ? <LightModeOutlinedIcon fontSize="small" /> : <DarkModeOutlinedIcon fontSize="small" />}
-                </IconButton>
-              </Tooltip>
-              <Tooltip title={t('acct_title')}>
-                <IconButton size="small" onClick={(e) => setUserMenuEl(e.currentTarget)}>
-                  <PersonOutlineIcon fontSize="small" />
-                </IconButton>
-              </Tooltip>
-            </Stack>
-          </Box>
-
-          <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', p: 3 }}>
+          <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
             {page === 'instances' && <InstancesPage />}
             {page === 'packages' && <PackagesPage />}
             {page === 'accounts' && <AccountsPage />}
             {page === 'brand' && <BrandPage onSaved={setBrand} />}
             {page === 'mail' && <MailPage />}
           </Box>
-        </Box>
+        </AppShell>
       </Box>
     );
   }
@@ -208,7 +168,7 @@ export default function App() {
       <CssBaseline />
       <ErrorBoundary>{body}</ErrorBoundary>
 
-      {/* 账号菜单 */}
+      {/* 账号菜单（侧栏底部「账号」入口展开：改密 + 退出登录） */}
       <Menu anchorEl={userMenuEl} open={!!userMenuEl} onClose={() => setUserMenuEl(null)}>
         <MenuItem disabled sx={{ fontSize: 13 }}>
           {user ? `${user.username}${user.nickname ? ` · ${user.nickname}` : ''}` : ''}

@@ -23,7 +23,7 @@ const QUICK_LINKS = [
   // 名字误导且与运营动作无关；后端 totals.activeUsers 保留备用。
 ];
 
-export default function SidePanel({ user, onNavigate, tasks, onLogout, onRefresh }) {
+export default function SidePanel({ user, packageName, onNavigate, tasks, onLogout, onRefresh }) {
   const t = useT();
   const [anchor, setAnchor] = useState(null); // 账号菜单（原主区顶栏头像菜单合并于此）
   const [langAnchor, setLangAnchor] = useState(null); // 语言切换菜单（2026-10-04 由左侧菜单底部迁来）
@@ -87,9 +87,19 @@ export default function SidePanel({ user, onNavigate, tasks, onLogout, onRefresh
             <Typography sx={{ fontWeight: 700, fontSize: 14 }} noWrap>
               {user?.nickname || user?.username || t('never_logged')}
             </Typography>
-            <Chip size="small" label={user?.role === 'admin' ? t('side_role_admin') : t('side_role_user')}
-              color={user?.role === 'admin' ? 'primary' : 'default'} variant="filled"
-              sx={{ height: 20, fontSize: 11 }} />
+            {/* 账号名下标签：显示**当前实例的套餐名称**（终端下发）；未挂套餐/未下发 → 回落角色名 */}
+            <Tooltip title={packageName || ''} placement="left" disableInteractive>
+              <Chip
+                size="small"
+                label={packageName || (user?.role === 'admin' ? t('side_role_admin') : t('side_role_user'))}
+                color="primary"
+                variant="filled"
+                sx={{
+                  height: 20, fontSize: 11, mt: 0.25, maxWidth: '100%',
+                  '& .MuiChip-label': { px: 1, maxWidth: 128, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+                }}
+              />
+            </Tooltip>
           </Box>
           {/* 语言切换：纯图标（悬停显示语言名），点击展开语言清单 */}
           <Tooltip title={t('side_lang_menu')} placement="left">

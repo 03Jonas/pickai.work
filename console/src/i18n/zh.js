@@ -469,7 +469,7 @@ export default {
   mt_subject: '邮件主题',
   mt_body: '邮件正文',
   mt_ph_verify_code: '可用占位符：{{user}} 收件人、{{code}} 验证码（单独一行会渲染为灰底大字码块）',
-  mt_ph_task_done: '可用占位符：{{user}} 收件人、{{project_name}} 项目名、{{detail}} 任务明细（预览/自检/交付包）',
+  mt_ph_task_done: '可用占位符：{{user}} 收件人、{{project_name}} 项目名、{{detail}} 任务明细（预览/自检）',
   mt_ph_task_failed: '可用占位符：{{user}} 收件人、{{project_name}} 项目名、{{detail}} 失败明细（原因/错误码）',
   wf_sort: '排序',
   wf_sort_title: '调整工作流顺序',

@@ -38,9 +38,17 @@ echo "==> [2/6] 安装依赖 + 构建前端"
 # 中台基路径：console/vite.config.js 的**构建期默认值**已是 /jaios/，此处显式传参为双保险；
 # 且构建收尾有产物前缀自检（scripts/build-base.mjs），不符即中断构建 ——
 # 避免「本地裸跑 build 忘了传 base」而产出 /assets/* 错误产物、上传后中台整站白屏。
-cd "$ROOT/server"  && npm install
-cd "$ROOT/app"     && npm install && npm run build
-cd "$ROOT/console" && npm install && VITE_BASE=/jaios/ npm run build
+# npm workspaces（2026-10-14 起）：server/app/console 共享依赖，在仓库根**一次**安装。
+# 兼容分支：若根目录没有 package.json（上传包为旧结构），回退为各端独立安装。
+if [ -f "$ROOT/package.json" ]; then
+  cd "$ROOT" && npm install
+  cd "$ROOT/app"     && npm run build
+  cd "$ROOT/console" && VITE_BASE=/jaios/ npm run build
+else
+  cd "$ROOT/server"  && npm install
+  cd "$ROOT/app"     && npm install && npm run build
+  cd "$ROOT/console" && npm install && VITE_BASE=/jaios/ npm run build
+fi
 
 echo "==> [3/6] 配置 Nginx 站点（443=站点主体，80=ACME 校验 + 跳转）"
 mkdir -p /var/www/certbot

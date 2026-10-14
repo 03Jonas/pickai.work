@@ -48,6 +48,17 @@ const MENU_FEATURES = {
     { key: 'menu', label: '调整中台菜单' },
     { key: 'ticketSettings', label: '工单设置' },
   ],
+  // 品牌管理：控制「品牌管理」页各板块的显示 / 隐藏（2026-10-14）
+  brand: [
+    { key: 'console', label: '中台端（业务管理后台）' },
+    { key: 'app', label: '用户端' },
+    { key: 'legal', label: '协议与政策' },
+  ],
+  // 邮件服务：控制「邮件品牌样式」与「邮件模板」两个区块的显示 / 隐藏（2026-10-14）
+  mail: [
+    { key: 'style', label: '邮件品牌样式' },
+    { key: 'templates', label: '邮件模板' },
+  ],
 };
 
 /**

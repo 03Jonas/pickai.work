@@ -462,7 +462,7 @@ export default {
   mt_subject: 'Email subject',
   mt_body: 'Email body',
   mt_ph_verify_code: 'Placeholders: {{user}} recipient, {{code}} code (a line with only it renders as the large gray code box)',
-  mt_ph_task_done: 'Placeholders: {{user}} recipient, {{project_name}} project, {{detail}} task details (preview/self-check/package)',
+  mt_ph_task_done: 'Placeholders: {{user}} recipient, {{project_name}} project, {{detail}} task details (preview/self-check)',
   mt_ph_task_failed: 'Placeholders: {{user}} recipient, {{project_name}} project, {{detail}} failure details (reason/code)',
   wf_sort: 'Sort',
   wf_sort_title: 'Reorder workflows',

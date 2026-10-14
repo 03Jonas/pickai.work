@@ -179,6 +179,9 @@ node QA/tests/c5-pipeline.test.js   # LLM 生成闭环
 node QA/tools/check-i18n.mjs
 
 # 前端构建校验（改完前端跑一遍，三处各自 build）
+# 依赖说明（2026-10-14 起）：server / app / console 走 npm workspaces，依赖统一装在**仓库根** node_modules
+#   → 根目录跑一次 `npm install` 即可；`terminal` 独立安装，需在 terminal/ 目录单独 `npm install`
+#   → 新增依赖用 `npm install <pkg> -w app`，勿在 app / console 目录内直接 npm install
 cd console && npm run build
 cd app && npm run build
 cd terminal && npm run build

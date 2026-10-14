@@ -1,49 +1,7 @@
 /**
- * JAI-work 业务中台 · 列表页容器
+ * 已上提公共层（2026-10-14）：实现见 shared/components/ListPage.jsx
  *
- * 把中台列表页的标准骨架串起来，页面只提供「工具行内容 + 表格 + 弹窗」：
- *   工具行（左主操作 / 右筛选+搜索） → 错误条 → 分页表格容器（内部滚动，整页不滚）
- *
- * 用法（配合 useCrudList）：
- *   const list = useCrudList({ fetcher, filterFn, searchFn });
- *   <CrudPage list={list}
- *     primary={<Button>新增</Button>}
- *     filters={<FilterChips options={...} value={list.filter} onChange={list.setFilter} />}
- *     searchPlaceholder={t('users_search_ph')}
- *     dialogs={<FormDialog …/>}>
- *     <Table size="small" stickyHeader>…</Table>
- *   </CrudPage>
+ * 中台 CrudPage 与终端 ListShell 结构同构，已合并为公共件 ListPage；
+ * 本文件为转发壳，中台既有 `import CrudPage from '../components/CrudPage'` 调用点零改动。
  */
-import React from 'react';
-import { Box } from '@mui/material';
-import ErrorAlert from '@shared/components/ErrorAlert';
-import PageToolbar from '@shared/components/PageToolbar';
-import PagedList from './PagedList';
-
-export default function CrudPage({ list, primary, filters, searchPlaceholder, right, children, dialogs, banners }) {
-  return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
-      <PageToolbar
-        primary={primary}
-        filters={filters}
-        right={right}
-        search={searchPlaceholder
-          ? { placeholder: searchPlaceholder, value: list.q, onChange: (e) => list.setQ(e.target.value) }
-          : undefined}
-      />
-      {banners}
-      {list.error && <ErrorAlert error={list.error} sx={{ flexShrink: 0 }} />}
-      <PagedList
-        page={list.page}
-        rowsPerPage={list.rowsPerPage}
-        count={list.total}
-        loading={list.loading}
-        onPageChange={list.setPage}
-        onRowsPerPageChange={list.changeRowsPerPage}
-      >
-        {children}
-      </PagedList>
-      {dialogs}
-    </Box>
-  );
-}
+export { default } from '@shared/components/ListPage';

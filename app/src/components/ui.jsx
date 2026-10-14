@@ -25,14 +25,8 @@ export const ellipsisSx = (maxLines = 2) => ({
   wordBreak: 'break-word',
 });
 
-/** 页面级加载态：水平垂直居中的转圈 */
-export function PageLoading() {
-  return (
-    <Box sx={{ display: 'flex', justifyContent: 'center', py: 10 }}>
-      <CircularProgress />
-    </Box>
-  );
-}
+// 页面级加载态已上提公共层（2026-10-14）：此处转出，用户端既有 `from './ui'` 的引用无需改动
+export { default as PageLoading } from '@shared/components/PageLoading';
 
 /**
  * 模型连接中断卡（步骤 3 / 步骤 4 的就地错误处理）

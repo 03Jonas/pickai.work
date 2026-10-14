@@ -7,9 +7,16 @@ ROOT=/opt/jai-work/repo
 LOG=/var/log/jai-work.log
 
 echo "==> 安装依赖 + 构建前端"
-cd "$ROOT/server"  && npm install
-cd "$ROOT/app"     && npm install && npm run build
-cd "$ROOT/console" && npm install && npm run build
+# npm workspaces：在仓库根一次安装（兼容旧结构：根无 package.json 时各端独立安装）
+if [ -f "$ROOT/package.json" ]; then
+  cd "$ROOT" && npm install
+  cd "$ROOT/app"     && npm run build
+  cd "$ROOT/console" && npm run build
+else
+  cd "$ROOT/server"  && npm install
+  cd "$ROOT/app"     && npm install && npm run build
+  cd "$ROOT/console" && npm install && npm run build
+fi
 
 echo "==> 启动后端（nohup，日志 $LOG）"
 cd "$ROOT/server"

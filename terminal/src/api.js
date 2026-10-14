@@ -17,11 +17,13 @@ const { get, post, del, setAuth } = client;
 
 export const api = {
   // 登录：POST /api/term/auth/login → { ok, token, user }
-  async login(username, password) {
-    const data = await post('/term/auth/login', { username, password });
+  async login(username, password, captchaId, captcha) {
+    const data = await post('/term/auth/login', { username, password, captchaId, captcha });
     setAuth(data);
     return data;
   },
+  // 登录图形验证码：GET /api/term/auth/captcha → { id, svg }（5 分钟有效、一次性）
+  getCaptcha() { return get('/term/auth/captcha'); },
   // 会话校验：GET /api/term/me
   me() { return get('/term/me'); },
 
@@ -120,6 +122,8 @@ export const api = {
 
   // ---- 母品牌默认档 ----
   brand() { return get('/term/brand'); },
+  // 终端自身品牌的**公开只读子集**（未登录可读 → 登录页 / 浏览器标签用；只含 terminal_* 字段）
+  publicBrand() { return get('/term/brand/public'); },
   saveBrand(patch) { return post('/term/brand', patch); },
   // 上传品牌图片：POST /api/term/brand/upload { dataUrl } → { ok, url }
   uploadBrandImage(dataUrl) { return post('/term/brand/upload', { dataUrl }); },
