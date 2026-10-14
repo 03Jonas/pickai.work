@@ -182,6 +182,7 @@ node QA/terminal/tests/slug-verify.cjs            # slug 规则（36 项）
 node QA/terminal/tests/term-accounts-verify.cjs   # 终端账号管理（25 项）
 node QA/terminal/tests/mail-brand-verify.cjs      # 邮件品牌样式（15 项）
 node QA/terminal/tests/brand-default-verify.cjs   # 品牌默认固化（14 项）
+node QA/terminal/tests/grace-readonly-verify.cjs  # 宽限只读覆盖（V2-M4-12，14 项）
 
 # 业务侧测试（模块级，独立可跑）
 node QA/tests/knowledge.test.js     # 知识库（B13）

@@ -463,6 +463,16 @@ const server = http.createServer(async (req, res) => {
     // 未挂套餐的实例（独立部署）一律放行；未登记的路径不拦 —— 绝不误伤既有接口。
     if ((req.method === 'POST' || req.method === 'DELETE') && !perms.guardWrite(req, res, p)) return;
 
+    // ---- V2-M4-12 · 中台宽限只读（设计说明 §5.4.1 缺口 1）----
+    // 宽限期内中台只读：保留查看与导出，拦截全部 POST / DELETE。
+    // ⚠️ 不锁中台登录（与「能登录、能看」口径一致）；锁定态行为不变（登录已被 licenseLockResponse 拦）。
+    // ⚠️ 放行 `/admin/agent/*` —— 它是终端下发配置与授权的**恢复链路**，
+    //    拦了会导致「续期后无法恢复」（宽限期死锁），因此必须放行。
+    if ((req.method === 'POST' || req.method === 'DELETE')
+        && p.startsWith('/admin/') && !p.startsWith('/admin/agent/')) {
+      if (licenseWriteBlocked(res)) return;
+    }
+
     // GET /api/auth/me（token 校验，返回当前用户 + 账号语言偏好）
     if (p === '/auth/me' && req.method === 'GET') {
       const a = guard(req, res, 'auth');
@@ -2447,6 +2457,7 @@ const server = http.createServer(async (req, res) => {
 
     // POST /api/qa/project：问答型「创建项目」（向导确认后调用；继续迭代传 iterateOf → 版本号递增）
     if (p === '/qa/project' && req.method === 'POST') {
+      if (licenseWriteBlocked(res)) return; // V2-M4-12：宽限期只读（问答型项目同样不能新建）
       const a = guard(req, res, 'auth');
       if (!a.ok) return;
       const r = build.createQaTask({
