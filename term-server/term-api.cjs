@@ -654,6 +654,19 @@ async function driverInfo() {
  * 老实例（M3 之前创建）该列为空 → 部署/启动时**自动补发**，使实例一并接入终端心跳。
  * 返回最新的实例行（调用方需用返回值，勿继续用旧对象）。
  */
+/**
+ * 把 driver 返回值归一为**可写库的标量**。
+ * ⚠️ driver 的 `detail` 类型不一致：process 驱动返回字符串，container 驱动返回结构化对象
+ *    （`{containers:[...], files:bool}`）。直接落库会触发 node:sqlite
+ *    「Provided value cannot be bound to SQLite parameter N」并**中断整个部署流程**。
+ * 2026-10-15 已因此踩坑两次（`lifecycleInstance` / `deployInstance`），故提升为模块级共用。
+ */
+function detailText(v) {
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'string') return v;
+  try { return JSON.stringify(v); } catch { return String(v); }
+}
+
 function ensureChannelKey(inst) {
   if (!inst || inst.channel_key_enc) return inst;
   db.saveInstance({ ...inst, channel_key_enc: box.encrypt(crypto.randomBytes(32).toString('hex')) });
@@ -683,7 +696,7 @@ async function deployInstance(id, { recreate = false, createdBy } = {}) {
       status: r.ok ? 'running' : 'failed',
       deployed_at: r.ok ? new Date().toISOString() : inst.deployed_at,
     });
-    db.saveDeployJob({ id: job.id, status: r.ok ? 'done' : 'failed', log: r.detail || '', error: r.ok ? null : r.detail });
+    db.saveDeployJob({ id: job.id, status: r.ok ? 'done' : 'failed', log: detailText(r.detail), error: r.ok ? null : (detailText(r.detail) || null) });
     return {
       ok: r.ok, status: r.ok ? 200 : 500, instance: publicInstance(db.findInstance(id)), detail: r.detail, driver: driver.NAME,
     };
@@ -709,10 +722,7 @@ async function lifecycleInstance(id, action, { createdBy } = {}) {
   const job = db.saveDeployJob({ instance_id: id, action: act, status: 'running', created_by: createdBy || null });
   try {
     const r = await driver[act](inst);
-    // ⚠️ driver 的 `detail` 类型**不一致**：process 驱动返回字符串，container 驱动返回结构化对象
-    //    （{containers:[...], files:bool}）。直接落库会触发 node:sqlite「Provided value cannot be
-    //    bound to SQLite parameter」并中断整个启动流程（2026-10-15 实测）→ 统一转文本后再写。
-    const detailText = (v) => (v == null ? '' : (typeof v === 'string' ? v : JSON.stringify(v)));
+    // detail 归一化见模块级 detailText()（process 驱动返字符串 / container 驱动返对象）
     const next = act === 'stop' ? 'stopped' : (r.ok ? 'running' : 'failed');
     db.saveInstance({ ...inst, status: next });
     db.saveDeployJob({ id: job.id, status: r.ok ? 'done' : 'failed', log: detailText(r.detail), error: r.ok ? null : (detailText(r.detail) || null) });

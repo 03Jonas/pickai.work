@@ -37,6 +37,7 @@ const TERM_DB = path.join(ROOT, 'term-server', 'data', 'term.db');
 const OUT_FILE = '/etc/nginx/conf.d/jai-instance-ports.conf';
 const CERT_DIR = '/etc/letsencrypt/live/<prod-ip>';
 const BASE_PORT = 8443; // 实例对外端口 = BASE_PORT + 序号 N（终端占 8443）
+const APP_BASE = 4100;  // 序号推导用：实例内部 app 端口 = APP_BASE + N
 
 const argv = process.argv.slice(2);
 const DRY = argv.includes('--dry-run');
@@ -55,10 +56,18 @@ function run(cmd, args) {
   });
 }
 
-/** 从实例 id 取序号：inst-0007 → 7 */
-function seqOf(id) {
-  const m = /^inst-0*(\d+)$/.exec(String(id || ''));
-  return m ? Number(m[1]) : null;
+/**
+ * 从 **app_port 推导序号**：app 4100+N / console 4200+N / server 4300+N。
+ *
+ * ⚠️ **绝不要用实例 id 推导序号**：`nextInstanceId()` 在 `inst-NNNN` 已被占用
+ *    （哪怕是软删除的历史记录）时会**回退为随机后缀**（如 `inst-mv8dk9nd`），
+ *    用 id 正则匹配会把它判为「不合规」而跳过 → 生成的配置里**一个实例都没有**
+ *    → nginx 8444 的 server 块被整体清空 → 实例对外直接不可达。
+ *    （2026-10-15 实测踩坑）。端口字段是分配器写入的事实，永远可靠。
+ */
+function seqOf(inst) {
+  const n = Number(inst && inst.app_port) - APP_BASE;
+  return Number.isInteger(n) && n >= 1 && n <= 999 ? n : null;
 }
 
 /** 读终端台账（只读，不触碰数据） */
@@ -70,7 +79,8 @@ function readInstances() {
   }
   const db = new DatabaseSync(TERM_DB, { readOnly: true });
   const rows = db.prepare(
-    'SELECT id, name, status, app_port, console_port, slug FROM instances WHERE deleted_at IS NULL ORDER BY id',
+    // 与端口分配器（db.usedPorts）口径保持一致：按 status 判定，而非 deleted_at
+    "SELECT id, name, status, app_port, console_port, slug FROM instances WHERE status != 'deleted' ORDER BY app_port",
   ).all();
   db.close?.();
   return rows;
@@ -78,7 +88,7 @@ function readInstances() {
 
 /** 单个实例的 server 块 */
 function serverBlock(inst) {
-  const seq = seqOf(inst.id);
+  const seq = seqOf(inst);
   const ext = BASE_PORT + seq;
   const jaios = `jaios`; // 下面直接写 /jaios/，此处仅作文档占位
   void jaios;
@@ -172,13 +182,13 @@ async function main() {
   }
 
   const rows = readInstances();
-  const usable = rows.filter((x) => seqOf(x.id) !== null);
-  const skipped = rows.filter((x) => seqOf(x.id) === null);
+  const usable = rows.filter((x) => seqOf(x) !== null);
+  const skipped = rows.filter((x) => seqOf(x) === null);
 
   const header = `# JAI-work V2.0 · 实例对外端口映射（**本文件由 tools/sync-instance-ports.cjs 自动生成，勿手工编辑**）
-# 规则：实例序号 N → 对外端口 ${BASE_PORT}+N；实例自身只绑 127.0.0.1（4100+N / 4200+N）
+# 规则：实例对外端口 = ${BASE_PORT} + 序号 N，N 由 app_port 推导（app 端口 = ${APP_BASE}+N）
 # 生成时间：${new Date().toISOString()}
-# 实例数：${usable.length}${skipped.length ? `（另有 ${skipped.length} 条 id 不合规则已跳过）` : ''}
+# 实例数：${usable.length}${skipped.length ? `（另有 ${skipped.length} 条端口异常已跳过）` : ''}
 # ⚠️ 腾讯云防火墙需放行对应端口/端口段，否则公网不可达。
 
 `;
@@ -187,7 +197,7 @@ async function main() {
 
   if (DRY) {
     console.log(`[dry-run] 将写入 ${OUT_FILE}（${usable.length} 个实例）\n`);
-    console.log(`实例清单：${usable.map((x) => `${x.id}→:${BASE_PORT + seqOf(x.id)}`).join('  ')}`);
+    console.log(`实例清单：${usable.map((x) => `${x.id}→:${BASE_PORT + seqOf(x)}`).join('  ')}`);
     console.log('\n──────────────── 生成内容 ────────────────\n');
     console.log(content);
     return;
@@ -199,7 +209,7 @@ async function main() {
   }
   fs.writeFileSync(OUT_FILE, content, { mode: 0o644 });
   console.log(`✓ 已写入 ${OUT_FILE}（${usable.length} 个实例）`);
-  for (const x of usable) console.log(`   ${x.id}  ${x.name}  →  https://<IP>:${BASE_PORT + seqOf(x.id)}`);
+  for (const x of usable) console.log(`   ${x.id}  ${x.name}  →  https://<IP>:${BASE_PORT + seqOf(x)}`);
 
   // nginx -t 守卫：不过则回滚，绝不 reload 坏配置
   const t = await run('nginx', ['-t']);

@@ -598,25 +598,40 @@ const jobListStmt = db.prepare(
 );
 
 /** 新增或更新一条部署任务（同 id 即更新） */
+/**
+ * 归一为**可写库的标量** —— 防 node:sqlite「Provided value cannot be bound to SQLite parameter」。
+ * ⚠️ 调用方偶尔会把**对象/数组**塞进 log/error（如驱动 `detail`：process 返字符串、
+ *    container 返 `{containers,files}`），一旦落库即抛错并**中断整个部署流程**。
+ *    2026-10-15 已因此踩坑两次（lifecycleInstance / deployInstance）→ 在落库口统一兜底，
+ *    不再依赖「每个调用点都记得转换」。
+ */
+function toBindable(v) {
+  if (v === undefined || v === null) return null;
+  const t = typeof v;
+  if (t === 'string' || t === 'number' || t === 'bigint') return v;
+  if (t === 'boolean') return v ? 1 : 0;
+  try { return JSON.stringify(v); } catch { return String(v); }
+}
+
 function saveDeployJob(job) {
   const id = job.id || `job_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
   const exist = jobByIdStmt.get(id);
   if (exist) {
     jobUpdateStmt.run(
       job.status || exist.status,
-      job.log === undefined ? exist.log : job.log,
-      job.error === undefined ? exist.error : job.error,
+      job.log === undefined ? exist.log : toBindable(job.log),
+      job.error === undefined ? exist.error : toBindable(job.error),
       job.finished_at || new Date().toISOString(),
       id,
     );
   } else {
     jobInsertStmt.run(
       id, String(job.instance_id), String(job.action), job.status || 'queued',
-      job.log === undefined ? null : job.log,
-      job.error === undefined ? null : job.error,
-      job.created_by === undefined ? null : job.created_by,
+      toBindable(job.log),
+      toBindable(job.error),
+      toBindable(job.created_by),
       job.created_at || new Date().toISOString(),
-      job.finished_at === undefined ? null : job.finished_at,
+      toBindable(job.finished_at),
     );
   }
   return jobByIdStmt.get(id);
