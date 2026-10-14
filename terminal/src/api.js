@@ -69,6 +69,9 @@ export const api = {
   createInstance(payload) { return post('/term/instances', payload); },
   updateInstance(id, patch) { return post(`/term/instances/${encodeURIComponent(id)}`, patch); },
   deleteInstance(id) { return del(`/term/instances/${encodeURIComponent(id)}`); },
+  // 回收站（2026-10-15）：软删除实例的列表与恢复（数据保留）
+  trashInstances() { return get('/term/instances/trash'); },
+  restoreInstance(id) { return post(`/term/instances/${encodeURIComponent(id)}/restore`, {}); },
   // 批量调整分组（多选）：{ ids, groupId }；groupId 传空串 = 移出分组（未分组）
   batchSetInstanceGroup(ids, groupId) { return post('/term/instances/batch-group', { ids, groupId }); },
 

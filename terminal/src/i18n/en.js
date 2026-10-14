@@ -262,6 +262,17 @@ export default {
   inst_purge_type: 'Type the instance name to confirm deleting "{name}":',
   inst_purge_name_bad: 'Instance name does not match — deletion cancelled',
   inst_purge_ok: 'Instance permanently deleted',
+
+  // Recycle bin (2026-10-15)
+  trash_btn: 'Recycle Bin',
+  trash_title: 'Recycle Bin',
+  trash_empty: 'Recycle bin is empty',
+  trash_tip: 'Deleted instances keep their data intact and can be restored anytime; purge here only when no longer needed.',
+  trash_col_prev: 'Status before deletion',
+  trash_col_deleted: 'Deleted at',
+  trash_restore: 'Restore',
+  trash_restore_msg: 'Restore instance "{name}"? It returns to its pre-deletion status; restore is rejected if its ports are taken by another instance.',
+  trash_restored_ok: 'Instance restored',
   col_created: 'Created',
 
   // lifecycle (M2)

@@ -264,6 +264,17 @@ export default {
   inst_purge_type: '请输入实例名称以确认删除「{name}」：',
   inst_purge_name_bad: '实例名称不匹配，已取消删除',
   inst_purge_ok: '实例已物理删除',
+
+  // 回收站（2026-10-15）
+  trash_btn: '回收站',
+  trash_title: '回收站',
+  trash_empty: '回收站是空的',
+  trash_tip: '删除的实例数据仍完整保留，可随时恢复；确认不再需要时在此物理删除。',
+  trash_col_prev: '删除前状态',
+  trash_col_deleted: '删除时间',
+  trash_restore: '恢复',
+  trash_restore_msg: '确定恢复实例「{name}」吗？将恢复到删除前的状态；若端口已被其他实例占用，恢复会被拒绝。',
+  trash_restored_ok: '实例已恢复',
   col_created: '创建',
 
   // 实例生命周期（M2）

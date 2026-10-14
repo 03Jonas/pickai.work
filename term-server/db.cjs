@@ -93,7 +93,8 @@ db.exec(`
     last_heartbeat_at    TEXT,
     created_at           TEXT NOT NULL,
     deployed_at          TEXT,
-    deleted_at           TEXT
+    deleted_at           TEXT,
+    prev_status          TEXT       -- 软删除前的状态（回收站恢复用；null = 未删除）
   );
   CREATE INDEX IF NOT EXISTS idx_instances_group ON instances(group_id);
   CREATE INDEX IF NOT EXISTS idx_instances_status ON instances(status);
@@ -230,6 +231,8 @@ const MIGRATIONS = [
   'ALTER TABLE packages ADD COLUMN max_invites INTEGER',
   // 2026-10-14 · 对外地址方案（子域名）：实例对外地址码；存量由 ensureInstanceSlugs() 启动时补齐
   'ALTER TABLE instances ADD COLUMN slug TEXT',
+  // 2026-10-15 · 回收站：软删除时记住原状态，恢复用（恢复不到「部署中」这种瞬时态）
+  'ALTER TABLE instances ADD COLUMN prev_status TEXT',
 ];
 
 for (const sql of MIGRATIONS) {
@@ -348,15 +351,21 @@ const INSTANCE_COLUMNS = [
   'admin_email', 'admin_username', 'admin_password_enc', 'channel_key_enc', 'config_applied_ver',
   'pending_admin_reset', 'registered_at',
   'reported_admin_email', 'last_report_json', 'last_heartbeat_at',
-  'created_at', 'deployed_at', 'deleted_at',
+  'created_at', 'deployed_at', 'deleted_at', 'prev_status',
 ];
 
 const instanceAllStmt = db.prepare('SELECT * FROM instances WHERE status != ? ORDER BY created_at DESC');
 const instanceByIdStmt = db.prepare('SELECT * FROM instances WHERE id = ?');
 const instanceBySlugStmt = db.prepare('SELECT * FROM instances WHERE lower(slug) = lower(?) AND status != ?');
+const instanceDeletedStmt = db.prepare("SELECT * FROM instances WHERE status = 'deleted' ORDER BY deleted_at DESC");
 
 function listInstances() {
   return instanceAllStmt.all('deleted');
+}
+
+/** 回收站：已软删除的实例（数据保留；可恢复 / 可物理删除） */
+function listDeletedInstances() {
+  return instanceDeletedStmt.all();
 }
 
 function findInstance(id) {
@@ -750,6 +759,7 @@ module.exports = {
   countInstancesInGroup,
   // 实例台账
   listInstances,
+  listDeletedInstances,
   findInstance,
   findInstanceBySlug,
   saveInstance,

@@ -14,6 +14,7 @@ import {
 import AddIcon from '@mui/icons-material/Add';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
+import RestoreFromTrashOutlinedIcon from '@mui/icons-material/RestoreFromTrashOutlined';
 import DriveFileMoveOutlinedIcon from '@mui/icons-material/DriveFileMoveOutlined';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import RocketLaunchOutlinedIcon from '@mui/icons-material/RocketLaunchOutlined';
@@ -74,6 +75,8 @@ export default function InstancesPage() {
 
   const [logDlg, setLogDlg] = useState(null);   // { inst, which, text, loading }
   const [hbDlg, setHbDlg] = useState(null);     // M3：{ inst, data, loading, resetBusy, resetPw }
+  // 回收站（2026-10-15）：{ loading, error, rows }（null = 未打开）
+  const [trash, setTrash] = useState(null);
 
   const curGroupRef = useRef(curGroup);
   curGroupRef.current = curGroup;
@@ -183,22 +186,15 @@ export default function InstancesPage() {
 
   /**
    * 打开实例站点（用户端 / 中台）。
-   * 子域方案（设计说明 §0/§4）：实例对外地址是 `<slug>.<域名>`，而实例端口**只绑 127.0.0.1**
-   *   → 生产上「主机名 + 端口」直连是打不开的，必须走域名（由 nginx 按 Host 路由）。故优先用子域。
-   *   · 已配域名 + 有 slug → 子域地址（本机 localhost 无 nginx/443，退回「子域 + 端口」）
-   *   · 未配域名（降级）→ 退回「当前主机名 + 端口」，仅本机开发可用
+   * ⚠️ 地址一律用**后端下发**的 `app_url` / `console_url`，前端不再自己拼：
+   *   实例内部端口只绑 `127.0.0.1`，且无域名方案下对外端口是 `8443+N`（不是内部的 4100+N）
+   *   → 自己拼会得到 `http://<host>:4201/jaios/` 这种**必然打不开**的地址（2026-10-15 实测）。
+   *   后端按「域名方案 → <slug>.<域名>；无域名 → 终端 host + 8443+N」统一给出。
    */
-  const openSite = (row, port, basePath) => {
-    const d = String(domain || '');
-    if (d && row.slug) {
-      const isLocal = d === 'localhost' || d.endsWith('.localhost');
-      const url = isLocal
-        ? `http://${row.slug}.${d}:${port}${basePath}`
-        : `https://${row.slug}.${d}${basePath}`;
-      window.open(url, '_blank', 'noopener');
-      return;
-    }
-    window.open(`http://${window.location.hostname}:${port}${basePath}`, '_blank', 'noopener');
+  const openSite = (row, which) => {
+    const url = which === 'console' ? row.console_url : row.app_url;
+    if (!url) return;
+    window.open(url, '_blank', 'noopener');
   };
 
   // ---- M3 · 心跳健康看板 ----
@@ -341,6 +337,45 @@ export default function InstancesPage() {
     }
   };
 
+  // ---- 回收站（2026-10-15）：软删除实例的恢复 / 物理删除 ----
+  const openTrash = async () => {
+    setTrash({ loading: true, error: '', rows: [] });
+    try {
+      const data = await api.trashInstances();
+      setTrash({ loading: false, error: '', rows: data.instances || [] });
+    } catch (err) {
+      setTrash({ loading: false, error: err.message || String(err), rows: [] });
+    }
+  };
+
+  const doRestore = async (inst) => {
+    const yes = await confirm({ title: t('trash_restore'), message: t('trash_restore_msg', { name: inst.name }) });
+    if (!yes) return;
+    try {
+      await api.restoreInstance(inst.id);
+      flash(t('trash_restored_ok'));
+      await Promise.all([openTrash(), list.load(), loadGroups()]);
+    } catch (err) {
+      setTrash((s) => ({ ...(s || { rows: [] }), error: err.message || String(err) }));
+    }
+  };
+
+  /** 回收站内的物理删除：与心跳弹窗同一套二次确认（手输实例名） */
+  const doTrashPurge = async (inst) => {
+    const yes = await confirm({ title: t('inst_purge'), message: t('inst_purge_msg', { name: inst.name }), danger: true });
+    if (!yes) return;
+    let typed = '';
+    try { typed = window.prompt(t('inst_purge_type', { name: inst.name })) || ''; } catch { typed = ''; }
+    if (typed !== inst.name) { setTrash((s) => ({ ...(s || { rows: [] }), error: t('inst_purge_name_bad') })); return; }
+    try {
+      await api.purgeInstance(inst.id, typed);
+      flash(t('inst_purge_ok'));
+      await openTrash();
+    } catch (err) {
+      setTrash((s) => ({ ...(s || { rows: [] }), error: err.message || String(err) }));
+    }
+  };
+
   // ---- 批量调整分组（多选模式：工具栏进按钮 → 列表勾选 → 弹窗选目标组，一次批量移动）----
   const [moveMode, setMoveMode] = useState(false);
   const [selected, setSelected] = useState(() => new Map());
@@ -477,6 +512,10 @@ export default function InstancesPage() {
                   {t('inst_move')}
                 </Button>
               )}
+              {/* 回收站：软删除的实例在这里恢复 / 物理删除 */}
+              <Button variant="outlined" startIcon={<RestoreFromTrashOutlinedIcon />} onClick={openTrash}>
+                {t('trash_btn')}
+              </Button>
             </>
           )}
           filters={(
@@ -554,11 +593,11 @@ export default function InstancesPage() {
                         // 打开站点（仅运行中）
                         live && {
                           icon: <WebOutlinedIcon sx={{ fontSize: 17 }} />, title: t('inst_open_app'),
-                          onClick: () => openSite(row, row.app_port, '/'),
+                          onClick: () => openSite(row, 'app'),
                         },
                         live && {
                           icon: <DashboardOutlinedIcon sx={{ fontSize: 17 }} />, title: t('inst_open_console'),
-                          onClick: () => openSite(row, row.console_port, '/jaios/'),
+                          onClick: () => openSite(row, 'console'),
                         },
                         // 通用
                         { icon: <MonitorHeartOutlinedIcon sx={{ fontSize: 17 }} />, title: t('hb_title'), onClick: () => openHealth(row) },
@@ -834,6 +873,53 @@ export default function InstancesPage() {
             {t('hb_reset')}
           </Button>
           <Button onClick={() => setHbDlg(null)}>{t('btn_close')}</Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* 回收站（2026-10-15）：软删除实例（数据保留）→ 恢复 / 物理删除 */}
+      <Dialog open={!!trash} onClose={() => setTrash(null)} maxWidth="sm" fullWidth>
+        <DialogTitle sx={{ fontWeight: 700, pb: 1 }}>{t('trash_title')}</DialogTitle>
+        <DialogContent>
+          {trash && trash.loading && <Box sx={{ py: 4, textAlign: 'center' }}><CircularProgress size={22} /></Box>}
+          {trash && trash.error && <Alert severity="error" sx={{ mb: 1 }}>{trash.error}</Alert>}
+          {trash && !trash.loading && trash.rows.length === 0 && (
+            <Typography variant="body2" sx={{ py: 3, color: 'text.disabled' }}>{t('trash_empty')}</Typography>
+          )}
+          {trash && !trash.loading && trash.rows.length > 0 && (
+            <Table size="small">
+              <TableHead>
+                <TableRow>
+                  <TableCell>{t('col_name')}</TableCell>
+                  <TableCell>{t('trash_col_prev')}</TableCell>
+                  <TableCell>{t('trash_col_deleted')}</TableCell>
+                  <TableCell sx={{ width: 130 }}>{t('col_op')}</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {trash.rows.map((r) => (
+                  <TableRow key={r.id} hover>
+                    <TableCell sx={{ fontWeight: 600 }}>{r.name}</TableCell>
+                    <TableCell>
+                      <StatusChip status={r.prev_status || 'stopped'} colorMap={STATUS_COLOR} />
+                    </TableCell>
+                    <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
+                      {r.deleted_at ? new Date(r.deleted_at).toLocaleString() : '—'}
+                    </TableCell>
+                    <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                      <Button size="small" onClick={() => doRestore(r)}>{t('trash_restore')}</Button>
+                      <Button size="small" color="error" onClick={() => doTrashPurge(r)}>{t('btn_delete')}</Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+          <Typography variant="caption" sx={{ display: 'block', mt: 1.5, color: 'text.secondary' }}>
+            {t('trash_tip')}
+          </Typography>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button onClick={() => setTrash(null)}>{t('btn_close')}</Button>
         </DialogActions>
       </Dialog>
 

@@ -209,6 +209,17 @@ route('GET', '/api/term/instances', async (req, res, params) => {
 });
 
 /**
+ * 回收站（2026-10-15）：已软删除的实例（数据完整保留，可恢复 / 可物理删除）。
+ * ⚠️ 注册在 `:id` 单段路由之前更稳——虽然当前 GET 没有 `/instances/:id`，
+ *    但 `pathKnown`（405 守卫）按整表匹配，字面量优先更符合直觉。
+ */
+route('GET', '/api/term/instances/trash', async (req, res) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  return sendJson(res, { ok: true, instances: termApi.listTrashInstances() });
+});
+
+/**
  * 终端平台**自身品牌**的公开只读子集（未登录可读）。
  *
  * 为什么单独开这个口：终端登录页与浏览器标签在**登录前**就要展示品牌（背景 / logo / 名称 / 版权 / 备案），
@@ -403,6 +414,16 @@ route('POST', '/api/term/instances/batch-group', async (req, res) => {
   if (!a) return undefined;
   const body = await readBody(req);
   return reply(res, termApi.batchMoveInstances(body && body.ids, body && body.groupId));
+});
+
+/**
+ * 从回收站恢复实例（2026-10-15；软删除的逆操作）。
+ * 端口被新实例占用 → 409 拒绝；slug 被复用 → 自动重生成。恢复后重算期望配置并刷新 nginx 映射。
+ */
+route('POST', '/api/term/instances/:id/restore', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  return reply(res, await termApi.restoreInstance(params.id));
 });
 
 /** 编辑实例（body: 同上任一字段） */

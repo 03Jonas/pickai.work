@@ -209,7 +209,10 @@ function publicInstance(row) {
   if (!row) return null;
   const { admin_password_enc: _enc, channel_key_enc: _key, ...rest } = row;
   const pkg = row.package_id ? db.findPackage(row.package_id) : null;
-  return { ...rest, package_name: pkg ? pkg.name : null };
+  // 对外访问地址（用户端 / 中台）由后端下发 —— 前端不知道「域名方案 vs 无域名方案」的
+  // 端口规则，自己拼会把内部端口（4201）当成对外地址（必然打不开）。
+  const urls = cfg.instanceUrls(row.slug, row.app_port);
+  return { ...rest, package_name: pkg ? pkg.name : null, ...urls };
 }
 
 function listInstances({ groupId } = {}) {
@@ -584,8 +587,9 @@ function updateInstance(id, patch = {}) {
 }
 
 /**
- * 软删除（M1）：标 deleted + 时间，并**停止实例以释放端口**（数据保留，可恢复）。
+ * 软删除（M1）：标 deleted + 时间，并**停止实例以释放端口**（数据保留）。
  * 物理删除（容器/库/产物）走 M4-10 `purgeInstance`。
+ * 恢复入口（2026-10-15 回收站）：`restoreInstance` —— 删前状态记在 `prev_status`。
  *
  * ⚠️ 必须停实例：端口分配器只看台账（已排除 deleted）→ 若容器继续占用
  * 「4100+N/4200+N/4300+N」，同一组端口会被再分配给新建实例 → 部署时
@@ -609,9 +613,66 @@ async function softDeleteInstance(id) {
     logger.warn('软删除时停止实例异常（继续标记删除）', { id, err: stopDetail });
   }
 
-  db.saveInstance({ ...cur, status: 'deleted', deleted_at: nowIso() });
+  db.saveInstance({ ...cur, status: 'deleted', deleted_at: nowIso(), prev_status: cur.status });
   logger.info('实例已软删除（容器已停，端口已释放，数据保留）', { id, name: cur.name, stopDetail: stopDetail || undefined });
   return { ok: true };
+}
+
+/**
+ * 回收站列表（2026-10-15）：已软删除实例，带删除前状态与删除时间。
+ * 数据仍完整保留在实例目录，可恢复；确认不再需要时在此物理删除。
+ */
+function listTrashInstances() {
+  const groups = new Map(db.listOrgGroups().map((g) => [g.id, g]));
+  return db.listDeletedInstances().map((r) => ({
+    ...publicInstance(r),
+    prev_status: r.prev_status || null,
+    group_name: r.group_id ? ((groups.get(r.group_id) || {}).name || null) : null,
+  }));
+}
+
+/**
+ * 从回收站恢复（软删除的逆操作）。
+ * - 目标状态 = 删前状态（`prev_status`）；deploying 这种瞬时态归一到 stopped（数据目录已在）。
+ * - 端口冲突 → **拒绝**（409）：软删时端口已释放，可能已被新实例占用，硬恢复会双占。
+ * - slug 被复用 → **自动重生成**（地址码不是安全边界，重生成不动数据/授权/密钥）。
+ * 恢复后重算期望配置（版本 +1）并刷新 nginx 映射，实例下次心跳即对账归位。
+ */
+async function restoreInstance(id) {
+  const cur = db.findInstance(id);
+  if (!cur) return { ok: false, status: 404, error: '实例不存在' };
+  if (cur.status !== 'deleted') return { ok: false, status: 400, error: '该实例不在回收站中' };
+
+  const prev = String(cur.prev_status || '').trim();
+  const target = ['running', 'stopped', 'expired', 'failed', 'draft'].includes(prev) ? prev : 'stopped';
+
+  const used = db.usedPorts();
+  const conflicts = [cur.app_port, cur.console_port, cur.server_port]
+    .filter((p) => Number.isFinite(p) && used.has(p));
+  if (conflicts.length) {
+    return { ok: false, status: 409, error: `端口 ${conflicts.join(' / ')} 已被其他实例占用，请先处理占用实例再恢复` };
+  }
+
+  let slug = String(cur.slug || '').trim();
+  let slugRegenerated = false;
+  const holder = slug ? db.findInstanceBySlug(slug) : null;
+  if (holder && holder.id !== id) {
+    const r = resolveSlug('');
+    if (!r.ok) return { ok: false, status: 400, error: r.error };
+    slug = r.slug;
+    slugRegenerated = true;
+  }
+
+  db.saveInstance({ ...cur, status: target, prev_status: null, deleted_at: null, slug });
+  db.saveInstanceConfig(id, buildConfigPayload(db.findInstance(id)), { bump: true });
+  nginxMap.applyForInstance(db.findInstance(id));
+  db.saveDeployJob({
+    instance_id: id, action: 'restore', status: 'done',
+    log: `已恢复到 ${target}${slugRegenerated ? `；原地址码被占用，已重生成：${slug}` : ''}`,
+    finished_at: nowIso(),
+  });
+  logger.info('实例已从回收站恢复', { id, name: cur.name, target, slugRegenerated: slugRegenerated || undefined });
+  return { ok: true, instance: publicInstance(db.findInstance(id)), slugRegenerated };
 }
 
 /**
@@ -945,6 +1006,8 @@ module.exports = {
   BRAND_KEYS, BRAND_DEFAULTS, INSTANCE_BRAND_KEYS, TERMINAL_BRAND_KEYS, UNGROUPED_ID,
   listGroupTree, saveGroup, deleteGroup,
   allocatePorts, listInstances, createInstance, updateInstance, softDeleteInstance, batchMoveInstances,
+  // 回收站（2026-10-15）：软删除实例的列表与恢复
+  listTrashInstances, restoreInstance,
   getBrand, saveBrand, buildConfigPayload,
   // 套餐：存量迁移（启动时生成内置「标准版」并挂到未绑定的实例；旧形状套餐升级为新形状）
   ensureDefaultPackage, migratePackages,
