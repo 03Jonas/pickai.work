@@ -297,11 +297,11 @@ route('DELETE', '/api/term/groups/:id', async (req, res, params) => {
   return reply(res, termApi.deleteGroup(params.id));
 });
 
-/** 删除实例（M1 为软删除；物理删除 M4 提供，需二次确认） */
+/** 删除实例（软删除：标 deleted + 停容器释放端口，数据保留；物理删除走 POST /purge） */
 route('DELETE', '/api/term/instances/:id', async (req, res, params) => {
   const a = guard(req, res);
   if (!a) return undefined;
-  return reply(res, termApi.softDeleteInstance(params.id));
+  return reply(res, await termApi.softDeleteInstance(params.id));
 });
 
 // ---------------------------------------------------------------------------
@@ -394,7 +394,7 @@ route('POST', '/api/term/instances', async (req, res) => {
   const a = guard(req, res);
   if (!a) return undefined;
   const body = await readBody(req);
-  return reply(res, termApi.createInstance(body || {}), 201);
+  return reply(res, await termApi.createInstance(body || {}), 201);
 });
 
 /** 批量调整实例分组（多选）body: { ids: [...], groupId }（空 = 未分组） */

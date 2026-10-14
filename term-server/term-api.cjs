@@ -17,6 +17,7 @@ const slugLib = require('./slug.cjs');
 const nginxMap = require('./nginx-map.cjs');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
+const net = require('node:net');
 
 // ---------------------------------------------------------------------------
 // 品牌字段白名单（**须与 v1.0 保持一致**；改动需同时改两边）
@@ -159,14 +160,35 @@ function deleteGroup(id) {
 // 实例台账
 // ---------------------------------------------------------------------------
 
-/** 端口分配：序号 N → app 4100+N / console 4200+N / server 4300+N（跳过已占用） */
-function allocatePorts() {
+/**
+ * 探测宿主端口是否可直接绑定（与 compose 的 `127.0.0.1:port` 映射一致）。
+ * 用于发现**台账之外的**占用：容器残留、外部进程、手工起的服务。
+ */
+function probePortFree(port) {
+  return new Promise((resolve) => {
+    const srv = net.createServer();
+    srv.once('error', () => resolve(false));
+    srv.once('listening', () => srv.close(() => resolve(true)));
+    srv.listen(port, '127.0.0.1');
+  });
+}
+
+/**
+ * 端口分配：序号 N → app 4100+N / console 4200+N / server 4300+N
+ * **双重判据**：① 台账未占用（`db.usedPorts`，已排除 deleted）② 宿主实际可绑定。
+ * 只看台账不够——软删除期间的容器残留、外部进程占用都会让新实例部署时
+ * 报 `Bind for 127.0.0.1:xxxx failed: port is already allocated`。
+ */
+async function allocatePorts() {
   const used = db.usedPorts();
   for (let n = 1; n <= 999; n += 1) {
     const app = 4100 + n; const con = 4200 + n; const srv = 4300 + n;
-    if (!used.has(app) && !used.has(con) && !used.has(srv)) {
-      return { seq: n, app_port: app, console_port: con, server_port: srv };
-    }
+    if (used.has(app) || used.has(con) || used.has(srv)) continue;
+    // 顺序探测，命中一个被占即跳过该序号（省掉多余的 listen 尝试）
+    if (!(await probePortFree(app))) continue;
+    if (!(await probePortFree(con))) continue;
+    if (!(await probePortFree(srv))) continue;
+    return { seq: n, app_port: app, console_port: con, server_port: srv };
   }
   return null;
 }
@@ -437,7 +459,7 @@ function ensureInstanceSlugs() {
 }
 
 /** 新建实例（M1 只建台账 + 期望配置；实际部署在 M2） */
-function createInstance(input = {}) {
+async function createInstance(input = {}) {
   const name = String(input.name || '').trim();
   if (!name) return { ok: false, status: 400, error: '请填写实例名称' };
   if (name.length > 60) return { ok: false, status: 400, error: '实例名称不能超过 60 个字' };
@@ -473,7 +495,7 @@ function createInstance(input = {}) {
   const slugRes = resolveSlug(input.slug);
   if (!slugRes.ok) return { ok: false, status: 400, error: slugRes.error };
 
-  const ports = allocatePorts();
+  const ports = await allocatePorts();
   if (!ports) return { ok: false, status: 409, error: '端口已耗尽（本机最多 999 套实例）' };
 
   const id = nextInstanceId(ports.seq);
@@ -561,12 +583,34 @@ function updateInstance(id, patch = {}) {
   return { ok: true, instance: publicInstance(db.findInstance(id)) };
 }
 
-/** 软删除（M1）：标 deleted + 时间；**物理删除**（容器/库/产物）在 M4 提供 */
-function softDeleteInstance(id) {
+/**
+ * 软删除（M1）：标 deleted + 时间，并**停止实例以释放端口**（数据保留，可恢复）。
+ * 物理删除（容器/库/产物）走 M4-10 `purgeInstance`。
+ *
+ * ⚠️ 必须停实例：端口分配器只看台账（已排除 deleted）→ 若容器继续占用
+ * 「4100+N/4200+N/4300+N」，同一组端口会被再分配给新建实例 → 部署时
+ * `Bind for 127.0.0.1:xxxx failed: port is already allocated`。
+ */
+async function softDeleteInstance(id) {
   const cur = db.findInstance(id);
   if (!cur) return { ok: false, status: 404, error: '实例不存在' };
   if (cur.status === 'deleted') return { ok: false, status: 400, error: '实例已删除' };
+
+  // 先停（失败不阻断删除流程，但记日志——否则会造成「台账已删、端口仍占」的静默泄漏）
+  const driverSel = require('./drivers/index.cjs');
+  let stopDetail = '';
+  try {
+    const driver = await driverSel.pick();
+    const r = await driver.stop(cur);
+    stopDetail = String((r && r.detail) || '');
+    if (r && !r.ok) logger.warn('软删除时停止实例未成功（继续标记删除）', { id, detail: stopDetail });
+  } catch (e) {
+    stopDetail = `停止异常：${String((e && e.message) || e)}`;
+    logger.warn('软删除时停止实例异常（继续标记删除）', { id, err: stopDetail });
+  }
+
   db.saveInstance({ ...cur, status: 'deleted', deleted_at: nowIso() });
+  logger.info('实例已软删除（容器已停，端口已释放，数据保留）', { id, name: cur.name, stopDetail: stopDetail || undefined });
   return { ok: true };
 }
 

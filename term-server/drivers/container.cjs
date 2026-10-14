@@ -104,6 +104,16 @@ server {
 
 function composeYml(inst) {
   const p = P.pathsOf(inst.id);
+  // 容器以**终端进程自己的 uid/gid** 运行（Linux），两个目的：
+  //   ① 最小权限：容器内不以 root 跑（安全）；
+  //   ② 一致性：容器写入 /data 的文件与目录 owner = 终端身份 → 终端（www-data）
+  //      在 purge/删除实例目录时不会 EACCES。
+  //      （实测 2026-10-15：容器以 root 跑时 uploads/ 变成 root:root 755，
+  //       终端删不掉，purge 报 `EACCES ... unlink .../uploads/brand-*.jpg` 并残留目录）
+  // Windows 无 process.getuid → 不输出该行，保持镜像默认。
+  const uid = typeof process.getuid === 'function' ? process.getuid() : null;
+  const gid = typeof process.getgid === 'function' ? process.getgid() : null;
+  const userLine = (uid !== null && gid !== null) ? `    user: "${uid}:${gid}"\n` : '';
   return `# JAI-work V2.0 实例 ${inst.id}（${inst.name}）· 自动生成，请勿手工修改
 name: jai-${String(inst.id).replace(/[^a-z0-9_-]/gi, '').toLowerCase()}
 
@@ -111,7 +121,7 @@ services:
   api:
     image: node:22-alpine
     restart: unless-stopped
-    working_dir: /app/server
+${userLine}    working_dir: /app/server
     command: ["node", "/app/server/index.cjs"]
     environment:
       JAI_SERVER_PORT: "${inst.server_port}"
