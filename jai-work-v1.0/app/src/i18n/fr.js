@@ -421,7 +421,6 @@ export default {
 
   // ---- 交付页补漏（原先硬编码中文）----
   build_delivered_desc: '「{name}」 a passé le développement automatique, les tests et l’empaquetage, et est officiellement livré.',
-  build_preview: 'Aperçu',
 
   // ---- 继续迭代（撰写 / 上传本轮修改需求）----
   proj_iterate_title: 'Continuer les itérations · Que voulez-vous changer ce tour-ci ?',

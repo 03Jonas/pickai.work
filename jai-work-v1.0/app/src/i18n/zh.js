@@ -422,7 +422,6 @@ export default {
 
   // ---- 交付页补漏（原先硬编码中文）----
   build_delivered_desc: '「{name}」已通过自动开发、测试与打包，正式交付。',
-  build_preview: '预览',
 
   // ---- 继续迭代（撰写 / 上传本轮修改需求）----
   proj_iterate_title: '继续迭代 · 这一轮想改什么？',

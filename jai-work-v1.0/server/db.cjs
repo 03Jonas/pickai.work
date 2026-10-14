@@ -17,7 +17,7 @@ const fs = require('node:fs');
 const { BUILTIN_SKILLS } = require('./builtin-skills.cjs');
 const keyvault = require('./keyvault.cjs');
 
-const DATA_DIR = path.join(__dirname, 'data');
+const { DATA_DIR } = require('./paths.cjs'); // V2.0：数据目录可经 JAI_DATA_DIR 指定（多实例隔离）
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
 const db = new DatabaseSync(path.join(DATA_DIR, 'jai-work.db'));
@@ -306,6 +306,8 @@ for (const migration of [
   'ALTER TABLE workflows ADD COLUMN created_at TEXT', // 工作流创建时间（2026-10-06；老库回填见下方 UPDATE）
   'ALTER TABLE invite_codes ADD COLUMN group_id TEXT', // 邀请码绑定的用户分组（2026-10-08；空 = 不绑定）
   'ALTER TABLE tasks ADD COLUMN ignored INTEGER NOT NULL DEFAULT 0', // 中台「忽略」标记（2026-10-09；只影响任务总览显示，不改任务状态）
+  // M3-05（2026-10-14）：中台账号「首次登录须改密」标记（终端下发 admin 模板 / 重置口令时置 1）
+  'ALTER TABLE console_accounts ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0',
 ]) {
   try { db.exec(migration); } catch { /* 列已存在，跳过 */ }
 }
@@ -632,7 +634,8 @@ db.exec(`
     last_login_at    TEXT,
     menu_permissions TEXT,
     is_support       INTEGER NOT NULL DEFAULT 0,
-    support_types    TEXT
+    support_types    TEXT,
+    must_change_password INTEGER NOT NULL DEFAULT 0 -- M3-05：终端下发（首建/重置）后要求首登改密；自助改密后清零
   );
   CREATE INDEX IF NOT EXISTS idx_console_support ON console_accounts(is_support, status);
 `);
@@ -765,9 +768,17 @@ function saveConsoleAccount(user) {
     user.is_support ? 1 : 0, stC);
 }
 
+/**
+ * M3-05：设置「首次登录须改密」标记。
+ * 单独一条 UPDATE（**不并入 upsertConsoleRow**）——否则普通保存账号（改昵称等）会把它顺带重置。
+ */
+const setMustChangeStmt = db.prepare('UPDATE console_accounts SET must_change_password = ? WHERE id = ?');
+function setConsoleMustChange(id, flag) {
+  try { setMustChangeStmt.run(flag ? 1 : 0, String(id)); } catch { /* 老库未迁移时忽略 */ }
+}
+
 // 读出的 api_key 为密文 → 解密后返回，对上层（publicUser / llm.cjs）透明
-function decUser(row) {
-  if (row && row.api_key) row.api_key = keyvault.decrypt(row.api_key);
+function decUser(row) {  if (row && row.api_key) row.api_key = keyvault.decrypt(row.api_key);
   return row;
 }
 
@@ -875,6 +886,7 @@ function publicUser(row) {
     lastLoginAt: row.last_login_at || null,
     isSupport: !!row.is_support,                       // 是否为客服（用户端提交工单时可选）
     supportTypes: parseSupportTypes(row.support_types), // 客服负责的工单类型；null = 全部类型
+    mustChangePassword: !!row.must_change_password,    // M3-05：终端下发后要求首登改密（用户端 users 表无该列 → 恒 false）
   };
 }
 
@@ -1101,6 +1113,7 @@ function seedBuiltinSkills() {
 // ---- 轻量 kv（播种标记等元数据；不走 brand_settings 避免语义混杂）----
 const kvGetStmt = db.prepare('SELECT v FROM kv WHERE k = ?');
 const kvSetStmt = db.prepare('INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v');
+const kvDelStmt = db.prepare('DELETE FROM kv WHERE k = ?');
 function kvGet(k) { const r = kvGetStmt.get(String(k)); return r ? r.v : null; }
 
 // ---- 账号语言偏好（2026-10-04）：中台记住每个账号最后选择的语言；AI 生成也按它输出 ----
@@ -1162,6 +1175,8 @@ function setUserLang(userId, code) {
   return { ok: true, lang: c };
 }
 function kvSet(k, v) { kvSetStmt.run(String(k), String(v)); }
+/** 删除一个 kv 键（套餐撤销/清理用；键不存在时静默） */
+function kvDel(k) { kvDelStmt.run(String(k)); }
 
 // ---- 邮件模板（mail_templates：管理员自定义的邮件主题/正文；无行 = 用内置默认）----
 // 2026-10-11 起按 (key, lang) 存储：同一封邮件可有 zh / en 两套自定义内容。
@@ -1939,7 +1954,7 @@ module.exports = {
   saveAnnouncement, listAnnouncements, getAnnouncement, retractAnnouncement, deleteAnnouncement,
   markAnnouncementRead, readAnnouncementIds,
   TICKET_TYPES, TICKET_STATUS,
-  listConsoleAccounts, findConsoleAccount, saveConsoleAccount, listEndUsers, findEndUser,
+  listConsoleAccounts, findConsoleAccount, saveConsoleAccount, setConsoleMustChange, listEndUsers, findEndUser,
   listSupportAgents, parseSupportTypes,
   listUserGroups, findUserGroupById, resolveUserGroupId, saveUserGroup, updateUserGroup, deleteUserGroup,
   expandGroupsWithDescendants, userGroupChain, UNGROUPED_USER_GROUP_ID, AI_TEST_GROUP_ID,
@@ -1950,7 +1965,7 @@ module.exports = {
   saveWordGroup, updateWordGroup, deleteWordGroup, UNCATEGORIZED_GROUP_ID,
   saveBrandSettings, getBrandSettings, saveMenuSettings, loadMenuSettings,
   saveMailSettings, getMailSettings,
-  saveWorkflow, loadWorkflow, listWorkflows, deleteWorkflow, kvGet, kvSet,
+  saveWorkflow, loadWorkflow, listWorkflows, deleteWorkflow, kvGet, kvSet, kvDel,
   getUserLang, setUserLang, LANG_CODES,
   getUserPrefs, setUserPrefs, PREF_SCHEMA,
   saveMailTemplate, getMailTemplate, listMailTemplateRows, deleteMailTemplate,

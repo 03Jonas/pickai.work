@@ -155,8 +155,8 @@ function absUrl(url, siteUrl) {
   return base ? `${base}${u.startsWith('/') ? '' : '/'}${u}` : u;
 }
 
-const UPLOADS_DIR = path.join(__dirname, 'data/uploads');
-const BG_DIR = path.join(__dirname, '..', 'bg');
+const { UPLOADS_DIR, BG_DIR } = require('./paths.cjs');
+
 const IMG_MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' };
 
 /** 本地图片 → data URI 内嵌。

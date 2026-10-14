@@ -3,6 +3,7 @@
  * 管理中台登录账号（role=admin）：新增 / 编辑（昵称 + 菜单权限勾选）/ 停用启用 / 自助修改密码。
  */
 import React, { useRef, useState } from 'react';
+import { PermFeature } from '../perm';
 import {
   Box, Typography, Table, TableHead, TableBody, TableRow, TableCell,
   Chip, IconButton, Button, Alert, Stack, Switch,
@@ -67,7 +68,7 @@ function PermissionPicker({ value, onChange, menuDefs }) {
 // 工单类型（与后端 db.TICKET_TYPES 同源；label 走 i18n tk_type_*）
 const TICKET_TYPES = ['suggestion', 'workflow', 'bug', 'other'];
 
-export default function AccountsPage({ user, menus: menuDefs, menuSettings, onMenuSaved }) {
+export default function AccountsPage({ user, menus: menuDefs, menuSettings, menuSource, onMenuSaved }) {
   const t = useT();
   const MENU_LIST = menuDefs && menuDefs.length ? menuDefs : MENUS;
   const [notice, setNotice] = useState('');
@@ -193,12 +194,17 @@ export default function AccountsPage({ user, menus: menuDefs, menuSettings, onMe
       primary={(
         <>
           <Button variant="contained" startIcon={<AddIcon />} onClick={openAdd}>{t('accounts_btn_add')}</Button>
-          <Button variant="outlined" startIcon={<TuneIcon />} onClick={() => setMenuOpen(true)}>
-            {t('accounts_btn_menu')}
-          </Button>
-          <Button variant="outlined" startIcon={<SettingsOutlinedIcon />} onClick={() => setTicketSetOpen(true)}>
-            {t('tk_set_title')}
-          </Button>
+          {/* 单功能按钮权限（V2.0 套餐）：未开通 → 不渲染（后端同样拦截） */}
+          <PermFeature menu="accounts" feature="menu">
+            <Button variant="outlined" startIcon={<TuneIcon />} onClick={() => setMenuOpen(true)}>
+              {t('accounts_btn_menu')}
+            </Button>
+          </PermFeature>
+          <PermFeature menu="accounts" feature="ticketSettings">
+            <Button variant="outlined" startIcon={<SettingsOutlinedIcon />} onClick={() => setTicketSetOpen(true)}>
+              {t('tk_set_title')}
+            </Button>
+          </PermFeature>
           <Button variant="outlined" startIcon={<StorageOutlinedIcon />} onClick={() => setStorageSetOpen(true)}>
             {t('storage_set_title')}
           </Button>
@@ -342,6 +348,7 @@ export default function AccountsPage({ user, menus: menuDefs, menuSettings, onMe
             open={menuOpen}
             onClose={() => setMenuOpen(false)}
             settings={menuSettings}
+            source={menuSource}
             onSaved={onMenuSaved}
           />
 
@@ -386,7 +393,7 @@ export default function AccountsPage({ user, menus: menuDefs, menuSettings, onMe
                   <IconButton size="small" onClick={() => setEmailTarget(a)}><MailOutlinedIcon fontSize="small" /></IconButton>
                 </Tooltip>
                 {a.id !== user?.id && (
-                  <Tooltip title={a.status === 'active' ? t('st_disabled') : t('st_active')}>
+                  <Tooltip title={a.status === 'active' ? t('st_disabled') : t('st_normal')}>
                     <IconButton size="small" color={a.status === 'active' ? 'warning' : 'success'} onClick={() => toggle(a)}>
                       {a.status === 'active' ? <BlockOutlinedIcon fontSize="small" /> : <PlayCircleOutlineIcon fontSize="small" />}
                     </IconButton>
@@ -396,7 +403,7 @@ export default function AccountsPage({ user, menus: menuDefs, menuSettings, onMe
               <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>{crud.page * crud.rowsPerPage + idx + 1}</TableCell>
               <TableCell>
                 <Chip size="small" color={a.status === 'active' ? 'success' : 'default'} variant="outlined"
-                  label={a.status === 'active' ? t('st_active') : t('chip_disabled')} />
+                  label={a.status === 'active' ? t('st_normal') : t('st_disabled')} />
               </TableCell>
               <TableCell sx={{ fontWeight: 600 }}>
                 {a.username}

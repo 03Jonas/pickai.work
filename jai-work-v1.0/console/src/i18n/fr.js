@@ -194,7 +194,7 @@ export default {
   col_status: 'Statut',
   col_created: 'Date de création',
   col_last_login: 'Dernière connexion',
-  st_active: 'Actif',
+  st_normal: 'Normal',
   st_disabled: 'Désactivé',
   never_logged: 'Jamais connecté',
   no_match: 'Aucun résultat correspondant',
@@ -1005,6 +1005,13 @@ export default {
   menucfg_title: 'Ajuster les menus de la console',
   menucfg_hint: 'Modifiez les noms affichés, utilisez les flèches pour l’ordre (de haut en bas = barre latérale) ; après enregistrement, la barre latérale et les titres de pages se synchronisent.',
   menucfg_hint2: 'Laisser vide ou garder le nom par défaut suit la langue de l’interface (ex. « Tableau de bord ») ; seuls les noms modifiés sont figés. Les noms de menu de l’arbre des permissions suivent aussi ces modifications.',
+  menucfg_terminal_readonly: 'Les menus sont gérés par la plateforme terminal : les noms et l’ordre ici sont en lecture seule. Pour les modifier, passez par la plateforme terminal ; l’instance se synchronisera automatiquement.',
+  brand_terminal_hint: 'La marque de cette instance provient de la plateforme terminal. Elle est « par défaut uniquement » : modifiable localement, mais les modifications ultérieures sur la plateforme terminal ne seront plus synchronisées.',
+  pwd_force_title: 'Première connexion : veuillez modifier le mot de passe initial',
+  pwd_force_hint: 'Ce compte a été créé par la plateforme terminal. Pour des raisons de sécurité, vous devez modifier le mot de passe avant de continuer.',
+  pwd_force_submit: 'Confirmer',
+  lic_expiring: 'La licence expire le {date} ({n} jours restants). Veuillez renouveler à temps.',
+  lic_grace: 'Licence expirée (période de grâce) : connexion et consultation possibles, mais création de projets et génération de contenu désactivées. Contactez l’administrateur pour renouveler.',
   menucfg_save: 'Enregistrer et appliquer',
 
   // ---- 工作台 ----

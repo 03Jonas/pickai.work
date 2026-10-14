@@ -134,7 +134,7 @@ function KnowledgeList({ onOpen }) {
         <FilterChips
           options={[
             { key: 'all', label: t('kb_filter_all') },
-            { key: 'enabled', label: t('st_active') },
+            { key: 'enabled', label: t('st_normal') },
             { key: 'disabled', label: t('st_disabled') },
           ]}
           value={crud.filter}
@@ -232,7 +232,7 @@ function KnowledgeList({ onOpen }) {
               </TableCell>
               <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>{crud.page * crud.rowsPerPage + idx + 1}</TableCell>
               <TableCell>
-                <Chip size="small" label={row.enabled ? t('st_active') : t('st_disabled')}
+                <Chip size="small" label={row.enabled ? t('st_normal') : t('st_disabled')}
                   color={row.enabled ? 'success' : 'default'} variant="outlined" onClick={() => toggle(row)} />
               </TableCell>
               <TableCell sx={{ fontWeight: 600, maxWidth: 200, ...ellipsis }}>{row.name}</TableCell>

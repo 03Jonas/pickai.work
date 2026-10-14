@@ -211,7 +211,7 @@ export default function ModelsPage() {
               </TableCell>
               <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>{list.page * list.rowsPerPage + idx + 1}</TableCell>
               <TableCell>
-                <Chip size="small" label={m.status === 'active' ? t('st_active') : t('st_disabled')}
+                <Chip size="small" label={m.status === 'active' ? t('st_normal') : t('st_disabled')}
                   color={m.status === 'active' ? 'success' : 'default'} variant="outlined" />
               </TableCell>
               <TableCell sx={{ fontSize: 12, color: 'text.secondary' }}>{m.provider || '-'}</TableCell>

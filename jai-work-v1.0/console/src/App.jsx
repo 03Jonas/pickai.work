@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   Box, Drawer, List, ListItemButton, ListItemIcon, ListItemText,
-  CssBaseline, Typography, Toolbar, Divider, CircularProgress,
+  CssBaseline, Typography, Toolbar, Divider, CircularProgress, Alert,
 } from '@mui/material';
 import AssignmentOutlinedIcon from '@mui/icons-material/AssignmentOutlined';
 import PeopleOutlineIcon from '@mui/icons-material/PeopleOutline';
@@ -24,6 +24,7 @@ import CampaignOutlinedIcon from '@mui/icons-material/CampaignOutlined';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import { api, getStoredUser, clearAuth } from './api';
+import { PermContext } from './perm';
 import { buildMenus, visibleMenus } from './menus';
 import { useEventStream } from '@shared/hooks/useEventStream';
 import { useT, getLang, setLang } from './i18n';
@@ -31,6 +32,7 @@ import PushOverlay from '@shared/components/PushOverlay';
 import { useBrand } from '@shared/hooks/useBrand';
 import { usePushTransition, pushTransform } from '@shared/hooks/usePushTransition';
 import SidePanel from './components/SidePanel';
+import ForcePasswordDialog from './components/ForcePasswordDialog';
 import LoginPage from './pages/LoginPage';
 import TasksPage from './pages/TasksPage';
 import UsersPage from './pages/UsersPage';
@@ -117,6 +119,11 @@ export default function App({ mode = 'light', onToggleMode }) {
   const [user, setUser] = useState(getStoredUser());
   const [tasks, setTasks] = useState([]);
   const [menuSettings, setMenuSettings] = useState(null); // 菜单配置（显示名/顺序）
+  const [enabledMenus, setEnabledMenus] = useState(null); // M3-04：终端下发的启用清单（null = 未接管 → 全量）
+  const [menuSource, setMenuSource] = useState(null);     // M3-04：'terminal' = 菜单由终端管理（只读）
+  const [perms, setPerms] = useState(null);               // V2.0 套餐：动作权限 + 三类配额（null = 未挂套餐 → 一律放行）
+  const [lic, setLic] = useState(null);                   // M4-06：授权状态（横幅）
+  const [licBannerClosed, setLicBannerClosed] = useState(false); // 临期横幅「本次会话不再提示」
   const [taskFilterReq, setTaskFilterReq] = useState(null); // 侧栏快捷卡 → 任务总览筛选（{key, ts}，ts 保证重复点击也生效）
 
   // 侧栏导航：任务快捷卡附带状态筛选，跳转后任务总览自动应用
@@ -133,14 +140,24 @@ export default function App({ mode = 'light', onToggleMode }) {
     try { localStorage.setItem('jai_console_page', page); } catch { /* 忽略存储异常 */ }
   }, [page]);
 
-  // 菜单配置：侧栏名称与顺序
+  // 菜单配置：侧栏名称与顺序；M3-04 起同时拿「终端下发的启用清单」（未接终端时为 null）
   useEffect(() => {
-    api.menuSettings().then((d) => setMenuSettings(d.settings || {})).catch(() => {});
+    api.menuSettings()
+      .then((d) => {
+        setMenuSettings(d.settings || {});
+        setEnabledMenus(Array.isArray(d.enabled) ? d.enabled : null);
+        setMenuSource(d.source || null);
+      })
+      .catch(() => {});
+  }, []);
+
+  // 套餐权限：终端下发的「菜单 → 动作」+ 三类配额（未挂套餐时 managed=false → 前端全部放行）
+  useEffect(() => {
+    api.agentStatus().then((d) => setPerms((d && d.perms) || null)).catch(() => {});
   }, []);
 
   useEffect(() => {
-    if (!getStoredUser()) { setChecking(false); return; }
-    let finished = false;
+    if (!getStoredUser()) { setChecking(false); return; }    let finished = false;
     // 超时兜底：后端不可达时不再无限等待（旧行为是 return null —— 整页空白、无从判断）
     const timer = setTimeout(() => {
       if (finished) return;
@@ -157,6 +174,18 @@ export default function App({ mode = 'light', onToggleMode }) {
       .catch(() => { clearAuth(); setUser(null); setAuthed(false); })
       .finally(() => { finished = true; clearTimeout(timer); setChecking(false); });
   }, []);
+
+  // M4-06：授权状态（顶部横幅）。登录后立刻拉一次 + 60s 轮询 → **续期后横幅自动消失**。
+  useEffect(() => {
+    if (!authed) { setLic(null); return undefined; }
+    let stop = false;
+    const pull = () => api.licenseStatus()
+      .then((d) => { if (!stop) setLic(d.license || null); })
+      .catch(() => {});
+    pull();
+    const timer = setInterval(() => { if (!document.hidden) pull(); }, 60000);
+    return () => { stop = true; clearInterval(timer); };
+  }, [authed]);
 
   // 右侧面板用的最新任务（任务列表接口，顺便给 SidePanel 提供数据）
   // 任务列表：30s 轮询 + 供侧栏「刷新」按钮手动触发（SidePanel 只展示，刷新交回这里）
@@ -209,10 +238,11 @@ export default function App({ mode = 'light', onToggleMode }) {
     },
   });
 
-  // 生效菜单 = 默认定义 + 菜单配置（名称/顺序），再按账号权限过滤
+  // 生效菜单 = 默认定义 + 菜单配置（名称/顺序），再按账号权限过滤，最后按终端启用清单收敛
   // 传 t：未自定义名称的项显示当前语言的默认名（i18n menu_<key>）
   const allMenus = buildMenus(menuSettings, t);
-  const menus = visibleMenus(allMenus, user?.menuPermissions);
+  const menus = visibleMenus(allMenus, user?.menuPermissions)
+    .filter((m) => !enabledMenus || enabledMenus.includes(m.key));
 
   // 菜单权限守卫：当前页面不在可访问范围内 → 回到第一个有权限的页面
   useEffect(() => {
@@ -259,6 +289,7 @@ export default function App({ mode = 'light', onToggleMode }) {
   if (!authed && pushPhase === 'idle') return <LoginPage onLogin={handleLogin} brand={brand} mode={mode} onToggleMode={onToggleMode} />;
 
   return (
+    <PermContext.Provider value={perms}>
     <Box sx={{ display: 'flex', height: '100vh', overflow: 'hidden', bgcolor: 'background.default',
       ...pushTransform(pushPhase),
     }}>
@@ -352,6 +383,23 @@ export default function App({ mode = 'light', onToggleMode }) {
         flexGrow: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden',
         p: { xs: 2.5, md: 3.5 }, maxWidth: 1280, mx: 'auto', width: '100%',
       }}>
+        {/* M4-06 授权横幅：临期（黄，可关）/ 宽限（橙，**不可关**）；
+            锁定态不走这里 —— 那一步在登录页就被拦住了（服务仍在运行、数据不动） */}
+        {lic && lic.state === 'expiring' && !licBannerClosed && (
+          <Alert severity="warning" onClose={() => setLicBannerClosed(true)} sx={{ mb: 2, flexShrink: 0 }}>
+            {t('lic_expiring', { date: lic.expiresAtText || '—', n: lic.daysLeft == null ? '' : lic.daysLeft })}
+          </Alert>
+        )}
+        {lic && lic.state === 'grace' && (
+          <Alert severity="warning" sx={{
+            mb: 2, flexShrink: 0,
+            bgcolor: '#FFF3E0', color: '#9A3412',
+            '& .MuiAlert-icon': { color: '#EA580C' },
+          }}>
+            {t('lic_grace')}
+          </Alert>
+        )}
+
         {/* 顶栏（页面标题；账号入口统一收进右侧边栏头像，避免双头像重复） */}
         <Box sx={{ mb: 3, flexShrink: 0 }}>
           <Typography variant="h5" sx={{ fontWeight: 800, color: 'text.primary' }}>
@@ -394,6 +442,7 @@ export default function App({ mode = 'light', onToggleMode }) {
                 user={user}
                 menus={allMenus}
                 menuSettings={menuSettings}
+                menuSource={menuSource}
                 onMenuSaved={(s) => setMenuSettings(s || {})}
               />
             )}
@@ -417,10 +466,16 @@ export default function App({ mode = 'light', onToggleMode }) {
       {/* 右侧辅助面板（账号菜单整合在头像处） */}
       <SidePanel user={user} onNavigate={handleNavigate} tasks={tasks} onLogout={handleLogout} onRefresh={refreshTasks} />
 
+      {/* M3-05：终端下发的账号在首登时强制改密（不可关闭；改完标记清零） */}
+      {authed && user && user.mustChangePassword && (
+        <ForcePasswordDialog onDone={() => setUser((u) => (u ? { ...u, mustChangePassword: false } : u))} />
+      )}
+
       {/* 登录页上推 overlay：动画期间覆盖主界面，随 pushPhase=run 被推出视口顶部后卸载 */}
       <PushOverlay phase={pushPhase}>
         <LoginPage onLogin={() => {}} brand={brand} mode={mode} onToggleMode={onToggleMode} />
       </PushOverlay>
     </Box>
+    </PermContext.Provider>
   );
 }

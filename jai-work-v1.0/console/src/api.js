@@ -193,7 +193,17 @@ export const api = {
   saveStorageSettings(payload) { return post('/admin/storage', payload); },
   createAccount(payload) { return post('/admin/console-accounts', payload); },
   updateAccount(id, payload) { return post(`/admin/console-accounts/${id}`, payload); },
-  changePassword(oldPassword, newPassword) { return post('/console/change-password', { oldPassword, newPassword }); },
+  // 自助改密：服务端在 M3-05 起回发新 token（改密使旧 token 立刻失效）→ 这里静默换存
+  async changePassword(oldPassword, newPassword) {
+    const data = await post('/console/change-password', { oldPassword, newPassword });
+    if (data && data.token) setAuth({ token: data.token });
+    return data;
+  },
+  // V2.0 M3：实例 Agent 状态（是否已接入终端平台 / 已应用配置版本 / 实际启用菜单）
+  agentStatus() { return get('/admin/agent/status'); },
+  // V2.0 M4：授权状态（四态：valid / expiring / grace / locked）——中台顶部横幅用
+  licenseStatus() { return get('/license/status'); },
+
   // ---- 品牌管理 ----
   brand() { return get('/brand'); },
   saveBrand(settings) { return post('/admin/brand', { settings }); },

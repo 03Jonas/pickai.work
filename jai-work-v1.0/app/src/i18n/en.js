@@ -411,7 +411,6 @@ export default {
 
   // ---- Delivery page (previously hard-coded) ----
   build_delivered_desc: '"{name}" passed automatic development, testing and packaging, and is now delivered.',
-  build_preview: 'Preview',
 
   // ---- Keep iterating (write or upload this round's changes) ----
   proj_iterate_title: 'Keep iterating · what do you want to change?',

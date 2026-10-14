@@ -31,6 +31,7 @@ const { createSession, handleAnswer, nextStep, undo, buildAnswerJson, clarifySlo
 const llm = require('./llm.cjs');
 const docParse = require('./doc-parse.cjs');
 const build = require('./build-orchestrator.cjs');
+const agent = require('./agent.cjs'); // V2.0 M3：实例侧 Agent（出站心跳；未配置 JAI_TERMINAL_URL 时不启动）
 const byok = require('./byok.cjs');
 const emailCode = require('./email-code.cjs');
 const captcha = require('./captcha.cjs');
@@ -43,6 +44,8 @@ const { sendJson, readBody, errorResponse } = require('./http-kit.cjs'); // HTTP
 const logger = require('./logger.cjs'); // 结构化日志 + traceId（R-3）
 const gc = require('./gc.cjs'); // 产物 GC + 用户配额（R-2）
 const harden = require('./harden.cjs'); // 安全 P0 · H-7：数据目录权限收紧（Linux）
+const license = require('./license.cjs'); // V2.0 M4：实例侧授权（验签 / 四态 / 防回拨）
+const perms = require('./perms.cjs'); // V2.0 套餐：动作权限守卫 + 三类配额（未挂套餐一律放行）
 const keyvault = require('./keyvault.cjs'); // 安全 N-1：工单附件 URL 签名校验
 const { buildVersionMap } = require('./version.cjs'); // 版本号补算（与打包命名 / 中台任务总览同口径）
 
@@ -74,7 +77,7 @@ function setPinnedProject(user, name, pinned) {
 }
 
 // 安全 P0 · H-7：先把数据目录权限收紧（.secret / DB → 0600）；非 Linux 或非属主静默跳过
-harden.hardenDataDir(path.join(__dirname, 'data'));
+harden.hardenDataDir(require('./paths.cjs').DATA_DIR);
 
 // 首次启动建种子管理员 + 内置敏感词基础词库
 auth.ensureAdminSeed();
@@ -371,6 +374,43 @@ function invalidateTtl(prefix) {
   }
 }
 
+/**
+ * M4-05 · 登录守卫（**双拦**：中台 + 用户端共用 /auth/login 与 /auth/login-code）。
+ * 锁定态 → 拒绝登录，且**返回「授权到期」而不是「密码错误」**（设计说明 §5.2）。
+ * ⚠️ 服务继续运行、不锁库、不删数据；续期后立即恢复。
+ */
+function licenseLockResponse(res) {
+  const st = license.status();
+  if (st.state !== 'locked') return false;
+  sendJson(res, {
+    error: st.message || '授权已到期，请联系管理员续期',
+    code: 'LICENSE_LOCKED',
+    expiresAt: st.expiresAtText || null,
+  }, 403);
+  return true;
+}
+
+/**
+ * M4-05 · 宽限只读门禁：宽限期内**能登录、能看、不能新建 / 生成**。
+ * 用于用户端的创建与生成类写接口（会话 / 对话 / PRD / 构建）。
+ */
+function licenseWriteBlocked(res) {
+  const st = license.status();
+  if (st.state === 'locked') {
+    sendJson(res, { error: st.message || '授权已到期，请联系管理员续期', code: 'LICENSE_LOCKED' }, 403);
+    return true;
+  }
+  if (st.state === 'grace') {
+    sendJson(res, {
+      error: '授权已到期（宽限期）：当前可登录查看，但不能新建项目或生成内容，请联系管理员续期',
+      code: 'LICENSE_GRACE_READONLY',
+      expiresAt: st.expiresAtText || null,
+    }, 403);
+    return true;
+  }
+  return false;
+}
+
 const server = http.createServer(async (req, res) => {
   applyCors(req, res);
   // 预检
@@ -413,6 +453,16 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
+    // GET /api/license/status（授权状态：供中台横幅 / 登录页提示；无需登录 —— 登录页也要显示到期原因）
+    if (p === '/license/status' && req.method === 'GET') {
+      return sendJson(res, { ok: true, license: license.publicStatus() });
+    }
+
+    // ---- 套餐动作权限守卫（2026-10-14，统一入口）----
+    // 按「路径 → 菜单 + method/末段 → 动作」拦截写请求（POST/DELETE）。
+    // 未挂套餐的实例（独立部署）一律放行；未登记的路径不拦 —— 绝不误伤既有接口。
+    if ((req.method === 'POST' || req.method === 'DELETE') && !perms.guardWrite(req, res, p)) return;
+
     // GET /api/auth/me（token 校验，返回当前用户 + 账号语言偏好）
     if (p === '/auth/me' && req.method === 'GET') {
       const a = guard(req, res, 'auth');
@@ -420,6 +470,22 @@ const server = http.createServer(async (req, res) => {
       const lang = db.getUserLang(a.user.id) || 'zh';
       const prefs = db.getUserPrefs(a.user.id);
       return sendJson(res, { ok: true, user: { ...db.publicUser(a.user), lang, prefs } });
+    }
+
+    // GET /api/admin/agent/status —— 实例 Agent 状态（是否接入终端 / 已应用配置版本 / 实际启用菜单）
+    if (p === '/admin/agent/status' && req.method === 'GET') {
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
+      // perms：套餐下发的动作权限 + 三类配额（含当前用量），供中台按权限渲染按钮 / 展示配额
+      return sendJson(res, { ok: true, agent: agent.status(), configSource: agent.configSource(), perms: perms.status() });
+    }
+
+    // POST /api/admin/agent/sync —— 立即与终端同步一次（不等心跳周期）
+    if (p === '/admin/agent/sync' && req.method === 'POST') {
+      const a = guard(req, res, 'admin');
+      if (!a.ok) return;
+      const st = await agent.syncNow();
+      return sendJson(res, { ok: true, agent: st });
     }
 
     // GET /api/events SSE 推送（工单新消息/新工单/状态变化）
@@ -1476,6 +1542,7 @@ const server = http.createServer(async (req, res) => {
 
     // POST /api/auth/login（用户名或邮箱 + 密码 + 图形验证码 → token）
     if (p === '/auth/login') {
+      if (licenseLockResponse(res)) return; // M4-05：授权锁定 → 拒绝登录（返回到期原因，非密码错误）
       if (!rateLimit(req, res, { bucket: 'login', limit: 10, windowMs: 60_000, label: '登录尝试' })) return;
       const cap = captcha.verify(body.captchaId, body.captcha);
       if (!cap.ok) return sendJson(res, { error: cap.error }, 401);
@@ -1500,6 +1567,7 @@ const server = http.createServer(async (req, res) => {
     // POST /api/auth/login-code（邮箱 + 邮箱验证码登录；**不校验图形验证码**——邮箱码本身即凭证）
     // 与密码登录走同一套后续：记 last_login_at → 签发 token → 下发 lang/prefs
     if (p === '/auth/login-code') {
+      if (licenseLockResponse(res)) return; // M4-05：双拦（邮箱验证码登录同样受授权限制）
       if (!rateLimit(req, res, { bucket: 'login', limit: 10, windowMs: 60_000, label: '登录尝试' })) return;
       const mail = String(body.email || '').trim().toLowerCase();
       if (!emailCode.EMAIL_RE.test(mail)) return sendJson(res, { error: '请填写正确的邮箱地址' }, 400);
@@ -1522,6 +1590,8 @@ const server = http.createServer(async (req, res) => {
 
     // POST /api/auth/register（邀请码 + 邮箱验证码注册：新用户 byok_required=1，登录后强制绑定 API Key）
     if (p === '/auth/register') {
+      if (licenseLockResponse(res)) return; // M4-05：锁定态下不允许注册新账号
+      if (!perms.requireQuota(res, 'users')) return; // 套餐配额：用户数量上限（自助注册同样受限）
       if (!rateLimit(req, res, { bucket: 'register', limit: 5, windowMs: 10 * 60_000, label: '注册请求' })) return;
       // 协议勾选强校验：中台配置了任一协议内容时，必须 agreed=true
       const brandNow = db.getBrandSettings();
@@ -1693,6 +1763,8 @@ const server = http.createServer(async (req, res) => {
     if (p === '/admin/workflows' && req.method === 'POST') {
       const a = guard(req, res, 'menu:workflows');
       if (!a.ok) return;
+      // 套餐配额：工作流数量上限（同一接口承载新增/编辑 → 仅无 id 时视为新增并校验）
+      if (!body.id && !perms.requireQuota(res, 'workflows')) return;
       const r = admin.saveMode(body.type, body);
       // 工作流配置变更 → 广播给所有在线用户端（列表/卡片/向导自动刷新，不必手动刷新页面）
       if (r.ok) { console.log('[sse] 工作流变更广播 workflows，在线数:', sse.clientCount ? sse.clientCount() : '-'); sse.toAll({ type: 'workflows' }); }
@@ -1729,7 +1801,12 @@ const server = http.createServer(async (req, res) => {
       if (!a.ok) return;
       const r = auth.changePassword(a.user.id, String(body.oldPassword || ''), String(body.newPassword || ''));
       if (!r.ok) return sendJson(res, { error: r.error }, r.status || 400);
-      return sendJson(res, { ok: true });
+      // M3-05：改密即视为「已履行首登改密」→ 清标记
+      try { db.setConsoleMustChange(a.user.id, 0); } catch { /* 老库无该列，忽略 */ }
+      // 改密会使旧 token 立即失效（口令指纹变化）→ 这里回发新 token，避免用户被强制登出
+      let token = null;
+      try { token = auth.createToken(r.user); } catch { /* 签发失败则退化为「重新登录」 */ }
+      return sendJson(res, { ok: true, token });
     }
 
     // ---- 账号管理（menu=accounts）----
@@ -1775,6 +1852,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/admin/console-accounts') {
       const a = guard(req, res, 'menu:accounts');
       if (!a.ok) return;
+      if (!perms.requireQuota(res, 'consoleAccounts')) return; // 套餐配额：中台账号数量上限
       const r = admin.createConsoleAccount(body);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
@@ -1825,6 +1903,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/admin/users') {
       const a = guard(req, res, 'admin');
       if (!a.ok) return;
+      if (!perms.requireQuota(res, 'users')) return; // 套餐配额：用户数量上限（只拦新增，不追溯存量）
       const username = String(body.username || '').trim();
       const password = String(body.password || '');
       // 2026-10-05 字段合并：昵称已移除，用户名即展示名（不再接收 nickname 入参）
@@ -1958,6 +2037,17 @@ const server = http.createServer(async (req, res) => {
       const a = guard(req, res, 'admin');
       if (!a.ok) return;
       const count = Math.min(Math.max(parseInt(body.count, 10) || 1, 1), 50);
+      // 套餐配额：邀请码数量上限（本批 count 个也计入，避免「一次批量冲过上限」）
+      {
+        const lim = perms.limitOf('invites');
+        const cur = perms.usageOf('invites');
+        if (lim > 0 && cur + count > lim) {
+          return sendJson(res, {
+            code: 'QUOTA_EXCEEDED',
+            error: `已达当前套餐上限：邀请码最多 ${lim} 个（现有 ${cur} 个，本批 ${count} 个）。请先清理，或联系平台管理员升级套餐。`,
+          }, 403);
+        }
+      }
       const note = body.note ? String(body.note).trim() : null;
       // 绑定用户分组（可选）：传了就必须存在，否则 400 —— 避免「填了却没生效」的静默失败
       let groupId = null;
@@ -2197,6 +2287,7 @@ const server = http.createServer(async (req, res) => {
 
     // POST /api/session
     if (p === '/session') {
+      if (licenseWriteBlocked(res)) return; // M4-05：宽限期只读（不能新建会话/项目）
       // C-1（安全 P0）：必须登录；归属由服务端从 token 写入，**忽略客户端传入的同名字段**。
       // 修复前该接口无鉴权且采信 meta.username → 未登录即可借用他人 BYOK Key（审计 C-1）。
       const a = guard(req, res, 'auth');
@@ -2372,6 +2463,7 @@ const server = http.createServer(async (req, res) => {
 
     // POST /api/chat
     if (p === '/chat') {
+      if (licenseWriteBlocked(res)) return; // M4-05：宽限期只读
       const a = guard(req, res, 'auth'); // C-1：必须登录 + 会话归属校验
       if (!a.ok) return;
       const session = getSessionSafe(body.sessionId);
@@ -2404,6 +2496,7 @@ const server = http.createServer(async (req, res) => {
 
     // POST /api/prd
     if (p === '/prd') {
+      if (licenseWriteBlocked(res)) return; // M4-05：宽限期只读（不能生成 PRD）
       const a = guard(req, res, 'auth'); // C-1
       if (!a.ok) return;
       const session = getSessionSafe(body.sessionId);
@@ -2689,6 +2782,7 @@ const server = http.createServer(async (req, res) => {
 
     // POST /api/build
     if (p === '/build') {
+      if (licenseWriteBlocked(res)) return; // M4-05：宽限期只读（不能启动构建/生成）
       const a = guard(req, res, 'auth'); // C-1：必须登录 + 会话归属校验
       if (!a.ok) return;
       if (!rateLimit(req, res, { bucket: 'build', limit: 20, windowMs: 60_000, label: '构建请求' })) return;
@@ -2770,6 +2864,11 @@ if (require.main === module) {
     build.sweepStalledTasks({ logger }).catch((e) => {
       logger.error('sweepStalledTasks failed', { err: String((e && e.message) || e) });
     });
+
+    // V2.0 M3：实例 Agent（出站心跳 + 期望态对账）。未配置 JAI_TERMINAL_URL → 直接返回，独立部署零影响。
+    try { agent.start(); } catch (e) {
+      logger.error('agent start failed', { err: String((e && e.message) || e) });
+    }
   });
   if (!isLoopback) {
     logger.warn('服务监听在非回环地址', {

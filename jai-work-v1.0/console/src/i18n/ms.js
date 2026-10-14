@@ -194,7 +194,7 @@ export default {
   col_status: 'Status',
   col_created: 'Masa dicipta',
   col_last_login: 'Log masuk terakhir',
-  st_active: 'Aktif',
+  st_normal: 'Normal',
   st_disabled: 'Dinyahaktifkan',
   never_logged: 'Belum pernah log masuk',
   no_match: 'Tiada hasil yang sepadan',
@@ -1005,6 +1005,13 @@ export default {
   menucfg_title: 'Laraskan menu konsol',
   menucfg_hint: 'Ubah nama paparan, gunakan anak panah untuk melaraskan susunan (dari atas ke bawah mengikut bar sisi), selepas disimpan bar sisi dan tajuk setiap halaman selaras serta-merta.',
   menucfg_hint2: 'Nama paparan dibiarkan kosong atau kekalkan lalai bermakna mengikut bahasa antara muka untuk memaparkan nama lalai (seperti「Papan pemuka」); hanya nama yang diubah akan ditetapkan. Nama menu dalam pokok kebenaran juga akan mengikut perubahan di sini.',
+  menucfg_terminal_readonly: 'Menu diuruskan oleh platform terminal: nama dan susunan di sini adalah baca sahaja. Untuk mengubahnya, kemas kini platform terminal dan instans ini akan disegerakkan secara automatik.',
+  brand_terminal_hint: 'Jenama instans ini berasal dari platform terminal. Ia "lalai sahaja": boleh diubah secara setempat, tetapi perubahan jenama kemudian di platform terminal tidak akan disegerakkan ke instans ini.',
+  pwd_force_title: 'Log masuk pertama: sila tukar kata laluan awal',
+  pwd_force_hint: 'Akaun ini disediakan oleh platform terminal. Demi keselamatan, anda mesti menukar kata laluan sebelum meneruskan.',
+  pwd_force_submit: 'Sahkan',
+  lic_expiring: 'Lesen tamat pada {date} ({n} hari lagi). Sila perbaharui segera.',
+  lic_grace: 'Lesen telah tamat (tempoh tangguh): anda boleh log masuk dan melihat data, tetapi tidak boleh mencipta projek atau menjana kandungan. Sila hubungi pentadbir untuk memperbaharui.',
   menucfg_save: 'Simpan & berkuat kuasa',
 
   // ---- 工作台 ----

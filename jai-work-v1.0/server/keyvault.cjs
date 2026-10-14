@@ -11,7 +11,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const PREFIX = 'enc:v1:';
-const SECRET_FILE = path.join(__dirname, 'data', '.secret');
+const { DATA_DIR } = require('./paths.cjs');
+const SECRET_FILE = path.join(DATA_DIR, '.secret');
 
 function loadSecret() {
   try {

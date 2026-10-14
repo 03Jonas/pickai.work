@@ -254,6 +254,8 @@ export default function BrandPage({ onSaved }) {
   const [settings, setSettings] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  // M3-06：本实例是否已接入终端平台（是 → 提示「初始值来自终端，此后本地修改不再同步」）
+  const [fromTerminal, setFromTerminal] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -267,7 +269,11 @@ export default function BrandPage({ onSaved }) {
     }
   };
 
-  React.useEffect(() => { load(); }, []);
+  React.useEffect(() => {
+    load();
+    // 失败静默：品牌页在独立部署时不该因拿不到 agent 状态而报错
+    api.agentStatus().then((d) => setFromTerminal(!!(d && d.agent && d.agent.registeredAt))).catch(() => {});
+  }, []);
 
   if (loading) {
     return <Box sx={{ py: 6, textAlign: 'center' }}><CircularProgress size={26} /></Box>;
@@ -276,6 +282,7 @@ export default function BrandPage({ onSaved }) {
   return (
     <Box sx={{ height: '100%', overflowY: 'auto' }}>
       {error && <ErrorAlert error={error} />}
+      {fromTerminal && <Alert severity="info" sx={{ mb: 2 }}>{t('brand_terminal_hint')}</Alert>}
 
       <BrandSection
         title={t('brand_console_title')}

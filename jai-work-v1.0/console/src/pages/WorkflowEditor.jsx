@@ -9,6 +9,7 @@
  * 节点提示词与挂载 Skill / 探测检查项 / 修复策略；保存即对「下一次构建」生效（进行中任务用快照）。
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { PermFeature } from '../perm';
 import {
   Box, Paper, Typography, Button, IconButton, Stack, TextField, Tooltip,
   FormControlLabel, Checkbox, Radio, Divider, Alert, Chip, Slider, Switch,
@@ -397,9 +398,12 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
         <Button size="small" variant="text" startIcon={<SettingsOutlinedIcon />} onClick={openMeta}>
           {t('wf_settings')}
         </Button>
-        <Button size="small" variant="text" startIcon={<AutoAwesomeOutlinedIcon />} onClick={() => { setOptGoals([]); setOptNote(''); setOptResult(null); setOptErr(''); setOptOpen(true); }}>
-          {t('wf_opt_btn')}
-        </Button>
+        {/* 单功能按钮权限（V2.0 套餐）：未开通 → 不渲染（后端 /admin/workflows/optimize 同样拦截） */}
+        <PermFeature menu="workflows" feature="optimize">
+          <Button size="small" variant="text" startIcon={<AutoAwesomeOutlinedIcon />} onClick={() => { setOptGoals([]); setOptNote(''); setOptResult(null); setOptErr(''); setOptOpen(true); }}>
+            {t('wf_opt_btn')}
+          </Button>
+        </PermFeature>
         {dirty && <Chip size="small" color="warning" variant="outlined" label={t('wf_unsaved')} />}
         <Box sx={{ flex: 1, minWidth: 8 }} />
         <Button size="small" variant="outlined"

@@ -32,7 +32,7 @@ const TITLE_MAX = 20;                 // 标题上限 20 字（用户填）；�
 const CONTENT_MAX = 4000;
 const DAILY_QUOTA = 20; // 单用户每日提交上限（防刷）
 
-const UPLOADS_DIR = path.join(__dirname, 'data/uploads');
+const { UPLOADS_DIR } = require('./paths.cjs');
 const ATT_MAX_BYTES = 3 * 1024 * 1024; // 单个附件上限 3MB
 const ATT_MAX_COUNT = 3;               // 单个工单最多 3 个附件
 // 允许的附件扩展名 —— **刻意排除 svg / html / js 等可渲染或可执行内容**，防存储型 XSS

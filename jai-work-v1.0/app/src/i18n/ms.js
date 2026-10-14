@@ -421,7 +421,6 @@ export default {
 
   // ---- 交付页补漏（原先硬编码中文）----
   build_delivered_desc: '「{name}」telah melalui pembangunan automatik, ujian dan pembungkusan, dan kini dihantar secara rasmi.',
-  build_preview: 'Pratonton',
 
   // ---- 继续迭代（撰写 / 上传本轮修改需求）----
   proj_iterate_title: 'Teruskan lelaran · Apa yang ingin diubah pada pusingan ini?',

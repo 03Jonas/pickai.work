@@ -26,8 +26,8 @@ const path = require('node:path');
 const db = require('./db.cjs');
 const logger = require('./logger.cjs');
 
-const DELIVER_ROOT = path.join(os.tmpdir(), 'jai-work-deliver');
-const GEN_ROOT = path.join(os.tmpdir(), 'jai-gen');
+// V2.0：多实例必须隔离产物目录（可由终端平台注入）；默认值与改造前一致
+const { DELIVER_ROOT, GEN_ROOT } = require('./paths.cjs');
 
 const DEFAULT_TTL_HOURS = 72;
 const DEFAULT_QUOTA_MB = 1024; // 0 = 不限

@@ -28,11 +28,27 @@ const artifacts = require('../engines/artifacts/index'); // v3 产出物注册�
 const gc = require('./gc.cjs'); // 产物空间策略（清理周期 / 单用户配额；中台「空间设置」）
 
 // 注（2026-10-02 移除）：原 SCAFFOLDS_ROOT（scaffolds/ 目录）已随脚手架机制移除。
-const UPLOADS_DIR = path.join(__dirname, 'data/uploads');
+const { UPLOADS_DIR, BG_DIR } = require('./paths.cjs');
+// V2.0 M3-04：实例 Agent（读终端下发的「启用菜单清单」）。agent 不反向依赖本模块 → 无循环。
+// ⚠️ 为兼容「未接终端」的独立部署，这里**只读**；agent 未启用时 effectiveMenuKeys() 返回 null = 全量。
+const agent = require('./agent.cjs');
 
 /** 中台菜单白名单（与 console 前端 menus.js 对齐） */
 // 注：2026-10-02 移除 'templates'（模板库页随脚手架机制一并移除）
 const CONSOLE_MENUS = ['stats', 'tasks', 'users', 'tickets', 'invites', 'accounts', 'models', 'words', 'workflows', 'aiTest', 'skills', 'knowledge', 'announcements', 'brand', 'mail'];
+
+/**
+ * M3-04 · 生效菜单 = 白名单 ∩ 终端下发的启用清单。
+ * · 未接终端（清单为 null）→ 全量白名单（兼容既有独立部署，行为零变化）；
+ * · 已接管 → 只保留终端勾选项；**清单外的项（含实例不认识的）一律忽略**，不渲染空入口。
+ */
+function effectiveConsoleMenus() {
+  let keys = null;
+  try { keys = agent.effectiveMenuKeys(); } catch { keys = null; }
+  if (!keys) return CONSOLE_MENUS;
+  const set = new Set(keys.map(String));
+  return CONSOLE_MENUS.filter((k) => set.has(k));
+}
 
 /** 品牌配置 key 白名单 */
 const BRAND_KEYS = [
@@ -70,10 +86,14 @@ function requireAdmin(req) {
   return { ok: true, user: a.user };
 }
 
-/** 菜单级权限守卫：admin 且（未配置权限 = 全部；或配置了且包含 menuKey） */
+/** 菜单级权限守卫：admin 且（终端已启用 且 账号权限允许） */
 function requireMenu(req, menuKey) {
   const a = requireAdmin(req);
   if (!a.ok) return a;
+  // M3-04：终端接管时，启用清单优先级最高 —— 实例侧**改不了**（即便账号权限里有，也不放行）
+  if (!effectiveConsoleMenus().includes(menuKey)) {
+    return { ok: false, status: 403, error: `该功能未在终端平台启用（${menuKey}）` };
+  }
   let perms = null;
   try { perms = a.user.menu_permissions ? JSON.parse(a.user.menu_permissions) : null; } catch { perms = null; }
   if (perms && Array.isArray(perms) && !perms.includes(menuKey)) {
@@ -474,20 +494,32 @@ function readUpload(file) {
   if (!/^[a-z0-9_-]+\.(png|jpg|jpeg|gif|webp|svg|pdf|doc|docx|xls|xlsx|ppt|pptx|txt|md|csv|zip)$/i.test(String(file || ''))) return null;
   const fp = path.join(UPLOADS_DIR, file);
   if (fs.existsSync(fp)) return fp;
-  const bg = path.join(__dirname, '..', 'bg', file);
+  const bg = path.join(BG_DIR, file);
   if (fs.existsSync(bg)) return bg;
   return null;
 }
 
 // ---- 菜单配置（调整中台菜单显示名与顺序）----
 
-/** 读取菜单配置（登录用户即可读，前端构建生效菜单） */
+/** 读取菜单配置（登录用户即可读，前端构建生效菜单）。M3-04：附带终端下发的启用清单与来源。 */
 function getMenuConfig() {
-  return { ok: true, settings: db.loadMenuSettings() };
+  const enabled = effectiveConsoleMenus();
+  const all = db.loadMenuSettings();
+  const settings = {};
+  for (const k of enabled) if (all[k]) settings[k] = all[k]; // 未启用项的显示名/排序不下发
+  let source = null;
+  try { source = agent.configSource(); } catch { source = null; }
+  return { ok: true, settings, enabled, source };
 }
 
 /** 保存菜单配置 {items: [{key, label, sort}]}，key 白名单校验；名称限 12 字 */
 function saveMenuConfig(body) {
+  // M3-04：终端接管后菜单为只读 —— 实例侧修改一律拒绝（避免本地改动被下次心跳默默纠偏）
+  try {
+    if (agent.configSource() === 'terminal') {
+      return { ok: false, status: 403, error: '菜单由终端平台统一管理，请到终端平台调整后自动下发' };
+    }
+  } catch { /* agent 未启用，按可写处理 */ }
   const items = body && Array.isArray(body.items) ? body.items : null;
   if (!items) return { ok: false, status: 400, error: '缺少 items 数组' };
   const clean = items
@@ -2074,7 +2106,7 @@ function importKnowledgeMd(body) {
 }
 
 module.exports = {
-  requireAdmin, requireMenu, CONSOLE_MENUS, BRAND_KEYS, MAIL_KEYS, MAIL_PRESETS,
+  requireAdmin, requireMenu, effectiveConsoleMenus, CONSOLE_MENUS, BRAND_KEYS, MAIL_KEYS, MAIL_PRESETS,
   listTasks, taskDetail, retryTask, ignoreTask, modeMeta, optimizeAiInstruction,
   buildDraftPrompt, // AI 生成工作流提示词（验证脚本断言新模块已内联，2026-10-10）
   listIndustryTemplates, saveIndustryTemplate, deleteIndustryTemplate,

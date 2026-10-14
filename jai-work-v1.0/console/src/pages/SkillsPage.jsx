@@ -151,8 +151,8 @@ export default function SkillsPage() {
         <FilterChips
           options={[
             { key: 'all', label: t('sk_filter_all') },
-            { key: 'enabled', label: t('st_active') },
-            { key: 'disabled', label: t('sk_disabled') },
+            { key: 'enabled', label: t('st_normal') },
+            { key: 'disabled', label: t('st_disabled') },
           ]}
           value={crud.filter}
           onChange={crud.setFilter}
@@ -283,7 +283,7 @@ export default function SkillsPage() {
                 <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>{crud.page * crud.rowsPerPage + idx + 1}</TableCell>
                 <TableCell>
                   <Chip size="small" variant="outlined" color={row.enabled ? 'success' : 'default'}
-                    label={row.enabled ? t('st_active') : t('sk_disabled')} />
+                    label={row.enabled ? t('st_normal') : t('st_disabled')} />
                 </TableCell>
                 <TableCell sx={{ fontWeight: 600, maxWidth: 280, ...ellipsis }}>
                   <span>{row.name}</span>

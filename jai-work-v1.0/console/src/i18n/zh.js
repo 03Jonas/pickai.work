@@ -194,7 +194,9 @@ export default {
   col_status: '状态',
   col_created: '创建时间',
   col_last_login: '最后登录',
-  st_active: '启用',
+  // 列表通用状态（正常 / 停用）。⚠️ 注意：st_active 属「任务状态」组（＝进行中），
+  // 曾被本处同名定义覆盖过（对象字面量后者生效），故此处一律用 st_normal，勿再复用 st_active。
+  st_normal: '正常',
   st_disabled: '停用',
   never_logged: '从未登录',
   no_match: '没有匹配的结果',
@@ -503,7 +505,6 @@ export default {
   wf_scope_public: '全部用户',
   wf_scope_group: '按分组',
   wf_scope_user: '按用户',
-  wf_aud_group: '仅 {n} 个分组',
   wf_aud_groups_hint: '勾选分组即对其全部子分组生效（勾父含子）；成员挂子组也能看到上级分组的授权。',
   wf_aud_users: '用户 ID（英文逗号分隔）',
   wf_aud_users_hint: '例如：1,5,12。可在「用户管理」里查看用户 ID。',
@@ -1007,6 +1008,13 @@ export default {
   menucfg_title: '调整中台菜单',
   menucfg_hint: '修改显示名称、用箭头调整顺序（自上而下即侧栏自上而下），保存后侧栏与各页面标题同步生效。',
   menucfg_hint2: '显示名留空或保持默认，即跟随界面语言显示默认名称（如「工作台」）；只有改过的名称才会固定下来。权限树中的菜单名也会跟随此处修改。',
+  menucfg_terminal_readonly: '菜单由终端平台统一管理：此处的名称与顺序为只读。如需调整，请在终端平台修改后由实例自动同步。',
+  brand_terminal_hint: '本实例的品牌初始值来自终端平台。此处为「只做默认」：本地可自由修改，但之后终端平台的品牌变更不再同步到本实例。',
+  pwd_force_title: '首次登录，请修改初始密码',
+  pwd_force_hint: '该账号由终端平台下发。为保障安全，首次登录必须修改密码后才能继续使用。',
+  pwd_force_submit: '确认修改',
+  lic_expiring: '授权将于 {date} 到期（剩余 {n} 天），请及时续期',
+  lic_grace: '授权已到期（宽限期）：当前可登录查看，但不能新建项目或生成内容，请联系管理员续期',
   menucfg_save: '保存并生效',
 
   // ---- 工作台 ----

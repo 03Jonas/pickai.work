@@ -5,7 +5,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Dialog, DialogTitle, DialogContent, DialogActions, TextField, Button,
-  Stack, Box, IconButton, Typography, Paper,
+  Stack, Box, IconButton, Typography, Paper, Alert,
 } from '@mui/material';
 import ErrorAlert from '@shared/components/ErrorAlert';
 import BusyButton from '@shared/components/BusyButton';
@@ -15,11 +15,13 @@ import { api } from '../api';
 import { buildMenus } from '../menus';
 import { useT } from '../i18n';
 
-export default function MenuConfigDialog({ open, onClose, settings, onSaved }) {
+export default function MenuConfigDialog({ open, onClose, settings, source, onSaved }) {
   const t = useT();
   const [items, setItems] = useState([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  // M3-04：终端接管后菜单为只读（实例侧改不了；后端也会拒绝保存）
+  const readOnly = source === 'terminal';
 
   // 每次打开时按当前生效顺序初始化可编辑列表
   useEffect(() => {
@@ -68,22 +70,26 @@ export default function MenuConfigDialog({ open, onClose, settings, onSaved }) {
       <DialogTitle sx={{ fontWeight: 700 }}>{t('menucfg_title')}</DialogTitle>
       <DialogContent>
         {error && <ErrorAlert error={error} sx={{ mt: 1 }} />}
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          {t('menucfg_hint')}
-        </Typography>
+        {readOnly ? (
+          <Alert severity="info" sx={{ mb: 2 }}>{t('menucfg_terminal_readonly')}</Alert>
+        ) : (
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            {t('menucfg_hint')}
+          </Typography>
+        )}
         <Stack spacing={1}>
           {items.map((m, i) => (
             <Paper key={m.key} variant="outlined" sx={{ p: 1, display: 'flex', alignItems: 'center', gap: 1 }}>
               <Stack sx={{ flexShrink: 0 }}>
-                <IconButton size="small" disabled={i === 0} onClick={() => move(i, -1)}>
+                <IconButton size="small" disabled={readOnly || i === 0} onClick={() => move(i, -1)}>
                   <ArrowUpwardIcon fontSize="inherit" />
                 </IconButton>
-                <IconButton size="small" disabled={i === items.length - 1} onClick={() => move(i, 1)}>
+                <IconButton size="small" disabled={readOnly || i === items.length - 1} onClick={() => move(i, 1)}>
                   <ArrowDownwardIcon fontSize="inherit" />
                 </IconButton>
               </Stack>
               <TextField
-                size="small" fullWidth
+                size="small" fullWidth disabled={readOnly}
                 value={m.label}
                 onChange={(e) => rename(i, e.target.value)}
                 InputProps={{ endAdornment: (
@@ -101,7 +107,7 @@ export default function MenuConfigDialog({ open, onClose, settings, onSaved }) {
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2 }}>
         <Button onClick={onClose}>{t('btn_cancel')}</Button>
-        <BusyButton variant="contained" onClick={save} busy={saving}>
+        <BusyButton variant="contained" onClick={save} busy={saving} disabled={readOnly}>
           {t('menucfg_save')}
         </BusyButton>
       </DialogActions>
