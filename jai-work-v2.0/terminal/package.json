@@ -1,0 +1,24 @@
+{
+  "name": "jai-work-terminal",
+  "version": "0.1.0",
+  "description": "JAI-work V2.0 终端管理平台（母体）：实例台账 / 分组 / 菜单下发 / 品牌 / 授权期限",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@emotion/react": "^11.13.0",
+    "@emotion/styled": "^11.13.0",
+    "@mui/icons-material": "^5.18.0",
+    "@mui/material": "^5.16.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.0",
+    "vite": "^5.4.0"
+  }
+}

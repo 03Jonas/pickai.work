@@ -1,0 +1,862 @@
+/**
+ * JAI-work V2.0 · 终端管理平台 · 业务层（分组 / 实例台账 / 母品牌）
+ *
+ * 只做「终端平台自己的数据」——**不触碰任何实例的业务数据**（设计说明 §2.2）。
+ * 数据访问一律走 db.cjs 的语义函数（禁止直接拼 SQL）。
+ *
+ * 注意：`BRAND_KEYS` 必须与 v1.0 `server/admin-api.cjs` 的同名常量保持一致
+ *      （终端的品牌默认值要原样写进实例；两边字段漂移会导致实例侧读不到值）。
+ */
+
+const db = require('./db.cjs');
+const box = require('./secret-box.cjs');
+const cfg = require('./config.cjs');
+const logger = require('./logger.cjs');
+const catalog = require('./menu-catalog.cjs');
+const slugLib = require('./slug.cjs');
+const nginxMap = require('./nginx-map.cjs');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+
+// ---------------------------------------------------------------------------
+// 品牌字段白名单（**须与 v1.0 保持一致**；改动需同时改两边）
+// ---------------------------------------------------------------------------
+/**
+ * 下发给实例的品牌字段（母品牌 → 实例首建时的初始值）。
+ * ⚠️ 只含实例两侧（中台端 / 用户端）用到的字段——**终端平台自身的品牌不出现在这里**。
+ */
+const INSTANCE_BRAND_KEYS = [
+  'console_page_title', 'console_browser_title', 'console_slogan', 'console_logo', 'console_login_bg',
+  'app_page_title', 'app_browser_title', 'app_slogan', 'app_logo', 'app_login_bg', 'app_default_bg', 'app_default_bg_opacity',
+  'footer_copyright', 'footer_icp',
+  'user_agreement', 'privacy_policy',
+];
+
+/**
+ * 终端平台**自身界面**的品牌字段（登录页 / 侧栏品牌区 / 浏览器标签 / 页脚）。
+ * 与实例无关，**不下发到任何实例**；仅在终端自己的前端（prefix='terminal'）读取。
+ */
+const TERMINAL_BRAND_KEYS = [
+  'terminal_page_title', 'terminal_browser_title', 'terminal_slogan',
+  'terminal_logo', 'terminal_login_bg', 'terminal_copyright', 'terminal_icp',
+];
+
+/** 读写白名单（品牌页与保存接口按全量处理） */
+const BRAND_KEYS = [...INSTANCE_BRAND_KEYS, ...TERMINAL_BRAND_KEYS];
+
+/** 品牌出厂默认（实例首建时的初始值 / 终端界面的兜底展示） */
+const BRAND_DEFAULTS = {
+  console_page_title: 'JAI·work',
+  console_browser_title: 'JAI·work 业务中台',
+  console_slogan: '',
+  console_logo: '',
+  console_login_bg: '',
+  app_page_title: 'JAI·work',
+  app_browser_title: 'JAI·work',
+  app_slogan: '',
+  app_logo: '',
+  app_login_bg: '',
+  app_default_bg: '',
+  app_default_bg_opacity: '',
+  footer_copyright: '',
+  footer_icp: '',
+  user_agreement: '',
+  privacy_policy: '',
+  // 终端平台自身
+  terminal_page_title: 'JAI·work 终端管理平台',
+  terminal_browser_title: 'JAI·work 终端管理平台',
+  terminal_slogan: '',
+  terminal_logo: '',
+  terminal_login_bg: '',
+  terminal_copyright: '',
+  terminal_icp: '',
+};
+
+const rid = (prefix) => `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+const nowIso = () => new Date().toISOString();
+
+// ---------------------------------------------------------------------------
+// 分组（两级：顶级「客户」→ 子级「分公司 / 部门」）
+// ---------------------------------------------------------------------------
+
+const UNGROUPED_ID = '__ungrouped__';
+
+/** 分组树 + 各组实例计数（前端左栏用；未分组以虚拟组返回） */
+function listGroupTree() {
+  const groups = db.listOrgGroups();
+  const instances = db.listInstances();
+  const countOf = (gid) => instances.filter((i) => (i.group_id || null) === gid).length;
+
+  const tops = groups.filter((g) => !g.parent_id);
+  const tree = tops.map((t) => ({
+    id: t.id,
+    name: t.name,
+    count: countOf(t.id),
+    children: groups
+      .filter((g) => g.parent_id === t.id)
+      .map((c) => ({ id: c.id, name: c.name, count: countOf(c.id), children: [] })),
+  }));
+  const ungrouped = countOf(null);
+  return { tree, ungrouped: { id: UNGROUPED_ID, name: '未分组', count: ungrouped } };
+}
+
+/** 新建 / 改名分组。parent_id 非空时要求父级必须是顶级（**只允许两级**） */
+function saveGroup({ id, name, parentId, sort } = {}) {
+  const nm = String(name || '').trim();
+  if (!nm) return { ok: false, status: 400, error: '请填写分组名称' };
+  if (nm.length > 40) return { ok: false, status: 400, error: '分组名称不能超过 40 个字' };
+
+  const all = db.listOrgGroups();
+  let parent = parentId ? String(parentId) : null;
+
+  if (id) {
+    const cur = db.findOrgGroup(id);
+    if (!cur) return { ok: false, status: 404, error: '分组不存在' };
+    // 编辑可改上级（与中台用户管理的「编辑分组」一致）。未显式传 parentId 时保持原上级（向后兼容）。
+    const nextParent = (parentId === undefined || parentId === null)
+      ? (cur.parent_id || null)
+      : (String(parentId).trim() || null);
+    if (nextParent === id) return { ok: false, status: 400, error: '不能把分组挂到它自己下面' };
+    if (nextParent) {
+      const p = db.findOrgGroup(nextParent);
+      if (!p) return { ok: false, status: 404, error: '上级分组不存在' };
+      if (p.parent_id) return { ok: false, status: 400, error: '分组最多两级（不能在子分组下再建分组）' };
+      if (db.hasChildGroups(id)) return { ok: false, status: 400, error: '该分组下已有子分组，不能再作为子分组' };
+    }
+    if (all.some((g) => g.id !== id && g.name === nm && (g.parent_id || null) === nextParent)) {
+      return { ok: false, status: 409, error: '同级下已有同名分组' };
+    }
+    const saved = db.saveOrgGroup({ ...cur, name: nm, parent_id: nextParent, sort: Number.isFinite(sort) ? sort : cur.sort });
+    return { ok: true, group: saved };
+  }
+
+  // 新建：父级校验（两级上限）
+  if (parent) {
+    const p = db.findOrgGroup(parent);
+    if (!p) return { ok: false, status: 404, error: '上级分组不存在' };
+    if (p.parent_id) return { ok: false, status: 400, error: '分组最多两级（不能在子分组下再建分组）' };
+  }
+  if (all.some((g) => g.name === nm && (g.parent_id || null) === parent)) {
+    return { ok: false, status: 409, error: '同级下已有同名分组' };
+  }
+  const saved = db.saveOrgGroup({ id: rid('grp'), name: nm, parent_id: parent, sort, created_at: nowIso() });
+  return { ok: true, group: saved };
+}
+
+/** 删除分组：有子分组或有实例 → 拒绝（先移出，避免实例「消失在未分组」而不自知） */
+function deleteGroup(id) {
+  const gid = String(id || '');
+  const g = db.findOrgGroup(gid);
+  if (!g) return { ok: false, status: 404, error: '分组不存在' };
+  if (db.hasChildGroups(gid)) return { ok: false, status: 400, error: '该分组下还有子分组，请先删除子分组' };
+  const n = db.countInstancesInGroup(gid);
+  if (n > 0) return { ok: false, status: 400, error: `该分组下还有 ${n} 套实例，请先把它们调整到其他分组` };
+  db.deleteOrgGroup(gid);
+  return { ok: true };
+}
+
+// ---------------------------------------------------------------------------
+// 实例台账
+// ---------------------------------------------------------------------------
+
+/** 端口分配：序号 N → app 4100+N / console 4200+N / server 4300+N（跳过已占用） */
+function allocatePorts() {
+  const used = db.usedPorts();
+  for (let n = 1; n <= 999; n += 1) {
+    const app = 4100 + n; const con = 4200 + n; const srv = 4300 + n;
+    if (!used.has(app) && !used.has(con) && !used.has(srv)) {
+      return { seq: n, app_port: app, console_port: con, server_port: srv };
+    }
+  }
+  return null;
+}
+
+function nextInstanceId(seq) {
+  const cand = `inst-${String(seq).padStart(4, '0')}`;
+  if (!db.findInstance(cand)) return cand;
+  return `inst-${Date.now().toString(36)}`;
+}
+
+/** 列表：按分组过滤可选；带上分组名与到期倒计时所需的原始字段 */
+/**
+ * 对外返回的实例对象：**剔除敏感列**。
+ * `admin_password_enc` 是初始管理员密码的密文（仅部署时解密注入实例），
+ * 任何接口都不得下发到前端——这里统一裁剪，避免逐处遗漏。
+ */
+function publicInstance(row) {
+  if (!row) return null;
+  const { admin_password_enc: _enc, channel_key_enc: _key, ...rest } = row;
+  const pkg = row.package_id ? db.findPackage(row.package_id) : null;
+  return { ...rest, package_name: pkg ? pkg.name : null };
+}
+
+function listInstances({ groupId } = {}) {
+  const rows = db.listInstances();
+  const groups = new Map(db.listOrgGroups().map((g) => [g.id, g]));
+  const out = rows.map((r) => ({
+    ...publicInstance(r),
+    group_name: r.group_id ? ((groups.get(r.group_id) || {}).name || null) : null,
+    has_config: !!db.getInstanceConfig(r.id),
+  }));
+  if (!groupId || groupId === 'all') return out;
+  if (groupId === UNGROUPED_ID) return out.filter((r) => !r.group_id);
+  return out.filter((r) => r.group_id === groupId);
+}
+
+/** 期望配置快照（心跳对账的依据） */
+/** 实例所属套餐（未挂套餐 → null；历史/异常情况下实例侧视为「不限」） */
+function packageOf(inst) {
+  return inst && inst.package_id ? db.findPackage(inst.package_id) : null;
+}
+
+function buildConfigPayload(inst) {
+  const brand = getBrand();
+  const pkg = packageOf(inst);
+  // 套餐决定菜单；无套餐时回落到实例自身 menu_keys（兼容 M3 之前的直勾菜单）
+  const menus = pkg ? catalog.normalizeMenus(safeJsonArray(pkg.menus_json)) : [];
+
+  const payload = {
+    menus: pkg ? menus.map((m) => m.key) : safeJsonArray(inst.menu_keys),
+    // ⚠️ 只带**实例用**的品牌字段（剔掉 terminal_*）——终端的品牌不属于实例
+    brand: Object.fromEntries(INSTANCE_BRAND_KEYS.map((k) => [k, brand[k]])),
+    adminTemplate: { username: inst.admin_username || 'admin', email: inst.admin_email || null },
+    graceDays: Number.isFinite(inst.grace_days) ? inst.grace_days : 7,
+    expiresAt: inst.license_expires_at || null,
+  };
+
+  // 套餐额外下发：单功能按钮 + 四类配额（无套餐 → 不附带，实例侧一律放行/不限）
+  if (pkg) {
+    payload.packageId = pkg.id;
+    payload.packageName = pkg.name;
+    // features = 该菜单下**启用**的单功能按钮（菜单开关本身已由 menus 表达）
+    payload.features = Object.fromEntries(
+      menus.filter((m) => m.features && m.features.length).map((m) => [m.key, m.features]),
+    );
+    payload.quotas = {
+      maxUsers: Number(pkg.max_users) || 0,
+      maxInvites: Number(pkg.max_invites) || 0,
+      maxWorkflows: Number(pkg.max_workflows) || 0,
+      maxConsoleAccounts: Number(pkg.max_console_accounts) || 0,
+    };
+  }
+  return payload;
+}
+function safeJsonArray(v) {
+  try {
+    const a = JSON.parse(v || '[]');
+    return Array.isArray(a) ? a : [];
+  } catch { return []; }
+}
+
+/**
+ * 存量迁移 A（2026-10-14 ·「套餐管理」上线）：为已有实例生成并挂上内置「标准版」套餐。
+ * 幂等：仅在 packages 表为空时执行一次。
+ *   菜单 = 所有未删除实例现有 menu_keys 的**并集**（并集为空 → 全量目录）；
+ *   单功能 = 该菜单声明的全部单功能；四类配额用出厂默认（用户/邀请码/中台账号无限，工作流 100）。
+ * ⚠️ 并集意味着原先勾得较少的实例会「多出」菜单（只放开、不削减能力）；需要更严可在终端改绑其它套餐。
+ */
+function ensureDefaultPackage() {
+  if (db.listPackages().length > 0) return { ok: true, created: false };
+
+  const insts = db.listInstances().filter((i) => i.status !== 'deleted');
+  const picked = new Set();
+  for (const i of insts) for (const k of safeJsonArray(i.menu_keys)) picked.add(String(k));
+
+  const menus = catalog.MENU_CATALOG
+    .filter((m) => (picked.size === 0 ? true : picked.has(m.key)))
+    .map((m) => ({ key: m.key, features: catalog.featureKeysOf(m.key) }));
+
+  const q = catalog.quotaDefaults();
+  const row = db.savePackage({
+    id: 'pkg-0001',
+    name: '标准版',
+    description: '系统内置：含全部菜单与单功能按钮；配额默认（用户 / 邀请码 / 中台账号不限，工作流 100）。可复制后按需收紧。',
+    menus_json: JSON.stringify(menus),
+    max_users: q.maxUsers,
+    max_invites: q.maxInvites,
+    max_workflows: q.maxWorkflows,
+    max_console_accounts: q.maxConsoleAccounts,
+    status: 'active',
+    is_builtin: 1,
+  });
+
+  let bound = 0;
+  for (const i of insts) {
+    if (i.package_id) continue;
+    db.saveInstance({ ...i, package_id: row.id, menu_keys: JSON.stringify(menus.map((m) => m.key)) });
+    db.saveInstanceConfig(i.id, buildConfigPayload(db.findInstance(i.id)), { bump: true });
+    bound += 1;
+  }
+  logger.info('已生成内置「标准版」套餐', { id: row.id, menus: menus.length, boundInstances: bound });
+  return { ok: true, created: true, packageId: row.id, menus: menus.length, bound };
+}
+
+/**
+ * 存量迁移 B（2026-10-14 口径调整）：把**旧形状**的套餐升级为新形状 + 内置套餐配额对齐新默认。
+ * 旧：`[{ key, actions: [...] }]`（菜单+动作细分）+ 配额「用户 100 / 工作流 100 / 中台账号 20」
+ * 新：`[{ key, features: [...] }]`（菜单整体开关 + 单功能）+ 配额「用户/邀请码/中台账号不限，工作流 100」
+ *
+ * 幂等策略（**按特征判定，不用"一次性标记"**）：即使中途被旧值覆盖，下次启动也会自愈；
+ *   ① 菜单项含 `actions` → 升级为 `features`（给该菜单声明的全部单功能，即"只放开不收紧"）
+ *   ② 内置套餐的配额**恰为旧出厂组合（用户 100 且 中台账号 20）** → 对齐新默认。
+ *      ⚠️ 只认这个特征组合：用户手动改成别的值（如 50）不会被覆盖。
+ */
+function migratePackages() {
+  let changed = 0;
+  for (const row of db.listPackages()) {
+    const menus = safeJsonArray(row.menus_json);
+    const patch = {};
+
+    if (menus.some((m) => m && Object.prototype.hasOwnProperty.call(m, 'actions'))) {
+      patch.menus_json = JSON.stringify(menus.map((m) => ({ key: m.key, features: catalog.featureKeysOf(m.key) })));
+    }
+
+    const legacyQuota = Number(row.max_users) === 100 && Number(row.max_console_accounts) === 20;
+    if (row.is_builtin && legacyQuota) {
+      const q = catalog.quotaDefaults();
+      Object.assign(patch, {
+        max_users: q.maxUsers, max_invites: q.maxInvites,
+        max_workflows: q.maxWorkflows, max_console_accounts: q.maxConsoleAccounts,
+      });
+    }
+
+    if (!Object.keys(patch).length) continue;
+    db.savePackage({ ...row, ...patch, updated_at: new Date().toISOString() });
+    // 该套餐被哪些实例使用 → 重算期望配置（下次心跳/重启生效）
+    for (const inst of db.listInstances()) {
+      if (inst.package_id === row.id) {
+        db.saveInstanceConfig(inst.id, buildConfigPayload(db.findInstance(inst.id)), { bump: true });
+      }
+    }
+    changed += 1;
+  }
+
+  if (changed) logger.info('套餐迁移完成（旧形状/旧默认 → 菜单开关+单功能 + 新配额默认）', { packages: changed });
+  return { ok: true, migrated: changed };
+}
+
+// ---------------------------------------------------------------------------
+// 对外地址码 slug（2026-10-14 · 设计说明 §4：8 位 Base32 随机 / 客户自定义）
+// ---------------------------------------------------------------------------
+
+/**
+ * 解析「要用的 slug」：未传 → 随机生成（避开已占用，碰撞重试）；
+ * 传了 → 走自定义校验（格式 / 保留字 / 唯一性，excludeId 用于改绑时排除自身）。
+ * @returns {{ok:true, slug:string, generated:boolean} | {ok:false, error:string}}
+ */
+function resolveSlug(raw, excludeId) {
+  const given = String(raw == null ? '' : raw).trim();
+  if (!given) {
+    for (let i = 0; i < 30; i += 1) {
+      const cand = slugLib.randomSlug();
+      if (!db.findInstanceBySlug(cand)) return { ok: true, slug: cand, generated: true };
+    }
+    return { ok: false, error: '随机地址码生成失败（重试次数过多），请手动指定一个' };
+  }
+  const v = slugLib.normalizeCustom(given);
+  if (!v.ok) return { ok: false, error: v.error };
+  const dup = db.findInstanceBySlug(v.slug);
+  if (dup && dup.id !== excludeId) {
+    return { ok: false, error: `地址码「${v.slug}」已被实例「${dup.name}」占用，请换一个` };
+  }
+  return { ok: true, slug: v.slug, generated: false };
+}
+
+/**
+ * 修改实例的对外地址码（授权与 Agent 都绑内部 id，改 slug 不动数据、不动授权）。
+ * 改完重算期望配置（版本 +1），并刷新 nginx 映射（P3；当前系统不支持时仅落期望文本）。
+ */
+function changeInstanceSlug(id, raw) {
+  const cur = db.findInstance(id);
+  if (!cur) return { ok: false, status: 404, error: '实例不存在' };
+  if (cur.status === 'deleted') return { ok: false, status: 400, error: '实例已删除' };
+
+  const r = resolveSlug(raw, id);
+  if (!r.ok) return { ok: false, status: 400, error: r.error };
+  if (String(cur.slug || '').toLowerCase() === r.slug) {
+    return { ok: true, instance: publicInstance(cur), unchanged: true };
+  }
+
+  db.saveInstance({ ...cur, slug: r.slug });
+  db.saveInstanceConfig(id, buildConfigPayload(db.findInstance(id)), { bump: true });
+  nginxMap.applyForInstance(db.findInstance(id));
+  logger.info('实例地址码已修改', { id, name: cur.name, slug: r.slug });
+  return { ok: true, instance: publicInstance(db.findInstance(id)) };
+}
+
+/**
+ * 存量补齐（幂等）：给没有 slug 的实例生成随机地址码。
+ * 启动时调用；已删除实例不补（删除即释放地址码）。
+ */
+function ensureInstanceSlugs() {
+  const missing = db.listInstances().filter((i) => !String(i.slug || '').trim());
+  for (const inst of missing) {
+    const r = resolveSlug('');
+    if (!r.ok) { logger.warn('实例地址码补齐失败', { id: inst.id, error: r.error }); continue; }
+    db.saveInstance({ ...inst, slug: r.slug });
+    logger.info('已为存量实例补齐地址码', { id: inst.id, name: inst.name, slug: r.slug });
+  }
+  return { ok: true, filled: missing.length };
+}
+
+/** 新建实例（M1 只建台账 + 期望配置；实际部署在 M2） */
+function createInstance(input = {}) {
+  const name = String(input.name || '').trim();
+  if (!name) return { ok: false, status: 400, error: '请填写实例名称' };
+  if (name.length > 60) return { ok: false, status: 400, error: '实例名称不能超过 60 个字' };
+
+  // 初始管理员（实例中台的登录账号）：部署时注入 JAI_ADMIN_USER / JAI_ADMIN_PASS，
+  // 由实例侧 auth.ensureAdminSeed() 在账号表为空时创建（重启不覆盖，管理员可自行改密）。
+  const adminUser = String(input.adminUsername == null ? 'admin' : input.adminUsername).trim();
+  if (!/^[A-Za-z0-9_-]{3,32}$/.test(adminUser)) {
+    return { ok: false, status: 400, error: '管理员账号需 3~32 位字母 / 数字 / 下划线 / 连字符' };
+  }
+  const adminPass = String(input.adminPassword || '');
+  if (adminPass.length < 8) return { ok: false, status: 400, error: '初始密码至少 8 位' };
+  if (adminPass.length > 64) return { ok: false, status: 400, error: '初始密码不能超过 64 位' };
+
+  const groups = db.listOrgGroups();
+  const gid = input.groupId && input.groupId !== UNGROUPED_ID ? String(input.groupId) : null;
+  if (gid && !groups.some((g) => g.id === gid)) {
+    return { ok: false, status: 400, error: '所选分组不存在' };
+  }
+
+  // 套餐（必填，2026-10-14 起取代原「手勾启用菜单」）：菜单 / 动作权限 / 三类配额全部来自套餐。
+  const pkgId = String(input.packageId == null ? '' : input.packageId).trim();
+  if (!pkgId) return { ok: false, status: 400, error: '请选择套餐' };
+  const pkg = db.findPackage(pkgId);
+  if (!pkg) return { ok: false, status: 400, error: '所选套餐不存在' };
+  if ((pkg.status || 'active') !== 'active') {
+    return { ok: false, status: 400, error: `套餐「${pkg.name}」已停用，不能用于新建实例` };
+  }
+  const pkgMenus = catalog.normalizeMenus(safeJsonArray(pkg.menus_json));
+  if (!pkgMenus.length) return { ok: false, status: 400, error: `套餐「${pkg.name}」未配置任何菜单` };
+
+  // 对外地址码 slug（设计说明 §4）：未传 → 8 位 Base32 随机；传了 → 校验格式/保留字/唯一性
+  const slugRes = resolveSlug(input.slug);
+  if (!slugRes.ok) return { ok: false, status: 400, error: slugRes.error };
+
+  const ports = allocatePorts();
+  if (!ports) return { ok: false, status: 409, error: '端口已耗尽（本机最多 999 套实例）' };
+
+  const id = nextInstanceId(ports.seq);
+  const inst = {
+    id,
+    name,
+    group_id: gid,
+    status: 'draft',
+    app_port: ports.app_port,
+    console_port: ports.console_port,
+    server_port: ports.server_port,
+    data_dir: `instances/${id}/data`,
+    version: null,
+    // menu_keys 仍保留（实例列表展示 + 兼容 M3 菜单收窄）；M3 起由「套餐」写入
+    menu_keys: JSON.stringify(pkgMenus.map((m) => m.key)),
+    slug: slugRes.slug,
+    package_id: pkg.id,
+    license_expires_at: input.expiresAt || null,
+    grace_days: Number.isFinite(input.graceDays) ? input.graceDays : 7,
+    admin_email: input.adminEmail ? String(input.adminEmail).trim() : null,
+    admin_username: adminUser,
+    admin_password_enc: box.encrypt(adminPass),
+    channel_key_enc: box.encrypt(crypto.randomBytes(32).toString('hex')), // M3：Agent 通道密钥（HMAC 心跳认证）
+    created_at: nowIso(),
+  };
+  db.saveInstance(inst);
+  db.saveInstanceConfig(id, buildConfigPayload(inst), { bump: false });
+  return { ok: true, instance: publicInstance(db.findInstance(id)) };
+}
+
+/**
+ * 编辑实例：名称 / 分组 / admin 邮箱 / 到期日 / 宽限 / 菜单 → 同步刷新期望配置（版本 +1）。
+ * ⚠️ **初始管理员账号与密码不可编辑**（用户 2026-10-13 定：编辑弹窗不出现这两个字段）——
+ *    patch 里的 adminUsername / adminPassword 一律忽略（实例建成后由该实例的中台自行改密；
+ *    重建实例仍沿用创建时注入的初始账号）。
+ */
+function updateInstance(id, patch = {}) {
+  const cur = db.findInstance(id);
+  if (!cur) return { ok: false, status: 404, error: '实例不存在' };
+  if (cur.status === 'deleted') return { ok: false, status: 400, error: '实例已删除' };
+
+  const next = { ...cur };
+  if (patch.name !== undefined) {
+    const nm = String(patch.name).trim();
+    if (!nm) return { ok: false, status: 400, error: '实例名称不能为空' };
+    if (nm.length > 60) return { ok: false, status: 400, error: '实例名称不能超过 60 个字' };
+    next.name = nm;
+  }
+  if (patch.groupId !== undefined) {
+    next.group_id = patch.groupId && patch.groupId !== UNGROUPED_ID ? String(patch.groupId) : null;
+  }
+  if (patch.adminEmail !== undefined) next.admin_email = patch.adminEmail ? String(patch.adminEmail).trim() : null;
+  if (patch.expiresAt !== undefined) next.license_expires_at = patch.expiresAt || null;
+  if (patch.graceDays !== undefined) next.grace_days = Number.isFinite(patch.graceDays) ? patch.graceDays : 7;
+  // 改绑套餐（2026-10-14）：菜单 / 动作权限 / 三类配额随之变化，改完由心跳下发到实例
+  if (patch.packageId !== undefined) {
+    const pid = String(patch.packageId == null ? '' : patch.packageId).trim();
+    if (!pid) return { ok: false, status: 400, error: '请选择套餐' };
+    const pkg = db.findPackage(pid);
+    if (!pkg) return { ok: false, status: 400, error: '所选套餐不存在' };
+    if ((pkg.status || 'active') !== 'active') {
+      return { ok: false, status: 400, error: `套餐「${pkg.name}」已停用，不能改绑` };
+    }
+    const menus = catalog.normalizeMenus(safeJsonArray(pkg.menus_json));
+    if (!menus.length) return { ok: false, status: 400, error: `套餐「${pkg.name}」未配置任何菜单` };
+    next.package_id = pkg.id;
+    next.menu_keys = JSON.stringify(menus.map((m) => m.key));
+  }
+  if (patch.status !== undefined) next.status = String(patch.status);
+
+  // 对外地址码（设计说明 §4）：改了才校验 + 落库；未传则不动（避免误清空）
+  if (patch.slug !== undefined) {
+    const r = resolveSlug(patch.slug, id);
+    if (!r.ok) return { ok: false, status: 400, error: r.error };
+    next.slug = r.slug;
+  }
+
+  db.saveInstance(next);
+  db.saveInstanceConfig(id, buildConfigPayload(next), { bump: true });
+  // 地址码变了 → 刷新 nginx 映射（非 Linux 仅落期望配置）
+  if (String(cur.slug || '').toLowerCase() !== String(next.slug || '').toLowerCase()) {
+    nginxMap.applyForInstance(db.findInstance(id));
+    logger.info('实例地址码已修改', { id, name: next.name, slug: next.slug });
+  }
+  return { ok: true, instance: publicInstance(db.findInstance(id)) };
+}
+
+/** 软删除（M1）：标 deleted + 时间；**物理删除**（容器/库/产物）在 M4 提供 */
+function softDeleteInstance(id) {
+  const cur = db.findInstance(id);
+  if (!cur) return { ok: false, status: 404, error: '实例不存在' };
+  if (cur.status === 'deleted') return { ok: false, status: 400, error: '实例已删除' };
+  db.saveInstance({ ...cur, status: 'deleted', deleted_at: nowIso() });
+  return { ok: true };
+}
+
+/**
+ * 批量调整实例分组（多选模式，与中台用户管理的「调整分组」同款）：
+ * @param {string[]} ids      实例 id 数组，上限 200
+ * @param {string}   groupId  目标分组 id；空 = 移出分组（未分组）
+ * @returns {{ok:boolean, moved?:number, groupId?:string|null, groupName?:string|null, error?:string}}
+ */
+function batchMoveInstances(ids, groupId) {
+  const list = (Array.isArray(ids) ? ids : []).map((x) => String(x || '').trim()).filter(Boolean);
+  if (!list.length) return { ok: false, status: 400, error: '请先勾选要调整的实例' };
+  if (list.length > 200) return { ok: false, status: 400, error: '单次最多调整 200 套实例' };
+  const gid = String(groupId || '').trim();
+  if (gid && !db.findOrgGroup(gid)) return { ok: false, status: 404, error: '目标分组不存在' };
+  let moved = 0;
+  for (const id of [...new Set(list)]) {
+    const inst = db.findInstance(id);
+    if (!inst || inst.status === 'deleted') continue;
+    db.saveInstance({ ...inst, group_id: gid || null });
+    moved += 1;
+  }
+  return { ok: true, moved, groupId: gid || null, groupName: gid ? db.findOrgGroup(gid).name : null };
+}
+
+// ---------------------------------------------------------------------------
+// 实例生命周期（M2）· 走驱动层（容器优先，Docker 不可用回退本机多进程）
+// ---------------------------------------------------------------------------
+
+const driverSel = require('./drivers/index.cjs');
+
+/** 当前部署方式（前端展示 + 排障） */
+async function driverInfo() {
+  const d = await driverSel.pick();
+  const sc = require('./drivers/runtime-paths.cjs').selfCheck();
+  return { name: d.NAME, reason: driverSel.reason(), environment: sc };
+}
+
+/**
+ * M3：确保实例已有 Agent 通道密钥。
+ * 老实例（M3 之前创建）该列为空 → 部署/启动时**自动补发**，使实例一并接入终端心跳。
+ * 返回最新的实例行（调用方需用返回值，勿继续用旧对象）。
+ */
+function ensureChannelKey(inst) {
+  if (!inst || inst.channel_key_enc) return inst;
+  db.saveInstance({ ...inst, channel_key_enc: box.encrypt(crypto.randomBytes(32).toString('hex')) });
+  return db.findInstance(inst.id);
+}
+
+/** 部署 / 重建：在实例目录里拉起服务（首次 = create，重建 = restart 保留数据） */
+async function deployInstance(id, { recreate = false, createdBy } = {}) {
+  const inst0 = db.findInstance(id);
+  if (!inst0) return { ok: false, status: 404, error: '实例不存在' };
+  if (inst0.status === 'deleted') return { ok: false, status: 400, error: '实例已删除' };
+  const inst = ensureChannelKey(inst0); // M3：接入 Agent 需要通道密钥
+
+  const driver = await driverSel.pick();
+  const avail = await driver.available();
+  if (!avail.ok) return { ok: false, status: 400, error: avail.reason };
+
+  const job = db.saveDeployJob({
+    instance_id: id, action: recreate ? 'recreate' : 'create', status: 'running', created_by: createdBy || null,
+  });
+  db.saveInstance({ ...inst, status: 'deploying' });
+
+  try {
+    const r = recreate ? await driver.restart(inst) : await driver.create(inst);
+    db.saveInstance({
+      ...inst,
+      status: r.ok ? 'running' : 'failed',
+      deployed_at: r.ok ? new Date().toISOString() : inst.deployed_at,
+    });
+    db.saveDeployJob({ id: job.id, status: r.ok ? 'done' : 'failed', log: r.detail || '', error: r.ok ? null : r.detail });
+    return {
+      ok: r.ok, status: r.ok ? 200 : 500, instance: publicInstance(db.findInstance(id)), detail: r.detail, driver: driver.NAME,
+    };
+  } catch (err) {
+    db.saveInstance({ ...inst, status: 'failed' });
+    db.saveDeployJob({ id: job.id, status: 'failed', error: String(err.message || err) });
+    return { ok: false, status: 500, error: String(err.message || err) };
+  }
+}
+
+/** 启停 / 重启 */
+async function lifecycleInstance(id, action, { createdBy } = {}) {
+  const act = String(action || '');
+  if (!['start', 'stop', 'restart'].includes(act)) {
+    return { ok: false, status: 400, error: '不支持的操作（start / stop / restart）' };
+  }
+  const inst0 = db.findInstance(id);
+  if (!inst0) return { ok: false, status: 404, error: '实例不存在' };
+  if (inst0.status === 'deleted') return { ok: false, status: 400, error: '实例已删除' };
+  const inst = ensureChannelKey(inst0); // M3：启动同样要注入 Agent 环境变量
+
+  const driver = await driverSel.pick();
+  const job = db.saveDeployJob({ instance_id: id, action: act, status: 'running', created_by: createdBy || null });
+  try {
+    const r = await driver[act](inst);
+    const next = act === 'stop' ? 'stopped' : (r.ok ? 'running' : 'failed');
+    db.saveInstance({ ...inst, status: next });
+    db.saveDeployJob({ id: job.id, status: r.ok ? 'done' : 'failed', log: r.detail || '', error: r.ok ? null : r.detail });
+    return { ok: r.ok, status: r.ok ? 200 : 500, instance: publicInstance(db.findInstance(id)), detail: r.detail, driver: driver.NAME };
+  } catch (err) {
+    db.saveInstance({ ...inst, status: 'failed' });
+    db.saveDeployJob({ id: job.id, status: 'failed', error: String(err.message || err) });
+    return { ok: false, status: 500, error: String(err.message || err) };
+  }
+}
+
+/**
+ * 运行状态采集：既看端口也看进程/容器，**并把台账状态纠正过来**
+ * （避免"列表显示运行中，实际打不开"）。draft 状态的实例保持 draft，不误标为 stopped。
+ */
+async function instanceRuntimeStatus(id) {
+  const inst = db.findInstance(id);
+  if (!inst) return { ok: false, status: 404, error: '实例不存在' };
+  const driver = await driverSel.pick();
+  try {
+    const s = await driver.status(inst);
+    if (inst.status !== 'deleted') {
+      let next = inst.status;
+      if (s.running) next = 'running';
+      else if (inst.status === 'running') next = 'stopped';
+      if (next !== inst.status) db.saveInstance({ ...inst, status: next });
+    }
+    return { ok: true, running: s.running, detail: s.detail, driver: driver.NAME, status: (db.findInstance(id) || {}).status };
+  } catch (err) {
+    return { ok: false, status: 500, error: String(err.message || err) };
+  }
+}
+
+/** 实例日志尾部（server = 业务后端；web = 站点层） */
+async function instanceLog(id, which = 'server') {
+  const inst = db.findInstance(id);
+  if (!inst) return { ok: false, status: 404, error: '实例不存在' };
+  const driver = await driverSel.pick();
+  try {
+    const text = await driver.tailLog(inst, which === 'web' ? 'web' : 'server', 80);
+    return { ok: true, text: String(text || '').replace(/\u0000/g, '').slice(-20000) };
+  } catch (err) {
+    return { ok: false, status: 500, error: String(err.message || err) };
+  }
+}
+
+/** 操作历史（部署 / 启停 / 重启） */
+function instanceJobs(id) {
+  const inst = db.findInstance(id);
+  if (!inst) return { ok: false, status: 404, error: '实例不存在' };
+  return { ok: true, jobs: db.listDeployJobs(id) };
+}
+
+/**
+ * M4-10 · 物理删除（**不可恢复**）。
+ * 前置：实例必须已停用（stopped / deleted / failed / draft）——避免删正在运行的东西。
+ * 顺序：进程/容器 → 实例目录（含库与 uploads）→ 终端库记录（6 张表）→ 审计留痕。
+ * 二次确认：body 里的 `confirmName` 必须与实例名称**逐字一致**。
+ */
+async function purgeInstance(id, { confirmName, createdBy } = {}) {
+  const inst = db.findInstance(id);
+  if (!inst) return { ok: false, status: 404, error: '实例不存在' };
+  if (!['stopped', 'deleted', 'failed', 'draft'].includes(String(inst.status))) {
+    return { ok: false, status: 400, error: '请先停止该实例，再执行物理删除' };
+  }
+  if (String(confirmName || '').trim() !== String(inst.name)) {
+    return { ok: false, status: 400, error: '实例名称不匹配，已拒绝删除（请输入完整实例名称）' };
+  }
+
+  const P = require('./drivers/runtime-paths.cjs');
+  const p = P.pathsOf(id);
+  let detail = '';
+  try {
+    const driver = await driverSel.pick();
+    let driverRemoved = false;
+    try {
+      const r = await driver.remove(inst);
+      driverRemoved = !!(r && r.ok);
+      if (r && r.detail) detail += `${r.detail}; `;
+    } catch (e) { detail += `驱动清理异常：${String((e && e.message) || e)}; `; }
+
+    let dirGone = false;
+    try {
+      fs.rmSync(p.dir, { recursive: true, force: true });
+      dirGone = !fs.existsSync(p.dir);
+    } catch (e) { detail += `目录清理异常：${String((e && e.message) || e)}; `; }
+
+    const rows = db.purgeInstance(id);
+    detail += `driver=${driver.NAME} driverRemoved=${driverRemoved} dirGone=${dirGone} rows=${JSON.stringify(rows)}`;
+
+    // 审计留痕：记录已被清掉 → 用「<id>(purged)」作 instance_id 保留可查记录
+    db.saveDeployJob({
+      instance_id: `${id}(purged)`, action: 'purge', status: 'done',
+      log: detail, created_by: createdBy || null, finished_at: nowIso(),
+    });
+    logger.warn('实例已物理删除（不可恢复）', { instanceId: id, name: inst.name, by: createdBy || undefined });
+    return { ok: true, purged: { id, name: inst.name, detail } };
+  } catch (err) {
+    return { ok: false, status: 500, error: String((err && err.message) || err) };
+  }
+}
+
+/**
+ * M2-07 · 启动自愈：终端（或其宿主机）重启后，把「台账 running 但实际已下线」的实例**自动拉起**。
+ *
+ * 为什么需要：本机 process 驱动下实例是终端的子进程，Windows 上无法完全脱钩 →
+ * 重启终端 = 所有实例下线（生产走 container 驱动时由 `restart: unless-stopped` 天然覆盖，
+ * 此处探测会直接判定在线、不做动作）。
+ *
+ * 行为：逐个探测 → 在线跳过 → 离线则 start → 成功后把台账纠正为 running。
+ * 单个实例失败不影响其他（失败保留原状态，由列表的「启动」按钮手动处理）。
+ */
+async function autoRecover({ logger } = {}) {
+  const driver = await driverSel.pick();
+  const list = db.listInstances().filter((i) => i.status === 'running');
+  const out = { driver: driver.NAME, checked: list.length, online: 0, recovered: [], failed: [] };
+
+  for (const inst of list) {
+    let running = false;
+    try {
+      const s = await driver.status(inst);
+      running = !!s.running;
+    } catch { running = false; }
+    if (running) { out.online += 1; continue; }
+
+    try {
+      const r = await driver.start(inst);
+      if (r.ok) {
+        out.recovered.push(inst.id);
+        const cur = db.findInstance(inst.id);
+        if (cur && cur.status !== 'running') db.saveInstance({ ...cur, status: 'running' });
+      } else {
+        out.failed.push({ id: inst.id, reason: r.detail || 'start failed' });
+      }
+    } catch (err) {
+      out.failed.push({ id: inst.id, reason: String((err && err.message) || err) });
+    }
+  }
+  if (logger && (out.recovered.length || out.failed.length)) {
+    logger.info('启动自愈完成', {
+      checked: out.checked, online: out.online, recovered: out.recovered, failed: out.failed,
+    });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// 母品牌（终端是默认源；实例策略 = 「只做默认」，建实例时写一次）
+// ---------------------------------------------------------------------------
+/** 固化默认档（kv）：把「当前生效品牌」全量存下来，取代代码里的出厂默认 */
+const K_BRAND_SNAPSHOT = 'brand:default_snapshot';
+
+/** 读取固化快照 { savedAt, createdBy, values }；未固化返回 null */
+function brandSnapshot() {
+  try {
+    const raw = db.kvGet(K_BRAND_SNAPSHOT);
+    if (!raw) return null;
+    const s = JSON.parse(raw);
+    return (s && s.values && typeof s.values === 'object') ? s : null;
+  } catch { return null; }
+}
+
+/**
+ * 生效品牌 = 出厂默认 ← 固化快照 ← 本地存档（优先级由低到高）。
+ * · 固化快照：用户在「品牌信息」页点「设为默认」时全量写入（见 freezeBrandDefault）
+ * · 本地存档：非空才算数（空值视为「未设置」，落到快照 / 出厂默认）
+ */
+function getBrand() {
+  const saved = db.getBrandDefault();
+  const snap = brandSnapshot();
+  const out = { ...BRAND_DEFAULTS };
+  if (snap) {
+    for (const k of BRAND_KEYS) {
+      if (snap.values[k] !== undefined) out[k] = snap.values[k];
+    }
+  }
+  for (const k of BRAND_KEYS) {
+    if (saved[k] !== undefined && saved[k] !== '') out[k] = saved[k];
+  }
+  return out;
+}
+
+/**
+ * 「设为默认」：把**当前生效的整套品牌**全量固化为默认配置。
+ * 效果：今后新建实例的初始品牌、以及各区块「恢复默认」的取值都以这套为准（不再依赖代码里的出厂默认）。
+ * ⚠️ 不影响已部署实例的品牌（设计上「品牌只做默认」，实例侧写一次后各自管理）。
+ */
+function freezeBrandDefault({ createdBy } = {}) {
+  const values = getBrand();   // ⚠️ 必须在写快照**之前**取（否则会把旧快照再取一遍）
+  const savedAt = nowIso();
+  db.kvSet(K_BRAND_SNAPSHOT, JSON.stringify({ savedAt, createdBy: createdBy || null, values }));
+  return { ok: true, frozen: true, savedAt, count: BRAND_KEYS.length, brand: values };
+}
+
+/** 清除固化 → 回到代码里的出厂默认 */
+function clearBrandDefault() {
+  db.kvSet(K_BRAND_SNAPSHOT, '');
+  return { ok: true, frozen: false, brand: getBrand() };
+}
+
+/** 默认配置来源（前端展示「出厂默认 / 已固化」与时间） */
+function brandMeta() {
+  const snap = brandSnapshot();
+  return { frozen: !!snap, frozenAt: snap ? snap.savedAt : null, frozenCount: snap ? Object.keys(snap.values || {}).length : 0 };
+}
+
+function saveBrand(patch = {}) {
+  let n = 0;
+  for (const k of BRAND_KEYS) {
+    if (patch[k] === undefined) continue;
+    const v = patch[k] === null ? '' : String(patch[k]);
+    if (v.length > 20000) return { ok: false, status: 400, error: `字段 ${k} 内容过长` };
+    db.setBrandDefault(k, v);
+    n += 1;
+  }
+  return { ok: true, updated: n, brand: getBrand() };
+}
+
+module.exports = {
+  BRAND_KEYS, BRAND_DEFAULTS, INSTANCE_BRAND_KEYS, TERMINAL_BRAND_KEYS, UNGROUPED_ID,
+  listGroupTree, saveGroup, deleteGroup,
+  allocatePorts, listInstances, createInstance, updateInstance, softDeleteInstance, batchMoveInstances,
+  getBrand, saveBrand, buildConfigPayload,
+  // 套餐：存量迁移（启动时生成内置「标准版」并挂到未绑定的实例；旧形状套餐升级为新形状）
+  ensureDefaultPackage, migratePackages,
+  // 对外地址码 slug（设计说明 §4）+ nginx 映射（§6/§7）
+  resolveSlug, changeInstanceSlug, ensureInstanceSlugs,
+  // M4 补充：默认配置固化（把当前生效品牌全量设为默认）
+  brandMeta, freezeBrandDefault, clearBrandDefault, brandSnapshot,
+  // M2：生命周期
+  driverInfo, deployInstance, lifecycleInstance, instanceRuntimeStatus, instanceLog, instanceJobs, autoRecover, purgeInstance,
+};

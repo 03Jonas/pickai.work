@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>JAI·work 终端管理平台</title>
+  </head>
+  <body>
+    <!--
+      启动占位 + 失败兜底（与 v1.0 两端同款思路）：
+      React 挂载成功会清空 #root；资源加载失败或长时间未挂载则给出可判断的提示。
+    -->
+    <div id="root">
+      <div id="jai-boot" style="min-height:100vh;display:flex;align-items:center;justify-content:center;font-family:-apple-system,'Segoe UI','Microsoft YaHei',sans-serif;font-size:13px;color:#8a8580;background:#FAF7F1">
+        正在加载终端管理平台…
+      </div>
+    </div>
+    <script>
+      (function () {
+        function fail(detail) {
+          var el = document.getElementById('jai-boot');
+          if (!el) return;
+          el.style.display = 'flex';
+          el.style.flexDirection = 'column';
+          el.style.gap = '10px';
+          el.innerHTML = '<div style="font-size:15px;font-weight:700;color:#3D3833">终端平台加载失败</div>'
+            + '<div style="font-size:13px;max-width:420px;text-align:center;line-height:1.7">前端资源未加载成功，请确认服务已启动后刷新重试。</div>'
+            + '<div style="font-family:monospace;font-size:11px;color:#A39D95;max-width:560px;word-break:break-all;text-align:center">' + detail + '</div>'
+            + '<a href="javascript:location.reload()" style="margin-top:4px;background:#06B6D4;color:#fff;text-decoration:none;padding:7px 16px;border-radius:8px;font-size:13px">刷新页面</a>';
+        }
+        window.addEventListener('error', function (e) {
+          var t = e.target;
+          if (t && (t.tagName === 'SCRIPT' || t.tagName === 'LINK')) fail(String(t.src || t.href || ''));
+        }, true);
+        setTimeout(function () {
+          if (document.getElementById('jai-boot')) fail('前端脚本未在 12 秒内完成挂载');
+        }, 12000);
+      })();
+    </script>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

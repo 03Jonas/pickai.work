@@ -1,0 +1,795 @@
+/**
+ * JAI-work V2.0 · 终端管理平台 · 后端服务入口（独立进程 · 独立库）
+ *
+ * 职责：管理多套「中台 + 用户端」实例——实例台账 / 分组 / 菜单能力目录 / 配置下发 /
+ *       授权签发与续期 / 心跳与健康 / 到期通知。**不碰任何实例的业务数据**。
+ *
+ * 端口：3200（可用环境变量 JAI_TERM_PORT 覆盖）
+ * 库：  term-server/data/term.db（独立于所有业务实例的库）
+ * 私钥：term-server/keys/（离线文件，**不进库 / 不进 git / 不进镜像**）
+ *
+ * 路由组织：声明式路由表（method + path 匹配）——所以 v1.0 那条
+ *   「GET/DELETE 必须写在 405 守卫之前」的约束在本文件**天然满足**（不依赖书写顺序），
+ *   但方法不匹配时仍返回 405（而不是含糊的 404）。
+ *
+ * 运行：node term-server/index.cjs（或根目录 node start-terminal.cjs）
+ */
+
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const db = require('./db.cjs');
+const logger = require('./logger.cjs');
+const auth = require('./auth.cjs');
+const termApi = require('./term-api.cjs');
+const packageApi = require('./package-api.cjs');
+const catalog = require('./menu-catalog.cjs');
+const agentApi = require('./agent-api.cjs');
+const licenseApi = require('./license-api.cjs');
+const licenseKeys = require('./license-keys.cjs');
+const mail = require('./mail.cjs');
+const notify = require('./notify.cjs');
+const media = require('./media.cjs');
+const cfg = require('./config.cjs');
+const nginxMap = require('./nginx-map.cjs');
+const { sendJson, readBody, readRaw, parseJson, errorResponse } = require('./http-kit.cjs');
+
+const PORT = Number(process.env.JAI_TERM_PORT) || 3200;
+const SERVICE = 'jai-term';
+const VERSION = '2.0.0-m1';
+const STARTED_AT = Date.now();
+
+/**
+ * 菜单能力目录（终端勾选 → 下发到实例）。
+ * 权威源在 ./menu-catalog.cjs（含每个菜单的「标准动作 + 扩展动作」，套餐配置依赖它）。
+ * ⚠️ 必须与 v1.0 `server/admin-api.cjs` 的 `CONSOLE_MENUS` 白名单保持一致。
+ */
+const MENU_CATALOG = catalog.MENU_CATALOG;
+
+// ---------------------------------------------------------------------------
+// 路由表
+// ---------------------------------------------------------------------------
+const ROUTES = [];
+
+/** 注册路由：pattern 支持 ':param' 占位 */
+function route(method, pattern, handler) {
+  const keys = [];
+  const re = new RegExp('^' + pattern.replace(/:([A-Za-z0-9_]+)/g, (_, k) => {
+    keys.push(k);
+    return '([^/]+)';
+  }) + '$');
+  ROUTES.push({ method, pattern, re, keys, handler });
+}
+
+function pathKnown(pathname) {
+  return ROUTES.some((r) => r.re.test(pathname));
+}
+
+function matchRoute(method, pathname) {
+  for (const r of ROUTES) {
+    if (r.method !== method) continue;
+    const m = r.re.exec(pathname);
+    if (!m) continue;
+    const params = {};
+    r.keys.forEach((k, i) => { params[k] = decodeURIComponent(m[i + 1]); });
+    return { handler: r.handler, params };
+  }
+  return null;
+}
+
+/** 鉴权守卫：未登录 → 401 并返回 null；登录 → 返回 { user }（滑动续期走响应头） */
+function guard(req, res) {
+  const a = auth.requireAuth(req);
+  if (!a.ok) {
+    sendJson(res, { error: a.error }, 401);
+    return null;
+  }
+  if (a.renewed) res.setHeader('X-Renewed-Token', a.renewed);
+  return a;
+}
+
+/** 统一业务结果 → HTTP（业务函数返回 { ok, status?, error? }） */
+function reply(res, r, okStatus = 200) {
+  if (r.ok) return sendJson(res, r, okStatus);
+  return sendJson(res, { error: r.error || '操作失败' }, r.status || 400);
+}
+
+// ---------------------------------------------------------------------------
+// GET 路由
+// ---------------------------------------------------------------------------
+
+/** 健康检查（探活用；同时暴露库自检结果） */
+route('GET', '/health', async (req, res) => {
+  const sc = db.selfCheck();
+  return sendJson(res, {
+    ok: sc.ok,
+    service: SERVICE,
+    version: VERSION,
+    uptimeSec: Math.round((Date.now() - STARTED_AT) / 1000),
+    db: { file: path.basename(db.DB_FILE), tables: db.EXPECTED_TABLES.length, missing: sc.missing },
+  }, sc.ok ? 200 : 503);
+});
+
+/** 终端平台自身信息（自检 / 排障用；不含任何敏感值） */
+route('GET', '/api/term/health', async (req, res) => {
+  const sc = db.selfCheck();
+  return sendJson(res, { ok: sc.ok, service: SERVICE, version: VERSION, db: sc }, sc.ok ? 200 : 503);
+});
+
+/** 会话校验（前端每次进入用它判断登录态是否有效） */
+route('GET', '/api/term/me', async (req, res) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  return sendJson(res, { ok: true, user: a.user });
+});
+
+/** 菜单能力目录（终端配置套餐用）：菜单清单 + 各菜单的单功能按钮 + 四类配额定义 */
+route('GET', '/api/term/menu-catalog', async (req, res) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  return sendJson(res, { ok: true, catalog: MENU_CATALOG, features: catalog.MENU_FEATURES, quotas: catalog.QUOTA_DEFS });
+});
+
+// ---------------------------------------------------------------------------
+// 套餐管理（2026-10-14）：菜单 + 操作按钮权限 + 三类配额
+// ⚠️ 具体路径（/packages/selectable）必须注册在 /packages/:id 之前，否则被段通配抢走
+// ---------------------------------------------------------------------------
+route('GET', '/api/term/packages', async (req, res) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  return reply(res, packageApi.listPackages());
+});
+
+route('GET', '/api/term/packages/selectable', async (req, res) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  return reply(res, packageApi.selectablePackages());
+});
+
+route('POST', '/api/term/packages', async (req, res) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const body = await readBody(req);
+  return reply(res, packageApi.createPackage(body || {}));
+});
+
+route('GET', '/api/term/packages/:id', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  return reply(res, packageApi.getPackage(params.id));
+});
+
+/** 该套餐占用的实例清单（列表「占用实例」列点击 → 侧拉查看） */
+route('GET', '/api/term/packages/:id/instances', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  return reply(res, packageApi.listPackageInstances(params.id));
+});
+
+route('POST', '/api/term/packages/:id', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const body = await readBody(req);
+  return reply(res, packageApi.updatePackage(params.id, body || {}));
+});
+
+/** 启停套餐（body: { status: active | disabled }） */
+route('POST', '/api/term/packages/:id/status', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const body = await readBody(req);
+  return reply(res, packageApi.setPackageStatus(params.id, body && body.status));
+});
+
+route('DELETE', '/api/term/packages/:id', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  return reply(res, packageApi.removePackage(params.id));
+});
+
+/** 分组树（两级 + 未分组虚拟组 + 各组实例计数） */
+route('GET', '/api/term/groups', async (req, res) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  return sendJson(res, { ok: true, ...termApi.listGroupTree() });
+});
+
+/** 实例列表（?groupId=all|__ungrouped__|<gid>） */
+route('GET', '/api/term/instances', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const url = new URL(req.url, `http://localhost:${PORT}`);
+  const groupId = url.searchParams.get('groupId') || 'all';
+  return sendJson(res, { ok: true, instances: termApi.listInstances({ groupId }) });
+});
+
+/** 母品牌默认档（实例首建时继承为默认值） */
+route('GET', '/api/term/brand', async (req, res) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  return sendJson(res, {
+    ok: true,
+    brand: termApi.getBrand(),
+    keys: termApi.BRAND_KEYS,
+    meta: termApi.brandMeta(),   // { frozen, frozenAt, frozenCount }：默认配置来源
+  });
+});
+
+/** 当前部署方式（容器 / 本机多进程）+ 运行环境自检 */
+route('GET', '/api/term/driver', async (req, res) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  return sendJson(res, { ok: true, ...(await termApi.driverInfo()) });
+});
+
+/** 实例实时运行状态（顺带纠正台账状态） */
+route('GET', '/api/term/instances/:id/status', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  return reply(res, await termApi.instanceRuntimeStatus(params.id));
+});
+
+/** 实例日志尾部（?which=server|web） */
+route('GET', '/api/term/instances/:id/log', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const url = new URL(req.url, `http://localhost:${PORT}`);
+  return reply(res, await termApi.instanceLog(params.id, url.searchParams.get('which') || 'server'));
+});
+
+/** 实例操作历史（部署 / 启停 / 重启） */
+route('GET', '/api/term/instances/:id/jobs', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  return reply(res, termApi.instanceJobs(params.id));
+});
+
+/** 母品牌图片（**公开静态**，无需登录——品牌图要能在登录页等位置直接引用）。
+ *  路径语义与 v1.0 一致（/api/uploads/xxx）：uploads → assets/ 回退（内置 logo 与壁纸）。 */
+route('GET', '/api/uploads/:file', async (req, res, params) => {
+  const fp = media.readUpload(params.file);
+  if (!fp) return sendJson(res, { error: '文件不存在' }, 404);
+  try {
+    const buf = fs.readFileSync(fp);
+    res.statusCode = 200;
+    res.setHeader('Content-Type', media.contentTypeOf(params.file));
+    // 文件名由服务端生成（唯一），可长缓存
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.end(buf);
+  } catch (err) {
+    logger.warn('读取图片失败', { file: params.file, err: String(err.message || err) });
+    return sendJson(res, { error: '文件读取失败' }, 500);
+  }
+  return undefined;
+});
+
+// ---------------------------------------------------------------------------
+// DELETE 路由
+// ---------------------------------------------------------------------------
+
+/** 删除分组（有子分组或有实例 → 拒绝） */
+route('DELETE', '/api/term/groups/:id', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  return reply(res, termApi.deleteGroup(params.id));
+});
+
+/** 删除实例（M1 为软删除；物理删除 M4 提供，需二次确认） */
+route('DELETE', '/api/term/instances/:id', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  return reply(res, termApi.softDeleteInstance(params.id));
+});
+
+// ---------------------------------------------------------------------------
+// POST 路由
+// ---------------------------------------------------------------------------
+
+/** 登录（不限流以外的任何前置鉴权） */
+route('POST', '/api/term/auth/login', async (req, res) => {
+  const body = await readBody(req);
+  const r = auth.login({
+    username: body && body.username,
+    password: body && body.password,
+    ip: auth.clientIp(req),
+  });
+  return reply(res, r);
+});
+
+/** 自助修改密码（旧 token 随之失效，返回新 token 避免前端被迫重登） */
+route('POST', '/api/term/auth/change-password', async (req, res) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const body = await readBody(req);
+  return reply(res, auth.changePassword(a.user.id, body && body.oldPassword, body && body.newPassword));
+});
+
+// ---------------------------------------------------------------------------
+// 终端账号管理（2026-10-14）：多管理员；所有账号权限相同，仅区分启用 / 停用
+// ---------------------------------------------------------------------------
+
+/** 账号列表（对外裁剪，不含口令）；附带当前登录账号 id 供前端标「当前账号」 */
+route('GET', '/api/term/accounts', async (req, res) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  return sendJson(res, { ok: true, accounts: auth.listAccounts(), currentId: a.user.id });
+});
+
+/** 新增账号（body: { username, password, nickname?, email? }） */
+route('POST', '/api/term/accounts', async (req, res) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const body = await readBody(req);
+  return reply(res, auth.createAccount(body || {}), 201);
+});
+
+/** 编辑账号（body: { nickname?, email? }；用户名不可改） */
+route('POST', '/api/term/accounts/:id', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const body = await readBody(req);
+  return reply(res, auth.updateAccount(params.id, body || {}));
+});
+
+/** 启用 / 停用（body: { status: 'active' | 'disabled' }） */
+route('POST', '/api/term/accounts/:id/status', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const body = await readBody(req);
+  return reply(res, auth.setAccountStatus(params.id, body && body.status, { operatorId: a.user.id }));
+});
+
+/** 重置指定账号的密码（body: { password }） */
+route('POST', '/api/term/accounts/:id/password', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const body = await readBody(req);
+  return reply(res, auth.resetAccountPassword(params.id, body && body.password));
+});
+
+/** 新建 / 改名分组（body: { id?, name, parentId? }） */
+route('POST', '/api/term/groups', async (req, res) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const body = await readBody(req);
+  return reply(res, termApi.saveGroup(body || {}));
+});
+
+/** 新建实例（body: { name, groupId?, adminEmail?, expiresAt?, graceDays?, menuKeys? }） */
+route('POST', '/api/term/instances', async (req, res) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const body = await readBody(req);
+  return reply(res, termApi.createInstance(body || {}), 201);
+});
+
+/** 批量调整实例分组（多选）body: { ids: [...], groupId }（空 = 未分组） */
+route('POST', '/api/term/instances/batch-group', async (req, res) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const body = await readBody(req);
+  return reply(res, termApi.batchMoveInstances(body && body.ids, body && body.groupId));
+});
+
+/** 编辑实例（body: 同上任一字段） */
+route('POST', '/api/term/instances/:id', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const body = await readBody(req);
+  return reply(res, termApi.updateInstance(params.id, body || {}));
+});
+
+/**
+ * 修改实例对外地址码（slug）—— 设计说明 §4/§7。
+ * body: { slug }：留空 = 重新随机生成；给了则按自定义规则校验（保留字/唯一性）。
+ * 改完重算期望配置并刷新 nginx 映射（本机非 Linux 时只落期望配置）。
+ */
+route('POST', '/api/term/instances/:id/slug', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const body = await readBody(req);
+  return reply(res, termApi.changeInstanceSlug(params.id, body && body.slug));
+});
+
+/** nginx 实例映射状态（域名是否配置 / 当前生效内容 / 期望内容 / 平台支持情况） */
+route('GET', '/api/term/nginx-map', async (req, res) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const rendered = nginxMap.renderMap(db.listInstances());
+  return sendJson(res, {
+    ok: true,
+    domain: cfg.publicDomain() || null,
+    platform: process.platform,
+    linuxSupported: nginxMap.isLinux,
+    hosts: rendered.ok ? rendered.hosts : 0,
+    renderError: rendered.ok ? null : rendered.error,
+    current: nginxMap.currentConf() || null,
+    expected: rendered.ok ? rendered.text : null,
+  });
+});
+
+/** 保存母品牌默认档（白名单字段，逐字段写） */
+route('POST', '/api/term/brand', async (req, res) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const body = await readBody(req);
+  return reply(res, termApi.saveBrand(body || {}));
+});
+
+/**
+ * 「设为默认」：把**当前生效的整套品牌**全量固化为默认配置。
+ * 今后新建实例的初始品牌、以及各区块「恢复默认」的取值，都以这套为准。
+ * ⚠️ 不影响已部署实例（设计上「品牌只做默认」，实例侧写一次后各自管理）。
+ */
+route('POST', '/api/term/brand/freeze-default', async (req, res) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  return reply(res, termApi.freezeBrandDefault({ createdBy: a.user.id }));
+});
+
+/** 清除固化 → 回到代码里的出厂默认 */
+route('POST', '/api/term/brand/clear-default', async (req, res) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  return reply(res, termApi.clearBrandDefault());
+});
+
+/** 上传母品牌图片（body: { dataUrl }；2MB 图 → base64 约 2.7MB，故单独放宽请求体上限） */
+route('POST', '/api/term/brand/upload', async (req, res) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const body = await readBody(req, { maxBytes: 4 * 1024 * 1024 });
+  return reply(res, media.uploadBrandImage(body && body.dataUrl, 'brand'));
+});
+
+/** 部署实例（body: { recreate? }；recreate = 重建，保留数据） */
+route('POST', '/api/term/instances/:id/deploy', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const body = await readBody(req);
+  return reply(res, await termApi.deployInstance(params.id, {
+    recreate: !!(body && body.recreate),
+    createdBy: a.user.id,
+  }));
+});
+
+/** 实例启停 / 重启（body: { action: start | stop | restart }） */
+route('POST', '/api/term/instances/:id/lifecycle', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const body = await readBody(req);
+  return reply(res, await termApi.lifecycleInstance(params.id, body && body.action, { createdBy: a.user.id }));
+});
+
+/** 单实例心跳健康（看板：最后心跳 / 在线判定 / 版本 / 健康摘要 / 心跳历史） */
+route('GET', '/api/term/instances/:id/health', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  return reply(res, agentApi.instanceHealth(params.id));
+});
+
+/** 重置实例管理员密码（终端 → 期望态下发 → 实例改密 → 回执；body: { password }） */
+route('POST', '/api/term/instances/:id/reset-admin-password', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const body = await readBody(req);
+  return reply(res, agentApi.setPendingAdminReset(params.id, body && body.password));
+});
+
+// ---------------------------------------------------------------------------
+// M4 · 授权与期限
+// ---------------------------------------------------------------------------
+
+/** 签名密钥信息（公钥 / 指纹 / 存放位置；前端展示 + 轮换核对） */
+route('GET', '/api/term/license/key', async (req, res) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  return sendJson(res, { ok: true, key: licenseKeys.keyInfo() });
+});
+
+/** 单实例授权概览（最近记录 + 完整历史） */
+route('GET', '/api/term/instances/:id/license', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const inst = db.findInstance(params.id);
+  if (!inst) return sendJson(res, { error: '实例不存在' }, 404);
+  return sendJson(res, {
+    ok: true,
+    overview: licenseApi.overview(inst),
+    history: db.listLicenses(params.id),
+    keyFingerprint: licenseKeys.keyInfo().fingerprint,
+  });
+});
+
+/** 签发 / 续期（body: { expiresAt, graceDays? }）——续期 = 再签一次（新增一条记录） */
+route('POST', '/api/term/instances/:id/license/issue', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const body = await readBody(req);
+  const r = licenseApi.issue(params.id, {
+    expiresAt: body && body.expiresAt,
+    graceDays: body && body.graceDays,
+    createdBy: a.user.id,
+    note: body && body.note,
+  });
+  if (!r.ok) return reply(res, r);
+  // 续期确认通知（旁路；失败不影响签发结果）
+  const inst = db.findInstance(params.id);
+  if (inst) notify.notifyRenewed(inst, r.license.expires_at).catch((e) => {
+    logger.warn('续期通知发送失败', { instanceId: params.id, err: String((e && e.message) || e) });
+  });
+  return sendJson(res, { ok: true, license: r.license, file: r.file, overview: licenseApi.overview(inst) });
+});
+
+/** 吊销某条授权（body: { licenseId }） */
+route('POST', '/api/term/license/revoke', async (req, res) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const body = await readBody(req);
+  return reply(res, licenseApi.revoke(body && body.licenseId, { createdBy: a.user.id }));
+});
+
+// ---------------------------------------------------------------------------
+// M4 · 到期通知流水
+// ---------------------------------------------------------------------------
+
+route('GET', '/api/term/notify-logs', async (req, res) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const u = new URL(req.url, `http://localhost:${PORT}`);
+  const instanceId = u.searchParams.get('instanceId');
+  const logs = instanceId ? db.listNotifyLogs(instanceId, 200) : db.listNotifyLogsAll(200);
+  return sendJson(res, { ok: true, logs });
+});
+
+/** 手动重发（body: { instanceId, node, expiresAtKey? }） */
+route('POST', '/api/term/notify-logs/resend', async (req, res) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const body = await readBody(req);
+  return reply(res, await notify.resend(body && body.instanceId, body && body.node, body && body.expiresAtKey));
+});
+
+/** 立即全量扫描一次（补发「该发未发」） */
+route('POST', '/api/term/notify-logs/scan', async (req, res) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const r = await notify.scanAll({ logger });
+  return sendJson(res, { ok: true, result: r });
+});
+
+// ---------------------------------------------------------------------------
+// M4 · 终端邮件服务（SMTP 配置 + 模板 + 测试发信）
+// ---------------------------------------------------------------------------
+
+route('GET', '/api/term/mail', async (req, res) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  return sendJson(res, { ok: true, config: mail.publicConfig(), hint: mail.configHint() });
+});
+
+route('POST', '/api/term/mail', async (req, res) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const body = await readBody(req);
+  return reply(res, mail.saveConfig(body || {}));
+});
+
+/** 测试发信（body: { to, override? }）——可用页面上尚未保存的值直接试发 */
+route('POST', '/api/term/mail/test', async (req, res) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const body = await readBody(req);
+  return reply(res, await mail.sendTest(body && body.to, (body && body.override) || {}));
+});
+
+route('GET', '/api/term/mail-templates', async (req, res) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  return sendJson(res, { ok: true, templates: mail.listTemplates(), keys: mail.TEMPLATE_KEYS, langs: mail.TEMPLATE_LANGS });
+});
+
+route('POST', '/api/term/mail-templates', async (req, res) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const body = await readBody(req);
+  return reply(res, mail.saveTemplate(body || {}));
+});
+
+route('POST', '/api/term/mail-templates/reset', async (req, res) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const body = await readBody(req);
+  return reply(res, mail.resetTemplate(body && body.key, body && body.lang));
+});
+
+// ---------------------------------------------------------------------------
+// M4-10 · 物理删除（不可恢复；body 需 confirmName 与实例名一致）
+// ---------------------------------------------------------------------------
+
+route('POST', '/api/term/instances/:id/purge', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const body = await readBody(req);
+  return reply(res, await termApi.purgeInstance(params.id, {
+    confirmName: body && body.confirmName,
+    createdBy: a.user.id,
+  }));
+});
+
+// ---------------------------------------------------------------------------
+// 实例 Agent 接入（M3 · 免登录，用通道密钥 HMAC 自认证）
+// 注意：这三个接口**不经过 guard**——实例侧没有终端账号，身份由签名保证。
+// ---------------------------------------------------------------------------
+route('POST', '/api/agent/register', async (req, res) => {
+  const raw = await readRaw(req);
+  return reply(res, agentApi.register(parseJson(raw)));
+});
+
+route('POST', '/api/agent/heartbeat', async (req, res) => {
+  const raw = await readRaw(req);
+  const authR = agentApi.authAgent(req, raw);
+  if (!authR.ok) return sendJson(res, { error: authR.error }, authR.status || 401);
+  return reply(res, agentApi.heartbeat(authR.instance, parseJson(raw)));
+});
+
+route('POST', '/api/agent/apply-result', async (req, res) => {
+  const raw = await readRaw(req);
+  const authR = agentApi.authAgent(req, raw);
+  if (!authR.ok) return sendJson(res, { error: authR.error }, authR.status || 401);
+  return reply(res, agentApi.applyResult(authR.instance, parseJson(raw)));
+});
+
+// ---------------------------------------------------------------------------
+// HTTP 服务
+// ---------------------------------------------------------------------------
+const server = http.createServer(async (req, res) => {
+  const traceId = Math.random().toString(36).slice(2, 10);
+  let pathname = '/';
+  try {
+    const u = new URL(req.url, `http://localhost:${PORT}`);
+    pathname = u.pathname.replace(/\/+$/, '') || '/';
+  } catch {
+    return sendJson(res, { error: '非法请求路径' }, 400);
+  }
+
+  try {
+    if (req.method === 'OPTIONS') {
+      res.statusCode = 204;
+      res.end();
+      return undefined;
+    }
+
+    const hit = matchRoute(req.method, pathname);
+    if (hit) return await hit.handler(req, res, hit.params);
+
+    // 路径存在但方法不对 → 405（而不是含糊的 404）
+    if (pathKnown(pathname)) {
+      return sendJson(res, { error: `该接口不支持 ${req.method} 方法` }, 405);
+    }
+
+    // 非 /api 路径：终端后端**只提供 API**，前端由 nginx / Vite 提供
+    if (!pathname.startsWith('/api') && pathname !== '/health') {
+      return sendJson(res, { error: '终端后端只提供 API；前端请访问终端平台地址' }, 404);
+    }
+
+    return sendJson(res, { error: '未知接口' }, 404);
+  } catch (err) {
+    return errorResponse(res, err, traceId);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 启动
+// ---------------------------------------------------------------------------
+function hardenDataDir() {
+  if (process.platform !== 'linux') return;
+  try {
+    fs.chmodSync(db.DATA_DIR, 0o750);
+  } catch (err) {
+    logger.warn('数据目录权限收紧失败（可忽略，但生产建议排查）', { err: String(err.message || err) });
+  }
+}
+
+function bootstrap() {
+  const sc = db.selfCheck();
+  if (!sc.ok) {
+    logger.error('终端数据库自检失败：缺表', { missing: sc.missing });
+    logger.error('（通常是 db.cjs 的建表 SQL 被改动过；删掉 data/term.db 重新启动可重建）');
+    process.exit(1);
+  }
+  hardenDataDir();
+  auth.ensureAdminSeed(); // 仅当终端账号表为空时播种
+
+  // M4-01：确保授权签名密钥对存在（首次启动生成）。⚠️ 私钥只落盘到 keys/，不进库；
+  // 每次启动都提示备份，因为一旦丢失且无离线备份 → 已签发授权无法续签。
+  try {
+    const ki = licenseKeys.ensureKeys();
+    if (ki.created) {
+      logger.warn('============================================================');
+      logger.warn('已生成授权签名密钥对（Ed25519）——请**立即离线备份**并妥善保管：');
+      logger.warn(`  ${licenseKeys.PRIV_FILE}`);
+      logger.warn('（与 term.db 分开存放；不进 git / 不进镜像。丢失后只能用轮换流程重签所有实例）');
+      logger.warn('============================================================');
+    }
+  } catch (e) {
+    logger.error('授权密钥初始化失败（签发接口将不可用）', { err: String((e && e.message) || e) });
+  }
+
+  // 套餐：首次启动（packages 表为空）生成内置「标准版」并挂到未绑定的存量实例；幂等。
+  try {
+    const r = termApi.ensureDefaultPackage();
+    if (r.created) logger.info(`套餐初始化：已生成内置「标准版」（${r.menus} 个菜单），并为 ${r.bound} 套存量实例完成绑定`);
+    // 旧形状（菜单+动作细分）/ 旧配额默认 → 新口径；按特征幂等（用户手改过的值不会被覆盖）
+    const m = termApi.migratePackages();
+    if (m.migrated) logger.info(`套餐迁移：${m.migrated} 个套餐已对齐「菜单开关 + 单功能 + 新配额默认」`);
+  } catch (e) {
+    logger.warn('套餐初始化失败（不影响终端运行，可稍后在界面手工建套餐）', { err: String((e && e.message) || e) });
+  }
+
+  // 对外地址码（设计说明 §4）：为没有 slug 的存量实例补齐随机地址码；幂等。
+  try {
+    const s = termApi.ensureInstanceSlugs();
+    if (s.filled) logger.info(`地址码补齐：已为 ${s.filled} 套存量实例生成 slug`);
+  } catch (e) {
+    logger.warn('地址码补齐失败（不影响终端运行，可稍后在界面为实例指定）', { err: String((e && e.message) || e) });
+  }
+
+  // nginx 实例映射（设计说明 §6/§7）：按当前台账渲染一次。
+  // 域名未配置 → 仅落期望配置；Linux 且 nginx 可用 → 写 /etc/nginx/conf.d 并 reload（nginx -t 不过会回滚）。
+  try {
+    nginxMap.applyAll(db.listInstances()).then((r) => {
+      if (r.applied) logger.info(`nginx 实例映射已生效（${r.hosts} 个主机名）`);
+      else if (r.reason) logger.info(`nginx 实例映射未应用：${r.reason}`);
+    }).catch(() => {});
+  } catch (e) {
+    logger.warn('nginx 映射渲染失败（不影响终端运行）', { err: String((e && e.message) || e) });
+  }
+
+  server.listen(PORT, '0.0.0.0', () => {
+    logger.info(`${SERVICE} ${VERSION} 已启动`);
+    logger.info(`  监听：http://localhost:${PORT}`);
+    logger.info(`  健康：http://localhost:${PORT}/health`);
+    logger.info(`  数据库：${db.DB_FILE}`);
+    logger.info(`  业务表：${db.EXPECTED_TABLES.length} 张（${Object.entries(sc.counts).map(([k, v]) => `${k}=${v}`).join(' ')}）`);
+
+    // M2-07 启动自愈：延迟几秒（等端口/进程状态稳定）后，把「台账 running 但已下线」的实例自动拉起。
+    // 不阻塞启动；失败只记日志。
+    setTimeout(() => {
+      termApi.autoRecover({ logger }).catch((e) => {
+        logger.warn('启动自愈失败（不影响终端运行）', { err: String((e && e.message) || e) });
+      });
+    }, 3000);
+
+    // M4-08 漏发补偿：启动时全量扫一遍「该发未发」的到期通知（终端是发信单点，不能只靠心跳触发）。
+    setTimeout(() => {
+      notify.scanAll({ logger }).catch((e) => {
+        logger.warn('到期通知扫描失败（不影响终端运行）', { err: String((e && e.message) || e) });
+      });
+    }, 8000);
+  });
+}
+
+server.on('error', (err) => {
+  if (err && err.code === 'EADDRINUSE') {
+    logger.error(`端口 ${PORT} 已被占用——可能已有一个终端后端在跑；先停掉旧进程再启动`);
+  } else {
+    logger.error('终端后端启动失败', { err: err && (err.stack || err.message) });
+  }
+  process.exit(1);
+});
+
+function shutdown(sig) {
+  logger.info(`收到 ${sig}，关闭终端后端…`);
+  server.close(() => {
+    try { db.db.close(); } catch { /* 已关或不存在，忽略 */ }
+    process.exit(0);
+  });
+  setTimeout(() => process.exit(0), 2000);
+}
+
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+
+bootstrap();

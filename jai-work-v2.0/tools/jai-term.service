@@ -1,0 +1,39 @@
+[Unit]
+Description=JAI-work V2.0 Terminal Console (term-server)
+Documentation=file:///opt/jai-work/jai-work-v2.0/tools/部署说明.md
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/opt/jai-work/jai-work-v2.0
+
+# 生产环境标记：NODE_ENV=production 会让「未设置管理员口令」时**随机生成**而不是回落 <weak-default-pwd>
+Environment=NODE_ENV=production
+Environment=TZ=Asia/Shanghai
+Environment=JAI_TERM_PORT=3200
+
+# ⚠️ 生产必设：终端管理员口令（不设 → 首次启动随机生成并打印到 journalctl）
+#    占位符（如 CHANGE_ME_xxx）会被当作「未设置」处理，同样随机生成。
+# Environment=JAI_TERM_ADMIN_USER=admin
+# Environment=JAI_TERM_ADMIN_PASS=CHANGE_ME_STRONG_PASSWORD
+# Environment=JAI_TERM_ADMIN_EMAIL=ops@example.com
+
+ExecStart=/usr/bin/node /opt/jai-work/jai-work-v2.0/term-server/index.cjs
+Restart=on-failure
+RestartSec=3
+StandardOutput=journal
+StandardError=journal
+
+# ⚠️ 关键：终端停止/重启时**只杀主进程**，不连带 cgroup 内的实例进程。
+#    实例由终端 spawn（process 驱动，detached）——systemd 默认 KillMode=control-group
+#    会把同一 cgroup 内的实例一并杀掉（表现为「终端重启 → 所有实例下线」）。
+KillMode=process
+
+# 数据目录与签发私钥目录必须可写；其余路径只读
+ReadWritePaths=/opt/jai-work/jai-work-v2.0/term-server/data
+ReadWritePaths=/opt/jai-work/jai-work-v2.0/term-server/keys
+
+[Install]
+WantedBy=multi-user.target
