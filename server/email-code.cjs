@@ -64,10 +64,13 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 /**
  * 收件人语言（用于选邮件模板语言版本）：按邮箱反查已注册用户的语言偏好。
  * 查不到（如注册前的验证码）→ null，由 mail-template 回落到「默认发送语言」。
+ * 2026-10-15 三端账号独立后：用户端与中台账号都可能收验证码 → 先查 users 再兜底 console_accounts
+ * （仅用于选模板语言，不涉及登录寻址，跨表无安全风险）。
  */
 function recipientLang(rawEmail) {
   try {
-    const u = db.findUserByEmail(String(rawEmail || '').trim().toLowerCase());
+    const e = String(rawEmail || '').trim().toLowerCase();
+    const u = db.findUserByEmail(e) || db.findConsoleAccountByEmail(e);
     return u ? (db.getUserLang(u.id) || null) : null;
   } catch { return null; }
 }

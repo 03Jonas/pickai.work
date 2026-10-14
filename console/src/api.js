@@ -32,7 +32,8 @@ export const api = {
   },
   // 忘记密码（未登录）：POST /api/auth/reset-password（邮箱 + 验证码 + 新密码）
   // 注意与下方管理员重置他人密码的 resetPassword(userId, password) 区分
-  forgotPassword(email, code, password) { return post('/auth/reset-password', { email, code, password }); },
+  // scope='console'：2026-10-15 三端账号独立——重置只认中台账号（console_accounts）
+  forgotPassword(email, code, password) { return post('/auth/reset-password', { email, code, password, scope: 'console' }); },
   // 发送邮箱验证码：POST /api/auth/email-code（purpose: register 注册 / login 登录 / reset 重置密码，三者分桶互不通用）
   sendEmailCode(email, purpose = 'register') { return post('/auth/email-code', { email, purpose }); },
   // 登录图形验证码：GET /api/auth/captcha → { id, svg }

@@ -548,7 +548,9 @@ const server = http.createServer(async (req, res) => {
       if (next.length < 2 || next.length > 20) return sendJson(res, { error: '用户名需 2-20 个字符' }, 400);
       if (!/^[\w\u4e00-\u9fa5.@-]+$/.test(next)) return sendJson(res, { error: '用户名含不支持的字符（可用中英文、数字、. _ - @）' }, 400);
       if (next !== a.user.username) {
-        const dup = db.findUserByUsername(next); // 跨「用户端 + 中台」两表查重
+        // 按所属端查重（2026-10-15 三端独立：对端同名账号不再挤占本端）
+        const isConsole = a.user.role === 'admin';
+        const dup = isConsole ? db.findConsoleAccountByUsername(next) : db.findUserByUsername(next);
         if (dup && String(dup.id) !== String(a.user.id)) return sendJson(res, { error: '该用户名已被占用' }, 409);
       }
       db.saveUser({ ...a.user, username: next });
@@ -1522,17 +1524,17 @@ const server = http.createServer(async (req, res) => {
     }
 
     /**
-     * 登录端校验（2026-10-09）：中台账号在 console_accounts、用户端用户在 users，**物理分表**；
-     * 但登录入口两端共用 /auth/login → 不按端限制就会出现「用户端账号能登进中台」
-     * （拿到的 token 调 /admin/* 全 403，表现为「能登进去但满屏报错」）。
-     * @param {string} scope 'console' 中台 | 'app' 用户端；缺省按 app 处理（用户端是默认入口）
-     * @returns {string|null} 错误文案，null = 放行
+     * 按端寻址账号（2026-10-15 · 三端账号独立管理）：
+     * 终端 / 中台（console_accounts）/ 用户端（users）三套账号完全独立 ——
+     * 同名、同邮箱可在各自端口分别存在，登录只认本端表。
+     * @param {string} scope 'console' 中台 | 'app' 用户端（缺省 app：用户面是默认入口）
+     * @param {string} loginId 用户名或邮箱
      */
-    const loginScopeError = (scope, user) => {
-      const isConsole = user.role === 'admin';
-      if (scope === 'console') return isConsole ? null : '该账号不是中台账号，请到用户端登录';
-      return isConsole ? '该账号是中台账号，请从中台登录' : null;
-    };
+    const findAccountForLogin = (scope, loginId) => (
+      scope === 'console'
+        ? (db.findConsoleAccountByUsername(loginId) || db.findConsoleAccountByEmail(loginId))
+        : (db.findUserByUsername(loginId) || db.findUserByEmail(loginId))
+    );
 
     /**
      * 「加入 AI 测试组」双重安全校验（2026-10-11）：图形验证码 + 邮箱验证码。
@@ -1558,17 +1560,17 @@ const server = http.createServer(async (req, res) => {
       if (!cap.ok) return sendJson(res, { error: cap.error }, 401);
       const loginId = String(body.username || '').trim();
       const password = String(body.password || '');
-      const user = db.findUserByUsername(loginId) || db.findUserByEmail(loginId);
+      const scope = body.scope === 'console' ? 'console' : 'app';
+      // 按端查表：对端存在同名/同邮箱账号也走统一错误（不泄露对端账号存在性）
+      const user = findAccountForLogin(scope, loginId);
       if (!user || !auth.verifyPassword(password, user.password_hash)) {
         return sendJson(res, { error: '用户名/邮箱或密码不正确' }, 401);
       }
       if (user.status !== 'active') return sendJson(res, { error: '账号已停用，请联系管理员' }, 403);
-      const scopeErr = loginScopeError(body.scope, user);
-      if (scopeErr) return sendJson(res, { error: scopeErr }, 403);
       // 记录最后登录时间（基于更新后的用户签发 token）
-      const stamped = db.saveUser({ ...user, last_login_at: new Date().toISOString() }) || user;
-      const loggedIn = db.findUserById(user.id) || stamped;
-      const token = auth.createToken(loggedIn);
+      const stamped = (scope === 'console' ? db.saveConsoleAccount({ ...user, last_login_at: new Date().toISOString() }) : db.saveUser({ ...user, last_login_at: new Date().toISOString() })) || user;
+      const loggedIn = (scope === 'console' ? db.findConsoleAccount(user.id) : db.findEndUser(user.id)) || stamped;
+      const token = auth.createToken(loggedIn, scope);
       const lang = db.getUserLang(loggedIn.id) || 'zh';
       const prefs = db.getUserPrefs(loggedIn.id);
       return sendJson(res, { ok: true, token, user: { ...db.publicUser(loggedIn), lang, prefs } });
@@ -1581,18 +1583,16 @@ const server = http.createServer(async (req, res) => {
       if (!rateLimit(req, res, { bucket: 'login', limit: 10, windowMs: 60_000, label: '登录尝试' })) return;
       const mail = String(body.email || '').trim().toLowerCase();
       if (!emailCode.EMAIL_RE.test(mail)) return sendJson(res, { error: '请填写正确的邮箱地址' }, 400);
-      const user = db.findUserByEmail(mail);
+      const scope = body.scope === 'console' ? 'console' : 'app';
+      const user = findAccountForLogin(scope, mail);
       if (!user) return sendJson(res, { error: '该邮箱未注册' }, 404);
       if (user.status !== 'active') return sendJson(res, { error: '账号已停用，请联系管理员' }, 403);
-      // 端校验（2026-10-09）：邮箱验证码登录同样按端限制，防用户端账号登进中台
-      const scopeErr = loginScopeError(body.scope, user);
-      if (scopeErr) return sendJson(res, { error: scopeErr }, 403);
       // 先做非消费性检查，最后才验码（避免因前面的校验失败白费一条码）
       const vc = emailCode.verifyCode(mail, body.code, 'login');
       if (!vc.ok) return sendJson(res, { error: vc.error }, vc.status || 400);
-      const stamped = db.saveUser({ ...user, last_login_at: new Date().toISOString() }) || user;
-      const loggedIn = db.findUserById(user.id) || stamped;
-      const token = auth.createToken(loggedIn);
+      const stamped = (scope === 'console' ? db.saveConsoleAccount({ ...user, last_login_at: new Date().toISOString() }) : db.saveUser({ ...user, last_login_at: new Date().toISOString() })) || user;
+      const loggedIn = (scope === 'console' ? db.findConsoleAccount(user.id) : db.findEndUser(user.id)) || stamped;
+      const token = auth.createToken(loggedIn, scope);
       const lang = db.getUserLang(loggedIn.id) || 'zh';
       const prefs = db.getUserPrefs(loggedIn.id);
       return sendJson(res, { ok: true, token, user: { ...db.publicUser(loggedIn), lang, prefs } });
@@ -1611,14 +1611,14 @@ const server = http.createServer(async (req, res) => {
       }
       const r = auth.registerUser(body);
       if (!r.ok) return sendJson(res, { error: r.error }, r.status || 400);
-      const token = auth.createToken(r.user);
+      const token = auth.createToken(r.user, 'app');
       return sendJson(res, { ok: true, token, user: db.publicUser(r.user) });
     }
 
     // POST /api/auth/reset-password（忘记密码：邮箱 + 邮箱验证码 + 新密码；未登录场景）
     if (p === '/auth/reset-password') {
       if (!rateLimit(req, res, { bucket: 'resetpwd', limit: 5, windowMs: 10 * 60_000, label: '重置密码' })) return;
-      const r = auth.resetPasswordByEmail(body.email, body.code, body.password);
+      const r = auth.resetPasswordByEmail(body.email, body.code, body.password, body.scope === 'console' ? 'console' : 'app');
       return sendJson(res, r.ok ? { ok: true } : { error: r.error }, r.ok ? 200 : r.status || 400);
     }
 
@@ -1809,13 +1809,13 @@ const server = http.createServer(async (req, res) => {
     if (p === '/console/change-password') {
       const a = guard(req, res, 'auth');
       if (!a.ok) return;
-      const r = auth.changePassword(a.user.id, String(body.oldPassword || ''), String(body.newPassword || ''));
+      const r = auth.changePassword(a.user.id, String(body.oldPassword || ''), String(body.newPassword || ''), a.payload && a.payload.scope === 'console' ? 'console' : 'app');
       if (!r.ok) return sendJson(res, { error: r.error }, r.status || 400);
       // M3-05：改密即视为「已履行首登改密」→ 清标记
       try { db.setConsoleMustChange(a.user.id, 0); } catch { /* 老库无该列，忽略 */ }
       // 改密会使旧 token 立即失效（口令指纹变化）→ 这里回发新 token，避免用户被强制登出
       let token = null;
-      try { token = auth.createToken(r.user); } catch { /* 签发失败则退化为「重新登录」 */ }
+      try { token = auth.createToken(r.user, a.payload && a.payload.scope === 'console' ? 'console' : 'app'); } catch { /* 签发失败则退化为「重新登录」 */ }
       return sendJson(res, { ok: true, token });
     }
 

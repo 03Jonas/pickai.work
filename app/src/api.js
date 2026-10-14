@@ -30,7 +30,8 @@ export const api = {
     return data;
   },
   // 忘记密码：POST /api/auth/reset-password（邮箱 + 验证码 + 新密码；成功后不自动登录，回登录态）
-  forgotPassword(email, code, password) { return post('/auth/reset-password', { email, code, password }); },
+  // scope='app'：2026-10-15 三端账号独立——重置只认用户端账号（users）
+  forgotPassword(email, code, password) { return post('/auth/reset-password', { email, code, password, scope: 'app' }); },
   // 邀请码注册：POST /api/auth/register → 注册即登录（新用户 byokRequired=true，需绑定 API Key）
   async register(username, email, code, password, inviteCode, agreed = true) {
     const data = await post('/auth/register', { username, email, code, password, inviteCode, agreed });

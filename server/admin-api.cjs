@@ -300,9 +300,10 @@ function createConsoleAccount(body) {
   const strong = auth.checkPasswordStrength(password);
   if (!strong.ok) return { ok: false, status: 400, error: strong.error };
   // 邮箱必填（用于解锁双重验证 / 通知）；中台代建不走邮箱验证，但要格式合法且未被占用
+  // 查重只查 console_accounts（2026-10-15 · 三端账号独立：同名/同邮箱可在用户端并存）
   if (!emailCode.EMAIL_RE.test(email)) return { ok: false, status: 400, error: '请填写正确的邮箱地址（必填）' };
-  if (db.findUserByUsername(username)) return { ok: false, status: 409, error: '用户名已存在' };
-  if (db.findUserByEmail(email)) return { ok: false, status: 409, error: '该邮箱已被其他账号使用' };
+  if (db.findConsoleAccountByUsername(username)) return { ok: false, status: 409, error: '用户名已存在' };
+  if (db.findConsoleAccountByEmail(email)) return { ok: false, status: 409, error: '该邮箱已被其他账号使用' };
   db.saveConsoleAccount({
     id: `u_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
     username,
@@ -322,7 +323,7 @@ function createConsoleAccount(body) {
       return { is_support: sup.isSupport ? 1 : 0, support_types: sup.types };
     })(),
   });
-  return { ok: true, user: db.publicUser(db.findConsoleAccount(db.findUserByUsername(username).id)) };
+  return { ok: true, user: db.publicUser(db.findConsoleAccountByUsername(username)) };
 }
 
 /** 编辑中台账号 {nickname?, permissions?}（不改用户名/密码；密码走重置或自助修改） */
@@ -942,7 +943,7 @@ function requestEmailChange(targetUserId, rawEmail) {
   if (!target) return { ok: false, status: 404, error: '用户不存在' };
   const email = String(rawEmail || '').trim().toLowerCase();
   if (!emailCode.EMAIL_RE.test(email)) return { ok: false, status: 400, error: '请填写正确的邮箱地址' };
-  const existing = db.findUserByEmail(email);
+  const existing = db.findConsoleAccountByEmail(email); // 只查中台表：用户端占用不阻断（三端独立）
   if (existing && existing.id !== target.id) return { ok: false, status: 409, error: '该邮箱已被其他账号使用' };
   return emailCode.sendCode(email);
 }
@@ -952,7 +953,7 @@ function confirmEmailChange(targetUserId, rawEmail, rawCode) {
   if (!target) return { ok: false, status: 404, error: '用户不存在' };
   const email = String(rawEmail || '').trim().toLowerCase();
   if (!emailCode.EMAIL_RE.test(email)) return { ok: false, status: 400, error: '请填写正确的邮箱地址' };
-  const existing = db.findUserByEmail(email);
+  const existing = db.findConsoleAccountByEmail(email); // 只查中台表：用户端占用不阻断（三端独立）
   if (existing && existing.id !== target.id) return { ok: false, status: 409, error: '该邮箱已被其他账号使用' };
   const vc = emailCode.verifyCode(email, rawCode);
   if (!vc.ok) return { ok: false, status: vc.status || 400, error: vc.error };

@@ -38,9 +38,13 @@ async function req(method, path, body, token) {
   const termApi = require(path.join(TERM_DIR, 'term-api.cjs'));
   const db = require(path.join(TERM_DIR, 'db.cjs'));
 
-  const lg = await req('POST', '/auth/login', { username: 'admin', password: '<weak-default-pwd>' });
+  // 本机 QA 需 term-server 带 JAI_CAPTCHA_DEV=1 启动（captcha 接口下发 devText）
+  const cap = await req('GET', '/auth/captcha');
+  const lg = await req('POST', '/auth/login', {
+    username: 'admin', password: '<weak-default-pwd>', captchaId: cap.body.id, captcha: cap.body.devText,
+  });
   const tk = lg.body.token;
-  ok(!!tk, '登录取到 token');
+  ok(!!tk, `登录取到 token${tk ? '' : '（error: ' + (lg.body.error || '）')}`);
   if (!tk) process.exit(1);
 
   // ---------------------------------------------------------------- ① slug 模块

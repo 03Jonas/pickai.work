@@ -287,7 +287,7 @@ function applyConfig(payload, version) {
   if (payload.adminTemplate && !db.kvGet(K_ADMIN_TPL)) {
     const tpl = payload.adminTemplate;
     const username = String(tpl.username || process.env.JAI_ADMIN_USER || 'admin');
-    const admin = db.findUserByUsername(username);
+    const admin = db.findConsoleAccountByUsername(username); // 管理员恒为中台账号（2026-10-15 三端独立）
     if (admin) {
       const email = tpl.email ? String(tpl.email).trim() : '';
       if (email && !String(admin.email || '').trim()) {
@@ -309,7 +309,7 @@ function applyAdminReset(reset) {
   const pw = String((reset && reset.password) || '');
   if (!pw) return false;
   const username = process.env.JAI_ADMIN_USER || 'admin';
-  const admin = db.findUserByUsername(username);
+  const admin = db.findConsoleAccountByUsername(username); // 管理员恒为中台账号（2026-10-15 三端独立）
   if (!admin) {
     logger.warn('[agent] 收到管理员重置指令，但实例内找不到该账号', { username });
     return false;
@@ -362,7 +362,7 @@ function collectReport() {
   return {
     version: instanceVersion(),
     adminEmail: (() => {
-      const a = db.findUserByUsername(process.env.JAI_ADMIN_USER || 'admin');
+      const a = db.findConsoleAccountByUsername(process.env.JAI_ADMIN_USER || 'admin'); // 中台账号（三端独立）
       return a && a.email ? String(a.email) : null;
     })(),
     menus: effectiveMenuKeys() || [],

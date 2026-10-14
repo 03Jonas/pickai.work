@@ -672,7 +672,8 @@ const upsertUser = db.prepare(`
                      byok_required, api_key, api_key_meta, menu_permissions, last_login_at, email, avatar, background, bg_opacity, group_id,
                      is_support, support_types, bar_opacity, vers_opacity)
   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  ON CONFLICT(id) DO UPDATE SET password_hash = excluded.password_hash,
+  ON CONFLICT(id) DO UPDATE SET username = excluded.username, -- 修复（2026-10-15）：用户端更新列表漏了 username，导致「个人中心改用户名」返回成功但永不落库（中台 upsertConsoleRow 早有同款修复）
+                                password_hash = excluded.password_hash,
                                 role = excluded.role,
                                 status = excluded.status,
                                 byok_required = excluded.byok_required,
@@ -782,16 +783,37 @@ function decUser(row) {  if (row && row.api_key) row.api_key = keyvault.decrypt(
   return row;
 }
 
+/**
+ * 按端寻址（2026-10-15 · 三端账号独立管理）：
+ *   终端账号（term-server accounts 表，独立库）/ 中台账号（console_accounts）/
+ *   用户端账号（users）**三套完全独立** —— 同名、同邮箱可在各自端口分别存在。
+ * ⚠️ 用户名/邮箱查询必须带「端」：findUserBy* = 用户端，findConsoleAccountBy* = 中台。
+ *    跨表合并查询（先 users 再 console）已移除——那会让两端名字/邮箱互相挤占，
+ *    正是「已经分表却还互斥」的根因。
+ * 保留跨表的只有两类「不关心端」的场景：
+ *   · findUserById / listUsers：token 兼容（旧 token 无 scope）、工单作者/客服按 id 反查。
+ *     id 全局唯一，跨表不会串。
+ */
 function findUserByUsername(username) {
-  // 跨两张表：登录、注册查重都靠它（用户名/邮箱保持全局唯一 → 登录入口无歧义）
-  return decUser(getUserByUsername.get(String(username)) || null)
-    || decConsole(getConsoleByUsername.get(String(username)) || null);
+  return decUser(getUserByUsername.get(String(username)) || null);
 }
 
 function findUserByEmail(email) {
   const e = String(email || '').trim().toLowerCase();
   if (!e) return null;
-  return decUser(getUserByEmail.get(e) || null) || decConsole(getConsoleByEmail.get(e) || null);
+  return decUser(getUserByEmail.get(e) || null);
+}
+
+/** 中台账号按用户名（仅 console_accounts） */
+function findConsoleAccountByUsername(username) {
+  return decConsole(getConsoleByUsername.get(String(username)) || null);
+}
+
+/** 中台账号按邮箱（仅 console_accounts） */
+function findConsoleAccountByEmail(email) {
+  const e = String(email || '').trim().toLowerCase();
+  if (!e) return null;
+  return decConsole(getConsoleByEmail.get(e) || null);
 }
 
 function findUserById(id) {
@@ -1949,6 +1971,7 @@ module.exports = {
   deleteTask, deleteSession,
   countTasksByName,
   saveUser, findUserByUsername, findUserByEmail, findUserById, listUsers, publicUser,
+  findConsoleAccountByUsername, findConsoleAccountByEmail,
   saveTicket, getTicket, listTickets, listTicketsByUser, listPendingTickets, countTicketsByUserSince,
   saveTicketComment, listTicketComments, countTicketComments, listAllTicketComments,
   saveAnnouncement, listAnnouncements, getAnnouncement, retractAnnouncement, deleteAnnouncement,

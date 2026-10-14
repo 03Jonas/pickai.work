@@ -57,11 +57,20 @@ function pwFingerprint(passwordHash) {
   return crypto.createHash('sha256').update(String(passwordHash || '')).digest('hex').slice(0, 16);
 }
 
-function createToken(userRow) {
+/**
+ * 签发 token（2026-10-15 · 三端账号独立管理）：
+ * payload 带 `scope`（'console' 中台 / 'app' 用户端）→ requireAuth 按端寻址，
+ * 中台 token 与用户端 token 彻底隔离（同名账号在两端各自存在、互不顶下线）。
+ * @param {object} userRow 用户行（users 或 console_accounts；decConsole 已补 role='admin'）
+ * @param {string} [scope] 'console' | 'app'（缺省按 userRow.role 推断：admin=console）
+ */
+function createToken(userRow, scope) {
+  const sc = scope || (userRow && userRow.role === 'admin' ? 'console' : 'app');
   const payload = {
     uid: userRow.id,
     username: userRow.username,
     role: userRow.role,
+    scope: sc,
     pv: pwFingerprint(userRow.password_hash), // M-⑥：口令指纹（改密即失效）
     exp: Date.now() + TOKEN_TTL_MS,
   };
@@ -89,7 +98,15 @@ function requireAuth(req) {
   const token = header.startsWith('Bearer ') ? header.slice(7) : '';
   const payload = verifyToken(token);
   if (!payload) return { ok: false, error: '未登录或登录已过期' };
-  const user = db.findUserById(payload.uid);
+  // 按端寻址（2026-10-15）：token 带 scope → 只查本端表；旧 token 无 scope → 跨表兼容（24h 内自然淘汰）
+  let user = null;
+  if (payload.scope === 'console') {
+    user = db.findConsoleAccount(payload.uid);
+  } else if (payload.scope === 'app') {
+    user = db.findEndUser(payload.uid);
+  } else {
+    user = db.findUserById(payload.uid);
+  }
   if (!user) return { ok: false, error: '用户不存在' };
   if (user.status !== 'active') return { ok: false, error: '账号已停用' };
   // M-⑥：改密后旧 token 立即失效（payload.pv 与当前口令指纹不一致）。
@@ -149,11 +166,12 @@ function resolveSeedPassword({ isProd = false, envPass = '' } = {}) {
 }
 
 function ensureAdminSeed() {
-  if (db.listUsers().length > 0) return;
+  // 三端账号独立：用户端 users 与中台 console_accounts 都空 → 才建种子中台管理员
+  if (db.listEndUsers().length > 0 || db.listConsoleAccounts().length > 0) return;
   const username = process.env.JAI_ADMIN_USER || 'admin';
   const isProd = process.env.NODE_ENV === 'production' || process.env.JAI_PROD === '1';
   const { password, generated, placeholder } = resolveSeedPassword({ isProd, envPass: process.env.JAI_ADMIN_PASS });
-  db.saveUser({
+  db.saveConsoleAccount({
     id: `u_${Date.now().toString(36)}`,
     username,
     email: process.env.JAI_ADMIN_EMAIL || 'admin@example.com', // 默认邮箱：解锁双重验证 / 任务通知依赖
@@ -185,9 +203,9 @@ function ensureAdminSeed() {
  * 幂等：只在为空时填充，管理员此后可自行改绑（改绑走验证码流程）。
  */
 function ensureAdminEmail() {
-  const admin = db.findUserByUsername(process.env.JAI_ADMIN_USER || 'admin');
-  if (admin && admin.role === 'admin' && !String(admin.email || '').trim()) {
-    db.saveUser({ ...admin, email: process.env.JAI_ADMIN_EMAIL || 'admin@example.com' });
+  const admin = db.findConsoleAccountByUsername(process.env.JAI_ADMIN_USER || 'admin');
+  if (admin && !String(admin.email || '').trim()) {
+    db.saveConsoleAccount({ ...admin, email: process.env.JAI_ADMIN_EMAIL || 'admin@example.com' });
     console.log('[auth] 已为主管理员补填默认邮箱 admin@example.com（可在账号管理中改绑）');
   }
 }
@@ -263,9 +281,13 @@ function checkPasswordStrength(pwd) {
   return { ok: true };
 }
 
-/** 登录用户自助修改密码：校验原密码 + 新密码强度，成功后返回更新后的用户行 */
-function changePassword(userId, oldPassword, newPassword) {
-  const user = db.findUserById(String(userId));
+/**
+ * 登录用户自助修改密码：校验原密码 + 新密码强度，成功后返回更新后的用户行。
+ * @param {string} scope 'console' 中台账号 | 'app' 用户端用户（按端查表、按端写回）
+ */
+function changePassword(userId, oldPassword, newPassword, scope = 'app') {
+  const isConsole = scope === 'console';
+  const user = isConsole ? db.findConsoleAccount(String(userId)) : db.findEndUser(String(userId));
   if (!user) return { ok: false, status: 404, error: '用户不存在' };
   if (!verifyPassword(oldPassword, user.password_hash)) {
     return { ok: false, status: 400, error: '原密码不正确，请重新输入' };
@@ -275,8 +297,9 @@ function changePassword(userId, oldPassword, newPassword) {
   if (verifyPassword(newPassword, user.password_hash)) {
     return { ok: false, status: 400, error: '新密码不能与原密码相同' };
   }
-  db.saveUser({ ...user, password_hash: hashPassword(newPassword) });
-  return { ok: true, user: db.findUserById(String(userId)) };
+  const next = { ...user, password_hash: hashPassword(newPassword) };
+  if (isConsole) db.saveConsoleAccount(next); else db.saveUser(next);
+  return { ok: true, user: isConsole ? db.findConsoleAccount(String(userId)) : db.findEndUser(String(userId)) };
 }
 
 /**
@@ -284,13 +307,15 @@ function changePassword(userId, oldPassword, newPassword) {
  * 顺序遵循「便宜且非破坏性的检查全部通过，再消费一次性验证码」——
  *   邮箱格式 → 查用户（不存在明确报错）→ 状态 → 新密码强度 → 与原密码不同 → **最后验码**。
  * 强度与「修改密码」同口径（≥8 位且含字母+数字），避免同一平台两套密码规则。
+ * @param {string} scope 'console' 中台 | 'app' 用户端（三端独立：同邮箱可两端各自重置）
  */
-function resetPasswordByEmail(email, code, newPassword) {
+function resetPasswordByEmail(email, code, newPassword, scope = 'app') {
   const mail = String(email || '').trim().toLowerCase();
   if (!emailCode.EMAIL_RE.test(mail)) {
     return { ok: false, status: 400, error: '请填写正确的邮箱地址' };
   }
-  const user = db.findUserByEmail(mail);
+  const isConsole = scope === 'console';
+  const user = isConsole ? db.findConsoleAccountByEmail(mail) : db.findUserByEmail(mail);
   if (!user) return { ok: false, status: 404, error: '该邮箱未注册' };
   if (user.status !== 'active') return { ok: false, status: 403, error: '账号已停用，请联系管理员' };
   const strong = checkPasswordStrength(newPassword);
@@ -300,7 +325,8 @@ function resetPasswordByEmail(email, code, newPassword) {
   }
   const vc = emailCode.verifyCode(mail, code, 'reset');
   if (!vc.ok) return { ok: false, status: vc.status || 400, error: vc.error };
-  db.saveUser({ ...user, password_hash: hashPassword(newPassword) });
+  const next = { ...user, password_hash: hashPassword(newPassword) };
+  if (isConsole) db.saveConsoleAccount(next); else db.saveUser(next);
   return { ok: true };
 }
 

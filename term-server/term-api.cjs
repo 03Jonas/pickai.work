@@ -194,8 +194,14 @@ async function allocatePorts() {
 }
 
 function nextInstanceId(seq) {
-  const cand = `inst-${String(seq).padStart(4, '0')}`;
-  if (!db.findInstance(cand)) return cand;
+  // 已软删实例**仍占用 id**：其数据还在回收站（可恢复 / 可物理删除），
+  // 而 createInstance 是 upsert —— 复用 id 会顶掉回收站记录，必须跳过。
+  for (let n = seq; n < seq + 9999; n += 1) {
+    const cand = `inst-${String(n).padStart(4, '0')}`;
+    const ex = db.findInstance(cand);
+    if (!ex) return cand;
+    if (ex.status === 'deleted') continue;
+  }
   return `inst-${Date.now().toString(36)}`;
 }
 
