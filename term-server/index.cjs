@@ -36,6 +36,10 @@ const nginxMap = require('./nginx-map.cjs');
 const { sendJson, readBody, readRaw, parseJson, errorResponse } = require('./http-kit.cjs');
 
 const PORT = Number(process.env.JAI_TERM_PORT) || 3200;
+// 监听地址：默认仅本机回环 —— 终端是控制平面，外部一律经 nginx（8443）反代进来，
+// 不该裸在所有网卡上。与实例后端 JAI_BIND 口径一致。
+// 仅在「容器内运行、需被容器外访问」等场景显式设 JAI_TERM_HOST=0.0.0.0。
+const HOST = String(process.env.JAI_TERM_HOST || '').trim() || '127.0.0.1';
 const SERVICE = 'jai-term';
 const VERSION = '2.0.0-m1';
 const STARTED_AT = Date.now();
@@ -782,10 +786,10 @@ function bootstrap() {
     logger.warn('nginx 映射渲染失败（不影响终端运行）', { err: String((e && e.message) || e) });
   }
 
-  server.listen(PORT, '0.0.0.0', () => {
+  server.listen(PORT, HOST, () => {
     logger.info(`${SERVICE} ${VERSION} 已启动`);
-    logger.info(`  监听：http://localhost:${PORT}`);
-    logger.info(`  健康：http://localhost:${PORT}/health`);
+    logger.info(`  监听：http://${HOST}:${PORT}`);
+    logger.info(`  健康：http://${HOST}:${PORT}/health`);
     logger.info(`  数据库：${db.DB_FILE}`);
     logger.info(`  业务表：${db.EXPECTED_TABLES.length} 张（${Object.entries(sc.counts).map(([k, v]) => `${k}=${v}`).join(' ')}）`);
 
