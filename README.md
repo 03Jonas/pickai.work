@@ -80,6 +80,8 @@
 │   ├── terminal/                  #   终端前端（5181）：Vite5 + React18 + MUI5，经 alias 复用 v1.0 的 shared/
 │   ├── tools/                     #   部署资产（systemd 单元 + nginx + 备份脚本 + 部署说明）
 │   └── start-terminal.cjs / .bat  #   终端平台一键启动
+├── start-all.cjs                  # ★ 全项目一键启动（v1.0 三端 + v2.0 终端，共 5 个服务；支持 --only/--open/--check）
+├── start-all.bat                  #   双击入口（等价 start-all.cjs；零绝对路径）
 ├── .gitignore
 └── README.md                      # 本文件（目录规范权威源）
 ```
@@ -120,6 +122,14 @@
 ## 常用命令
 
 ```bash
+# ★ 一键启动整个项目（仓库根：v1.0 三端 + v2.0 终端平台，共 5 个服务；Ctrl+C 全部停止）
+node start-all.cjs
+# 或直接双击 start-all.bat
+#   --only=v1 / --only=v2   只起其中一侧
+#   --open                  起完自动打开浏览器（v1 → 用户端，v2 → 终端前端）
+#   --check                 只做前置检查并打印启动计划，不真正启动
+# 路径全部相对本文件，无绝对路径 → 多设备/多盘符直接可用
+
 # 本地一键启动三端（后端 3101 / 用户端 5175 / 中台 5180，中台登录 admin / <weak-default-pwd>）
 cd jai-work-v1.0 && node start-jai-work.cjs
 # 或直接双击 start-jai-work.bat
