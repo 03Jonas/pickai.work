@@ -2,7 +2,7 @@
 #
 # JAI-work · 轻量服务器裸机部署脚本（幂等，root 运行）
 # 用法：在服务器上 bash /opt/jai-work/deploy.sh
-# 前置：已把 jai-work-v1.0/ 与同级部署文件上传到 /opt/jai-work/
+# 前置：已把  与同级部署文件上传到 /opt/jai-work/
 #
 # 【HTTPS 说明（2026-10-11 起）】
 #   站点走 Let's Encrypt **公网 IP 地址证书**（shortlived profile，6 天有效、自动续期）：
@@ -15,7 +15,7 @@
 #     （否则 nginx -t 会因证书文件缺失报错，脚本在 set -e 下直接中断）
 set -euo pipefail
 
-ROOT=/opt/jai-work/jai-work-v1.0
+ROOT=/opt/jai-work/repo
 NGINX_AVAILABLE=/etc/nginx/sites-available/jai-work
 NGINX_ENABLED=/etc/nginx/sites-enabled/jai-work
 DEPLOY=/opt/jai-work

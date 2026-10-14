@@ -6,18 +6,17 @@ cd /d "%~dp0"
 rem ==================================================================
 rem  JAI-work - start the WHOLE project from the repo root.
 rem
+rem  One product = terminal (management platform) + console + user app.
 rem  Starts 5 services (one window manages them all, Ctrl+C = stop all):
-rem    jai-work-v1.0 (business = instance form)
 rem      business API   3101
 rem      user app       5175
 rem      console        5180   (admin / <weak-default-pwd>)
-rem    jai-work-v2.0 (terminal platform = mother ship)
 rem      terminal API   3200
 rem      terminal UI    5181
 rem
 rem  Options (pass through):
-rem    start-all.bat --only=v1     only the business side
-rem    start-all.bat --only=v2     only the terminal platform
+rem    start-all.bat --only=biz    only business side (API + app + console)
+rem    start-all.bat --only=term   only terminal platform (API + UI)
 rem    start-all.bat --open        open browser after start
 rem    start-all.bat --check       pre-flight check only, start nothing
 rem

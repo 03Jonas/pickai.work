@@ -1,0 +1,278 @@
+✅ 会话创建：s_munrl4ty_o2hlg，第一题 F1
+✅ 回退上一步：撤销 F2 后回到 F2 重新出题
+✅ A23 合规拦截：违规输入被拦截，不影响后续问题
+✅ 对话收敛：18 题（含追加题），已跳过 F5/F12/T3
+✅ PRD 生成：复杂度 L3 / 22 分钟 / features 6 / tests 13
+✅ 确认锁定：PRD_CONFIRMED → BUILDING（版本 v1.0.munrl5an）
+✅ 重复确认幂等：不产生新版本
+🎉 HTTP API 全流程验证通过（dev server）
+[exit=0] QA/jai-work-v1.0/tests/api-flow.test.js
+— S1.2 API 联调验证 —
+
+步骤 1: 启动 build（直接传 prd + answerJson，绕过对话）
+   C2 完成：LPRD_CONFIRMED 版本 v1.0.munrl5kv
+(node:27244) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+   任务已起: t_munrl5le38uw
+步骤 2: 轮询任务状态
+E:\WorkBuddy\JAI work\jai-work-v1.0\server\db.cjs:166
+  upsertTask.run(String(task.taskId), task.sessionId || null, JSON.stringify(task), now());
+             ^
+
+Error: database is locked
+    at Object.saveTask (E:\WorkBuddy\JAI work\jai-work-v1.0\server\db.cjs:166:14)
+    at E:\WorkBuddy\JAI work\jai-work-v1.0\server\build-orchestrator.cjs:362:8
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5) {
+  code: 'ERR_SQLITE_ERROR',
+  errcode: 5,
+  errstr: 'database is locked'
+}
+
+Node.js v22.22.2
+[exit=1] QA/jai-work-v1.0/tests/build-api.test.js
+— 开始 BYOK 冒烟测试 —
+  ✅ 存量迁移：老用户 byokRequired=false，不受门禁影响
+[email-code] 开发模式（未配置 SMTP）→ byok_munrlaik_1@test.local 验证码：200320
+(node:27904) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✅ registerUser：错误验证码拒绝
+  ✅ registerUser：成功注册 byokRequired=true 且 email 落库
+[email-code] 开发模式（未配置 SMTP）→ byok_munrlaik_2@test.local 验证码：292498
+  ✅ registerUser：用户名重复拒绝（不影响邀请码与验证码）
+  ✅ verifyKey：200 → 通过
+  ✅ verifyKey：401 → 明确报错
+  ✅ verifyKey：地址不通 → 网络错
+[email-code] 开发模式（未配置 SMTP）→ byok_munrlaik_3@test.local 验证码：098029
+  ✅ HTTP：坏 Key 验证失败（明确提示）
+  ✅ HTTP：注册 → 绑定 → me 已验证 全流程通过
+  ✅ admin 代开账号（不打标）不受门禁影响
+
+— BYOK 冒烟测试全部通过 —
+（测试数据已清理）
+[exit=0] QA/jai-work-v1.0/tests/byok.test.js
+(node:25200) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✅ 1 无 caller 降级：直接收敛，行为与规则版一致
+✅ 2 题库走完后插入 AI 追问，答案落 brainstorm.AI1
+✅ 3 AI 收尾语 closing 生成
+✅ 3b 自由输入 AI 回执进 notices
+✅ 4 undo 回退 AI 追问：原题重出，重答后再次收敛
+✅ 5 LLM 失败静默降级：跳过追问/收尾语，收敛不受影响
+✅ 6 llm.parseJson 宽松解析（剥代码块）
+
+全部通过：c1-llm.test.js
+[exit=0] QA/jai-work-v1.0/tests/c1-llm.test.js
+(node:14260) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✅ 对话轮数：17（预期 15-16 轮）
+  问题顺序：F1 → F2 → F3 → F4 → F10 → F11 → U1 → R2 → U2 → U3 → U4 → U5 → COLOR → T1 → T2 → T4 → T5
+✅ 跳过规则：F5/F12/T3 均正确跳过，R2 正确追加
+✅ pay 降级 + defaults 记录正确
+✅ C2 生成：复杂度 L3，预计 22 分钟，features 6 项，tests 13 条
+✅ 确认锁定：PRD PRD_CONFIRMED → 项目 BUILDING（版本 v1.0.munrlb9l）
+🎉 链路验证全部通过
+[exit=0] QA/jai-work-v1.0/tests/c1-mock-flow.test.js
+
+========== C2 M1+M6 验证结果 ==========
+✅ PASS  M1.1 瑜伽馆：完整 answer_json 预检通过
+✅ PASS  M1.2 缺必填字段 → 拒绝并列出缺失项
+✅ PASS  M1.3 tool 类型缺 F10 → 拒绝（核心动作是业务表生成的必要条件）
+✅ PASS  M1.4 meta.type 非法 → 拒绝
+✅ PASS  M1.5 归一化：meta 重命名 + 结构正确（瑜伽馆）
+✅ PASS  M1.6 降级同步：T2 的 pay 被 defaults 降级移除（瑜伽馆）
+✅ PASS  M1.7 无降级项：T2 原样保留（闲置交换）
+✅ PASS  M1.8 skipped 字段剔除：tool 类的 F5 不进入归一化
+✅ PASS  M1.9 软缺省：tool 类只填 F11/F12，不污染 F6-F9（闲置交换缺 F11/F12）
+✅ PASS  M1.10 组合入口：预检失败返回缺失清单，成功返回裁剪+计算中间态
+✅ PASS  M6.1 合法 PRD 全量校验通过
+✅ PASS  M6.2 schema 完整性：缺顶层字段 → E1
+✅ PASS  M6.3 必填非空：features 为空 → E2
+✅ PASS  M6.4 引用一致性：页面 ID 不在骨架全集 → E3
+✅ PASS  M6.5 引用一致性：module 不在骨架模块全集 → E3
+✅ PASS  M6.6 测试覆盖：功能缺测试用例 → E4
+✅ PASS  M6.7 安全一致性：encrypt_audit 无 audit_log 表 → E5
+✅ PASS  M6.8 安全一致性：needLogin=true 无 user 表 → E5
+✅ PASS  M6.9 defaults 可见：非数组 → E6
+✅ PASS  M6.10 组合拦截：多处错误一次报全（不短路）
+
+通过 20 / 20
+[exit=0] QA/jai-work-v1.0/tests/c2-m1m6.test.js
+
+========== C2 M2+M3 验证结果 ==========
+✅ PASS  M2.1 瑜伽馆：F3 勾选 → 只保留 P01/P02/P04/P05（course 映射 P05，未勾 P03 不生成）
+✅ PASS  M2.2 闲置交换：5 个页面全保留（main/record/my/admin/detail）
+✅ PASS  M2.3 纯官网（site）：P10-P13 四页
+✅ PASS  M2.4 依赖裁剪：F11=no + F12=user → P03/P04 剔除，仅剩 P01
+✅ PASS  M2.5 页面回退：F3 只勾 my 但 F11=no → 回退默认清单 P01/P02
+✅ PASS  M2.6 P04 管理页 blocks 动态组装：瑜伽馆（stats+self_update）含统计与内容编辑
+✅ PASS  M2.7 瑜伽馆：sys_config/page_content/user/biz_record/stat_config/admin_account/audit_log 七表
+✅ PASS  M2.8 瑜伽馆：biz_record 字段按 F10=reserve 映射（service/slot/date/contact_name/phone/status）
+✅ PASS  M2.9 加密标记：T2 含 contact → user/biz_record 的 encrypt=true
+✅ PASS  M2.10 纯官网：仅 sys_config/site_config 两表（无表单无后台无账号）
+✅ PASS  M2.11 site 带表单（F6=yes）：追加 form_submit 表
+✅ PASS  M2.12 F4=provide_once → 无 page_content；self_update → 有（瑜伽馆）
+✅ PASS  M2.13 T2 无敏感 → 无 audit_log；T2 含 health → 有 audit_log（瑜伽馆）
+✅ PASS  M2.14 部署形态：site=static（无表单）/ site+表单=static-lite / tool=node-sqlite+docker
+✅ PASS  M2.15 风格：theme/primaryColor/mobileFirst/accessibility 按 U5/U4/U3 推导
+✅ PASS  M3.1 复杂度：瑜伽馆（tool+注册+敏感+员工）→ L3 / 22 分钟
+✅ PASS  M3.2 复杂度：闲置交换（tool+注册+contact）→ L3（4.5 分）
+✅ PASS  M3.3 复杂度：纯官网 → L1 / 5 分钟；site 带表单 → L1（2 分）
+✅ PASS  M3.4 安全等级：仅 contact → encrypt；含 pay/health → encrypt_audit；无敏感 → basic
+✅ PASS  M3.5 降级联动：瑜伽馆 T2 的 pay 已被 M1 降级移除 → 安全等级由 health 决定（encrypt_audit）
+✅ PASS  M3.6 auth：瑜伽馆（F11=yes + U1 含 staff）→ needLogin + roles[user,admin] + adminScope=分类可见
+✅ PASS  M3.7 auth：闲置交换（F12=both 隐含管理侧，微调规则）→ roles[user,admin]
+✅ PASS  M3.8 auth：纯官网 → needLogin=false + roles=[] + adminScope=null
+✅ PASS  M6 集成：瑜伽馆 crop+calc 拼装完整 PRD → 全量校验通过（M6 六项）
+✅ PASS  组合入口：同一 answer 跑两次输出一致（幂等，含裁剪与计算）
+✅ PASS  组合入口：预检失败仍拦截（缺 F3 → required）
+
+通过 26 / 26
+[exit=0] QA/jai-work-v1.0/tests/c2-m2m3.test.js
+
+========== C2 M4+M5 验证结果 ==========
+✅ PASS  M4.1 瑜伽馆：核心动作 F01(1) + F2 勾选(2) + 明确确认功能(2)，共 6 项
+✅ PASS  M4.2 去重：F10=reserve 且 F2 也含 reserve → 只生成一条
+✅ PASS  M4.3 闲置交换：form 核心动作 + message/favorite/stats + 注册/内容/管理，共 7 项
+✅ PASS  M4.4 纯官网：无 F2/F6/F7 → 仅页面隐含 4 项（brand/showcase 等）
+✅ PASS  M4.5 内容展示站（portal）：F2 展开 + F8/F9 追加 + 页面隐含，去重生效
+✅ PASS  M4.6 保底：无登录工具（仅 reserve）→ features 非空且含核心动作
+✅ PASS  M4.7 所有 feature.module 均在骨架模块全集内（M6 E3 前置条件）
+✅ PASS  M4.8 用户侧 PRD：瑜伽馆文本含功能逐条/给谁用/技术说明/默认方案降级项
+✅ PASS  M5.1 每个 feature ≥1 条测试（通用保底）
+✅ PASS  M5.2 模块专用模板：reserve → "提交预约成功有提示，记录在我的预约可见"
+✅ PASS  M5.3 敏感数据附加：瑜伽馆（contact+health）含加密用例；纯官网（none）不含
+✅ PASS  M5.4 集成：瑜伽馆 buildPrd → prd-ready 且通过 M6 全量校验
+✅ PASS  M5.5 集成：闲置交换 buildPrd → 7 features + L3 + 托管部署
+✅ PASS  M5.6 集成：纯官网 buildPrd → L1 + 4 页 + 无账号体系
+✅ PASS  M5.7 集成：内容展示站 buildPrd → portal 类全链路
+✅ PASS  M5.8 幂等：同一 answer 跑两次 buildPrd → PRD 一致（剔除 generatedAt）
+✅ PASS  M5.9 预检拦截：缺 F3 → required 且不产出 PRD
+✅ PASS  M5.10 defaults 原样可见：瑜伽馆 PRD 的 defaults 数组含在线支付降级项
+
+通过 18 / 18
+[exit=0] QA/jai-work-v1.0/tests/c2-m4m5.test.js
+  ✅ M7.1 状态常量：11 个状态定义齐全且互异
+  ✅ M7.2 编辑：改项目名成功
+  ✅ M7.3 编辑：改功能 desc 成功（仅限已存在 featureId）
+  ✅ M7.4 编辑：结构字段（pages/features 数组结构）一律拒绝
+  ✅ M7.5 编辑：不存在的 featureId → rejected
+  ✅ M7.6 编辑：空项目名 → rejected
+  ✅ M7.7 patchUserText：标题与功能段落同步更新
+  ✅ M7.8 确认：PRD_READY → 双锁定 + BUILDING
+  ✅ M7.9 确认：同 version 重复确认 → alreadyLocked，不产生新版本
+  ✅ M7.10 确认：非 PRD_READY 状态（DRAFTING）→ 拒绝
+  ✅ M7.11 确认后 applyEdits 全部拒绝（需求锁定，改需求走增量迭代）
+  ✅ M7.12 集成：buildPrd → applyEdits → patchUserText → confirm 完整闭环
+  ✅ M7.13 确认：缺 answerJson / 缺 currentStatus → 拒绝
+
+M7 验证完成：13 项全过
+[exit=0] QA/jai-work-v1.0/tests/c2-m7.test.js
+
+【1. 降级路径（LLM 不可用 → 静默降级，PRD 照常）】
+  ✅ M8.1 无 llmCaller（阶段 1 默认）→ desc 不变、polished=false
+  ✅ M8.2 llmCaller 抛错 → 降级
+  ✅ M8.3 llmCaller 返回非 JSON → 降级
+  ✅ M8.4 llmCaller 返回 null / 空对象 → 降级（空对象无合法项）
+
+【2. 成功路径（LLM 正常输出 → 只替换 desc）】
+  ✅ M8.5 合法输出 → desc 全部替换、changed>0、polished=true
+  ✅ M8.6 限长校验：超过 40 字的润色结果被拒绝（保留预置）
+  ✅ M8.7 部分非法（缺失 id / 空串 / 非字符串）→ 只替换合法的
+  ✅ M8.8 用户侧文本重建：功能段落出现润色后的描述
+
+【3. 铁律（只动 desc，不碰结构）与幂等】
+  ✅ M8.9 铁律：润色后结构字段（id/label/module/priority/pages/dataModel/auth/security/tests/defaults）完全不变
+  ✅ M8.10 幂等：同一 LLM 输出跑两次 → 结果一致
+
+【4. polishPrd 便捷入口（buildPrd → polishPrd 全链路）】
+  ✅ M8.11 polishPrd：降级时 PRD 照常成立（无 llmCaller）
+  ✅ M8.12 polishPrd：成功路径全链路（buildPrd → 润色 → M6 复验通过）
+
+【5. 工具函数】
+  ✅ M8.13 buildPrompt：合并所有功能项为一条 prompt，含项目与类型上下文
+  ✅ M8.14 parseResult：剥离代码块包裹 / 取首个 JSON 对象 / 非法输入返回 null
+
+M8 验证完成：14 项全部通过
+
+[exit=0] QA/jai-work-v1.0/tests/c2-m8.test.js
+— 开始 C3 引擎 booking 类型冒烟测试 —
+✅ build 成功
+   workdir: C:\Users\QiLin\AppData\Local\Temp\jai-gen\p_test_c3_booking_01
+   previewUrl: http://localhost:3002
+✅ booking 三页固定保留（home/form/thanks）
+✅ 占位符替换完成（扫描所有生成文件，无 {{xxx}} 残留）
+✅ business 风格文案注入完成（hero/cta）
+✅ 预约页结构完整（服务下拉 + 日期 + 时段按钮组 + 联系字段）
+✅ thanks 文案注入完成（预约语义）
+✅ CSS 主题 token + booking 专属样式（slot-grid/slot-btn/form-select）注入完成
+✅ main.js 预约交互脚本就位（时段单选 + localStorage 暂存）
+✅ preview 三页 + assets 全部 HTTP 200
+✅ COPY_TEMPLATES.booking 四套文案差异化且 key 完整
+✅ 沙箱已停止
+
+— 隔离验证（type=form 不受 booking 映射影响）—
+✅ type=form 与 booking 映射互不影响
+
+🎉 C3 引擎 booking 类型冒烟测试全部通过
+[exit=0] QA/jai-work-v1.0/tests/c3-booking.test.js
+— 开始 C3 引擎冒烟测试 —
+✅ build 成功
+   workdir: C:\Users\QiLin\AppData\Local\Temp\jai-gen\p_test_c3_01
+   previewUrl: http://localhost:3002
+   files: 8, pages: 5
+   buildMs: 504ms
+✅ 占位符替换完成（扫描所有生成文件，无 {{xxx}} 残留）
+✅ CSS 主题 token 注入完成
+✅ preview /home.html HTTP 200
+✅ preview /assets/styles.css HTTP 200
+✅ preview /about.html HTTP 200
+✅ 沙箱已停止
+
+🎉 C3 引擎冒烟测试全部通过
+[exit=0] QA/jai-work-v1.0/tests/c3-build.test.js
+— 开始 C3 引擎 content 类型冒烟测试 —
+✅ build 成功
+   workdir: C:\Users\QiLin\AppData\Local\Temp\jai-gen\p_test_c3_content_01
+   previewUrl: http://localhost:3002
+   files: 7, pages: 3
+✅ content 三页固定保留（home/list/detail）
+✅ 占位符替换完成（扫描所有生成文件，无 {{xxx}} 残留）
+✅ business 风格文案注入完成（heroEyebrow/ctaTitle/ctaButton）
+✅ CSS 主题 token 注入完成（business 主色 #1E40AF）
+✅ preview /home.html /list.html /detail.html 三页 HTTP 200
+✅ detail.html 容器结构正确（articleHead/articleBody）
+✅ preview /assets/* 资源全部 HTTP 200
+✅ COPY_TEMPLATES.content 四套文案差异化（business/vivid/professional/fresh）
+✅ 沙箱已停止
+
+🎉 C3 引擎 content 类型冒烟测试全部通过
+[exit=0] QA/jai-work-v1.0/tests/c3-content.test.js
+— 开始 C3 引擎 form 类型冒烟测试 —
+✅ build 成功
+   workdir: C:\Users\QiLin\AppData\Local\Temp\jai-gen\p_test_c3_form_01
+   previewUrl: http://localhost:3002
+   files: 5, pages: 3
+✅ form 三页固定保留（home/form/thanks）
+✅ 占位符替换完成（扫描所有生成文件，无 {{xxx}} 残留）
+✅ business 风格文案注入完成（hero/cta/benefit/faq/form/thanks）
+✅ form 字段标签全部注入（formNameLabel/PhoneLabel/EmailLabel/MessageLabel/SubmitButton/AgreeText/PrivacyText）
+✅ thanks 文案注入完成（title/sub/nextTitle/step1-3）
+✅ CSS 主题 token + form 专用组件样式注入完成
+✅ preview /home.html /form.html /thanks.html 三页 HTTP 200
+✅ preview /assets/* 资源全部 HTTP 200（form 无 data.js）
+✅ form.html 5 字段 + 同意勾选 + 表单容器结构正确
+✅ COPY_TEMPLATES.form 四套文案差异化（business/vivid/professional/fresh）
+✅ 沙箱已停止
+
+— 兼容路径验证（type=tool + F10=form）—
+✅ type=tool+F10=form 兼容路径验证通过（生成 form.html + 用 form 文案与字段标签）
+
+🎉 C3 引擎 form 类型冒烟测试全部通过
+[exit=0] QA/jai-work-v1.0/tests/c3-form.test.js
+— 开始 C4 容器沙箱冒烟测试（无 Docker 环境）—
+✅ isDockerAvailable(): false（本机预期 false）
+✅ stopContainer/cleanupOrphans 容错契约通过
+✅ startContainer 参数校验通过
+✅ 回退路径通过：简式沙箱正常服务（port 3002）
+
+🎉 C4 容器沙箱冒烟测试全部通过（回退路径；容器真跑待 T9 Docker 就绪）

@@ -1,0 +1,142 @@
+[
+  {
+    "name": "工作台",
+    "clicked": "ok",
+    "title": "工作台",
+    "mainLen": 5948,
+    "mainText": "工作台\n\n平台运营管理 · 共管 2 个任务\n\n0%\n\n成功率\n\n任务状态构成\n共 2 个\n进行中2\n\n2\n\n总任务数\n\n0\n\n运行中\n\n0\n\n待验收\n\n1\n\n注册用户\n近 14 天任务趋势\n\n2\n\n09-23\n\n09-25\n\n09-27\n",
+    "errPage": false,
+    "hard": [],
+    "errors": []
+  },
+  {
+    "name": "任务总览",
+    "clicked": "ok",
+    "title": "任务总览",
+    "mainLen": 11992,
+    "mainText": "任务总览\n\n平台运营管理 · 共管 2 个任务\n\n全部\n进行中\n待验收\n已交付\n已停止\n失败\n操作\t#\t状态\t项目名\t版本\t用户\t类型\t开始时间\t结束时间\n\n\t1\t\n进行中\n\t制度问答助理\tv1.1.0\t（未登录）\t继续迭代\t2026-10",
+    "errPage": false,
+    "hard": [],
+    "errors": []
+  },
+  {
+    "name": "用户管理",
+    "clicked": "ok",
+    "title": "用户管理",
+    "mainLen": 16928,
+    "mainText": "用户管理\n\n当前平台账号合计：1 个（用户端注册账号，凭邀请码注册）\n\n代开账号\n调整分组\n全部\n正常\n已停用\n​\n​\n新建分组\n全部用户\n\n1\n\n未分组\n系统\n\n0\n\n内测组\n系统\n\n0\n\n人力行政\n\n1\n\n操作\t#\t状态\t用户名\t用户 ",
+    "errPage": false,
+    "hard": [],
+    "errors": []
+  },
+  {
+    "name": "工单管理",
+    "clicked": "ok",
+    "title": "工单管理",
+    "mainLen": 7628,
+    "mainText": "工单管理\n\n用户提交的问题反馈 / 提需求 / 建议；提需求类可开启「自动处理」由 AI 直接建工作流\n\n自动回复\n全部\n3\n未读\n0\n已读\n3\n关闭\n0\n​\n​\n这里只显示指派给你的工单。\n全部\n问题反馈\n提需求\n建议\n其他\n\n没有匹配的",
+    "errPage": false,
+    "hard": [],
+    "errors": []
+  },
+  {
+    "name": "公告管理",
+    "clicked": "ok",
+    "title": "公告管理",
+    "mainLen": 11337,
+    "mainText": "公告管理\n\n中台发布公告 → 用户端「消息中心」接收；支持全体 / 按分组 / 按指定人定向推送，撤回后用户端立即不可见（记录保留可审计）\n\n新建公告\n全部\n已发布\n已撤回\n​\n​\n操作\t#\t状态\t公告标题\t推送范围\t内容摘要\t发布人\t创建",
+    "errPage": false,
+    "hard": [],
+    "errors": []
+  },
+  {
+    "name": "邀请码",
+    "clicked": "ok",
+    "title": "邀请码",
+    "mainLen": 13226,
+    "mainText": "邀请码\n\n凭邀请码注册用户端账号（注册时消费，一码一人）\n\n生成邀请码\n全部\n未使用\n已使用\n​\n​\n操作\t#\t状态\t邀请码\t备注\t使用人\t邮箱\t创建时间\t使用时间\n\n\t1\t\n未使用\n\tM2G5VRU8ST\t内测用\t-\t-\t2026-10-",
+    "errPage": false,
+    "hard": [],
+    "errors": []
+  },
+  {
+    "name": "模型管理",
+    "clicked": "ok",
+    "title": "模型管理",
+    "mainLen": 8977,
+    "mainText": "模型管理\n\n配置平台使用的 AI 模型（对话生成 / 需求生成用）。带 ⭐ 的是当前兜底模型；用户自带 Key（BYOK）时优先用用户的。\n\n添加模型\n操作\t#\t状态\t默认\t模型\tAPI 地址\tAPI Key\t备注\n\n\t1\t\n进行中\n\t\ta",
+    "errPage": false,
+    "hard": [],
+    "errors": []
+  },
+  {
+    "name": "敏感词库",
+    "clicked": "ok",
+    "title": "敏感词库",
+    "mainLen": 48204,
+    "mainText": "敏感词库\n\n生成应用时会扫描这些词（你写的行业内容，自己往里加）。级别说明：拦截、警告、提示\n\n添加敏感词\n导入\n导出\n全部\n拦截\n警告\n提示\n​\n​\n新建分组\n全部词条\n\n16\n\n未分组\n系统\n\n0\n\n广告法\n\n8\n\n医疗\n\n3\n\n诱导\n",
+    "errPage": false,
+    "hard": [],
+    "errors": []
+  },
+  {
+    "name": "工作流",
+    "clicked": "ok",
+    "title": "工作流",
+    "mainLen": 40294,
+    "mainText": "工作流\n\n五个工作模式共用的固定管线：改文案同步用户端卡片、点进节点配提示词与 Skill，保存即对下一次构建生效\n\n新建工作流\n批量建工作流\n排序\n全部\n正常\n草稿\n已禁用\n已锁定\n​\n​\n操作\t#\t状态\t形态\t可见范围\t模式名称\t一句话",
+    "errPage": false,
+    "hard": [],
+    "errors": []
+  },
+  {
+    "name": "Skill 仓库",
+    "clicked": "ok",
+    "title": "Skill 仓库",
+    "mainLen": 48035,
+    "mainText": "Skill 仓库\n\nSkill = markdown 领域知识片段，上传或粘贴后可在工作流节点挂载，生成时注入模型上下文\n\n新建 Skill\n上传文件\n全部\n进行中\n已停用\n​\n​\n操作\t#\t状态\t名称\t简介\t字数\t挂载\t创建时间\n\n\t1\t",
+    "errPage": false,
+    "hard": [],
+    "errors": []
+  },
+  {
+    "name": "知识库",
+    "clicked": "ok",
+    "title": "知识库",
+    "mainLen": 10012,
+    "mainText": "知识库\n\n当前平台知识库条目合计：0 条（挂在各知识库下，生成时注入模型上下文）\n\n新建知识库\nmd 制作规范\n全部\n进行中\n停用\n​\n​\n操作\t#\t状态\t名称\t说明\t条目数\t挂载情况\t创建时间\n没有匹配的知识库\n\n每页\n\n10\n\n第 0-",
+    "errPage": false,
+    "hard": [],
+    "errors": []
+  },
+  {
+    "name": "中台账号管理",
+    "clicked": "ok",
+    "title": "中台账号管理",
+    "mainLen": 17093,
+    "mainText": "中台账号管理\n\n当前平台管理员账号合计：2 个（中台登录账号，按菜单权限分工）\n\n新增账号\n调整中台菜单\n工单设置\n修改我的密码\n操作\t#\t状态\t用户名\t邮箱\t昵称\t菜单权限\t最后登录\t创建时间\n\n\t1\t\n进行中\n\t1234\n当前账号\n\t3",
+    "errPage": false,
+    "hard": [],
+    "errors": []
+  },
+  {
+    "name": "邮件服务",
+    "clicked": "ok",
+    "title": "邮件服务",
+    "mainLen": 29022,
+    "mainText": "邮件服务\n\n注册验证码与任务通知的发信邮箱。保存即生效、无需重启；可直接点「发送测试邮件」验证是否通\n\n邮件服务已启用：正在使用本页保存的配置发信。\n\n发信服务器\n\n用哪个邮箱把验证码发出去。授权码只在服务端保存，不回显。\n\n保存配置\n服务",
+    "errPage": false,
+    "hard": [],
+    "errors": []
+  },
+  {
+    "name": "品牌管理",
+    "clicked": "ok",
+    "title": "品牌管理",
+    "mainLen": 34264,
+    "mainText": "品牌管理\n\n配置平台品牌信息：名称、Logo、登录页背景与注册协议等，保存后用户端全局生效\n\n中台端（业务管理后台）\n\n作用于中台登录页、侧栏品牌区与浏览器标签页\n\n保存本端配置\n页面标题（界面中显示的品牌名）\n页面标题（界面中显示的品牌名",
+    "errPage": false,
+    "hard": [],
+    "errors": []
+  }
+]

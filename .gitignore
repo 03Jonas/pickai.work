@@ -29,16 +29,16 @@ jai-c4/
 *.db-shm
 
 # 服务端运行时数据（SQLite 库文件 + 品牌图片上传）
-jai-work-v1.0/server/data/
+server/data/
 # ⚠️ 数据目录的**一切变体**（`data-local-backup-*` 等本地备份同样含 `.secret` + 全量 DB）
-jai-work-v1.0/server/data*/
+server/data*/
 
-# 终端管理平台（V2.0）运行时数据：SQLite 库文件 + 上传产物
-jai-work-v2.0/term-server/data*/
+# 终端平台运行时数据：SQLite 库文件 + 上传产物
+term-server/data*/
 # ⚠️ 签发授权的主私钥目录：**任何位置都不允许入库/入镜像**（泄露 = 全部实例的授权都可被伪造）
-jai-work-v2.0/term-server/keys/
+term-server/keys/
 # ⚠️ 实例运行时目录（`instances/inst-000N/`）：含实例库、`.secret`、授权文件、PID、日志 —— 全部为运行态产物
-jai-work-v2.0/term-server/instances/
+term-server/instances/
 # 凭证主密钥：`.secret` 是 BYOK Key / SMTP 授权码 / 平台模型 Key 的 AES 主密钥 + 附件 HMAC 密钥，
 # **任何位置都不允许入库**（安全复审 2026-10-11 M-C：原 `.gitignore` 只忽略了 `server/data/`，
 # 备份目录里的 `.secret` 是「未忽略」状态 → `git add -A` 即泄露全量解密能力）

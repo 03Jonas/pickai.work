@@ -14,8 +14,8 @@ const ROOT = path.resolve(__dirname, '..', '..'); // 仓库根
 const CONF = process.argv[2] || path.join(__dirname, 'nginx-jai-work-ip-ssl.conf');
 
 const TARGETS = [
-  ['用户端', path.join(ROOT, 'jai-work-v1.0', 'app', 'dist', 'index.html')],
-  ['中台', path.join(ROOT, 'jai-work-v1.0', 'console', 'dist', 'index.html')],
+  ['用户端', path.join(ROOT, 'app', 'dist', 'index.html')],
+  ['中台', path.join(ROOT, 'console', 'dist', 'index.html')],
 ];
 
 /** 提取文件里所有「非外链」内联 <script> 的 sha256（与 hash-csp.cjs 同一算法） */
@@ -65,7 +65,7 @@ if (missing) {
   console.log('');
   console.log(`[FAIL] 有 ${missing} 个内联脚本 hash 不在 CSP 白名单内 → 该脚本会被浏览器拦截`);
   console.log('       （仅影响启动失败的兜底提示页，主功能不受影响）。');
-  console.log('   修复：node .tools/deploy-ubuntu/hash-csp.cjs jai-work-v1.0/app/dist/index.html jai-work-v1.0/console/dist/index.html');
+  console.log('   修复：node .tools/deploy-ubuntu/hash-csp.cjs app/dist/index.html console/dist/index.html');
   console.log('         把输出替换 nginx 配置 Content-Security-Policy 的 script-src hash，并**同步三处**：');
   console.log('         本地模板 .tools/deploy-ubuntu/nginx-jai-work-ip-ssl.conf / 服务器源 /opt/jai-work/jai-work.conf / 线上 /etc/nginx/sites-available/jai-work');
   process.exit(1);

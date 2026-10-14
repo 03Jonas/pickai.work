@@ -3,7 +3,7 @@
 # 用法：bash start-prod.sh
 set -e
 
-ROOT=/opt/jai-work/jai-work-v1.0
+ROOT=/opt/jai-work/repo
 LOG=/var/log/jai-work.log
 
 echo "==> 安装依赖 + 构建前端"

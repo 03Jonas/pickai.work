@@ -1,0 +1,6 @@
+﻿24688	2026/9/30 12:24:48	node C:\Users\QiLin\AppData\Local\Temp\jai-c4\server-1790742288948.cjs --root C:\Users\QiLin\AppData\Local\Temp\jai-gen\p_test_pipe_a\src\pages --port 3001
+26692	2026/9/30 15:28:49	C:\Users\QiLin\.workbuddy\binaries\node\versions\22.22.2-3\node.exe index.cjs
+29712	2026/9/30 17:11:06	node C:\Users\QiLin\AppData\Local\Temp\jai-c4\server-1790759466711.cjs --root C:\Users\QiLin\AppData\Local\Temp\jai-gen\p_test_cred_a\src\pages --port 3002
+11828	2026/9/30 17:11:08	node C:\Users\QiLin\AppData\Local\Temp\jai-c4\server-1790759468993.cjs --root C:\Users\QiLin\AppData\Local\Temp\jai-gen\p_test_cred_b\src\pages --port 3003
+3108	2026/9/30 17:12:05	node C:\Users\QiLin\AppData\Local\Temp\jai-c4\server-1790759525749.cjs --root C:\Users\QiLin\AppData\Local\Temp\jai-gen\p_test_cred_a\src\pages --port 3004
+26460	2026/9/30 17:12:08	node C:\Users\QiLin\AppData\Local\Temp\jai-c4\server-1790759528060.cjs --root C:\Users\QiLin\AppData\Local\Temp\jai-gen\p_test_cred_b\src\pages --port 3005

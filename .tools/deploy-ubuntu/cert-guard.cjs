@@ -24,7 +24,7 @@
 const fs = require('fs');
 const { X509Certificate } = require('crypto');
 
-const SERVER_DIR = '/opt/jai-work/jai-work-v1.0/server';
+const SERVER_DIR = '/opt/jai-work/repo/server';
 const CERT = '/etc/letsencrypt/live/<prod-ip>/cert.pem';
 const THRESHOLD = Number(process.argv[2] || 3);
 

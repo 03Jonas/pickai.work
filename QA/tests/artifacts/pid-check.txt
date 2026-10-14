@@ -1,0 +1,3 @@
+﻿PID=24348
+Name=node.exe
+Cmd=C:\Users\QiLin\.workbuddy\binaries\node\versions\22.22.2-3\node.exe index.cjs

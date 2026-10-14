@@ -1,6 +1,6 @@
 # JAI-work · Ubuntu 生产部署
 
-> 📖 **逐步操作手册见 `docs/jai-work-v1.0/10-部署操作手册/10-部署操作手册.md`**（含前置清单、首次初始化、验收自检、备份/升级/回滚、故障排查、已知限制）。
+> 📖 **逐步操作手册见 `docs/10-部署操作手册/10-部署操作手册.md`**（含前置清单、首次初始化、验收自检、备份/升级/回滚、故障排查、已知限制）。
 > 本文件是**配置实体 + 速查**：每个文件干什么、关键参数怎么填。
 
 代码已做跨平台兼容（打包走 `zip`、停沙箱走 `/proc`），本机 Windows 专属逻辑已全部隔离。
@@ -27,7 +27,7 @@ sudo apt install -y docker.io
 > 路径约定：**整个仓库**放在 `/opt/jai-work`（即 `/opt/jai-work` 就是仓库根），本目录内所有配置文件的路径都按此写死，无需再改。
 
 ```bash
-cd /opt/jai-work/jai-work-v1.0
+cd /opt/jai-work/repo
 cd server  && npm install && cd ..
 cd app     && npm install && npm run build && cd ..
 cd console && npm install && npm run build && cd ..
