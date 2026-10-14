@@ -2,7 +2,7 @@
  * QA · 工作流 v3（可配置工作流框架：输入方式 / 产出物形态 / 状态 / 可见范围）
  * 运行：node QA/tests/workflow-v3.test.js（模块级独立可跑；真实写 db，测完自清理）
  *
- * 设计文档：docs/13-可配置工作流框架/13-可配置工作流框架.md
+ * 设计文档：docs/02-技术方案/13-可配置工作流框架.md
  *
  * 覆盖：
  *  1. 产出物注册表（selectable 排除暂缓项 / 非法回退 / normalizeOutputs / multiFile）

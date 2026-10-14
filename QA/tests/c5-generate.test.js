@@ -2,7 +2,7 @@
  * JAI-work · T4/T5 · C5 生成引擎冒烟测试
  * 运行：node QA/tests/c5-generate.test.js
  *
- * 覆盖（docs/07-LLM生成闭环-技术方案/07-LLM生成闭环-技术方案.md §2/§3/§6-T4）：
+ * 覆盖（docs/02-技术方案/07-LLM生成闭环-技术方案.md §2/§3/§6-T4）：
  * 1. parseFileTree：正常 / 无 JSON / 结构不符 / 元素缺字段
  * 2. validateFileTree：path 白名单（拒绝穿越/绝对路径/子目录）/ 缺入口 / 超限 /
  *    JS 语法错 / HTML 截断 / 引用不存在资源 / 合法通过

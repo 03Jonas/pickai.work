@@ -248,7 +248,7 @@ function normalizeWorkflowConfig(mode, input) {
     nodeSkills: { chat: [], prd: [], generate: [], fix: [] },
     // B13 知识库：节点挂载的业务资料集（与 Skill 并列；注入顺序在 Skill **之后**）
     nodeKnowledge: { chat: [], prd: [], generate: [], fix: [] },
-    // ---- v3 新增：可配置工作流框架的配置面（见 docs/13-可配置工作流框架）----
+    // ---- v3 新增：可配置工作流框架的配置面（见 docs/02-技术方案/13-可配置工作流框架）----
     status: 'active',                                      // 生命周期：draft | active | disabled
     audience: { scope: 'public', groupIds: [], userIds: [] }, // 可见范围：public | group | user（15-用户分组与工作流授权；role 已废弃）
     input: {                                               // 配置面 1：输入方式

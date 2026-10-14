@@ -2,7 +2,7 @@
  * JAI-work · C5 生成引擎（T4 · LLM 写代码闭环 · 阶段 1 静态页）
  * 职责：PRD → 逐页调用 LLM 生成静态站文件树 → 解析校验 → 返回 files
  *
- * 设计要点（docs/07-LLM生成闭环-技术方案/07-LLM生成闭环-技术方案.md §2）：
+ * 设计要点（docs/02-技术方案/07-LLM生成闭环-技术方案.md §2）：
  * 1. 逐页生成：第 1 次调用出 assets/styles.css + home.html（定基调），后续每页一次
  * 2. few-shot 锚点：site 脚手架单页裁剪示例，让 LLM 看着合格样例写
  * 3. 安全围栏：path 白名单 / 入口必含 home.html / 单文件 ≤200KB / 文件数 ≤12
@@ -10,7 +10,7 @@
  * 4. 静默降级：caller=null（无可用 Key）→ {ok:false, error:'no_llm'}，编排器走模板
  * 5. 修复循环：attempt>1 且 errors 非空时，prompt 切换为「修复」模式（只重生成失败文件）
  * 6. 演示账号凭据：产物涉及账号时强制「用户名 admin + 平台下发的随机 8 位密码」，
- *    禁弱口令（规范源 = docs/02-原型说明/JAI-work-流程内核v1.md §3.3）
+ *    禁弱口令（规范源 = docs/02-技术方案/JAI-work-流程内核v1.md §3.3）
  *    —— 密码由编排器 makeCredentials() 生成后传入，平台不让 LLM 自己编（避免重复/不合规）
  *
  * 本引擎只管「把 PRD 变成一棵合法的文件树」；试跑/修复编排/打包归 T5/T6/编排器。
@@ -54,7 +54,7 @@ const GEN_OPTS = { maxTokens: 8192, temperature: 0.7, timeout: 120000, json: tru
 // ---- 演示账号凭据（产品硬规则 · 2026-09-30 定案）----
 // 产物若涉及账号体系（登录/注册/后台），演示账号一律「用户名 admin + 随机 8 位密码」，
 // 禁止 admin/123456 这类弱口令。密码由平台生成后下发（不让 LLM 自己编，避免重复/不合规）。
-// 规则源：docs/02-原型说明/JAI-work-流程内核v1.md §3.3
+// 规则源：docs/02-技术方案/JAI-work-流程内核v1.md §3.3
 const CRED_USERNAME = 'admin';
 const CRED_CHARS = {
   upper: 'ABCDEFGHJKMNPQRSTUVWXYZ', // 剔除 I/O

@@ -1,6 +1,6 @@
 /**
  * JAI-work · S1.1 前端 · 问题模板库（C1 规则版共用）
- * 来源：docs/JAI-work-对话流程脚本-A1A4.md v1.2（F/U/T 三节问题 + R2/R3/R4 规则 + A23 词库）
+ * 来源：docs/02-技术方案/JAI-work-对话流程脚本-A1A4.md v1.2（F/U/T 三节问题 + R2/R3/R4 规则 + A23 词库）
  * 说明：key 与 C2 引擎 m2/m3/m4 的合法 label 严格对齐（rules.js / PAGE_DEFS / LABEL_TEXT）
  *       选项 label 为展示文案，desc 为大白话解释（前端按钮副行）
  */
