@@ -192,9 +192,14 @@ export default function App({ mode = 'light', onToggleMode }) {
   const [langAnchor, setLangAnchor] = useState(null); // 语言切换菜单锚点
   // 品牌配置（公开接口）：加载 + 标签页标题/favicon 生效，由公共层 hook 统一处理
   const { brand, setBrand } = useBrand({ fetchBrand: api.brand, prefix: 'app', defaultTitle: 'JAI · work' });
-  // BYOK 门禁：新注册用户必须绑定并验证 API Key 后才能使用
+  // API Key 提醒弹窗（2026-10-15 用户口径优化）：
+  //   ① 不再在登录回调里「立即弹」——改为**登录完成后**统一判断（见下方 useEffect，延迟 600ms 等首屏/上推动画结束）；
+  //   ② 判定只看**是否已配置**（`apiKeyMasked` 有值即已配置），**不校验连通性、不要求 apiKeyVerified**
+  //      —— 原先用 `!apiKeyVerified` 会把「已配置但未验证」的历史/代开账号也当成未配置；
+  //   ③ 弹窗为**提醒**性质且**必带取消按钮**（取消后本次会话不再自动弹，仍可从头像菜单主动打开）。
   const [byokOpen, setByokOpen] = useState(false);
-  const [byokMode, setByokMode] = useState('gate'); // gate=强制绑定 manage=主动管理
+  const [byokMode, setByokMode] = useState('notice'); // notice=未配置提醒 manage=主动管理 gate=强制绑定（保留能力）
+  const [byokNoticeShown, setByokNoticeShown] = useState(false); // 本次登录会话是否已自动弹过提醒（弹过即不再自动弹）
   const [profileOpen, setProfileOpen] = useState(false); // 个人中心（头像管理）
   const [bgOpen, setBgOpen] = useState(false);           // 界面背景设置
   const [fbOpen, setFbOpen] = useState(false);           // 提工单（反馈弹窗）
@@ -218,10 +223,10 @@ export default function App({ mode = 'light', onToggleMode }) {
     ? Math.min(100, Math.round((storage.usedBytes / storage.quotaBytes) * 100))
     : 0;
 
-  // API Key 门禁（2026-10-14 用户口径：「没绑就弹」）：只判**未绑定 / 未验证**，不再要求 byokRequired。
-  // 原因：byokRequired 只覆盖「新注册用户 + 一次性迁移过的无 Key 用户」，历史 / 代开账号会漏网
-  // —— 表现为「登录后发现没绑 Key，却不弹绑定」。用户端登录的都是普通用户（管理员在中台），无需按 role 排除。
-  const needsByok = (u) => !!(u && !u.apiKeyVerified);
+  // API 信息「是否已配置」（2026-10-15 用户口径）：
+  //   **只看有没有配置**（后端 publicUser 的 apiKeyMasked 非空 = 已存 Key），
+  //   **不做连通性验证、不要求 apiKeyVerified** —— 因此弹窗前不会发起任何网络请求。
+  const isByokConfigured = (u) => !!(u && u.apiKeyMasked);
 
   /** 应用账号记住的语言（2026-10-04）：与本地不同才切换（服务端异常时保持本地） */
   const applyAccountLang = (u) => {
@@ -231,15 +236,13 @@ export default function App({ mode = 'light', onToggleMode }) {
   // 登录上推动画（公共层 hook）：pre = 主界面垫到视口下方 + 登录页覆盖其上；run = 两页一起上移
   const { pushPhase, enterWithPush } = usePushTransition();
 
-  // 登录 / 注册成功的落地动作：**未绑定 / 未验证 Key** 的用户直接进绑定门禁（判定见 needsByok）
+  // 登录 / 注册成功的落地动作：**只完成登录本身，不在这里弹窗**。
+  // 未配置提醒统一交给下方 useEffect 在「登录完成后」判断并弹出（时机/条件见该处注释）。
   const finishAuth = (u) => {
     setUser(u);
     setAuthOpen(false);
     applyAccountLang(u); // 登录即用该账号记住的语言
-    if (needsByok(u)) {
-      setByokMode('gate');
-      setByokOpen(true);
-    }
+    setByokNoticeShown(false); // 重新登录 / 换账号 → 提醒重新计一次
     setPhase('wizard'); // 登录后第一页 = 向导「今天想做点什么？」
   };
 
@@ -256,10 +259,7 @@ export default function App({ mode = 'light', onToggleMode }) {
         if (!alive || !r?.user) return;
         setUser(r.user);
         applyAccountLang(r.user); // 刷新时以账号语言为准
-        if (needsByok(r.user)) {
-          setByokMode('gate');
-          setByokOpen(true);
-        }
+        // 未配置 API 信息的提醒不在这里弹：统一走下方 useEffect（刷新页面与登录共用同一时机）
       })
       .catch((e) => {
         if (!alive) return;
@@ -272,6 +272,27 @@ export default function App({ mode = 'light', onToggleMode }) {
       });
     return () => { alive = false; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /**
+   * 「未配置 API 信息」提醒弹窗 —— 统一的触发时机（2026-10-15 用户口径）。
+   *
+   * 触发时机：**登录完成之后**，且上推动画结束（pushPhase === 'idle'）再延迟 400ms 弹出
+   *   —— 保证主界面已落定、不与登录动画/首屏渲染抢焦点；刷新页面（已登录）走同一时机。
+   * 判断条件：`user.apiKeyMasked` 为空 = 未配置 → 弹；**不做任何连通性校验、不要求已验证**。
+   * 只弹一次：本次登录会话内弹过（byokNoticeShown）就不再自动弹 —— 避免用户改头像/背景等
+   *   操作触发 user 刷新时被反复打扰；关闭弹窗后仍可从头像菜单的「API Key」入口主动打开。
+   */
+  useEffect(() => {
+    if (!user || byokNoticeShown) return undefined;
+    if (isByokConfigured(user)) return undefined;
+    if (pushPhase !== 'idle') return undefined;
+    const timer = setTimeout(() => {
+      setByokNoticeShown(true);
+      setByokMode('notice');
+      setByokOpen(true);
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [user, pushPhase, byokNoticeShown]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 我的工单：是否有未读的管理员回复（顶栏「我的工单」图标变橙）。
   // 依赖 phase —— 进过工单页（会标记已读）再回来时重新拉，橙点随即消失。
@@ -369,10 +390,14 @@ export default function App({ mode = 'light', onToggleMode }) {
     setPhase('wizard'); // 页面复位：防下一个登录者落到上一位停留的页面（与 clearFlowArtifacts 同意图）
     setUserMenu(null);
     setByokOpen(false);
+    setByokMode('notice');     // 下一位登录者从「未配置提醒」态开始
+    setByokNoticeShown(false); // 提醒重新计一次
   };
 
-  // 绑定成功（gate：关闭门禁继续用；manage：关闭弹窗回主界面）
+  // 绑定成功（manage：关闭弹窗回主界面）
   const handleByokSaved = (u) => { setUser(u); };
+  // 关闭弹窗：notice（即「稍后再说」取消）→ 仅关闭，不阻断使用、也不再自动弹；
+  // 用户仍可随时从头像菜单的「API Key」入口主动打开（那是 manage 模式）。
   const handleByokClose = () => { setByokOpen(false); };
 
   // 强制登录（2026-10-04 起无游客模式）：未登录 → 登录/注册页
@@ -715,10 +740,11 @@ export default function App({ mode = 'light', onToggleMode }) {
                   {t('menu_bg')}
                 </MenuItem>
                 {/* API Key 入口**常驻**（不再只在 byokRequired 时出现）：
-                    已绑 → 显示脱敏 Key 便于核对；未绑 → 显示「绑定 API Key」。与门禁同一口径。 */}
+                    已配置 → 显示脱敏 Key 便于核对；未配置 → 显示「绑定 API Key」。
+                    口径与提醒弹窗一致：**只看是否已配置（apiKeyMasked），不看 apiKeyVerified**。 */}
                 <MenuItem onClick={() => { setUserMenu(null); setByokMode('manage'); setByokOpen(true); }}>
                   <ListItemIcon><VpnKeyOutlinedIcon fontSize="small" /></ListItemIcon>
-                  {user.apiKeyVerified ? `API Key：${user.apiKeyMasked || t('api_key_bound')}` : t('bind_api_key')}
+                  {user.apiKeyMasked ? `API Key：${user.apiKeyMasked}` : t('bind_api_key')}
                 </MenuItem>
                 <MenuItem onClick={handleLogout}>
                   <LogoutIcon fontSize="small" sx={{ mr: 1 }} />{t('logout')}
@@ -838,6 +864,7 @@ export default function App({ mode = 'light', onToggleMode }) {
         onSaved={handleByokSaved}
         onClose={handleByokClose}
         onLogout={handleLogout}
+        onGoConfig={() => setByokMode('manage')}
       />
       <ProfileDialog
         open={profileOpen}

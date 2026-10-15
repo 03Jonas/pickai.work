@@ -89,6 +89,16 @@ export const api = {
   // 操作历史（部署 / 启停 / 重启）
   instanceJobs(id) { return get(`/term/instances/${encodeURIComponent(id)}/jobs`); },
 
+  // ---- V2.1 · 远程部署（引导令牌）----
+  // 令牌状态（**不回显明文**：明文只在生成时返回一次）
+  bootstrapStatus(id) { return get(`/term/instances/${encodeURIComponent(id)}/bootstrap`); },
+  // 生成 / 重置引导令牌 → { token, expiresAt, installCommand, publicKeyFingerprint }
+  issueBootstrap(id, ttlDays) { return post(`/term/instances/${encodeURIComponent(id)}/bootstrap`, ttlDays ? { ttlDays } : {}); },
+  // 撤销令牌（旧令牌立即失效）
+  revokeBootstrap(id) { return del(`/term/instances/${encodeURIComponent(id)}/bootstrap`); },
+  // V2.1 · 升级记录（当前版本 / 目标版本 / 最近若干次结果与日志）
+  instanceUpgrades(id) { return get(`/term/instances/${encodeURIComponent(id)}/upgrades`); },
+
   // ---- M3 · 配置下发 ----
   // 心跳健康（最后心跳 / 在线判定 / 版本 / 健康摘要 / 心跳历史）
   instanceHealth(id) { return get(`/term/instances/${encodeURIComponent(id)}/health`); },

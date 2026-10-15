@@ -39,6 +39,8 @@ term-server/data*/
 term-server/keys/
 # ⚠️ 实例运行时目录（`instances/inst-000N/`）：含实例库、`.secret`、授权文件、PID、日志 —— 全部为运行态产物
 term-server/instances/
+# V2.1 · 发布包目录（`tools/make-release.cjs` 产出：code / deps 包，体积大且可随时重建，不入库）
+term-server/releases/
 # 凭证主密钥：`.secret` 是 BYOK Key / SMTP 授权码 / 平台模型 Key 的 AES 主密钥 + 附件 HMAC 密钥，
 # **任何位置都不允许入库**（安全复审 2026-10-11 M-C：原 `.gitignore` 只忽略了 `server/data/`，
 # 备份目录里的 `.secret` 是「未忽略」状态 → `git add -A` 即泄露全量解密能力）

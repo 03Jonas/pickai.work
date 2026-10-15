@@ -207,6 +207,7 @@ export default {
   sub_users: 'Total platform accounts: {n} (registered on the user side via invite codes)',
   sub_knowledge: 'Total knowledge-base entries: {n} (across all bases, injected into model context at build time)',
   sub_accounts: 'Total admin accounts: {n} (console login accounts, split by menu permissions)',
+  sub_quota_limit: ' · Plan limit {n}, in use {m}',
   sub_brand: 'Configure platform branding: name, logo, login background, sign-up agreements, etc. Applies globally on the user side after saving.',
   mail_status_db: 'Mail service is active: sending with the configuration saved on this page.',
   mail_status_env: 'Currently using server environment variables ({host}). Once you save on this page, it takes priority.',

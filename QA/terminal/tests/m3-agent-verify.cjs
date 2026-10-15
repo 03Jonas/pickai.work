@@ -16,7 +16,7 @@ const { DatabaseSync } = require('node:sqlite');
 
 const ROOT = path.resolve(__dirname, '..', '..', '..');
 const TERM_DIR = path.join(ROOT, 'term-server');
-const INSTANCE_ID = process.argv[2] || 'inst-0001';
+const INSTANCE_ID = process.argv[2] || process.env.JAI_TEST_INSTANCE || 'inst-0001';
 const BASE = process.env.JAI_TERM_URL || 'http://127.0.0.1:3200';
 
 let pass = 0; const fails = [];

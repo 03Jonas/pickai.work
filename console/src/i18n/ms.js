@@ -210,6 +210,7 @@ export default {
   sub_users: 'Jumlah akaun platform semasa: {n} (akaun berdaftar bahagian pengguna, didaftarkan dengan kod jemputan)',
   sub_knowledge: 'Jumlah entri pangkalan pengetahuan platform semasa: {n} (tergantung pada setiap pangkalan pengetahuan, disuntik ke konteks model semasa penjanaan)',
   sub_accounts: 'Jumlah akaun pentadbir platform semasa: {n} (akaun log masuk konsol, dibahagikan mengikut kebenaran menu)',
+  sub_quota_limit: ' · Had pakej {n}, telah digunakan {m}',
   sub_brand: 'Konfigurasikan maklumat jenama platform: nama, Logo, latar belakang halaman log masuk dan perjanjian pendaftaran, dsb.; selepas disimpan, berkuat kuasa menyeluruh di bahagian pengguna',
   // ---- 邮件服务（SMTP）----
   mail_status_db: 'Perkhidmatan e-mel diaktifkan: menggunakan konfigurasi yang disimpan pada halaman ini untuk menghantar.',

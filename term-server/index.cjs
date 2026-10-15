@@ -17,6 +17,7 @@
 
 const http = require('node:http');
 const fs = require('node:fs');
+const path = require('node:path');
 
 const db = require('./db.cjs');
 const logger = require('./logger.cjs');
@@ -33,7 +34,15 @@ const notify = require('./notify.cjs');
 const media = require('./media.cjs');
 const cfg = require('./config.cjs');
 const nginxMap = require('./nginx-map.cjs');
+const bootstrapMod = require('./bootstrap.cjs');   // V2.1 · 引导令牌（远程部署）
 const { sendJson, readBody, readRaw, parseJson, errorResponse } = require('./http-kit.cjs');
+
+/** V2.1 · 发布包存放目录（`tools/make-release.cjs` 产出；随终端一起备份） */
+const RELEASES_DIR = path.join(__dirname, 'releases');
+/** V2.1 · 目标机安装脚本（终端以 `GET /install.sh` 提供） */
+const INSTALL_SH = path.join(__dirname, '..', 'tools', 'remote', 'install.sh');
+/** V2.1 · 宿主 Agent 脚本（终端以 `GET /host-agent.sh` 提供） */
+const HOST_AGENT_SH = path.join(__dirname, '..', 'tools', 'remote', 'host-agent.sh');
 
 const PORT = Number(process.env.JAI_TERM_PORT) || 3200;
 // 监听地址：默认仅本机回环 —— 终端是控制平面，外部一律经 nginx（8443）反代进来，
@@ -331,8 +340,13 @@ route('GET', '/api/term/auth/captcha', async (req, res) => {
 route('POST', '/api/term/auth/login', async (req, res) => {
   const body = await readBody(req);
   // 图形验证码在账号密码校验**之前**一次性消费（防撞库；无论密码对错都作废）
-  const cap = captcha.verify(body && body.captchaId, body && body.captcha);
-  if (!cap.ok) return sendJson(res, { ok: false, error: cap.error }, 401);
+  //
+  // ⚠️ `JAI_CAPTCHA_DEV=1` 时**整体跳过**验证码校验 —— 本机 QA 回归脚本（无验证码）才能直接登录。
+  //    该开关只允许在**本机开发**使用：终端后端默认只绑 127.0.0.1，且生产 systemd 单元**不设置**它。
+  if (process.env.JAI_CAPTCHA_DEV !== '1') {
+    const cap = captcha.verify(body && body.captchaId, body && body.captcha);
+    if (!cap.ok) return sendJson(res, { ok: false, error: cap.error }, 401);
+  }
   const r = auth.login({
     username: body && body.username,
     password: body && body.password,
@@ -673,6 +687,63 @@ route('POST', '/api/term/instances/:id/purge', async (req, res, params) => {
 });
 
 // ---------------------------------------------------------------------------
+// V2.1 · 升级记录（S3-04）：当前版本 / 目标版本 / 最近若干次升级结果与日志
+// ---------------------------------------------------------------------------
+route('GET', '/api/term/instances/:id/upgrades', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const inst = db.findInstance(params.id);
+  if (!inst) return sendJson(res, { error: '实例不存在' }, 404);
+  return sendJson(res, {
+    ok: true,
+    currentVersion: inst.applied_version || inst.version || null,
+    targetVersion: inst.target_version || null,
+    jobs: db.listUpgradeJobs(inst.id, 20),
+  });
+});
+
+// ---------------------------------------------------------------------------
+// V2.1 · 远程部署 · 引导令牌（终端侧，需登录）
+// ⚠️ 明文令牌**只在 POST 响应里出现一次**；此后任何接口都取不回（库里只有哈希）。
+// ---------------------------------------------------------------------------
+
+route('GET', '/api/term/instances/:id/bootstrap', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const st = bootstrapMod.status(params.id);
+  if (!st.ok) return reply(res, st);
+  return sendJson(res, {
+    ...st,
+    publicKeyFingerprint: licenseKeys.keyInfo().fingerprint,
+    // 已生成但未使用 → 给出「重新生成」提示所需的元信息（**不含明文**）
+    installHint: st.usable ? '令牌已生成，明文只在生成时展示一次；如需重新获取请点击「重新生成」' : null,
+  });
+});
+
+route('POST', '/api/term/instances/:id/bootstrap', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const body = await readBody(req);
+  const r = bootstrapMod.issue(params.id, { ttlDays: body && body.ttlDays });
+  if (!r.ok) return reply(res, r);
+  return sendJson(res, {
+    ok: true,
+    token: r.token,                 // ⚠️ 明文，仅此一次
+    expiresAt: r.expiresAt,
+    ttlDays: r.ttlDays,
+    installCommand: bootstrapMod.installCommand(r.token),
+    publicKeyFingerprint: licenseKeys.keyInfo().fingerprint,
+    terminalUrl: cfg.publicBaseUrl(),
+  });
+});
+
+route('DELETE', '/api/term/instances/:id/bootstrap', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  return reply(res, bootstrapMod.revoke(params.id));
+});
+
+// ---------------------------------------------------------------------------
 // 实例 Agent 接入（M3 · 免登录，用通道密钥 HMAC 自认证）
 // 注意：这三个接口**不经过 guard**——实例侧没有终端账号，身份由签名保证。
 // ---------------------------------------------------------------------------
@@ -699,6 +770,107 @@ route('POST', '/api/agent/apply-result', async (req, res) => {
   const authR = agentApi.authAgent(req, raw);
   if (!authR.ok) return sendJson(res, { error: authR.error }, authR.status || 401);
   return reply(res, agentApi.applyResult(authR.instance, parseJson(raw)));
+});
+
+// ---------------------------------------------------------------------------
+// V2.1 · 远程部署与升级通道（S1 / S3）
+// ---------------------------------------------------------------------------
+
+/** 响应体含敏感明文（通道密钥）时用：显式禁止任何缓存 */
+function sendJsonNoStore(res, obj, status = 200) {
+  const body = JSON.stringify(obj);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(body),
+    'Cache-Control': 'no-store',
+  });
+  res.end(body);
+  return undefined;
+}
+
+/**
+ * S1 · 引导令牌换身份（**免登录**：令牌即凭证）。
+ * 限流复用注册同款内存桶（防令牌爆破 / 无节流打点）；失败响应统一文案（防枚举）。
+ */
+route('POST', '/api/agent/bootstrap', async (req, res) => {
+  const gate = agentApi.regThrottle(auth.clientIp(req));
+  if (!gate.ok) {
+    return sendJson(res, { error: `请求过于频繁，请 ${Math.ceil(gate.retryAfterMs / 1000)} 秒后再试` }, 429);
+  }
+  const raw = await readRaw(req);
+  const r = agentApi.bootstrap(parseJson(raw), { ip: auth.clientIp(req) });
+  if (!r.ok) return sendJson(res, { error: r.error }, r.status || 401);
+  return sendJsonNoStore(res, r);   // ⚠️ 含通道密钥明文 → 禁止缓存
+});
+
+/**
+ * S3 · 宿主 Agent 心跳（HMAC，与容器内实例**共用通道密钥**、按路径分角色）。
+ * 上报版本 / 容器态 / 磁盘 → 取升级指令 + 回执上一次升级结果。
+ */
+route('POST', '/api/agent/host', async (req, res) => {
+  const raw = await readRaw(req);
+  const authR = agentApi.authAgent(req, raw);
+  if (!authR.ok) return sendJson(res, { error: authR.error }, authR.status || 401);
+  return reply(res, agentApi.hostHeartbeat(authR.instance, parseJson(raw)));
+});
+
+/**
+ * S1 / S3 · 发布包下载（HMAC）。流式返回，不把整包读进内存。
+ * ⚠️ GET 无请求体 → 签名对象是**空字符串的 sha256**（两端唯一约定）。
+ */
+route('GET', '/api/agent/release/:file', async (req, res, params) => {
+  const raw = await readRaw(req);
+  const authR = agentApi.authAgent(req, raw);
+  if (!authR.ok) return sendJson(res, { error: authR.error }, authR.status || 401);
+
+  const name = decodeURIComponent(String(params.file || ''));
+  const row = db.findReleaseByFileName(name);
+  if (!row) return sendJson(res, { error: '发布包不存在' }, 404);
+  // 防目录穿越：只允许 releases/ 下的**文件名**（不含路径分隔符）
+  if (name.includes('/') || name.includes('\\') || name.includes('..')) {
+    return sendJson(res, { error: '非法文件名' }, 400);
+  }
+  const file = path.join(RELEASES_DIR, row.file_name);
+  if (!fs.existsSync(file)) return sendJson(res, { error: '发布包文件缺失（请重新生成）' }, 404);
+
+  const size = fs.statSync(file).size;
+  res.writeHead(200, {
+    'Content-Type': 'application/gzip',
+    'Content-Length': size,
+    'Content-Disposition': `attachment; filename="${row.file_name}"`,
+    'Cache-Control': 'no-store',
+  });
+  fs.createReadStream(file).pipe(res);
+  return undefined;
+});
+
+/**
+ * S1 · 目标机安装脚本（静态内容，参数由调用方以 `bash -s --` 传入）。
+ * 客户机器一行命令即可执行：`curl -fsSL <终端>/install.sh | sudo bash -s -- --token xxx`
+ */
+route('GET', '/install.sh', async (req, res) => {
+  if (!fs.existsSync(INSTALL_SH)) return sendJson(res, { error: '安装脚本缺失' }, 404);
+  const body = fs.readFileSync(INSTALL_SH);
+  res.writeHead(200, {
+    'Content-Type': 'text/x-shellscript; charset=utf-8',
+    'Content-Length': body.length,
+    'Cache-Control': 'no-store',
+  });
+  res.end(body);
+  return undefined;
+});
+
+/** S3 · 宿主 Agent 脚本（install.sh 会下载它并装成 systemd 服务） */
+route('GET', '/host-agent.sh', async (req, res) => {
+  if (!fs.existsSync(HOST_AGENT_SH)) return sendJson(res, { error: '宿主 Agent 脚本缺失' }, 404);
+  const body = fs.readFileSync(HOST_AGENT_SH);
+  res.writeHead(200, {
+    'Content-Type': 'text/x-shellscript; charset=utf-8',
+    'Content-Length': body.length,
+    'Cache-Control': 'no-store',
+  });
+  res.end(body);
+  return undefined;
 });
 
 // ---------------------------------------------------------------------------

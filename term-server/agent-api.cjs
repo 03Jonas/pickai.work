@@ -26,6 +26,7 @@ const licenseApi = require('./license-api.cjs');
 const licenseKeys = require('./license-keys.cjs');
 const notify = require('./notify.cjs');
 const mail = require('./mail.cjs');
+const bootstrapMod = require('./bootstrap.cjs');   // V2.1 · 引导令牌（远程部署换身份）
 
 const TS_SKEW_MS = 5 * 60 * 1000;
 const NONCE_TTL_MS = 10 * 60 * 1000;
@@ -174,6 +175,157 @@ function licenseBundle(inst) {
   try { file = licenseApi.currentFile(inst); } catch { file = null; }
   try { pub = licenseKeys.publicKeyPem(); } catch { pub = null; }
   return { license: file, licensePubKey: pub };
+}
+
+/**
+ * V2.1 · 最新可交付发布包（code + 与之匹配的 deps）—— 安装与升级共用同一口径。
+ * · code：代码包（server/engines/dist/instance-runtime），每次升级都传
+ * · deps：依赖包（node_modules），按 `lock_hash` 与 code 包匹配；不匹配则退化为「最新一个 deps 包」
+ */
+function releaseInfo() {
+  const code = db.latestCodeRelease();
+  const deps = code && code.lock_hash
+    ? db.findDepsReleaseByLock(code.lock_hash)
+    : (db.listReleases().find((r) => r.kind === 'deps') || null);
+  const urlOf = (row) => (row ? `${cfg.publicBaseUrl()}/api/agent/release/${encodeURIComponent(row.file_name)}` : null);
+  return {
+    version: code ? code.version : null,
+    code: code ? { url: urlOf(code), sha256: code.sha256, size: code.size } : null,
+    deps: deps ? { url: urlOf(deps), sha256: deps.sha256, size: deps.size, lockHash: deps.lock_hash } : null,
+  };
+}
+
+/**
+ * V2.1 · **引导令牌换身份**（远程部署第一步；`/api/agent/bootstrap`，**免登录**——令牌即凭证）。
+ *
+ * 返回目标机落地所需的一切：身份（instanceId + **通道密钥明文**）、授权文件 + 公钥、
+ * 终端地址、发布包地址与校验值。此后目标机走 V2.0 既有的 HMAC 通道（register / heartbeat）。
+ *
+ * ⚠️ 通道密钥明文只在本次响应出现（通道是 HTTPS）；令牌一次性，本接口成功后即作废。
+ */
+function bootstrap(body = {}, meta = {}) {
+  const token = String(body.token || '').trim();
+  const r = bootstrapMod.consume(token, {
+    hostname: body.hostname ? String(body.hostname) : null,
+    ip: body.ip ? String(body.ip) : (meta.ip || null),
+    os: body.os ? String(body.os) : null,
+    arch: body.arch ? String(body.arch) : null,
+    docker: body.docker ? String(body.docker) : null,
+    at: new Date().toISOString(),
+  });
+  if (!r.ok) return { ok: false, status: r.status || 401, error: r.error };
+
+  const inst = r.instance;
+  const key = channelKeyOf(inst);
+  if (!key) return { ok: false, status: 403, error: '实例缺少通道密钥（请在终端重建通道后重新生成引导令牌）' };
+
+  const p = pendingOf(inst);
+  return {
+    ok: true,
+    instanceId: inst.id,
+    instanceName: inst.name,
+    channelKey: key,                  // ⚠️ 明文（目标机据此做 HMAC）
+    terminalUrl: cfg.publicBaseUrl(),
+    configVersion: p.configVersion,
+    config: p.payload,
+    mailConfig: mailConfigOf(),
+    appUrl: appUrlOf(inst),
+    packageName: packageNameOf(inst),
+    ports: { server: inst.server_port, app: inst.app_port, console: inst.console_port },
+    ...licenseBundle(inst),
+    release: releaseInfo(),
+  };
+}
+
+/**
+ * V2.1 · 升级指令（S3）：目标版本与当前版本不一致、且终端已有对应发布包 → 下发。
+ *
+ * 幂等口径：
+ *   · 已 applied == target → 不下发（无需重复升级）；
+ *   · 目标版本没有对应 code 包 → 不下发（避免把实例指向一个下不动的版本）；
+ *   · **不因「有 pending 任务」而停止下发** —— 宿主 Agent 可能离线，指令必须能重发；
+ *     重复执行由宿主 Agent 侧保证（已 applied 即跳过）。
+ */
+function upgradeDirective(inst) {
+  const target = inst.target_version ? String(inst.target_version) : '';
+  if (!target) return null;
+  if (inst.applied_version && String(inst.applied_version) === target) return null;
+
+  const rel = releaseInfo();
+  // ⚠️ 版本号在 releaseInfo() 的**顶层** `version`（`code` 对象里只有 url/sha256/size，
+  //    这样 `"code":{"url":...}` 的前缀才能被目标机用 grep 稳定提取）。
+  if (!rel.code || String(rel.version) !== target) return null;
+
+  const jobs = db.listUpgradeJobs(inst.id, 10);
+  const active = jobs.find(
+    (j) => (j.status === 'pending' || j.status === 'running') && String(j.to_version) === target,
+  );
+  let jobId = active ? active.id : null;
+  if (!active) {
+    const j = db.saveUpgradeJob({
+      instance_id: inst.id,
+      from_version: inst.applied_version || null,
+      to_version: target,
+      status: 'pending',
+    });
+    jobId = j ? j.id : null;
+  }
+  return { version: target, from: inst.applied_version || null, jobId, code: rel.code, deps: rel.deps };
+}
+
+/**
+ * V2.1 · **宿主 Agent 心跳**（`/api/agent/host`，HMAC 认证）—— S3 升级通道的执行侧。
+ *
+ * 为什么单独一条通道：容器内的实例**无法重启自己的容器 / 切宿主 symlink**，
+ * 容器生命周期必须由**宿主侧**进程负责。宿主 Agent 与容器内实例**共用同一通道密钥**，
+ * 靠**路径**区分角色（签名格式完全一致，两端不必各写一套）。
+ *
+ * 上报：当前版本 / 容器态 / 磁盘 / Docker 版本；回执：上一次升级的结果。
+ * 返回：升级指令（无则 null）+ 最新授权包（宿主 Agent 不需要，但保持响应形状统一便于排障）。
+ */
+function hostHeartbeat(inst, body = {}) {
+  const now = new Date().toISOString();
+  const report = {
+    version: body.version ? String(body.version) : null,
+    containers: body.containers && typeof body.containers === 'object' ? body.containers : null,
+    disk: body.disk || null,
+    docker: body.docker ? String(body.docker) : null,
+    hostname: body.hostname ? String(body.hostname) : null,
+  };
+
+  const patch = {
+    ...inst,
+    last_heartbeat_at: now,
+    applied_version: report.version || inst.applied_version || null,
+    host_info_json: JSON.stringify({ ...safeParse(inst.host_info_json), ...report, at: now }),
+  };
+
+  // 升级结果回执（宿主 Agent 执行完成后随心跳带回）
+  const up = body.upgrade && typeof body.upgrade === 'object' ? body.upgrade : null;
+  if (up && up.toVersion) {
+    const jobs = db.listUpgradeJobs(inst.id, 5);
+    const target = jobs.find((j) => String(j.to_version) === String(up.toVersion)
+      && (j.status === 'pending' || j.status === 'running'));
+    if (target) {
+      db.saveUpgradeJob({
+        id: target.id,
+        status: String(up.status || 'done'),
+        log: up.log === undefined ? undefined : String(up.log).slice(0, 4000),
+      });
+    }
+    // 只有「成功」才推进 applied_version；失败/回滚保持原版本（回滚后 applied 仍是旧版本）
+    if (String(up.status) === 'done') patch.applied_version = String(up.toVersion);
+    logger.info('宿主 Agent 升级回执', { instanceId: inst.id, to: up.toVersion, status: up.status });
+  }
+
+  db.saveInstance(patch);
+
+  return {
+    ok: true,
+    serverTime: now,
+    upgrade: upgradeDirective(db.findInstance(inst.id) || inst),
+    ...licenseBundle(inst),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -390,4 +542,6 @@ module.exports = {
   regThrottle,   // 注册接口按 IP 限流（安全审计 2026-10-14 · M-3）
   appUrlOf,   // 导出便于单测：决定中台「打开用户端」的跳转地址
   packageNameOf,
+  // V2.1 · 远程部署与升级通道
+  bootstrap, releaseInfo, hostHeartbeat, upgradeDirective,
 };

@@ -20,7 +20,7 @@ const path = require('node:path');
 const ROOT = path.resolve(__dirname, '../../..');
 const TERM_DIR = path.join(ROOT, 'term-server');
 const V1_DIR = path.join(ROOT);
-const INSTANCE_ID = process.argv[2] || 'inst-0001';
+const INSTANCE_ID = process.argv[2] || process.env.JAI_TEST_INSTANCE || 'inst-0001';
 const AGENT_PORT = process.argv[3] || '4301';
 const DATA_DIR = path.join(TERM_DIR, 'instances', INSTANCE_ID, 'data');
 

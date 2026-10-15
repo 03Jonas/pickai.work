@@ -26,6 +26,7 @@ import WebOutlinedIcon from '@mui/icons-material/WebOutlined';
 import DashboardOutlinedIcon from '@mui/icons-material/DashboardOutlined';
 import MonitorHeartOutlinedIcon from '@mui/icons-material/MonitorHeartOutlined';
 import LockResetOutlinedIcon from '@mui/icons-material/LockResetOutlined';
+import SendOutlinedIcon from '@mui/icons-material/SendOutlined';
 import { useCrudList } from '@shared/hooks/useCrudList';
 import { useConfirm } from '@shared/components/ConfirmDialog';
 import FilterChips from '@shared/components/FilterChips';
@@ -37,6 +38,7 @@ import RowActions from '@shared/components/RowActions';
 import GroupSidebar from '../components/GroupSidebar';
 import ListShell from '../components/ListShell';
 import FormShell from '../components/FormShell';
+import DeliveryDialog from '../components/DeliveryDialog';
 
 const UNGROUPED = '__ungrouped__';
 /**
@@ -51,6 +53,16 @@ const UNGROUPED = '__ungrouped__';
 const BUSY = new Set(['deploying']);
 /** M4：授权状态 → Chip 颜色 */
 const LIC_COLOR = { valid: 'success', expiring: 'warning', grace: 'warning', locked: 'error', none: 'default' };
+
+/** V2.1 · 升级任务状态 → i18n key（显式映射，避免动态拼接 key 逃过静态扫描） */
+const UPG_ST_KEY = {
+  pending: 'upg_st_pending',
+  running: 'upg_st_running',
+  done: 'upg_st_done',
+  failed: 'upg_st_failed',
+  rolled_back: 'upg_st_rolled_back',
+};
+const UPG_ST_COLOR = { done: 'success', rolled_back: 'warning', failed: 'error', running: 'info', pending: 'default' };
 
 export default function InstancesPage() {
   const t = useT();
@@ -77,6 +89,8 @@ export default function InstancesPage() {
   const [hbDlg, setHbDlg] = useState(null);     // M3：{ inst, data, loading, resetBusy, resetPw }
   // 回收站（2026-10-15）：{ loading, error, rows }（null = 未打开）
   const [trash, setTrash] = useState(null);
+  // V2.1 · 交付（远程部署）：当前打开交付弹窗的实例（null = 未打开）
+  const [dlvRow, setDlvRow] = useState(null);
 
   const curGroupRef = useRef(curGroup);
   curGroupRef.current = curGroup;
@@ -199,13 +213,14 @@ export default function InstancesPage() {
 
   // ---- M3 · 心跳健康看板 ----
   const openHealth = async (inst) => {
-    setHbDlg({ inst, data: null, lic: null, loading: true, resetBusy: false, resetPw: '', error: '', renewDate: '', renewBusy: false, purgeBusy: false });
+    setHbDlg({ inst, data: null, lic: null, upgrades: null, loading: true, resetBusy: false, resetPw: '', error: '', renewDate: '', renewBusy: false, purgeBusy: false });
     try {
-      const [r, l] = await Promise.all([
+      const [r, l, up] = await Promise.all([
         api.instanceHealth(inst.id),
         api.instanceLicense(inst.id).catch(() => null),
+        api.instanceUpgrades(inst.id).catch(() => null),   // V2.1 · 升级记录
       ]);
-      setHbDlg((s) => ({ ...s, data: r, lic: l, loading: false }));
+      setHbDlg((s) => ({ ...s, data: r, lic: l, upgrades: up, loading: false }));
     } catch (err) {
       setHbDlg((s) => ({ ...s, loading: false, error: err.message || String(err) }));
     }
@@ -600,6 +615,11 @@ export default function InstancesPage() {
                           onClick: () => openSite(row, 'console'),
                         },
                         // 通用
+                        // V2.1 · 交付：生成引导令牌 + 安装命令（远程部署 / 对外交付）
+                        {
+                          icon: <SendOutlinedIcon sx={{ fontSize: 17 }} />, title: t('dlv_title_short'),
+                          onClick: () => setDlvRow(row),
+                        },
                         { icon: <MonitorHeartOutlinedIcon sx={{ fontSize: 17 }} />, title: t('hb_title'), onClick: () => openHealth(row) },
                         { icon: <ArticleOutlinedIcon sx={{ fontSize: 17 }} />, title: t('inst_log'), onClick: () => openLog(row, 'server') },
                         { icon: <EditOutlinedIcon sx={{ fontSize: 17 }} />, title: t('btn_edit'), onClick: () => openEdit(row) },
@@ -614,7 +634,18 @@ export default function InstancesPage() {
                         <StatusChip status={row.status} colorMap={STATUS_COLOR} />
                       </Stack>
                     </TableCell>
-                    <TableCell sx={{ fontWeight: 600 }}>{row.name}</TableCell>
+                    <TableCell sx={{ fontWeight: 600 }}>
+                      {row.name}
+                      {/* V2.1 · 版本：`当前 → 目标`（有升级任务时）；无目标版本只显示当前版本 */}
+                      {(row.applied_version || row.version || row.target_version) && (
+                        <Typography variant="caption" display="block" color="text.secondary"
+                          sx={{ fontWeight: 400, fontFamily: 'monospace', fontSize: 11 }}>
+                          {row.applied_version || row.version || '—'}
+                          {row.target_version && row.target_version !== (row.applied_version || row.version)
+                            ? ` → ${row.target_version}` : ''}
+                        </Typography>
+                      )}
+                    </TableCell>
                     <TableCell>
                       {row.group_name
                         ? <Chip size="small" variant="outlined" label={row.group_name} />
@@ -828,6 +859,38 @@ export default function InstancesPage() {
                 </Box>
               </Box>
 
+              {/* V2.1 · 升级记录：当前版本 / 目标版本 / 最近若干次结果（含回滚） */}
+              {hbDlg.upgrades && (
+                <Box>
+                  <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 600 }}>
+                    {t('upg_title')}：<Box component="span" sx={{ fontFamily: 'monospace' }}>
+                      {hbDlg.upgrades.currentVersion || '—'}
+                      {hbDlg.upgrades.targetVersion && hbDlg.upgrades.targetVersion !== hbDlg.upgrades.currentVersion
+                        ? ` → ${hbDlg.upgrades.targetVersion}` : ''}
+                    </Box>
+                  </Typography>
+                  <Box sx={{ mt: 0.5, maxHeight: 180, overflow: 'auto', border: 1, borderColor: 'divider', borderRadius: 2 }}>
+                    {(hbDlg.upgrades.jobs || []).length === 0
+                      ? <Typography variant="body2" sx={{ p: 2, color: 'text.disabled' }}>{t('upg_empty')}</Typography>
+                      : (hbDlg.upgrades.jobs || []).map((j) => (
+                        <Stack key={j.id} direction="row" justifyContent="space-between" alignItems="center"
+                          sx={{ px: 1.5, py: 0.75, borderBottom: 1, borderColor: 'divider', '&:last-child': { borderBottom: 0 } }}>
+                          <Typography variant="body2" sx={{ fontSize: 12, fontFamily: 'monospace' }}>
+                            {j.from_version || '—'} → {j.to_version}
+                          </Typography>
+                          <Stack direction="row" spacing={1} alignItems="center">
+                            <Chip size="small" variant="outlined" color={UPG_ST_COLOR[j.status] || 'default'}
+                              label={t(UPG_ST_KEY[j.status] || 'upg_st_pending')} />
+                            <Typography variant="caption" color="text.secondary">
+                              {j.finished_at ? new Date(j.finished_at).toLocaleString() : ''}
+                            </Typography>
+                          </Stack>
+                        </Stack>
+                      ))}
+                  </Box>
+                </Box>
+              )}
+
               {/* M4 · 授权（到期日 / 剩余天数 / 续期） */}
               {hbDlg.lic && hbDlg.lic.overview && (
                 <Box sx={{ border: 1, borderColor: 'divider', borderRadius: 2, p: 1.5 }}>
@@ -952,6 +1015,8 @@ export default function InstancesPage() {
 
       {/* ⚠️ useConfirm 的弹窗必须渲染进 JSX，否则确认永远挂起（点在按钮上没反应） */}
       {confirmDialog}
+      {/* V2.1 · 交付（远程部署）：引导令牌 + 安装命令 */}
+      <DeliveryDialog open={!!dlvRow} instance={dlvRow} onClose={() => setDlvRow(null)} />
     </Box>
   );
 }

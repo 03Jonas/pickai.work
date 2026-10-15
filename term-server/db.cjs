@@ -207,6 +207,34 @@ db.exec(`
     created_at           TEXT NOT NULL,
     updated_at           TEXT NOT NULL
   );
+
+  -- V2.1 · 发布包（远程部署 + 升级通道）
+  --   kind = code（代码包：server/engines/dist/instance-runtime，每次升级都要传）
+  --        = deps（依赖包：node_modules，按 package-lock 哈希复用，不变则不用重传）
+  CREATE TABLE IF NOT EXISTS releases (
+    id           TEXT PRIMARY KEY,
+    version      TEXT NOT NULL,      -- 版本号（code 包为版本号；deps 包固定 '-'）
+    kind         TEXT NOT NULL,      -- code / deps
+    file_name    TEXT NOT NULL,      -- releases/ 目录下的文件名
+    sha256       TEXT NOT NULL,
+    size         INTEGER,
+    lock_hash    TEXT,               -- deps 包专用：package-lock 内容哈希（复用判据）
+    note         TEXT,
+    created_at   TEXT NOT NULL
+  );
+
+  -- V2.1 · 升级任务台账（宿主 Agent 执行；终端只登记与记录结果）
+  --   status = pending（已下发未回执）/ running / done / failed / rolled_back
+  CREATE TABLE IF NOT EXISTS upgrade_jobs (
+    id            TEXT PRIMARY KEY,
+    instance_id   TEXT NOT NULL,
+    from_version  TEXT,
+    to_version    TEXT NOT NULL,
+    status        TEXT NOT NULL,
+    log           TEXT,
+    created_at    TEXT NOT NULL,
+    finished_at   TEXT
+  );
 `);
 
 // ---------------------------------------------------------------------------
@@ -233,6 +261,15 @@ const MIGRATIONS = [
   'ALTER TABLE instances ADD COLUMN slug TEXT',
   // 2026-10-15 · 回收站：软删除时记住原状态，恢复用（恢复不到「部署中」这种瞬时态）
   'ALTER TABLE instances ADD COLUMN prev_status TEXT',
+  // 2026-10-15 · V2.1 远程部署：部署形态（local=本机 / remote=目标机）+ 引导令牌（**只存哈希**）
+  'ALTER TABLE instances ADD COLUMN deploy_mode TEXT',
+  'ALTER TABLE instances ADD COLUMN bootstrap_hash TEXT',
+  'ALTER TABLE instances ADD COLUMN bootstrap_expires_at TEXT',
+  'ALTER TABLE instances ADD COLUMN bootstrap_used_at TEXT',
+  'ALTER TABLE instances ADD COLUMN host_info_json TEXT',
+  // 2026-10-15 · V2.1 升级通道：终端指定目标版本 + 目标机实际上报版本
+  'ALTER TABLE instances ADD COLUMN target_version TEXT',
+  'ALTER TABLE instances ADD COLUMN applied_version TEXT',
 ];
 
 for (const sql of MIGRATIONS) {
@@ -352,6 +389,9 @@ const INSTANCE_COLUMNS = [
   'pending_admin_reset', 'registered_at',
   'reported_admin_email', 'last_report_json', 'last_heartbeat_at',
   'created_at', 'deployed_at', 'deleted_at', 'prev_status',
+  // V2.1 · 远程部署与升级通道（⚠️ 新列必须同步到这里，否则 saveInstance 整行 upsert 会把它写丢）
+  'deploy_mode', 'bootstrap_hash', 'bootstrap_expires_at', 'bootstrap_used_at', 'host_info_json',
+  'target_version', 'applied_version',
 ];
 
 const instanceAllStmt = db.prepare('SELECT * FROM instances WHERE status != ? ORDER BY created_at DESC');
@@ -375,6 +415,15 @@ function findInstance(id) {
 /** 按对外地址码查找（大小写不敏感；已删除实例不算占用） */
 function findInstanceBySlug(slug) {
   return instanceBySlugStmt.get(String(slug || ''), 'deleted') || null;
+}
+
+/**
+ * V2.1 · 按引导令牌哈希反查实例（远程部署换身份用）。
+ * ⚠️ 刻意**不按 instanceId 查**：让调用方只凭令牌定位实例，失败时无需区分「实例不存在 / 令牌错」，
+ *    从而不可能被用来枚举终端上存在哪些实例 id。
+ */
+function findInstanceByBootstrapHash(hash) {
+  return db.prepare('SELECT * FROM instances WHERE bootstrap_hash = ?').get(String(hash || '')) || null;
 }
 
 /** 全量 upsert（列白名单固定，缺省补 null） */
@@ -651,6 +700,109 @@ function listDeployJobs(instanceId) {
 }
 
 // ---------------------------------------------------------------------------
+// V2.1 · 发布包（releases）· 远程部署与升级通道
+// ---------------------------------------------------------------------------
+const relUpsertStmt = db.prepare(`
+  INSERT INTO releases (id, version, kind, file_name, sha256, size, lock_hash, note, created_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  ON CONFLICT(id) DO UPDATE SET
+    version = excluded.version, kind = excluded.kind, file_name = excluded.file_name,
+    sha256 = excluded.sha256, size = excluded.size, lock_hash = excluded.lock_hash, note = excluded.note
+`);
+const relListStmt = db.prepare('SELECT * FROM releases ORDER BY created_at DESC');
+const relByKindVerStmt = db.prepare(
+  'SELECT * FROM releases WHERE kind = ? AND version = ? ORDER BY created_at DESC LIMIT 1',
+);
+const relDepsByLockStmt = db.prepare(
+  "SELECT * FROM releases WHERE kind = 'deps' AND lock_hash = ? ORDER BY created_at DESC LIMIT 1",
+);
+const relByFileStmt = db.prepare('SELECT * FROM releases WHERE file_name = ?');
+const relLatestCodeStmt = db.prepare("SELECT * FROM releases WHERE kind = 'code' ORDER BY created_at DESC LIMIT 1");
+const relDelStmt = db.prepare('DELETE FROM releases WHERE id = ?');
+
+function newReleaseId() {
+  return `rel_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+}
+
+/** 登记 / 更新一条发布包记录（同 id 覆盖） */
+function saveRelease(r) {
+  const id = r.id || newReleaseId();
+  relUpsertStmt.run(
+    id,
+    String(r.version == null ? '-' : r.version),
+    String(r.kind),
+    String(r.file_name),
+    String(r.sha256),
+    Number.isFinite(r.size) ? r.size : null,
+    toBindable(r.lock_hash),
+    toBindable(r.note),
+    r.created_at || new Date().toISOString(),
+  );
+  return relByFileStmt.get(String(r.file_name)) || null;
+}
+
+function listReleases() { return relListStmt.all(); }
+function findRelease(kind, version) { return relByKindVerStmt.get(String(kind), String(version)) || null; }
+function findDepsReleaseByLock(lockHash) { return relDepsByLockStmt.get(String(lockHash)) || null; }
+function findReleaseByFileName(name) { return relByFileStmt.get(String(name)) || null; }
+/** 最新 code 包 = 终端当前可交付版本（无则 null） */
+function latestCodeRelease() { return relLatestCodeStmt.get() || null; }
+function deleteRelease(id) { relDelStmt.run(String(id)); }
+
+// ---------------------------------------------------------------------------
+// V2.1 · 升级任务台账（upgrade_jobs）
+// ---------------------------------------------------------------------------
+const ujUpsertStmt = db.prepare(`
+  INSERT INTO upgrade_jobs (id, instance_id, from_version, to_version, status, log, created_at, finished_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  ON CONFLICT(id) DO UPDATE SET
+    status = excluded.status, log = excluded.log, finished_at = excluded.finished_at
+`);
+const ujListStmt = db.prepare(
+  'SELECT * FROM upgrade_jobs WHERE instance_id = ? ORDER BY created_at DESC LIMIT ?',
+);
+const ujByIdStmt = db.prepare('SELECT * FROM upgrade_jobs WHERE id = ?');
+const ujActiveStmt = db.prepare(
+  "SELECT * FROM upgrade_jobs WHERE instance_id = ? AND status IN ('pending','running') ORDER BY created_at DESC LIMIT 1",
+);
+
+function newUpgradeJobId() {
+  return `uj_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+}
+
+/** 新建 / 更新一条升级任务（⚠️ log 走 toBindable：宿主 Agent 可能回传对象） */
+function saveUpgradeJob(job) {
+  const id = job.id || newUpgradeJobId();
+  const exist = ujByIdStmt.get(id);
+  if (exist) {
+    ujUpsertStmt.run(
+      id, exist.instance_id, exist.from_version, exist.to_version,
+      job.status || exist.status,
+      job.log === undefined ? exist.log : toBindable(job.log),
+      exist.created_at,
+      job.finished_at || (job.status && job.status !== 'running' && job.status !== 'pending'
+        ? new Date().toISOString() : exist.finished_at),
+    );
+  } else {
+    ujUpsertStmt.run(
+      id, String(job.instance_id), toBindable(job.from_version), String(job.to_version),
+      job.status || 'pending', toBindable(job.log),
+      job.created_at || new Date().toISOString(), toBindable(job.finished_at),
+    );
+  }
+  return ujByIdStmt.get(id) || null;
+}
+
+function listUpgradeJobs(instanceId, limit = 20) {
+  return ujListStmt.all(String(instanceId), Number(limit) || 20);
+}
+
+/** 该实例是否已有未完成的升级任务（幂等：不重复下发） */
+function findActiveUpgradeJob(instanceId) {
+  return ujActiveStmt.get(String(instanceId)) || null;
+}
+
+// ---------------------------------------------------------------------------
 // M3 · 心跳历史（健康看板）
 // ---------------------------------------------------------------------------
 const hbInsertStmt = db.prepare(`
@@ -711,6 +863,8 @@ const EXPECTED_TABLES = [
   'kv', 'terminal_accounts', 'org_groups', 'instances', 'instance_configs',
   'brand_default', 'licenses', 'notify_logs', 'deploy_jobs', 'mail_settings', 'mail_templates',
   'heartbeat_logs', 'packages',
+  // V2.1 · 远程部署与升级通道
+  'releases', 'upgrade_jobs',
 ];
 
 /** 返回库中所有业务表名（排除 sqlite_ 内部表） */
@@ -762,6 +916,7 @@ module.exports = {
   listDeletedInstances,
   findInstance,
   findInstanceBySlug,
+  findInstanceByBootstrapHash,
   saveInstance,
   usedPorts,
   getInstanceConfig,
@@ -777,6 +932,17 @@ module.exports = {
   savePackage,
   deletePackage,
   countInstancesByPackage,
+  // V2.1 · 发布包与升级任务（远程部署 + 升级通道）
+  saveRelease,
+  listReleases,
+  findRelease,
+  findDepsReleaseByLock,
+  findReleaseByFileName,
+  latestCodeRelease,
+  deleteRelease,
+  saveUpgradeJob,
+  listUpgradeJobs,
+  findActiveUpgradeJob,
   // M4 · 授权记录
   saveLicense,
   listLicenses,

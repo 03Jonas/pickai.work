@@ -47,18 +47,47 @@ function instanceExternalPort(appPort) {
 }
 
 /**
+ * 本机开发「直连端口」模式（由 `start-all.cjs` 注入 `JAI_INSTANCE_DIRECT_PORTS=1`）。
+ *
+ * 为什么需要：本机**没有 nginx、没有 TLS**，实例前端只绑 `127.0.0.1:<4200+N>`（用户端 `<4100+N>`）；
+ *   若仍按「域名方案」下发 `https://<slug>.<域名>/`（**无端口**），浏览器必然打不开。
+ *   ⚠️ 2026-10-15 实测踩坑：终端页面给出 `https://bpqkz6hx.localhost/jaios/` → 打不开，
+ *   实际应走 `http://<slug>.localhost:4201/jaios/`。
+ * 生产**不设**该变量 → 行为与从前完全一致（零影响）。
+ */
+function directPorts() {
+  return String(process.env.JAI_INSTANCE_DIRECT_PORTS || '').trim() === '1';
+}
+
+/**
  * 实例的**对外访问地址**（用户端 / 中台）。
- * · 已配业务域名 → 子域方案：`https://<slug>.<域名>/` 与 `/jaios/`
- * · 未配域名     → 无域名方案：终端 host + 对外端口（`8443+N`）
+ * · 本机开发（directPorts）→ 直连实例端口：`http://<slug>.localhost:<4100+N>/` 与 `:<4200+N>/jaios/`
+ * · 已配业务域名        → 子域方案：`https://<slug>.<域名>/` 与 `/jaios/`
+ * · 未配域名            → 无域名方案：终端 host + 对外端口（`8443+N`）
  *
  * ⚠️ 必须由**后端下发**，前端不可自己拼：实例内部端口只绑 `127.0.0.1`，
  *    且无域名下对外端口是 `8443+N`（不是内部的 4100+N）——前端自己拼会拼成
  *    `http://<host>:4201/jaios/` 这种**必然打不开**的地址（2026-10-15 实测踩坑）。
  */
 function instanceUrls(slug, appPort) {
+  const app = Number(appPort);
+  // ① 本机开发：直连实例端口（http；实例前端只绑回环，无 nginx 参与）
+  //    端口规则与 term-api 分配器一致：app = 4100+N、console = 4200+N（即 app + 100）
+  //    ⚠️ 主机名用 `127.0.0.1` 而**不是** `<slug>.localhost`：本机无 nginx，子域不经过反代；
+  //       且本机常配系统代理（HTTP_PROXY），`*.localhost` 会被代理劫持而打不开
+  //       （2026-10-15 实测：curl 走代理访问 `<slug>.localhost` 返回 502）。不同端口即不同 origin，
+  //       多实例不会串号，故 127.0.0.1 更稳。
+  if (directPorts() && Number.isInteger(app) && app > 0) {
+    return {
+      app_url: `http://127.0.0.1:${app}/`,
+      console_url: `http://127.0.0.1:${app + 100}/jaios/`,
+    };
+  }
+  // ② 生产 · 已配业务域名 → 子域方案
   const host = instanceHost(slug);
   if (host) return { app_url: `https://${host}/`, console_url: `https://${host}/jaios/` };
-  const ext = instanceExternalPort(appPort);
+  // ③ 生产 · 无域名 → 对外端口 8443+N
+  const ext = instanceExternalPort(app);
   const m = /^(https?):\/\/([^/:]+)/i.exec(publicBaseUrl());
   if (!ext || !m) return { app_url: '', console_url: '' };
   const origin = `${m[1]}://${m[2]}:${ext}`;

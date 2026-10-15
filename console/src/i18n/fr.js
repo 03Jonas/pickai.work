@@ -210,6 +210,7 @@ export default {
   sub_users: 'Total des comptes de la plateforme : {n} (comptes enregistrés côté utilisateur, via code d’invitation)',
   sub_knowledge: 'Total des entrées de la base de connaissances : {n} (rattachées à chaque base, injectées dans le contexte du modèle lors de la génération)',
   sub_accounts: 'Total des comptes administrateur : {n} (comptes de connexion à la console, répartis par permissions de menu)',
+  sub_quota_limit: ' · Limite du forfait {n}, utilisé {m}',
   sub_brand: 'Configurez les informations de marque : nom, Logo, arrière-plan de connexion et accords d’inscription ; une fois enregistré, effet global côté utilisateur',
   // ---- 邮件服务（SMTP）----
   mail_status_db: 'Service e-mail activé : envoi via la configuration enregistrée sur cette page.',

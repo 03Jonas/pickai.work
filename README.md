@@ -10,7 +10,7 @@
 > | **中台** | `console/` | 管理端：工作流 / Skill / 知识库 / 用户 / 任务 / 工单… |
 > | **用户端** | `app/` | 使用端：对话 → PRD → 生成 → 交付 |
 >
-> 三者**同属一个版本**、随同一个 tag 发布 —— **不存在"不同端不同版本"**。当前版本 **v2.0.0**。
+> 三者**同属一个版本**、随同一个 tag 发布 —— **不存在"不同端不同版本"**。当前版本 **v2.1.0**。
 > 代码目录**按职责平铺在仓库根**（2026-10-14 完成）；**版本由 git tag 管理**，详见 `docs/版本管理与发布方案.md`。
 >
 > 文档入口：中台 / 用户端 → `docs/`；终端 → `docs/terminal/`。
@@ -60,7 +60,7 @@
 │   ├── tests/                     #   业务测试用例（fixtures / screenshots / artifacts 不入库）
 │   ├── tools/                     #   check-i18n / scan-undefined-refs / scan-i18n-keys（＋99-归档/ 一次性脚本）
 │   ├── bugs/                      #   BUGS.md 缺陷清单
-│   └── terminal/                  #   终端回归：tests/（8 套）+ tools/99-归档/（探针）
+│   └── terminal/                  #   终端回归：tests/（12 套）+ tools/99-归档/（探针）
 ├── .tools/                        # 公共层 · 运行工具与配置（deploy-ubuntu/ 生产部署包）
 ├── common/                        # 公共层 · 跨部分共享的模板与配置
 ├── backups/                       # 本地备份（不入库）
@@ -112,8 +112,9 @@
 | --- | --- | --- |
 | `v1.0.0` | 中台 + 用户端 | 首版（2026-10-12 冻结形态；首次上生产 2026-10-04）。检出即得**无终端**的旧形态 |
 | `v2.0.0` | **终端 + 中台 + 用户端** | 完整形态（2026-10-14）。终端 M1–M4 全部完成（33 项）+ 套餐 / slug / 邮件品牌 / 品牌固化 / 账号管理 + 回归脚本 8 套 |
+| `v2.1.0` | 同上（**+ 远程部署 / 对外交付 / 升级通道**） | 远程交付形态（2026-10-15）。引导令牌 + 反向注册 + 发布包 + 目标机安装脚本；升级通道（宿主 Agent + 自动回滚）+ 交付界面 + 回归脚本 12 套 |
 
-**下一个**：`v2.1.0` = 远程独立部署 + 升级通道（原 2.5 阶段）。
+**下一个**：域名注册后的子域名切换（`<slug>.<域名>` + 泛域名证书），以及 `v2.1.0` 在真实目标机上的交付验证。
 
 ```bash
 git tag -l -n1                          # 列出全部版本
@@ -170,6 +171,10 @@ node QA/terminal/tests/term-accounts-verify.cjs   # 终端账号管理（25 项�
 node QA/terminal/tests/mail-brand-verify.cjs      # 邮件品牌样式（15 项）
 node QA/terminal/tests/brand-default-verify.cjs   # 品牌默认固化（14 项）
 node QA/terminal/tests/grace-readonly-verify.cjs  # 宽限只读覆盖（V2-M4-12，14 项）
+node QA/terminal/tests/recycle-verify.cjs         # 实例回收站（软删除 / 恢复）
+# V2.1 · 远程部署与升级通道
+node QA/terminal/tests/bootstrap-verify.cjs       # 引导令牌 + 换身份 + 发布包下载（26 项）
+bash QA/terminal/tests/upgrade-verify.sh          # 升级 / 校验失败不切版本 / 健康检查失败自动回滚（8 项）
 
 # 业务侧测试（模块级，独立可跑）
 node QA/tests/knowledge.test.js     # 知识库（B13）

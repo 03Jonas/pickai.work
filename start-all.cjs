@@ -87,14 +87,22 @@ const SERVICES = [
     args: [viteCli(path.join(ROOT, 'console')), '--port', '5180', '--strictPort'],
     url: 'http://localhost:5180' },
   // --- 终端侧：管理平台（母体）---
-  // JAI_PUBLIC_DOMAIN = 对外地址方案的业务域名（设计说明 §0）。
-  //   本机默认 localhost → 实例对外地址形如 `<slug>.localhost`；浏览器默认把 *.localhost 解析到
-  //   127.0.0.1，零配置即可验证子域链路（本机无 nginx，仍带端口访问，如 <slug>.localhost:4201/jaios/）。
-  //   生产由 systemd 单元设置真实域名；此处可用同名环境变量覆盖。
+  // JAI_PUBLIC_DOMAIN = 对外地址方案的业务域名（设计说明 §0）；生产由 systemd 单元设置真实域名。
+  // ⚠️ 本机**没有 nginx、没有 TLS**：若按域名方案下发 `https://<slug>.<域名>/`（**无端口**）浏览器必然打不开
+  //    （2026-10-15 实测踩坑：终端给出 https://bpqkz6hx.localhost/jaios/ 打不开）。
+  //    故本机默认注入 JAI_INSTANCE_DIRECT_PORTS=1 → 实例地址下发为**直连端口**形态：
+  //    `http://127.0.0.1:4100+N/`（用户端）与 `:4200+N/jaios/`（中台）
+  //    —— 实例前端只绑 127.0.0.1；用回环 IP 而非 `<slug>.localhost` 是因为本机常配系统代理，
+  //       `*.localhost` 会被代理劫持（实测走代理返回 502）。
+  //    若显式设了 JAI_PUBLIC_DOMAIN（自建 hosts + 本地反代），则交回域名方案。
   { group: 'term', name: '终端后端', cwd: path.join(ROOT, 'term-server'), port: 3200,
     entry: path.join(ROOT, 'term-server', 'index.cjs'),
     args: [path.join(ROOT, 'term-server', 'index.cjs')],
-    env: { JAI_TERM_PORT: '3200', JAI_PUBLIC_DOMAIN: process.env.JAI_PUBLIC_DOMAIN || 'localhost' },
+    env: {
+      JAI_TERM_PORT: '3200',
+      JAI_PUBLIC_DOMAIN: process.env.JAI_PUBLIC_DOMAIN || 'localhost',
+      JAI_INSTANCE_DIRECT_PORTS: process.env.JAI_PUBLIC_DOMAIN ? '0' : '1',
+    },
     url: 'http://localhost:3200/health' },
   { group: 'term', name: '终端前端', cwd: path.join(ROOT, 'terminal'), port: 5181,
     entry: viteCli(path.join(ROOT, 'terminal')),

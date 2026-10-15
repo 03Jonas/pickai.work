@@ -21,7 +21,7 @@ const { DatabaseSync } = require('node:sqlite');
 
 const ROOT = path.resolve(__dirname, '..', '..', '..');
 const TERM_DIR = path.join(ROOT, 'term-server');
-const INSTANCE_ID = process.argv[2] || 'inst-0001';
+const INSTANCE_ID = process.argv[2] || process.env.JAI_TEST_INSTANCE || 'inst-0001';
 const PORT = Number(process.argv[3] || 4301);
 const BASE = `http://localhost:${PORT}`;
 const DAY = 24 * 3600 * 1000;

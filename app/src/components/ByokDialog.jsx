@@ -26,13 +26,19 @@ const STATE = {
 };
 
 /**
- * API Key 绑定弹窗。
- * mode='gate'：新注册用户强制绑定——不可关闭、不可跳过，验证通过才能继续使用；
+ * API Key 弹窗（三种模式）。
+ *
+ * mode='notice'（**默认**）：**未配置 API 信息提醒** —— 2026-10-15 用户口径。
+ *   · 时机：由 App 在**登录完成后**判断并弹出（不在登录回调里立即弹）；
+ *   · 条件：只看**是否已配置**（`user.apiKeyMasked` 有值即视为已配置），**不校验连通性、不要求已验证**；
+ *   · 交互：**含取消按钮**「稍后再说」→ 关闭且不阻断使用；「立即配置」→ 切到 manage 模式填表。
+ * mode='gate'：强制绑定——不可关闭、不可跳过，验证通过才能继续使用（能力保留，登录流程已不再自动使用）。
  * mode='manage'：已登录用户主动查看 / 重新绑定。
  * 状态机：未绑定(idle) → 验证中(verifying) → 通过(success) / 失败(failed → 改后重试)。
  */
-export default function ByokDialog({ open, mode = 'gate', user, onSaved, onClose, onLogout }) {
+export default function ByokDialog({ open, mode = 'notice', user, onSaved, onClose, onLogout, onGoConfig }) {
   const t = useT();
+  const isNotice = mode === 'notice';
   const isGate = mode === 'gate';
   const [provider, setProvider] = useState('deepseek');
   const [model, setModel] = useState('');
@@ -79,6 +85,34 @@ export default function ByokDialog({ open, mode = 'gate', user, onSaved, onClose
   };
 
   const busy = phase === STATE.VERIFYING;
+
+  // ⭐ notice 模式：纯提醒，**不渲染表单**。
+  // 可关闭（Esc / 点遮罩 / 「稍后再说」）——取消即关，不阻断使用；「立即配置」交给 App 切到 manage。
+  if (isNotice) {
+    return (
+      <Dialog open={open} maxWidth="sm" fullWidth onClose={onClose}>
+        <DialogTitle sx={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: 1 }}>
+          <VpnKeyOutlinedIcon color="primary" />
+          {t('byok_notice_t')}
+        </DialogTitle>
+        <DialogContent>
+          <Alert severity="warning" sx={{ mb: 2 }}>{t('byok_notice_hint')}</Alert>
+          <Typography variant="caption" color="text.secondary" display="block">
+            {t('byok_notice_path')}
+          </Typography>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          {/* 取消按钮（需求硬要求）：关闭提醒，之后仍可从头像菜单的「API Key」入口随时配置 */}
+          <Button color="inherit" onClick={onClose} sx={{ mr: 'auto' }}>
+            {t('byok_notice_later')}
+          </Button>
+          <Button variant="contained" onClick={onGoConfig} autoFocus>
+            {t('byok_notice_go')}
+          </Button>
+        </DialogActions>
+      </Dialog>
+    );
+  }
 
   return (
     <Dialog

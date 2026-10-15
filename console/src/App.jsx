@@ -78,6 +78,18 @@ const PAGE_SUBTITLES = {
   brand: 'sub_brand',
 };
 
+/**
+ * V2.0 套餐「数量上限」与页面的对应关系（2026-10-15）
+ * 只有这 4 个模块受配额约束；kind 取值与 server/perms.cjs 的 QUOTA_KINDS 严格对齐。
+ * 用途：受限制的模块在顶部描述后补一句上限说明；不限（limit=0 / 未挂套餐）→ 描述保持原样。
+ */
+const QUOTA_PAGE_KIND = {
+  users: 'users',
+  invites: 'invites',
+  workflows: 'workflows',
+  accounts: 'consoleAccounts',
+};
+
 // 菜单图标映射（定义与分组见 menus.js，与 server CONSOLE_MENUS 白名单对齐）
 const MENU_ICONS = {
   stats: <InsightsOutlinedIcon />,
@@ -375,13 +387,23 @@ export default function App({ mode = 'light', onToggleMode }) {
         title={menus.find((m) => m.key === page)?.label || 'JAI 业务中台'}
         subtitle={(() => {
           const key = PAGE_SUBTITLES[page];
-          if (!key) return t('default_sub', { n: tasks.length });
-          const params = {
-            users: subCounts.users,
-            knowledge: subCounts.kbDocs,
-            accounts: subCounts.accounts,
-          }[page];
-          return params != null ? t(key, { n: params }) : t(key);
+          const base = (() => {
+            if (!key) return t('default_sub', { n: tasks.length });
+            const params = {
+              users: subCounts.users,
+              knowledge: subCounts.kbDocs,
+              accounts: subCounts.accounts,
+            }[page];
+            return params != null ? t(key, { n: params }) : t(key);
+          })();
+          // V2.0 套餐数量上限：仅「受限模块」（limit > 0）在描述后补一句说明；
+          // 不限（limit = 0）/ 未挂套餐（managed = false）→ 描述保持原样，一字不改。
+          const kind = QUOTA_PAGE_KIND[page];
+          if (!kind || !perms || !perms.managed) return base;
+          const row = (Array.isArray(perms.usage) ? perms.usage : []).find((x) => x.kind === kind);
+          const limit = Number(row && row.limit) || 0;
+          if (limit <= 0) return base;
+          return base + t('sub_quota_limit', { n: limit, m: Number(row && row.usage) || 0 });
         })()}
       >
         {/* 页面级错误边界：key=page 让切换页面时自动重置错误态（某页崩了仍能切走） */}

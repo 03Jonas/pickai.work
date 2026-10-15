@@ -17,7 +17,7 @@ const { DatabaseSync } = require('node:sqlite');
 const ROOT = path.resolve(__dirname, '..', '..', '..');
 const TERM_DIR = path.join(ROOT, 'term-server');
 const V1_DIR = path.join(ROOT);
-const INSTANCE_ID = process.argv[2] || 'inst-0001';
+const INSTANCE_ID = process.argv[2] || process.env.JAI_TEST_INSTANCE || 'inst-0001';
 const PORT = Number(process.argv[3] || 4301);
 
 // 终端侧模块（连 term.db）
