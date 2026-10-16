@@ -6,8 +6,8 @@ import { resolveBase, findBaseMismatches } from './scripts/build-base.mjs';
 /**
  * 构建产物基路径自检插件。
  *
- * 中台线上恒挂 /jaios/ 子路径；若构建时基路径不对（产物引用 /assets/* 而非
- * /jaios/assets/*），上传后整站白屏 —— 而本地产物「看起来是正常的 HTML」，
+ * 中台线上恒挂 /admin/ 子路径；若构建时基路径不对（产物引用 /assets/* 而非
+ * /admin/assets/*），上传后整站白屏 —— 而本地产物「看起来是正常的 HTML」，
  * 不报错、不告警，极易漏检。故在 build 收尾自动断言，不匹配直接让 build 失败，
  * 把问题拦在本地，而不是留到线上才发现。
  */
@@ -29,7 +29,7 @@ const checkBuildBase = () => ({
 
 export default defineConfig(({ command }) => ({
   plugins: [react(), checkBuildBase()],
-  // 基路径：构建期默认 /jaios/（中台线上位置），开发服务走 /；显式 VITE_BASE 可覆盖 ——
+  // 基路径：构建期默认 /admin/（中台在实例内的位置），开发服务走 /；显式 VITE_BASE 可覆盖 ——
   // 判定逻辑见 scripts/build-base.mjs（与构建自检共用同一来源，防止两处漂移）
   base: resolveBase(command),
   // 公共层：与用户端共享的组件 / hooks / 工厂（见 shared/README.md）

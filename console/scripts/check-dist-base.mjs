@@ -4,7 +4,7 @@
  * —— 不重新构建，直接检查现有 dist/ 是否引用了正确的 base。
  *
  * 用途：上传/部署前复查。第 7 次部署正是「通检 dist 时才发现本地产物缺
- *       /jaios 前缀」，若当时直接上传就是中台整站白屏。
+ *       基路径前缀」，若当时直接上传就是中台整站白屏。
  *
  * 用法：npm run check:dist        （在 console/ 目录下）
  */
@@ -18,7 +18,7 @@ const offenders = findBaseMismatches(distDir, base);
 if (offenders.length) {
   console.error(`[FAIL] 构建产物基路径不匹配（期望 ${base}）：`);
   for (const ref of offenders) console.error(`   · ${ref}`);
-  console.error('   修复：在 console/ 目录执行 npm run build（构建期默认基路径已为 /jaios/）');
+  console.error('   修复：在 console/ 目录执行 npm run build（构建期默认基路径已为 /admin/）');
   process.exit(1);
 }
 

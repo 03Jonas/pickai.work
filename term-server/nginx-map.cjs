@@ -2,7 +2,7 @@
  * nginx 实例映射（host → 端口）· 生成与应用（设计说明 §6 / §7）
  *
  * 定案口径（2026-10-14 · 子域名地址方案）：
- *   · 实例对外地址 = `https://<slug>.<域名>`；中台挂 `/jaios/`、用户端在根
+ *   · 实例对外地址 = `https://<slug>.<域名>/`（入口页）、`/u`（用户端）、`/admin/`（中台）
  *   · nginx 用**两张 map**（app / console）把 host 映射到实例端口；未知 host → default 0 → 上层 server 返 444
  *   · slug 为 8 位 Base32 去歧义随机码（31 字符集，约 8529 亿组合；设计说明 §4）
  *   · **渲染与执行分离**：`renderMap()` 是纯函数（可单测）；`applyForInstance()` 负责落盘 + `nginx -t` + reload

@@ -27,6 +27,7 @@ const licenseKeys = require('./license-keys.cjs');
 const notify = require('./notify.cjs');
 const mail = require('./mail.cjs');
 const bootstrapMod = require('./bootstrap.cjs');   // V2.1 · 引导令牌（远程部署换身份）
+const content = require('./content.cjs');          // V2.2 · 内容库（工作流 / Skill / 知识库）
 
 const TS_SKEW_MS = 5 * 60 * 1000;
 const NONCE_TTL_MS = 10 * 60 * 1000;
@@ -133,7 +134,7 @@ function mailConfigOf() {
 /**
  * 实例「**用户端**」的对外地址 —— 随心跳下发给实例，供中台侧栏「打开用户端」按钮跳转。
  *
- * 为什么必须由终端算准：中台前端只知道自己跑在 `<slug>.<域名>/jaios/`（本机则是 4201），
+ * 为什么必须由终端算准：中台前端只知道自己跑在 `<slug>.<域名>/admin/`（本机则是 4200+N），
  * **推不出用户端端口**（4101）。旧实现写死「5180→5175」端口替换，在多实例下必然失效。
  *   · 正式域名 → `https://<slug>.<域名>/`（与中台同源，nginx 按 Host 路由到 app 端口）
  *   · 本机 localhost（无 nginx）→ `http://<slug>.localhost:<app_port>/`
@@ -536,6 +537,25 @@ function instanceHealth(instanceId) {
   };
 }
 
+// ---------------------------------------------------------------------------
+// V2.2 · 内容上传（中台「上传到终端」的落点）
+// ---------------------------------------------------------------------------
+
+/**
+ * 接收中台上传的一整套内容（工作流 + 其引用的 Skill 与知识库）。
+ * 认证由路由层完成（HMAC 通道认证），本函数只做入库。
+ * @param {object} inst 已认证的实例行
+ * @param {object} body { workflow, skills?, knowledgeBases? }
+ */
+function uploadContent(inst, body = {}) {
+  const instanceId = inst && inst.id ? String(inst.id) : '';
+  if (!instanceId) return { ok: false, status: 401, error: '实例身份缺失' };
+  const r = content.ingest(instanceId, body);
+  if (!r.ok) return r;
+  // summary 由 content.ingest 统一计算（终端前端与回归脚本共用同一口径）
+  return { ok: true, ids: r.ids, results: r.results, summary: r.summary, bytes: r.bytes };
+}
+
 module.exports = {
   authAgent, register, heartbeat, applyResult,
   setPendingAdminReset, instanceHealth, channelKeyOf, signBase, sign,
@@ -544,4 +564,6 @@ module.exports = {
   packageNameOf,
   // V2.1 · 远程部署与升级通道
   bootstrap, releaseInfo, hostHeartbeat, upgradeDirective,
+  // V2.2 · 内容上传（中台「上传到终端」的落点）
+  uploadContent,
 };

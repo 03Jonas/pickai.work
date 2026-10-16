@@ -1,8 +1,33 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'node:path';
+import { resolveBase, findBaseMismatches } from './scripts/build-base.mjs';
 
-export default defineConfig(() => {
+/**
+ * 构建产物基路径自检插件。
+ *
+ * 用户端在实例内恒挂 /u/ 子路径（与中台 /admin/ 同主机名，见对外地址方案设计说明）；
+ * 若构建时基路径不对（产物引用 /assets/* 而非 /u/assets/*），部署后整站白屏 ——
+ * 而本地产物「看起来是正常的 HTML」，不报错、不告警，极易漏检。故在 build 收尾
+ * 自动断言，不匹配直接让 build 失败，把问题拦在本地。
+ */
+const checkBuildBase = () => ({
+  name: 'jai-work-check-build-base',
+  apply: 'build',
+  closeBundle() {
+    const base = resolveBase('build');
+    const offenders = findBaseMismatches(path.resolve(import.meta.dirname, 'dist'), base);
+    if (offenders.length) {
+      this.error(
+        `构建产物基路径不匹配（期望 ${base}）：\n` +
+          offenders.map((ref) => `  · ${ref}`).join('\n') +
+          `\n  用户端必须部署在 ${base}；请确认未被 VITE_BASE 覆盖。`,
+      );
+    }
+  },
+});
+
+export default defineConfig(({ command }) => {
   // 开发探针：dev server 启动时刻（本地时间）。页面显示它，与服务重启时间对不上 = 拿到了旧代码。
   const _d = new Date();
   const _p = (n) => String(n).padStart(2, '0');
@@ -20,7 +45,11 @@ export default defineConfig(() => {
           });
         },
       },
+      checkBuildBase(),
     ],
+    // 基路径：构建期默认 /u/（用户端在实例内的位置），开发服务走 /；显式 VITE_BASE 可覆盖 ——
+    // 判定逻辑见 scripts/build-base.mjs（与构建自检共用同一来源，防止两处漂移）
+    base: resolveBase(command),
     // 公共层：与业务中台共享的组件 / hooks / 工厂（见 shared/README.md）
     resolve: {
       alias: { '@shared': path.resolve(import.meta.dirname, '../shared') },

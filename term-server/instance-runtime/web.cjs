@@ -64,8 +64,8 @@ const log = (msg) => console.log(`[${stamp()}] [web:${cfg.id || '?'}] ${msg}`);
 /**
  * 静态文件：命中文件直接返回；未命中的非资源请求回退 index.html（SPA 路由）。
  *
- * ⚠️ 基路径：中台产物构建期 base 固化为 `/jaios/`（见 v1.0 console/scripts/build-base.mjs），
- *    用户端是 `/`。所以站点支持 `basePath`：以它开头的请求剥离前缀后取文件；
+ * ⚠️ 基路径：产物构建期 base 已固化（用户端 /u/、中台 /admin/，见 app|console/scripts/build-base.mjs），
+ *    用户端是 `/u/`。所以站点支持 `basePath`：以它开头的请求剥离前缀后取文件；
  *    其它请求 302 回到 basePath（否则相对资源路径会算错，页面白屏）。
  */
 function serveStatic(site, req, res) {
@@ -80,7 +80,7 @@ function serveStatic(site, req, res) {
       res.setHeader('Location', base);
       return res.end();
     }
-    rel = rel.slice(base.length - 1); // '/jaios/assets/x.js' → '/assets/x.js'
+    rel = rel.slice(base.length - 1); // '/u/assets/x.js' → '/assets/x.js'
   }
 
   if (rel.endsWith('/')) rel += 'index.html';

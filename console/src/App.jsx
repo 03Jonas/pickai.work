@@ -119,11 +119,11 @@ const NARROW_PAGES = ['aiTest', 'brand', 'mail'];
 // 用户端入口地址（部署不写死），优先级：
 //   ① 终端下发的 agent.appUrl（最准 —— 它知道实例的用户端端口 / 子域）；
 //   ② 构建期 VITE_APP_URL；
-//   ③ 本地兜底推导：生产是「中台在 /jaios/ 下、用户端在同源根」，本地开发是 5180↔5175 相邻端口。
+//   ③ 本地兜底推导：生产是「中台在 /admin/ 下、用户端在同源 /u/」，本地开发是 5180↔5175 相邻端口。
 const FALLBACK_APP_URL = (() => {
   if (import.meta.env.VITE_APP_URL) return import.meta.env.VITE_APP_URL;
   const { origin, pathname } = window.location;
-  if (pathname.startsWith('/jaios')) return `${origin}/`;
+  if (pathname.startsWith('/admin')) return `${origin}/u/`;
   return `${origin.replace(/:5180$/, ':5175')}/`;
 })();
 

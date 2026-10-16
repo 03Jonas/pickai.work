@@ -8,8 +8,8 @@
  *   web   nginx:alpine    —— 托管用户端 / 中台产物，并把 /api 反代到 api
  *
  * ⚠️ 端口只绑 127.0.0.1（不直接对外）。
- * ⚠️ 中台产物 base 固定 /jaios/ → nginx 里用「root + 同名目录」而不是 alias+try_files
- *    （后者组合有坑）；故中台产物挂载到 /srv/jaios。
+ * ⚠️ 实例内产物 base 固定（用户端 `/u/`、中台 `/admin/`）→ nginx 里用「root /srv +
+ *    同名目录」而不是 alias+try_files（后者组合有坑）；故产物挂载到 /srv/u 与 /srv/admin。
  */
 
 const { spawn } = require('node:child_process');
@@ -67,11 +67,13 @@ function nginxConf(inst) {
 server {
     listen 80;
     server_name _;
-    root /srv/app;
+    root /srv;
     index index.html;
 
-    location / {
-        try_files $uri $uri/ /index.html;
+    # 用户端在 /u/（实例内路径恒定）；根路径 302 过去，避免相对资源算错
+    location = / { return 302 /u/; }
+    location /u/ {
+        try_files $uri $uri/ /u/index.html;
     }
     location /api/ {
         proxy_pass http://api:${inst.server_port};
@@ -88,9 +90,10 @@ server {
     root /srv;
     index index.html;
 
-    location = / { return 302 /jaios/; }
-    location /jaios/ {
-        try_files $uri $uri/ /jaios/index.html;
+    # 中台在 /admin/（实例内路径恒定）
+    location = / { return 302 /admin/; }
+    location /admin/ {
+        try_files $uri $uri/ /admin/index.html;
     }
     location /api/ {
         proxy_pass http://api:${inst.server_port};
@@ -159,8 +162,8 @@ ${userLine}    working_dir: /app/server
     depends_on:
       - api
     volumes:
-      - "${slash(P.APP_DIST)}:/srv/app:ro"
-      - "${slash(P.CONSOLE_DIST)}:/srv/jaios:ro"
+      - "${slash(P.APP_DIST)}:/srv/u:ro"
+      - "${slash(P.CONSOLE_DIST)}:/srv/admin:ro"
       - "${slash(path.join(p.dir, 'nginx.conf'))}:/etc/nginx/conf.d/default.conf:ro"
     ports:
       - "127.0.0.1:${inst.app_port}:80"
@@ -182,8 +185,8 @@ function writeConfigs(inst) {
     driver: 'container',
     serverPort: inst.server_port,
     sites: [
-      { name: 'app', port: inst.app_port, root: P.APP_DIST, basePath: '/' },
-      { name: 'console', port: inst.console_port, root: P.CONSOLE_DIST, basePath: '/jaios/' },
+      { name: 'app', port: inst.app_port, root: P.APP_DIST, basePath: '/u/' },
+      { name: 'console', port: inst.console_port, root: P.CONSOLE_DIST, basePath: '/admin/' },
     ],
   }, null, 2));
 }

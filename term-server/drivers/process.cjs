@@ -113,9 +113,11 @@ function writeInstanceConfig(inst) {
     name: inst.name,
     serverPort: inst.server_port,
     sites: [
-      // 用户端 base = /；中台产物构建期 base 固化为 /jaios/（见 v1.0 build-base.mjs）
-      { name: 'app', port: inst.app_port, root: P.APP_DIST, basePath: '/' },
-      { name: 'console', port: inst.console_port, root: P.CONSOLE_DIST, basePath: '/jaios/' },
+      // 实例内路径恒定：`/u` 用户端、`/admin/` 中台（产物构建期 base 已固化，
+      // 见 app|console/scripts/build-base.mjs 与对外地址方案设计说明）
+      // ⚠️ 本阶段仍是「双端口各挂一站」；V22-S2 会改为单端口按路径分流 + 根路径入口页
+      { name: 'app', port: inst.app_port, root: P.APP_DIST, basePath: '/u/' },
+      { name: 'console', port: inst.console_port, root: P.CONSOLE_DIST, basePath: '/admin/' },
     ],
   };
   fs.writeFileSync(p.configFile, JSON.stringify(cfg, null, 2));

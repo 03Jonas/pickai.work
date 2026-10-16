@@ -3,7 +3,7 @@
  * JAI-work V2.0 · 实例对外端口映射生成器（**无域名方案专用**）
  *
  * 【为什么需要】
- *   无域名时，每个实例必须独占一个**外部端口**（中台产物 base 构建期固定 `/jaios/`，
+ *   无域名时，每个实例必须独占一个**外部端口**（用户端 base 构建期固定 `/u/`、中台 `/admin/`，
  *   路径前缀方案已被设计否决；子域名方案需要域名）。实例自身只绑 `127.0.0.1`
  *   （4100+N / 4200+N），对外必须由 nginx 反代 —— 每加一套实例就要多一个 server 块。
  *   本脚本把这件事自动化：读终端台账 → 渲染 → `nginx -t` 守卫 → reload。
@@ -90,8 +90,6 @@ function readInstances() {
 function serverBlock(inst) {
   const seq = seqOf(inst);
   const ext = BASE_PORT + seq;
-  const jaios = `jaios`; // 下面直接写 /jaios/，此处仅作文档占位
-  void jaios;
   return `# ── 实例 ${inst.id} · ${inst.name} → 对外 :${ext}（用户端 4100+${seq} / 中台 4200+${seq}）──
 server {
     listen ${ext} ssl http2;
@@ -111,10 +109,10 @@ server {
     # CSP（app/console 的内联兜底脚本 sha256；改前端 index.html 后需重算）
     add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'sha256-LWtxEgUwX5keSMPY/dt1Ai6mXkTkb6+KlNTXrQqEBSM=' 'sha256-/SvfwNuuSG6UArv/hCoFwM71BJT1ImYGVoKADZy0C4A='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self' data: blob: http://localhost:* https://localhost:*; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
 
-    # 中台：无尾斜杠时 301（base 固定 /jaios/）
-    location = /jaios { return 301 /jaios/; }
+    # 中台（/admin/）：无尾斜杠时 301 过去（实例内路径恒定，产物 base 构建期固定 /admin/）
+    location = /admin { return 301 /admin/; }
 
-    location /jaios/ {
+    location /admin/ {
         proxy_pass http://127.0.0.1:${inst.console_port};
         proxy_http_version 1.1;
         proxy_set_header Host $host;
@@ -160,6 +158,7 @@ server {
         limit_req zone=jai_login burst=5 nodelay;
     }
 
+    # 用户端 + 兜底（`/` 由实例运行时 302 到 /u/）
     location / {
         client_max_body_size 10m;
         proxy_pass http://127.0.0.1:${inst.app_port};

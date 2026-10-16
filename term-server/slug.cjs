@@ -27,6 +27,9 @@ const RESERVED = new Set([
   'super', 'www', 'api', 'admin', 'mail', 'ns1', 'ns2', 'cdn', 'static', 'assets',
   'app', 'console', 'jaios', 'term', 'login', 'health', 'docs', 'about', 'help',
   'status', 'monitor', 'ops', 'test', 'dev', 'staging', 'prod',
+  // 2026-10-15（第三版对外地址方案）：`os` = 终端子域；`u` = 官网用户端入口路径。
+  // 二者虽不与实例子域直接冲突，但保留可**防混淆**，并为将来「平台级 u. / admin.」留位。
+  'os', 'u',
 ]);
 
 /** 随机生成 8 位 slug（密码学安全随机） */

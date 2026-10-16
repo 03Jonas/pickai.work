@@ -4,8 +4,9 @@
  * `JAI_TERM_PUBLIC_URL`：终端平台自身的**对外地址**（供实例 Agent 心跳 + 品牌图绝对地址使用）。
  * 本机开发默认 http://127.0.0.1:<端口>；生产部署务必在 systemd 单元里设置（如 https://term.example.com）。
  *
- * `JAI_PUBLIC_DOMAIN`：**对外地址方案的业务域名**（设计说明 §0，如 `example.com`）。
- *   实例对外地址 = `https://<slug>.<JAI_PUBLIC_DOMAIN>`；未设置时终端不生成 nginx 映射、界面只提示"未配置域名"。
+ * `JAI_PUBLIC_DOMAIN`：**对外地址方案的业务域名**（设计说明 §0，如 `pickai.work`）。
+ *   实例对外地址 = `https://<slug>.<JAI_PUBLIC_DOMAIN>/u`（用户端）、`/admin/`（中台）、`/`（入口页）；
+ *   未设置时终端不生成 nginx 映射、界面只提示"未配置域名"。
  */
 const TERM_PORT = Number(process.env.JAI_TERM_PORT || 3200);
 
@@ -60,10 +61,11 @@ function directPorts() {
 }
 
 /**
- * 实例的**对外访问地址**（用户端 / 中台）。
- * · 本机开发（directPorts）→ 直连实例端口：`http://<slug>.localhost:<4100+N>/` 与 `:<4200+N>/jaios/`
- * · 已配业务域名        → 子域方案：`https://<slug>.<域名>/` 与 `/jaios/`
- * · 未配域名            → 无域名方案：终端 host + 对外端口（`8443+N`）
+ * 实例的**对外访问地址**（入口页 / 用户端 / 中台）。
+ * 实例内路径恒定（第三版对外地址方案）：`/` 入口页、`/u` 用户端、`/admin/` 中台。
+ * · 本机开发（directPorts）→ 直连实例端口：`http://127.0.0.1:<4100+N>/u`、`:<4200+N>/admin/`
+ * · 已配业务域名        → 子域方案：`https://<slug>.<域名>/u`、`/admin/`
+ * · 未配域名            → 无域名方案：终端 host + 对外端口（`8443+N`），路径同上
  *
  * ⚠️ 必须由**后端下发**，前端不可自己拼：实例内部端口只绑 `127.0.0.1`，
  *    且无域名下对外端口是 `8443+N`（不是内部的 4100+N）——前端自己拼会拼成
@@ -77,21 +79,33 @@ function instanceUrls(slug, appPort) {
   //       且本机常配系统代理（HTTP_PROXY），`*.localhost` 会被代理劫持而打不开
   //       （2026-10-15 实测：curl 走代理访问 `<slug>.localhost` 返回 502）。不同端口即不同 origin，
   //       多实例不会串号，故 127.0.0.1 更稳。
+  //    ⚠️ V22-S2 会把本机实例改为**单端口按路径分流**（届时 console_url 也用 app 端口）。
   if (directPorts() && Number.isInteger(app) && app > 0) {
     return {
-      app_url: `http://127.0.0.1:${app}/`,
-      console_url: `http://127.0.0.1:${app + 100}/jaios/`,
+      landing_url: `http://127.0.0.1:${app}/`,
+      app_url: `http://127.0.0.1:${app}/u`,
+      console_url: `http://127.0.0.1:${app + 100}/admin/`,
     };
   }
-  // ② 生产 · 已配业务域名 → 子域方案
+  // ② 生产 · 已配业务域名 → 子域方案（一个主机名 + 路径分端）
   const host = instanceHost(slug);
-  if (host) return { app_url: `https://${host}/`, console_url: `https://${host}/jaios/` };
-  // ③ 生产 · 无域名 → 对外端口 8443+N
+  if (host) {
+    return {
+      landing_url: `https://${host}/`,
+      app_url: `https://${host}/u`,
+      console_url: `https://${host}/admin/`,
+    };
+  }
+  // ③ 生产 · 无域名 → 对外端口 8443+N（路径分端一致）
   const ext = instanceExternalPort(app);
   const m = /^(https?):\/\/([^/:]+)/i.exec(publicBaseUrl());
-  if (!ext || !m) return { app_url: '', console_url: '' };
+  if (!ext || !m) return { landing_url: '', app_url: '', console_url: '' };
   const origin = `${m[1]}://${m[2]}:${ext}`;
-  return { app_url: `${origin}/`, console_url: `${origin}/jaios/` };
+  return {
+    landing_url: `${origin}/`,
+    app_url: `${origin}/u`,
+    console_url: `${origin}/admin/`,
+  };
 }
 
 module.exports = {
