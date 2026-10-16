@@ -1,19 +1,21 @@
 /**
  * JAI-work · 全项目一键启动（仓库根）
  *
- * 一个产品 = 终端 + 中台 + 用户端，一键拉起**共 5 个服务**：
+ * 一个产品 = 终端 + 中台 + 用户端 + 官网，一键拉起**共 6 个服务**：
  *   · 业务后端   3101
  *   · 用户端     5175
  *   · 中台       5180   （admin / <weak-default-pwd>）
  *   · 终端后端   3200
  *   · 终端前端   5181
+ *   · 平台官网   5182   （site/，读终端公开接口渲染）
  *
  * 运行：
  *   双击根目录 start-all.bat
- *   或命令行：node start-all.cjs  [--only=biz|term]  [--open]  [--check]
+ *   或命令行：node start-all.cjs  [--only=biz|term|site]  [--open]  [--check]
  *
  *   --only=biz   只起 业务后端 + 用户端 + 中台
  *   --only=term  只起 终端后端 + 终端前端
+ *   --only=site  只起 平台官网
  *   --open       起完后自动打开浏览器（默认用户端）
  *   --check      只做前置检查并打印启动计划，不真正启动
  *
@@ -61,12 +63,12 @@ const optVal = (k) => {
   const hit = argv.find((a) => a.startsWith(`--${k}=`));
   return hit ? hit.slice(k.length + 3) : '';
 };
-const ONLY = (optVal('only') || 'all').toLowerCase();   // all | biz | term
+const ONLY = (optVal('only') || 'all').toLowerCase();   // all | biz | term | site
 const DO_OPEN = argv.includes('--open');
 const DO_CHECK = argv.includes('--check');
 
-if (!['all', 'biz', 'term'].includes(ONLY)) {
-  console.error(`[ERROR] --only 只接受 biz / term（收到：${ONLY}）`);
+if (!['all', 'biz', 'term', 'site'].includes(ONLY)) {
+  console.error(`[ERROR] --only 只接受 biz / term / site（收到：${ONLY}）`);
   process.exit(1);
 }
 const want = (group) => ONLY === 'all' || ONLY === group;
@@ -108,6 +110,12 @@ const SERVICES = [
     entry: viteCli(path.join(ROOT, 'terminal')),
     args: [viteCli(path.join(ROOT, 'terminal')), '--port', '5181', '--strictPort'],
     url: 'http://localhost:5181' },
+  // --- 平台官网（独立包 `site/`：只复用 shared/site 渲染器，运行时读终端公开接口）---
+  // 与终端同侧：官网的数据来自 `GET /api/term/site/public`（dev 下由 vite proxy 转到 3200）。
+  { group: 'site', name: '平台官网', cwd: path.join(ROOT, 'site'), port: 5182,
+    entry: viteCli(path.join(ROOT, 'site')),
+    args: [viteCli(path.join(ROOT, 'site')), '--port', '5182', '--strictPort'],
+    url: 'http://localhost:5182' },
 ];
 
 /* ---------- 前置检查 ---------- */
@@ -166,8 +174,23 @@ for (const s of runnable) {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   const tag = () => `[${stamp()}][${s.name}]`;
-  child.stdout.on('data', (d) => process.stdout.write(`${tag()} ${String(d).trimEnd()}\n`));
-  child.stderr.on('data', (d) => process.stderr.write(`${tag()} ${String(d).trimEnd()}\n`));
+  // 端口占用是**最高频**的启动失败原因（上一次没正常退出 / 已单独起过）——
+  // 原生输出只有 vite 的一串堆栈，容易被误读成「代码坏了」。故额外给一句人话 + 具体处置命令。
+  const isPortBusy = (t) => /already in use|EADDRINUSE|address already in use/i.test(t);
+  let portHinted = false;
+  const pipe = (write, text) => {
+    write(`${tag()} ${text}\n`);
+    if (portHinted || !isPortBusy(text)) return;
+    portHinted = true;
+    console.log(
+      `${tag()} [提示] 端口 ${s.port} 已被占用 —— 常见原因：上一次没正常退出，或已单独起过该服务。\n`
+      + `         · 看占用进程（最后一列 PID）：netstat -ano | findstr :${s.port}\n`
+      + `         · 关闭它：taskkill /PID <pid> /F\n`
+      + `         · 若其余服务已在运行，只补这一个即可：node start-all.cjs --only=${s.group}`,
+    );
+  };
+  child.stdout.on('data', (d) => pipe(process.stdout.write.bind(process.stdout), String(d).trimEnd()));
+  child.stderr.on('data', (d) => pipe(process.stderr.write.bind(process.stderr), String(d).trimEnd()));
   child.on('exit', (code, signal) => {
     if (!shuttingDown) console.log(`${tag()} 已退出 code=${code}${signal ? ` signal=${signal}` : ''}`);
   });
@@ -190,15 +213,21 @@ function probePort(port) {
 
 setTimeout(async () => {
   if (shuttingDown) return;
-  const results = await Promise.all(runnable.map(async (s) => ({ s, ok: await probePort(s.port) })));
+  const results = await Promise.all(runnable.map(async (s) => {
+    // ⚠️ 先看「进程是否还活着」：启动失败的子进程（典型：端口被占用）此时已退出，
+    //    而端口上可能**恰好有别的进程在监听**（上次没退出的那一个）→ 只探端口会把失败误报成 [OK]。
+    const rec = children.find((c) => c.s === s);
+    if (rec && rec.child.exitCode !== null) return { s, ok: false, why: `进程已退出（code=${rec.child.exitCode}）` };
+    return { s, ok: await probePort(s.port) };
+  }));
   console.log(BANNER);
   console.log('启动结果：');
-  for (const { s, ok } of results) {
-    console.log(`  ${ok ? '[OK]  ' : '[FAIL]'} ${s.group}  ${s.name.padEnd(6)}  ${s.url}`);
+  for (const { s, ok, why } of results) {
+    console.log(`  ${ok ? '[OK]  ' : '[FAIL]'} ${s.group}  ${s.name.padEnd(6)}  ${s.url}${ok ? '' : `   ← ${why || '端口未监听'}`}`);
   }
   const bad = results.filter((r) => !r.ok);
   if (bad.length) {
-    console.log('  → 失败项常见原因：端口被占用 / 依赖未装（npm install）/ 首次启动 vite 优化依赖较慢（稍后重试）');
+    console.log('  → 失败项常见原因：端口被占用（处置提示见上方）/ 依赖未装（npm install）/ 首次启动 vite 优化依赖较慢（稍后重试）');
     console.log('    中台默认登录：admin / <weak-default-pwd>');
   }
   console.log(BANNER);
@@ -206,7 +235,9 @@ setTimeout(async () => {
 
 /* ---------- 可选：打开浏览器 ---------- */
 if (DO_OPEN) {
-  const target = ONLY === 'term' ? 'http://localhost:5181' : 'http://localhost:5175';
+  const target = ONLY === 'term' ? 'http://localhost:5181'
+    : ONLY === 'site' ? 'http://localhost:5182'
+    : 'http://localhost:5175';
   const openCmd = process.platform === 'win32'
     ? ['cmd', ['/c', 'start', '', target]]
     : process.platform === 'darwin' ? ['open', [target]] : ['xdg-open', [target]];

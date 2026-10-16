@@ -35,7 +35,8 @@
 ├── app/                           # 用户端前端（5175）：向导 / 对话 / PRD 确认 / 构建进度 / 我的项目
 ├── server/                        # 后端（3101）：C1 对话 / build 编排 / SQLite / 鉴权 / 中台 API / Agent / 授权守卫
 │                                  #   ＋ 生产加固：凭证加密（keyvault）/ 端点限流 / WAL / 并发闸门
-├── shared/                        # ★ 前端公共层（app 与 console 共用）：i18n / theme / api 工厂 + 组件 + hooks
+├── shared/                        # ★ 前端公共层（app / console / terminal 共用）：i18n / theme / api 工厂 + 组件 + hooks
+│   └── site/                      #   官网专用：schema + 渲染器 + 三栏编辑器（不引 MUI，site/ 直接复用）
 ├── engines/                       # 生成引擎：c2-prd / c3-build / c4-docker / c5-generate / artifacts / security-scan
 │   │                              #   c5-generate 支持 runtime：static（静态站）/ node（带后端，package.json + server.js）
 │   │                              #   生成规范与结构参考 = Skill（领域知识包）+ 知识库（参考资料），**无预设模板约束**
@@ -56,6 +57,7 @@
 │   ├── 07-测试与评估/             #   全项目体检（按 ROI 排序）、QA 回归脚本与报告
 │   ├── 99-归档/                   #   ⛔ 已废弃的技术路线 + 已砍功能（不是待办）
 │   ├── terminal/                  # 终端文档：01-设计说明 / 02-开发任务表 / 04-远程交付说明
+│   ├── outputs/                   # 演示文稿产物（平台介绍 PPT 中/英：pptx + 版式源 slides/ + 配图 assets/）
 │   └── 版本管理与发布方案.md       # ★ 仓库级规范（版本管理 / 迁移 / 交付准备）
 ├── QA/                            # 测试
 │   ├── tests/                     #   业务测试用例（fixtures / screenshots / artifacts 不入库）
@@ -65,9 +67,7 @@
 ├── .tools/                        # 公共层 · 运行工具与配置（deploy-ubuntu/ 生产部署包）
 ├── common/                        # 公共层 · 跨部分共享的模板与配置
 ├── backups/                       # 本地备份（不入库）
-├── start-all.cjs / .bat           # ★ 全项目一键启动（5 个服务；--only=biz|term / --open / --check）
-├── start-jai-work.cjs / .bat      #   业务侧一键启动（后端 3101 + 用户端 5175 + 中台 5180）
-├── start-terminal.cjs / .bat      #   终端侧一键启动（终端后端 3200 + 终端前端 5181）
+├── start-all.cjs / .bat           # ★ 全项目一键启动（6 个服务；--only=biz|term|site / --open / --check）
 ├── CHANGELOG.md                   # ★ 变更记录（按 tag 分节，发布时必追加）
 ├── .gitignore
 └── README.md                      # 本文件（目录规范权威源）
@@ -90,7 +90,7 @@
 **一个产品、一份代码、单一版本序列；目录按职责分、版本按 git tag 分**（2026-10-14 定案，原「代码随版本目录归档」已废弃）：
 
 - **产品形态**：**JAI-work 是一个产品** —— **终端**（管理平台 / 母体）+ **中台** + **用户端**。三者**同属一个版本**，**不存在「不同端不同版本」**。
-- **目录**：按**职责**平铺在仓库根（`terminal/` `term-server/` `console/` `app/` `server/` `shared/` `engines/` `bg/`），**目录名不含版本含义**。
+- **目录**：按**职责**平铺在仓库根（`terminal/` `term-server/` `console/` `app/` `server/` `shared/` `site/` `engines/` `bg/`），**目录名不含版本含义**。
 - **版本**：由 **git tag** 标记 —— **单一序列** `v1.0.0` / `v2.0.0` / `v2.1.0`…（覆盖 终端 + 中台 + 用户端）。
   ⛔ **已停用「复制目录当版本」**（原做法 `cp -r jai-work-v1.0 jai-work-v2.0`，2026-10-14 废弃）。
 - **发布**：在 `main` 上开发 → 打 tag → **部署按 tag 切**（不再「打包上传覆盖」）。
@@ -146,21 +146,22 @@ git worktree add ../old v1.0.0          # 本机并行跑两个版本
 ## 常用命令
 
 ```bash
-# ★ 一键启动整个项目（仓库根，共 5 个服务；Ctrl+C 全部停止）
+# ★ 一键启动整个项目（仓库根，共 6 个服务；Ctrl+C 全部停止）
 node start-all.cjs
 # 或直接双击 start-all.bat
-#   --only=biz / --only=term   只起业务侧 / 终端侧
+#   --only=biz / --only=term / --only=site   只起业务侧 / 终端侧 / 平台官网
 #   --open                     起完自动打开浏览器
 #   --check                    只做前置检查并打印启动计划，不真正启动
 # 路径全部相对本文件，无绝对路径 → 多设备/多盘符直接可用
 
 # 只启动业务侧（后端 3101 / 用户端 5175 / 中台 5180，中台登录 admin / <weak-default-pwd>）
-node start-jai-work.cjs
-# 或直接双击 start-jai-work.bat
+node start-all.cjs --only=biz
 
 # 只启动终端侧（终端后端 3200 / 终端前端 5181）
-node start-terminal.cjs
-# 或直接双击 start-terminal.bat
+node start-all.cjs --only=term
+
+# 只启动平台官网（5182）
+node start-all.cjs --only=site
 
 # 终端侧回归（纯终端侧、秒级可复跑；含真机端到端）
 node QA/terminal/tests/m3-agent-verify.cjs        # M3 配置下发（26 项）
@@ -224,7 +225,7 @@ node tools/clear-test-data.cjs --yes       # 确认清空
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `JAI_TERM_PORT` | `3200` | 终端后端端口 |
-| `JAI_TERM_PUBLIC_URL` | `http://127.0.0.1:3200` | 终端平台自身对外地址（供实例 Agent 心跳与品牌图绝对地址使用；生产务必设为 `https://super.<域名>`） |
+| `JAI_TERM_PUBLIC_URL` | `http://127.0.0.1:3200` | 终端平台自身对外地址（供实例 Agent 心跳与品牌图绝对地址使用；生产务必设为 `https://os.<域名>`） |
 | `JAI_PUBLIC_DOMAIN` | 无 | **对外地址方案的业务域名**（如 `example.com`）→ 实例对外地址 = `https://<slug>.<域名>`；未设置则终端不生成 nginx 映射、界面提示「未配置域名」 |
 
 **V2.0 · 实例侧**（由终端平台在部署时注入，**无需手工设置**）

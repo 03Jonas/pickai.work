@@ -7,7 +7,8 @@
     "server",
     "app",
     "console",
-    "terminal"
+    "terminal",
+    "site"
   ],
   "scripts": {
     "start": "node start-all.cjs",
@@ -16,6 +17,7 @@
     "build:app": "npm run build -w app",
     "build:console": "npm run build -w console",
     "build:terminal": "cd terminal && npm run build",
+    "build:site": "cd site && npm run build",
     "check": "npm run check:i18n && npm run check:keys && npm run check:refs",
     "check:i18n": "node QA/tools/check-i18n.mjs",
     "check:keys": "node QA/tools/scan-i18n-keys.mjs",

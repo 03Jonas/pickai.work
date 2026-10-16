@@ -58,3 +58,9 @@ Thumbs.db
 
 # UI 风格备份（快照目录，不入库）
 backups/
+
+# 演示文稿（slidep）工具中间件：素材缓存 + 命令日志 —— 不进库
+# 产物本体（`*.pptx`）、源文件（`slides/*.slide`）、配图（`assets/`）、设计稿（`DESIGN.md`/`STORY.md`）**仍入库**
+docs/outputs/**/.cache/
+docs/outputs/**/.slidep/
+docs/outputs/.slidep/
