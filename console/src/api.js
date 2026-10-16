@@ -171,12 +171,21 @@ export const api = {
   clarifySlots() { return get('/admin/clarify-slots'); },
   // ---- Skill 仓库（markdown 提示词片段，供工作流节点挂载）----
   listSkills() { return get('/admin/skills'); },
+  // Skill 分组（2026-10-15）：与工作流分组同款，纯组织维度（不参与授权）
+  listSkillGroups() { return get('/admin/skill-groups'); },
+  saveSkillGroup(payload) { return post('/admin/skill-groups', payload); }, // {id?} 有 id 改名，无 id 新建
+  deleteSkillGroup(id) { return post(`/admin/skill-groups/${encodeURIComponent(id)}/delete`); },
+  moveSkillToGroup(id, groupId) { return post(`/admin/skills/${encodeURIComponent(id)}/group`, { groupId }); },
+  batchMoveSkillsToGroup(ids, groupId) { return post('/admin/skills/batch-group', { ids, groupId }); }, // 批量移动（上限 200）
   listArtifacts() { return get('/admin/artifacts'); }, // v3 产出物形态清单（勾选框数据源）
   draftWorkflow(prompt, withSkills = true) { return post('/admin/workflows/draft', { prompt, withSkills }); }, // v3 AI 生成工作流草稿（withSkills：产出可自动创建的 Skill 清单）
   // 批量建工作流：① AI 按「核心目标/职责/要求」拆分清单（只回清单，不落库）② 按清单批量创建（可见范围按分组必选）
   draftWorkflowsBatch(payload) { return post('/admin/workflows/draft-batch', payload); },
   createModesBatch(payload) { return post('/admin/workflows/create-batch', payload); },
   optimizeWorkflow(mode, goals, note, withSkills = false) { return post('/admin/workflows/optimize', { mode, goals, note, withSkills }); }, // AI 优化现有工作流（只回草稿）
+  // V2.2 · 内容分发：把工作流（连同它挂载的 Skill 与知识库）**出站**上传到终端
+  // 返回 { ok, terminal, uploaded:{skills,knowledgeBases}, missing:{skills[],knowledgeBases[]} }
+  uploadWorkflowToTerminal(mode) { return post('/admin/workflows/upload-to-terminal', { mode }); },
   saveSkill(payload) { return post('/admin/skills', payload); },
   draftSkill(scene) { return post('/admin/skills/draft', { scene }); },
   deleteSkill(id) { return del(`/admin/skills/${encodeURIComponent(id)}`); },

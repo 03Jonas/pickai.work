@@ -12,7 +12,7 @@
  *   「GET/DELETE 必须写在 405 守卫之前」的约束在本文件**天然满足**（不依赖书写顺序），
  *   但方法不匹配时仍返回 405（而不是含糊的 404）。
  *
- * 运行：node term-server/index.cjs（或根目录 node start-terminal.cjs）
+ * 运行：node term-server/index.cjs（或根目录 node start-all.cjs --only=term）
  */
 
 const http = require('node:http');
@@ -27,11 +27,13 @@ const termApi = require('./term-api.cjs');
 const packageApi = require('./package-api.cjs');
 const catalog = require('./menu-catalog.cjs');
 const agentApi = require('./agent-api.cjs');
+const content = require('./content.cjs');   // V2.2 · 内容库（工作流 / Skill / 知识库）
 const licenseApi = require('./license-api.cjs');
 const licenseKeys = require('./license-keys.cjs');
 const mail = require('./mail.cjs');
 const notify = require('./notify.cjs');
 const media = require('./media.cjs');
+const siteApi = require('./site.cjs');   // V2.2 · 平台官网配置（终端独占）
 const cfg = require('./config.cjs');
 const nginxMap = require('./nginx-map.cjs');
 const bootstrapMod = require('./bootstrap.cjs');   // V2.1 · 引导令牌（远程部署）
@@ -59,6 +61,43 @@ const STARTED_AT = Date.now();
  * ⚠️ 必须与 v1.0 `server/admin-api.cjs` 的 `CONSOLE_MENUS` 白名单保持一致。
  */
 const MENU_CATALOG = catalog.MENU_CATALOG;
+
+// ---------------------------------------------------------------------------
+// 公开接口限流（主域统一入口的实例解析）
+// ---------------------------------------------------------------------------
+/**
+ * V2.2 · 实例解析接口按 IP 限流。
+ *
+ * 解析接口**免登录**且命中即返回实例地址 —— 不限流等于对外开了一个「实例地址枚举器」。
+ * 口径：每 IP 每 60s 最多 60 次。
+ *   · 真人使用每次点击仅 1 次请求，60/分完全够用；
+ *   · 比注册接口（120 次 / 5 分钟）宽松 —— 因为同一出口 IP 背后可能是整个公司（NAT）；
+ *   · 即便如此，枚举 8 位 Base32 的 `31^8 ≈ 8.5e11` 个标识在数学上不可能。
+ * ⚠️ 计数依赖真实客户端 IP：nginx 侧必须以 `$remote_addr`（而非 `$proxy_add_x_forwarded_for`）
+ *    写入 XFF，否则客户端可伪造 XFF 绕过（见 `.tools/deploy-ubuntu/nginx-jai-site.conf`）。
+ * 实现与 `agent-api.regThrottle` 同构（固定窗口 + 惰性清理，零依赖）。
+ */
+const RESOLVE_WINDOW_MS = 60 * 1000;
+const RESOLVE_MAX_HITS = 60;
+const resolveHits = new Map(); // ip -> { n, until }
+let resolveLastSweep = 0;
+
+function resolveThrottle(ip) {
+  const now = Date.now();
+  if (resolveHits.size > 1000 && now - resolveLastSweep > RESOLVE_WINDOW_MS) {
+    resolveLastSweep = now;
+    for (const [k, rec] of resolveHits) if (now > rec.until) resolveHits.delete(k);
+  }
+  const key = String(ip || 'unknown');
+  const rec = resolveHits.get(key);
+  if (!rec || now > rec.until) {
+    resolveHits.set(key, { n: 1, until: now + RESOLVE_WINDOW_MS });
+    return { ok: true };
+  }
+  rec.n += 1;
+  if (rec.n > RESOLVE_MAX_HITS) return { ok: false, retryAfterMs: rec.until - now };
+  return { ok: true };
+}
 
 // ---------------------------------------------------------------------------
 // 路由表
@@ -201,6 +240,165 @@ route('DELETE', '/api/term/packages/:id', async (req, res, params) => {
   return reply(res, packageApi.removePackage(params.id));
 });
 
+// ---------------------------------------------------------------------------
+// V2.2 · 内容库（工作流 / Skill / 知识库）—— 终端侧定位：**看 / 改 / 推**（不做「新建」）
+// 内容只从中台上传而来（POST /api/agent/upload-content）；分配写入 content_assignments，
+// 「推送」= 重算受影响实例的期望态 + bump 版本 → 由既有心跳对账送达（≤60s、离线不丢、幂等）。
+// ---------------------------------------------------------------------------
+
+/**
+ * C5 · 把某内容的分配结果推送到受影响实例（重算期望态 + bump 版本）。
+ * @returns {string[]} 已刷新的实例 id 列表
+ */
+function pushContentToTargets(type, id) {
+  const ids = content.affectedInstances(type, id);
+  const done = [];
+  for (const iid of ids) {
+    try {
+      if (termApi.refreshInstanceConfig(iid)) done.push(iid);
+    } catch (err) {
+      logger.warn('内容推送失败', { content: `${type}:${id}`, instance: iid, err: String(err.message || err) });
+    }
+  }
+  return done;
+}
+
+route('GET', '/api/term/content/:type', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  return reply(res, content.listContent(params.type));
+});
+
+route('GET', '/api/term/content/:type/:id', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const item = content.getContent(params.type, params.id);
+  if (!item) return reply(res, { ok: false, status: 404, error: '内容不存在' });
+  // 详情一并给出「已分配目标」——分发弹窗回显当前目标用
+  return reply(res, { ok: true, item, assignments: content.listContentAssignments(params.type, params.id) });
+});
+
+// ⚠️ 批量路由必须注册在 `POST /api/term/content/:type/:id` **之前** ——
+//    `/content/workflow/batch-delete` 同样只有三段，按注册顺序会被 `:id` 抢先吃掉
+/** 批量删除（对齐中台「知识库批量删除」：工具行进按钮 → 列表勾选 → 确认弹窗一次删） */
+route('POST', '/api/term/content/:type/batch-delete', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const body = await readBody(req);
+  return reply(res, content.batchDelete(params.type, body && body.ids));
+});
+
+/** 批量移动到分组（对齐中台「工作流批量调整分组」：工具栏进按钮 → 列表勾选 → 弹窗选目标组） */
+route('POST', '/api/term/content/:type/batch-group', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const body = await readBody(req);
+  return reply(res, content.batchMoveToGroup(params.type, body && body.ids, body && body.groupId));
+});
+
+/** 批量分发（同一组目标，**replace 语义**）→ 受影响实例**去重后统一推送**（版本只 bump 一次） */
+route('POST', '/api/term/content/:type/batch-assign', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const body = await readBody(req);
+  const r = content.batchAssign(params.type, body && body.ids, body && body.targets, { operator: a.user && a.user.username });
+  const pushed = [];
+  if (r.ok) {
+    for (const iid of (r.affected || [])) {
+      try { if (termApi.refreshInstanceConfig(iid)) pushed.push(iid); }
+      catch (err) { logger.warn('内容批量分发推送失败', { instance: iid, err: String(err.message || err) }); }
+    }
+  }
+  const { affected, ...rest } = r;   // `affected` 是内部字段，不外泄
+  return reply(res, { ...rest, pushed });
+});
+
+/** 编辑（**元信息级**：名称/描述/启用/挂载关系/正文；节点配置本体不在可改范围） */
+route('POST', '/api/term/content/:type/:id', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const body = await readBody(req);
+  return reply(res, content.updateContent(params.type, params.id, body || {}));
+});
+
+route('DELETE', '/api/term/content/:type/:id', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  return reply(res, content.deleteContent(params.type, params.id));
+});
+
+/** 分配（**replace 语义**：body.targets = [{targetType:'instance'|'group', targetId}] 为最终结果集）→ 分配后立即推送 */
+route('POST', '/api/term/content/:type/:id/assign', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const body = await readBody(req);
+  const r = content.assign(params.type, params.id, body && body.targets, { operator: a.user && a.user.username });
+  const pushed = r.ok ? pushContentToTargets(params.type, params.id) : [];
+  return reply(res, { ...r, pushed });
+});
+
+/** 撤回全部分配（**不删实例本地内容**）→ 撤回同样要推送（让实例期望态摘掉这些内容） */
+route('POST', '/api/term/content/:type/:id/revoke', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  // ⚠️ 先算出受影响实例，再撤回 —— revokeAll 之后分配关系已空，算不出目标了
+  const affected = content.affectedInstances(params.type, params.id);
+  const r = content.revokeAll(params.type, params.id, { operator: a.user && a.user.username });
+  const pushed = [];
+  if (r.ok) {
+    for (const iid of affected) {
+      try { if (termApi.refreshInstanceConfig(iid)) pushed.push(iid); }
+      catch (err) { logger.warn('内容撤回推送失败', { content: `${params.type}:${params.id}`, instance: iid, err: String(err.message || err) }); }
+    }
+  }
+  return reply(res, { ...r, pushed });
+});
+
+/** 移动到分组（body.groupId；空 / 未分组哨兵 → 归未分组） */
+route('POST', '/api/term/content/:type/:id/group', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const body = await readBody(req);
+  return reply(res, content.moveToGroup(params.type, params.id, body && body.groupId));
+});
+
+/** 目标（实例 / 分组）已分配的内容清单 */
+route('GET', '/api/term/content-targets/:targetType/:targetId', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  return reply(res, content.assignmentsOfTarget(params.targetType, params.targetId));
+});
+
+// 内容分组（**仅终端内整理用**：不参与推送、不带去实例、不与中台同步）
+route('GET', '/api/term/content-groups/:type', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  return reply(res, content.listGroups(params.type));
+});
+
+route('POST', '/api/term/content-groups/:type', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const body = await readBody(req);
+  return reply(res, content.saveGroup(params.type, body || {})); // {id?} 有 id 改名，无 id 新建
+});
+
+route('DELETE', '/api/term/content-groups/:id', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  return reply(res, content.deleteGroup(params.id));
+});
+
+/**
+ * 分发操作日志（**只增不改**的流水）：什么内容 · 何时 · 分发/撤回 · 给了哪个目标 · 实际落到哪些实例。
+ * ⚠️ 独立前缀 `content-logs` —— 若写成 `/content/:type` 会被内容列表路由吃掉（返回「未知内容类型」）。
+ */
+route('GET', '/api/term/content-logs', async (req, res) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  return reply(res, content.listDispatchLogs(500));
+});
+
 /** 分组树（两级 + 未分组虚拟组 + 各组实例计数） */
 route('GET', '/api/term/groups', async (req, res) => {
   const a = guard(req, res);
@@ -244,6 +442,31 @@ route('GET', '/api/term/brand/public', async (req, res) => {
   const brand = {};
   for (const k of termApi.TERMINAL_BRAND_KEYS) brand[k] = all[k] || '';
   return sendJson(res, { ok: true, brand });
+});
+
+/**
+ * V2.2 · 主域统一入口的实例解析（**公开 · 免登录**）
+ *
+ * `pickai.work/u` 与 `pickai.work/admin` 输入「实例标识（slug）」或「实例名称」
+ * → 返回该实例用户端 / 中台的**对外绝对地址**（由后端算，前端不拼 —— 无域名形态下
+ *   对外端口是 `8443+N`，前端拼不出来）。
+ *
+ * 约束（理由见 `term-api.resolveInstanceUrl` 注释与设计说明 §2.2）：
+ *   精确匹配 / 只回 URL / 失败文案统一 / 按 IP 限流 / 用 POST（不进 URL 日志与浏览器历史）。
+ */
+route('POST', '/api/term/resolve', async (req, res) => {
+  const gate = resolveThrottle(auth.clientIp(req));
+  if (!gate.ok) {
+    return sendJson(res, { ok: false, error: `请求过于频繁，请 ${Math.ceil(gate.retryAfterMs / 1000)} 秒后再试` }, 429);
+  }
+  const body = await readBody(req);
+  const r = termApi.resolveInstanceUrl(body && body.key, body && body.target);
+  // ⚠️ 失败响应**必须带 `ok: false`**：官网靠它区分「本接口的业务失败」与
+  //    「接口本身不存在」（终端未升级时返 404 `{"error":"未知接口"}`）——
+  //    否则会把「后端没升级」误报成「未找到该实例」，排查时会以为是标识输错。
+  if (!r.ok) return sendJson(res, { ok: false, error: r.error }, r.status || 404);
+  // 地址随配置可改 → 禁缓存
+  return sendJsonNoStore(res, { ok: true, url: r.url });
 });
 
 /** 母品牌默认档（实例首建时继承为默认值） */
@@ -511,6 +734,72 @@ route('POST', '/api/term/brand/upload', async (req, res) => {
   return reply(res, media.uploadBrandImage(body && body.dataUrl, 'brand'));
 });
 
+// ---------------------------------------------------------------------------
+// V2.2 · 平台官网配置（**终端独占**）
+//   公开只读 /api/term/site/public（首页）与 /api/term/site/page/:slug（按页）供平台官网静态站取数；其余全部需终端账号。
+//   ⚠️ `/site/public` 必须注册在 `/site/:id` 之前（声明式路由按注册顺序匹配）。
+// ---------------------------------------------------------------------------
+
+/** 公开只读：官网首页配置（未登录可读；无首页 → config: null） */
+route('GET', '/api/term/site/public', async (req, res) => reply(res, siteApi.publicSite()));
+
+/**
+ * 公开只读：**按设计 id** 取官网某一页（未登录可读；官网 `?p=<id>` 用）。
+ * ⚠️ 与 `/site/:id`（三段）不冲突（本路由四段）；也不会被 `/site/:id` 吃掉。
+ */
+route('GET', '/api/term/site/page/:id', async (req, res, params) => reply(res, siteApi.publicSiteById(params.id)));
+
+/** 设计列表（不含 config 本体） */
+route('GET', '/api/term/site', async (req, res) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  return reply(res, siteApi.listSites());
+});
+
+/** 单个设计（含 config） */
+route('GET', '/api/term/site/:id', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  return reply(res, siteApi.getSite(params.id));
+});
+
+/** 新建 / 保存设计（body: { id?, name, config }） */
+route('POST', '/api/term/site', async (req, res) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const body = await readBody(req, { maxBytes: 1024 * 1024 });
+  return reply(res, siteApi.saveSite(body));
+});
+
+/** 上传官网图片（body: { dataUrl }）→ 复用终端既有公开图片通道 /api/uploads/site-*.png */
+route('POST', '/api/term/site/upload', async (req, res) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const body = await readBody(req, { maxBytes: 4 * 1024 * 1024 });
+  return reply(res, media.uploadBrandImage(body && body.dataUrl, 'site'));
+});
+
+/** 启用设计（唯一 active） */
+route('POST', '/api/term/site/:id/activate', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  return reply(res, siteApi.activateSite(params.id));
+});
+
+/** 复制设计（副本不启用） */
+route('POST', '/api/term/site/:id/duplicate', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  return reply(res, siteApi.duplicateSite(params.id));
+});
+
+/** 删除设计（启用中的不可删 → 409） */
+route('DELETE', '/api/term/site/:id', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  return reply(res, siteApi.removeSite(params.id));
+});
+
 /** 部署实例（body: { recreate? }；recreate = 重建，保留数据） */
 route('POST', '/api/term/instances/:id/deploy', async (req, res, params) => {
   const a = guard(req, res);
@@ -770,6 +1059,15 @@ route('POST', '/api/agent/apply-result', async (req, res) => {
   const authR = agentApi.authAgent(req, raw);
   if (!authR.ok) return sendJson(res, { error: authR.error }, authR.status || 401);
   return reply(res, agentApi.applyResult(authR.instance, parseJson(raw)));
+});
+
+// V2.2 · 内容上传：中台「上传到终端」→ 打包工作流 + 引用的 Skill 与知识库 → 出站 POST 到这里
+// 同步接口（即时成功/失败与内容 id 回执），**不捎带在心跳里**
+route('POST', '/api/agent/upload-content', async (req, res) => {
+  const raw = await readRaw(req);
+  const authR = agentApi.authAgent(req, raw);
+  if (!authR.ok) return sendJson(res, { error: authR.error }, authR.status || 401);
+  return reply(res, agentApi.uploadContent(authR.instance, parseJson(raw)));
 });
 
 // ---------------------------------------------------------------------------

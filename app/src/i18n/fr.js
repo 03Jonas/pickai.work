@@ -422,6 +422,7 @@ export default {
   err_btn_reload: 'Actualiser la page',
   err_btn_home: 'Retour à l’accueil',
   err_request: 'Échec de la requête ({status})',
+  err_timeout: 'Délai dépassé — veuillez réessayer',
   err_too_large: 'Fichier trop volumineux — compressez-le ou utilisez un fichier plus petit',
 
   // ---- 交付页补漏（原先硬编码中文）----

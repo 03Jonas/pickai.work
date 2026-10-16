@@ -46,6 +46,8 @@ const QUOTA_KINDS = {
  */
 const FEATURE_GUARDS = [
   { path: '/admin/workflows/optimize', methods: ['POST'], menu: 'workflows', feature: 'optimize', label: 'AI 优化工作流' },
+  // V2.2 · 内容分发：工作流上传到终端（套餐「工作流」菜单下的单功能位）
+  { path: '/admin/workflows/upload-to-terminal', methods: ['POST'], menu: 'workflows', feature: 'uploadToTerminal', label: '上传到终端' },
   { path: '/admin/menus', methods: ['POST'], menu: 'accounts', feature: 'menu', label: '调整中台菜单' },
   { path: '/admin/tickets/settings', methods: ['POST'], menu: 'accounts', feature: 'ticketSettings', label: '工单设置' },
 ];
@@ -68,6 +70,7 @@ const PATH_MENU = {
   'admin/industry-templates': 'workflows',
   'admin/ai-runs': 'aiTest',
   'admin/skills': 'skills',
+  'admin/skill-groups': 'skills', // Skill 分组（2026-10-15）
   'admin/knowledge': 'knowledge',
   'admin/console-accounts': 'accounts',
   'admin/menus': 'accounts',

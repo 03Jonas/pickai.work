@@ -423,6 +423,7 @@ export default {
   err_btn_home: '返回首页',
   // HTTP 层错误文案（api.js 的 requestErrorText 用；413 = 请求体超服务端上限，多因上传文件过大）
   err_request: '请求失败（{status}）',
+  err_timeout: '请求超时了，请点重试再试一次',
   err_too_large: '文件过大，请压缩或换一个更小的文件后重试',
 
   // ---- 交付页补漏（原先硬编码中文）----

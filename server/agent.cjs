@@ -210,6 +210,25 @@ async function applyMailConfig(cfg) {
  * 与「只做默认」不同 —— 它**持续同步**（改 slug / 换端口都要跟）。
  * 未下发（独立部署 / 未配域名）返回空串，中台前端回落到自己的推导。
  */
+/**
+ * V2.2 · 把内容（工作流 + 它挂载的 Skill / 知识库）**出站**上传到终端。
+ *
+ * 与心跳**同一套 HMAC 身份**（`JAI_TERMINAL_URL` + 通道密钥）—— 不新增凭据，
+ * 也不需要终端反向连实例（维持「目标机只出站」这条底线）。
+ *
+ * @param {object} payload { workflow, skills[], knowledgeBases[] }
+ * @returns {{ ok:boolean, ids?:object, summary?:object, error?:string }}
+ */
+async function uploadContent(payload) {
+  const r = await call('/api/agent/upload-content', payload, { signed: true });
+  if (!r.status) return { ok: false, error: r.error || '终端不可达' };
+  const j = r.json || {};
+  if (r.status < 200 || r.status >= 300) {
+    return { ok: false, error: j.error || `终端返回 HTTP ${r.status}` };
+  }
+  return { ok: true, ids: j.ids || null, summary: j.summary || null, bytes: j.bytes || 0 };
+}
+
 function appUrl() {
   return String(db.kvGet(K_APP_URL) || '');
 }
@@ -503,5 +522,6 @@ function status() {
 module.exports = {
   start, syncNow, status, appUrl,
   effectiveMenuKeys, configSource,
+  uploadContent,   // V2.2 · 内容上传到终端（工作流 + 引用的 Skill / 知识库）
   __internals: { signBase, applyConfig, applyMailConfig, applyAppUrl, applyPackageName, applyAdminReset, identity, collectReport },
 };

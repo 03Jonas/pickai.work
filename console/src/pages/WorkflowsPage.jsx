@@ -10,7 +10,7 @@ import React, { useState, useRef, useMemo, useEffect } from 'react';
 import RowActions from '@shared/components/RowActions';
 import {
   Typography, Table, TableHead, TableBody, TableRow, TableCell,
-  Button, Stack, Chip, Alert, Tooltip, IconButton,
+  Button, Stack, Chip, Alert, Tooltip, IconButton, Snackbar,
   Dialog, DialogTitle, DialogContent, DialogActions, TextField, CircularProgress,
   Checkbox, FormControlLabel, Box, Menu, MenuItem,
 } from '@mui/material';
@@ -30,6 +30,7 @@ import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import LockOpenOutlinedIcon from '@mui/icons-material/LockOpenOutlined';
 import ContentCopyOutlinedIcon from '@mui/icons-material/ContentCopyOutlined';
+import CloudUploadOutlinedIcon from '@mui/icons-material/CloudUploadOutlined';
 import SortOutlinedIcon from '@mui/icons-material/SortOutlined';
 import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
 import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown';
@@ -37,6 +38,7 @@ import { fmtDateTime } from '@shared/utils/format';
 import { workflowStatusColor, workflowFlowColor, FLOW_PRESET, WORKFLOW_FLOWS, flowLabelKey, flowDescKey } from '../constants';
 import { api } from '../api';
 import { useT } from '../i18n';
+import { usePerm } from '../perm';
 import PageToolbar from '@shared/components/PageToolbar';
 import PagedList from '../components/PagedList';
 import GroupSidebar from '../components/GroupSidebar';
@@ -55,6 +57,39 @@ const EMPTY_DRAFT = { key: '', name: '', desc: '' };
 
 export default function WorkflowsPage() {
   const t = useT();
+  const { canFeature } = usePerm();
+
+  // ---- V2.2 · 内容分发：上传到终端 ----
+  // 按钮显示条件：① 实例已接入终端（Agent 有心跳地址）② 套餐开通了 uploadToTerminal 功能位。
+  // 后端另有守卫（perms.FEATURE_GUARDS）兜底 —— 前端只是体验层。
+  const [termReady, setTermReady] = useState(false);
+  const [uploading, setUploading] = useState('');     // 正在上传的工作流 mode
+  const [uploadMsg, setUploadMsg] = useState(null);   // { type, text }
+  useEffect(() => {
+    let alive = true;
+    api.agentStatus()
+      .then((r) => { if (alive) setTermReady(!!(r && r.agent && r.agent.terminalUrl)); })
+      .catch(() => { if (alive) setTermReady(false); });
+    return () => { alive = false; };
+  }, []);
+  const canUploadToTerminal = termReady && canFeature('workflows', 'uploadToTerminal');
+
+  /** 上传：把该工作流 + 它挂载的 Skill / 知识库打包**出站**发给终端（终端再分发给其他实例） */
+  const doUploadToTerminal = async (row) => {
+    setUploading(row.mode);
+    try {
+      const r = await api.uploadWorkflowToTerminal(row.mode);
+      const miss = (((r.missing && r.missing.skills) || []).length)
+        + (((r.missing && r.missing.knowledgeBases) || []).length);
+      setUploadMsg(miss
+        ? { type: 'warning', text: t('wf_up_ok_missing', { n: miss }) }
+        : { type: 'success', text: t('wf_up_ok', { s: (r.uploaded && r.uploaded.skills) || 0, k: (r.uploaded && r.uploaded.knowledgeBases) || 0 }) });
+    } catch (e) {
+      crud.setError(e.message);
+    } finally {
+      setUploading('');
+    }
+  };
 
   // 列表状态（拉取 / 分页 / 状态筛选 / 搜索）统一交给公共 hook
   // ---- 工作流分组（2026-10-12）：左栏管理 + 归属筛选 ----
@@ -748,6 +783,15 @@ export default function WorkflowsPage() {
           </Dialog>
         </>
       )}
+      {/* V2.2 · 上传到终端的结果提示（含「引用失效」告警 —— 需多看几秒） */}
+      <Snackbar
+        open={!!uploadMsg}
+        autoHideDuration={uploadMsg && uploadMsg.type === 'warning' ? 9000 : 3200}
+        onClose={() => setUploadMsg(null)}
+        message={uploadMsg ? uploadMsg.text : ''}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      />
+
       {/* 左右两栏：左分组 / 右工作流表 */}
       <Box sx={{ flex: 1, minHeight: 0, display: 'flex', gap: 2 }}>
         <GroupSidebar
@@ -839,6 +883,13 @@ export default function WorkflowsPage() {
                       color: row.locked ? 'warning' : 'default',
                       onClick: () => (row.locked ? setUnlockTarget(row) : doLock(row)),
                     },
+                    // V2.2 · 上传到终端 —— 未接终端 / 套餐未开该功能位时**整项不显示**
+                    ...(canUploadToTerminal ? [{
+                      icon: <CloudUploadOutlinedIcon fontSize="small" />,
+                      title: uploading === row.mode ? t('wf_up_busy') : t('wf_up_to_terminal'),
+                      disabled: uploading === row.mode,
+                      onClick: () => doUploadToTerminal(row),
+                    }] : []),
                     {
                       icon: <DeleteOutlineIcon fontSize="small" />,
                       title: row.builtin ? t('wf_builtin_locked') : (row.locked ? t('wf_locked_delete') : t('wf_delete')),

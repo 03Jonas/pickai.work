@@ -26,6 +26,7 @@ const mailTpl = require('./mail-template.cjs');
 const { buildVersionMap } = require('./version.cjs'); // 版本号列表补算（与打包命名同口径，见 server/version.cjs）
 const artifacts = require('../engines/artifacts/index'); // v3 产出物注册表（中台勾选框数据源）
 const gc = require('./gc.cjs'); // 产物空间策略（清理周期 / 单用户配额；中台「空间设置」）
+const logger = require('./logger.cjs');
 
 // 注（2026-10-02 移除）：原 SCAFFOLDS_ROOT（scaffolds/ 目录）已随脚手架机制移除。
 const { UPLOADS_DIR, BG_DIR } = require('./paths.cjs');
@@ -537,6 +538,74 @@ function saveMenuConfig(body) {
 // ---- 工作流 v2：模式列表（文案可编辑→同步用户端卡片）+ 节点配置 + Skill 仓库 + 试跑 ----
 
 /** 模式文案：内置基底（question-bank APP_TYPES）+ 中台覆盖值 */
+/**
+ * V2.2 · 把某工作流（连同它挂载的 Skill 与知识库）**上传到终端**。
+ *
+ * 「打包引用闭包」：遍历 `config.nodeSkills` / `config.nodeKnowledge` 的 4 个节点，
+ * 把引用到的 Skill 与知识库（**含条目**）全量带上 —— 终端保存的是**自包含**的一套内容，
+ * 之后分发到别的实例时不会因缺引用而失配（这也是 C1「内容 id 沿用来源 id」的配套）。
+ *
+ * ⚠️ **出站**请求（实例 → 终端），复用 Agent 的 HMAC 身份；未配 `JAI_TERMINAL_URL` 时 Agent 不可用，
+ *    此处会直接返回错误（中台按钮此时已隐藏，正常不会走到）。
+ * ⚠️ 引用缺失（Skill / 知识库已被删）**不阻断上传**，但会在返回里列出 → 中台提示管理员。
+ */
+async function uploadWorkflowToTerminal(mode) {
+  const key = build.normalizeModeKey(mode);
+  if (!build.isValidModeKey(key) || !db.loadWorkflow(key)) {
+    return { ok: false, status: 404, error: '工作流不存在' };
+  }
+  const cfg = build.getWorkflowConfig(key);
+  const meta = modeMeta(key);
+
+  // 1) 收集引用闭包（4 个 LLM 节点 × Skill / 知识库）
+  const skillIds = new Set();
+  const kbIds = new Set();
+  for (const k of build.NODE_KEYS) {
+    for (const id of ((cfg.nodeSkills || {})[k] || [])) skillIds.add(String(id));
+    for (const id of ((cfg.nodeKnowledge || {})[k] || [])) kbIds.add(String(id));
+  }
+
+  // 2) 取本体；缺失的记下来（不阻断）
+  const allSkills = db.listSkills();
+  const missingSkills = [];
+  const skills = [];
+  for (const id of skillIds) {
+    const s = allSkills.find((x) => x.id === id);
+    if (!s) { missingSkills.push(id); continue; }
+    skills.push({ id: s.id, name: s.name, description: s.description || '', content: s.content });
+  }
+
+  const allKbs = db.listKnowledgeBases();
+  const missingKbs = [];
+  const knowledgeBases = [];
+  for (const id of kbIds) {
+    const kb = allKbs.find((x) => x.id === id);
+    if (!kb) { missingKbs.push(id); continue; }
+    knowledgeBases.push({
+      id: kb.id,
+      name: kb.name,
+      description: kb.description || '',
+      docs: db.listKnowledgeDocs(kb.id).map((d) => ({ title: d.title, content: d.content })),
+    });
+  }
+
+  // 3) 出站上传
+  const r = await agent.uploadContent({
+    workflow: { id: key, name: meta.name, mode: key, data: cfg },
+    skills,
+    knowledgeBases,
+  });
+  if (!r.ok) return { ok: false, status: 502, error: r.error || '上传到终端失败' };
+
+  logger.info('工作流已上传到终端', { mode: key, skills: skills.length, kbs: knowledgeBases.length });
+  return {
+    ok: true,
+    terminal: r.summary || null,
+    uploaded: { skills: skills.length, knowledgeBases: knowledgeBases.length },
+    missing: { skills: missingSkills, knowledgeBases: missingKbs },
+  };
+}
+
 function modeMeta(mode) {
   const base = qb.APP_TYPES.find((t) => t.key === mode) || {};
   const ov = build.getWorkflowConfig(mode).meta || {};
@@ -638,8 +707,63 @@ function moveWorkflowToGroup(mode, groupId) {
   return { ok: true, mode: m, wfGroupId: cfg.wfGroupId || null, wfGroupName: groupNameOf(cfg.wfGroupId) };
 }
 
-/** 模式列表：5 个工作模式全量（文案 + 生效配置 + 更新时间） */
-/**
+// ---------------------------------------------------------------------------
+// Skill 分组（2026-10-15）
+// 与工作流分组同款接口；两点差别：
+//   ① Skill 的归属在**独立列** `skills.group_id`（非 JSON 内的字段）；
+//   ② 分组**不参与任何授权** —— Skill 是被工作流节点挂载的资源，没有受众概念。
+// ---------------------------------------------------------------------------
+
+/** Skill 分组列表（含各组 Skill 数） */
+function listSkillGroups() {
+  const groups = db.listSkillGroups().map((g) => ({
+    id: g.id, name: g.name, count: g.count || 0, system: !!g.system, sort: g.sort,
+  }));
+  return { ok: true, groups, total: db.listSkills().length };
+}
+
+/** 新建（无 id）/ 改名（带 id）Skill 分组 */
+function saveSkillGroup(body) {
+  const id = String((body && body.id) || '').trim();
+  if (id) return db.updateSkillGroup(id, { name: body && body.name });
+  return db.saveSkillGroup(body && body.name);
+}
+
+/** 删除分组：组内 Skill 自动回到「未分组」（清空 group_id），再删组行 */
+function deleteSkillGroupApi(id) {
+  const g = db.findSkillGroupById(id);
+  if (!g) return { ok: false, status: 404, error: '分组不存在' };
+  if (g.system) return { ok: false, status: 400, error: '系统分组不可删除' };
+  let moved = 0;
+  for (const sid of db.skillIdsInGroup(g.id)) {
+    if (db.setSkillGroup(sid, null).ok) moved += 1;
+  }
+  const r = db.deleteSkillGroup(g.id);
+  return r.ok ? { ok: true, moved } : r;
+}
+
+/** 把某个 Skill 移动到分组（groupId 空/系统兜底组 → 归未分组） */
+function moveSkillToGroup(id, groupId) {
+  return db.setSkillGroup(id, groupId);
+}
+
+/** 批量移动 Skill 到分组（上限 200）：返回 { moved } 实际移动数 */
+function batchMoveSkillsToGroup(ids, groupId) {
+  const list = (Array.isArray(ids) ? ids : []).map((x) => String(x || '').trim()).filter(Boolean);
+  if (!list.length) return { ok: false, status: 400, error: '请先选择 Skill' };
+  if (list.length > 200) return { ok: false, status: 400, error: '单次最多移动 200 个' };
+  const gid = String(groupId || '').trim();
+  if (gid && gid !== db.UNGROUPED_SK_GROUP_ID && !db.findSkillGroupById(gid)) {
+    return { ok: false, status: 400, error: '目标分组不存在' };
+  }
+  let moved = 0;
+  for (const id of [...new Set(list)]) {
+    if (db.setSkillGroup(id, gid).ok) moved += 1;
+  }
+  return { ok: true, moved };
+}
+
+/** 模式列表：5 个工作模式全量（文案 + 生效配置 + 更新时间） *//**
  * 模式列表：内置 5 个 + 中台新建的自定义模式，**按 sortOrder 升序**。
  * 列表顺序 = 用户端向导卡片顺序（唯一权威源）。
  */
@@ -1892,6 +2016,8 @@ async function testWorkflow(mode, body) {
     r = await c5.generate({
       prd, answerJson, caller,
       mode: m,
+      // 语言要求：与构建主链路同一口径（**复用 build.langLineOf**，不重复实现）
+      langLine: build.langLineOf(answerJson),
       pages: build.modePages(m),
       prompts: { generate: genX.override },
       skillTexts: { generate: genX.skillText },
@@ -2109,6 +2235,8 @@ function importKnowledgeMd(body) {
 module.exports = {
   requireAdmin, requireMenu, effectiveConsoleMenus, CONSOLE_MENUS, BRAND_KEYS, MAIL_KEYS, MAIL_PRESETS,
   listTasks, taskDetail, retryTask, ignoreTask, modeMeta, optimizeAiInstruction,
+  // V2.2 · 内容分发：把工作流（含引用的 Skill / 知识库）上传到终端
+  uploadWorkflowToTerminal,
   buildDraftPrompt, // AI 生成工作流提示词（验证脚本断言新模块已内联，2026-10-10）
   listIndustryTemplates, saveIndustryTemplate, deleteIndustryTemplate,
   listConsoleAccounts, createConsoleAccount, updateConsoleAccount,
@@ -2121,6 +2249,7 @@ module.exports = {
   getMenuConfig, saveMenuConfig,
   listModes, saveMode, createMode, copyMode, deleteMode, moveMode, appTypesWithOverrides, setWorkflowCover,
   listWorkflowGroups, saveWorkflowGroup, deleteWorkflowGroupApi, moveWorkflowToGroup, batchMoveWorkflowsToGroup,
+  listSkillGroups, saveSkillGroup, deleteSkillGroupApi, moveSkillToGroup, batchMoveSkillsToGroup,
   setModeLocked, sendUnlockCode, sendAiGroupCode, verifyUnlockCredentials, requestEmailChange, confirmEmailChange,
   listSkills, saveSkill, deleteSkill, draftSkill,
   listArtifacts, draftWorkflow, optimizeWorkflow,

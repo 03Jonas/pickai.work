@@ -43,6 +43,9 @@ const MENU_CATALOG = [
 const MENU_FEATURES = {
   workflows: [
     { key: 'optimize', label: 'AI 优化工作流' },
+    // V2.2 · 内容分发：把工作流（含引用的 Skill / 知识库）上传到终端
+    // ⚠️ 必须与实例侧 `server/perms.cjs` 的 FEATURE_GUARDS 同步（key 一致）
+    { key: 'uploadToTerminal', label: '上传到终端' },
   ],
   accounts: [
     { key: 'menu', label: '调整中台菜单' },

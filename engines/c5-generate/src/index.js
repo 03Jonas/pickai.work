@@ -404,8 +404,13 @@ function fixPrompt(prd, answerJson, files, errors, cred) {
  * 故采用「追加」语义：管理员补充要求 + 领域知识包，拼在协议要求之后。
  * （对话/PRD 节点是纯人设提示词，走 system 整体替换，见 llm.cjs opts.systemPrompt）
  */
-function withExtras(base, override, skillText, knowledgeText) {
-  const parts = [base];
+function withExtras(base, override, skillText, knowledgeText, langLine) {
+  // ⚠️ 语言行放**最前**（最高优先级）：提示词主体是中文，不把判定结论写死时，模型会跟着**提示词的语言**走
+  //    （实测：英文需求照样产出中文文案）。它只声明「输出语言」，**不触碰输出协议**（JSON / path 约束），
+  //    故拼在最前是安全的。语言行的内容由**调用方**传入 —— engines 不反向依赖 server，保持分层。
+  const parts = [];
+  if (langLine) parts.push(langLine, '');
+  parts.push(base);
   if (override) parts.push('', '## 管理员补充要求（在不违反上述输出格式的前提下优先遵守）', override);
   if (skillText) parts.push('', '## 领域知识包（skill，生成内容应体现这些领域知识）', skillText);
   // B13 知识库：**排在 Skill 之后** —— 先给「怎么做」（Skill），再给「依据什么」（知识库）
@@ -434,7 +439,7 @@ function withExtras(base, override, skillText, knowledgeText) {
  *        （产物涉及账号时强制使用；由编排器 makeCredentials() 生成，见本文件顶部说明）
  * @returns {Promise<{ok:true, files, summary, attemptsLog: string[]}|{ok:false, error, errors?, stage?}>}
  */
-async function generate({ prd, answerJson, caller, mode = 'site', attempt = 1, errors = [], prevFiles = [], pages, prompts = {}, skillTexts = {}, knowledgeTexts = {}, credentials = null, runtime = 'static' }) {
+async function generate({ prd, answerJson, caller, mode = 'site', attempt = 1, errors = [], prevFiles = [], pages, prompts = {}, skillTexts = {}, knowledgeTexts = {}, credentials = null, runtime = 'static', langLine = '' }) {
   const attemptsLog = [];
   if (!caller) return { ok: false, error: 'no_llm' };
 
@@ -444,7 +449,7 @@ async function generate({ prd, answerJson, caller, mode = 'site', attempt = 1, e
 
   // ---- 修复模式：只补失败文件 ----
   if (attempt > 1 && errors && errors.length) {
-    const r = await caller(withExtras(fixPrompt(prd, answerJson, prevFiles, errors, credentials), prompts.fix, skillTexts.fix, knowledgeTexts.fix), GEN_OPTS);
+    const r = await caller(withExtras(fixPrompt(prd, answerJson, prevFiles, errors, credentials), prompts.fix, skillTexts.fix, knowledgeTexts.fix, langLine), GEN_OPTS);
     attemptsLog.push(`修复调用（attempt ${attempt}）`);
     if (!r) return { ok: false, error: 'LLM 修复调用失败', stage: 'call' };
     const parsed = parseFileTree(r);
@@ -464,7 +469,7 @@ async function generate({ prd, answerJson, caller, mode = 'site', attempt = 1, e
 
   // 1) 锚点：styles.css + home.html
   const isNodeRuntime = runtime === 'node';
-  let raw = await caller(withExtras(anchorPrompt(prd, answerJson, targetPages, credentials, runtime), prompts.generate, skillTexts.generate, knowledgeTexts.generate), GEN_OPTS);
+  let raw = await caller(withExtras(anchorPrompt(prd, answerJson, targetPages, credentials, runtime), prompts.generate, skillTexts.generate, knowledgeTexts.generate, langLine), GEN_OPTS);
   attemptsLog.push(isNodeRuntime ? '锚点生成（package.json + server.js + styles.css + home.html）' : '锚点生成（styles.css + home.html）');
   if (!raw) return { ok: false, error: 'LLM 锚点调用失败', stage: 'call' };
   let parsed = parseFileTree(raw);
@@ -517,7 +522,7 @@ async function generate({ prd, answerJson, caller, mode = 'site', attempt = 1, e
 
   for (const pageName of targetPages) {
     if (pageName === REQUIRED_ENTRY) continue;
-    raw = await caller(withExtras(pagePrompt(prd, answerJson, anchor, pageName, targetPages, credentials), prompts.generate, skillTexts.generate, knowledgeTexts.generate), GEN_OPTS);
+    raw = await caller(withExtras(pagePrompt(prd, answerJson, anchor, pageName, targetPages, credentials), prompts.generate, skillTexts.generate, knowledgeTexts.generate, langLine), GEN_OPTS);
     attemptsLog.push(`页面生成（${pageName}）`);
     if (!raw) return { ok: false, error: `LLM ${pageName} 调用失败`, stage: 'call' };
     parsed = parseFileTree(raw);

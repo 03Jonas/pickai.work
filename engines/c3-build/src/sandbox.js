@@ -122,7 +122,7 @@ async function startServer({ workdir, port }) {
   // 3) spawn（B-113：脚本用完即删，不再在 tmp/jai-c4 堆积 server-<ts>.cjs）
   const cleanupScript = () => { try { fs.unlinkSync(scriptPath); } catch { /* 可能已被清理 */ } };
   return new Promise((resolve, reject) => {
-    // B-115：用 process.execPath 而不是裸 'node' —— 双击 start-jai-work.bat 启动时
+    // B-115：用 process.execPath 而不是裸 'node' —— 双击 start-all.bat 启动时
     //       PATH 里没有 node（只有 WorkBuddy 托管运行时，且不进系统 PATH）→ 裸 'node'
     //       会 ENOENT、表现为「沙箱启动失败」，与启动脚本同源的坑。
     const proc = spawn(process.execPath, [scriptPath, '--root', workdir, '--port', String(usePort)], {

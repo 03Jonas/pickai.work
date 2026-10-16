@@ -137,7 +137,11 @@ export default function ChatPage({ wizard, brand, user, onDone, onBack }) {
         applyResult(res);
       }
     } catch (e) {
+      // 请求失败（网络断 / 请求超时 / 服务端 5xx）：**也要让「重新连接 AI」出现** ——
+      // 否则用户只看到一条错误提示、无从下一步（2026-10-16 修复）。
+      // 题目一并还原（用户可重答），重连按钮同时可达（重连 = 空答案让服务端重新出题）。
       setPending(q);
+      setAiError(true);
       setBusy(false);
       setError(e.message);
     }
@@ -247,8 +251,10 @@ export default function ChatPage({ wizard, brand, user, onDone, onBack }) {
         {pending && (
           <QuestionBox question={pending} brand={brand} onAnswer={answer} busy={busy} />
         )}
-        {/* AI 出题失败：显示「重新连接 AI」重试按钮（进度已保存，不丢答案） */}
-        {aiError && !pending && !busy && (
+        {/* AI/网络失败：显示「重新连接 AI」重试按钮（进度已保存，不丢答案）
+            ⚠️ 条件**不含 `!pending`** —— 请求失败时题目会被还原（用户可重答），
+               此时若还要求 pending 为空，按钮就永远不出现（2026-10-16 修复）。 */}
+        {aiError && !busy && (
           <Box sx={{ display: 'flex', justifyContent: 'center', py: 2 }}>
             <Button variant="contained" onClick={retryAi}>{t('chat_reconnect')}</Button>
           </Box>

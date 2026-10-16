@@ -412,6 +412,7 @@ export default {
   err_btn_reload: 'Reload',
   err_btn_home: 'Back to home',
   err_request: 'Request failed ({status})',
+  err_timeout: 'The request timed out — please try again',
   err_too_large: 'File too large — please compress it or use a smaller file',
 
   // ---- Delivery page (previously hard-coded) ----

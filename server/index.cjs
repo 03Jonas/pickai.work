@@ -695,6 +695,13 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, admin.listWorkflowGroups());
     }
 
+    // GET /api/admin/skill-groups Skill 分组列表（含各组 Skill 数）——须在 405 守卫之前
+    if (p === '/admin/skill-groups' && req.method === 'GET') {
+      const a = guard(req, res, 'menu:skills');
+      if (!a.ok) return;
+      return sendJson(res, admin.listSkillGroups());
+    }
+
     // GET /api/admin/word-groups 分组列表（含组内词条计数）
     if (p === '/admin/word-groups' && req.method === 'GET') {
       const a = guard(req, res, 'admin');
@@ -1769,6 +1776,16 @@ const server = http.createServer(async (req, res) => {
       if (r.ok) { console.log('[sse] 工作流变更广播 workflows，在线数:', sse.clientCount ? sse.clientCount() : '-'); sse.toAll({ type: 'workflows' }); }
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
+    // POST /api/admin/workflows/upload-to-terminal —— V2.2 · 把工作流（含它挂载的 Skill 与知识库）
+    // 打包**出站**上传到终端。⚠️ 需同时通过：菜单守卫（admin/workflows）+ 单功能 uploadToTerminal
+    //（套餐功能位，见 perms.FEATURE_GUARDS）；未接终端时 Agent 不可用 → 502。
+    if (p === '/admin/workflows/upload-to-terminal' && req.method === 'POST') {
+      const a = guard(req, res, 'menu:workflows');
+      if (!a.ok) return;
+      const r = await admin.uploadWorkflowToTerminal(body && body.mode);
+      return sendJson(res, r, r.ok ? 200 : (r.status || 400));
+    }
+
     // 兼容旧路由：POST /api/admin/workflows {type, config}
     if (p === '/admin/workflows' && req.method === 'POST') {
       const a = guard(req, res, 'menu:workflows');
@@ -1802,6 +1819,38 @@ const server = http.createServer(async (req, res) => {
       const a = guard(req, res, 'menu:skills');
       if (!a.ok) return;
       const r = admin.saveSkill(body);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+
+    // ---- Skill 分组（2026-10-15；menu=skills）----
+    // POST /api/admin/skill-groups 新建 / 改名（带 id）Skill 分组 {id?, name}
+    if (p === '/admin/skill-groups') {
+      const a = guard(req, res, 'menu:skills');
+      if (!a.ok) return;
+      const r = admin.saveSkillGroup(body);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // POST /api/admin/skill-groups/:id/delete 删除分组（组内 Skill 回「未分组」；系统组拒绝）
+    const skgDel = /^\/admin\/skill-groups\/([^/]+)\/delete$/.exec(p);
+    if (skgDel) {
+      const a = guard(req, res, 'menu:skills');
+      if (!a.ok) return;
+      const r = admin.deleteSkillGroupApi(decodeURIComponent(skgDel[1]));
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // POST /api/admin/skills/batch-group 批量移动 Skill 到分组 {ids:[], groupId}（空 = 未分组；上限 200）
+    if (p === '/admin/skills/batch-group') {
+      const a = guard(req, res, 'menu:skills');
+      if (!a.ok) return;
+      const r = admin.batchMoveSkillsToGroup(body && body.ids, body && body.groupId);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // POST /api/admin/skills/:id/group 把单个 Skill 移动到分组 {groupId}（空 = 未分组）
+    const skGroup = /^\/admin\/skills\/([^/]+)\/group$/.exec(p);
+    if (skGroup && req.method === 'POST') {
+      const a = guard(req, res, 'menu:skills');
+      if (!a.ok) return;
+      const r = admin.moveSkillToGroup(decodeURIComponent(skGroup[1]), body && body.groupId);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
 
@@ -2572,6 +2621,9 @@ const server = http.createServer(async (req, res) => {
           // ① 需求摘要分节（结构化，供摘要页直接渲染）
           try {
             const out = await aiCaller([
+              // 语言要求：与「问答型」同源（llm.langRuleLine）—— 样本 = 用户原话（项目名 + 已答内容）
+              llm.langRuleLine([session.answerJson?.meta?.project_name || '', ...raws].join('\n')),
+              '',
               `用户${session.answerJson?.meta?.nickname || ''}刚完成一轮需求梳理，项目「${session.answerJson?.meta?.project_name || '未命名'}」（类型：${session.answerJson?.meta?.type_name || session.meta?.type || '-'}）。`,
               '',
               '需求书骨架（格式固定，仅作查漏参考）：',
@@ -2641,6 +2693,9 @@ const server = http.createServer(async (req, res) => {
               }
             }
             const fmt = await aiCaller2([
+              // 语言要求：与「问答型」同源 —— 样本 = 用户原话（下面第 4 条只是弱提示，这里给显式判定）
+              llm.langRuleLine([session.answerJson?.meta?.project_name || '', ...raws2].join('\n')),
+              '',
               `用户${session.answerJson?.meta?.nickname || ''}刚和 AI 聊完需求，项目「${session.answerJson?.meta?.project_name || '未命名'}」。`,
               '',
               '下面是初步生成的需求书骨架（格式固定，可能不贴合业务，仅作查漏参考）：',

@@ -422,6 +422,7 @@ export default {
   err_btn_reload: 'Muat semula halaman',
   err_btn_home: 'Kembali ke laman utama',
   err_request: 'Permintaan gagal ({status})',
+  err_timeout: 'Permintaan tamat masa — sila cuba lagi',
   err_too_large: 'Fail terlalu besar — sila mampatkan atau guna fail yang lebih kecil',
 
   // ---- 交付页补漏（原先硬编码中文）----

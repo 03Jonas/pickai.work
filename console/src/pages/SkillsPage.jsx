@@ -4,10 +4,11 @@
  * 支持：新建（粘贴文本 / 上传 .md/.txt 文件）、编辑、启停、删除。
  * 列表形态与「模型管理」一致：工具行 + 分页表格（CrudPage / useCrudList）。
  */
-import React, { useState } from 'react';
+import React, { useState, useRef, useMemo, useEffect } from 'react';
 import RowActions from '@shared/components/RowActions';
+import GroupSidebar from '@shared/components/GroupSidebar';
 import {
-  Table, TableHead, TableBody, TableRow, TableCell,
+  Table, TableHead, TableBody, TableRow, TableCell, Box, MenuItem,
   Button, Chip, Alert, Dialog, DialogTitle, DialogContent, DialogActions,
   TextField, IconButton, Tooltip, Stack, Typography, InputAdornment, CircularProgress,
 } from '@mui/material';
@@ -30,15 +31,33 @@ import UnlockDialog from '../components/UnlockDialog';
 import { useCrudList } from '@shared/hooks/useCrudList';
 import { useFilePicker } from '@shared/hooks/useFilePicker';
 
-const EMPTY = { id: '', name: '', description: '', content: '', enabled: true };
+const EMPTY = { id: '', name: '', description: '', content: '', enabled: true, groupId: '' };
 const ellipsis = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
+const SK_UNGROUPED = 'skg_uncategorized'; // 系统兜底组（与 server UNGROUPED_SK_GROUP_ID 对应）
 
 export default function SkillsPage() {
   const t = useT();
 
-  // 列表状态（拉取 / 分页）统一交给公共 hook；本页无筛选与搜索
+  // ---- Skill 分组（2026-10-15）：左栏管理 + 归属筛选 ----
+  // 分组是**纯组织维度**（仅用于整理，不参与任何授权/受众判定 —— 与工作流分组不同）
+  const [curGroup, setCurGroup] = useState('all'); // 'all' | 分组 id
+  const curGroupRef = useRef('all');
+  const [groupList, setGroupList] = useState([]);
+  const [allTotal, setAllTotal] = useState(0);
+  const [groupDialog, setGroupDialog] = useState(null); // { id?, name }
+  const [groupError, setGroupError] = useState('');
+  const [groupSaving, setGroupSaving] = useState(false);
+  const [delGroupTarget, setDelGroupTarget] = useState(null);
+
+  // 列表状态（拉取 / 分页）统一交给公共 hook；分组筛选在 fetcher 内做（数据一次全拉）
   const crud = useCrudList({
-    fetcher: async () => (await api.listSkills()).skills || [],
+    fetcher: async () => {
+      const all = (await api.listSkills()).skills || [];
+      const g = curGroupRef.current;
+      if (g === 'all') return all;
+      if (g === SK_UNGROUPED) return all.filter((s) => !s.groupId);
+      return all.filter((s) => s.groupId === g);
+    },
     filterFn: (f) => (row) => {
       if (f === 'all') return true;
       if (f === 'enabled') return !!row.enabled;
@@ -47,6 +66,55 @@ export default function SkillsPage() {
     searchFn: (kw) => (row) => [row.name, row.description]
       .some((s) => String(s || '').toLowerCase().includes(kw)),
   });
+
+  const loadGroups = async () => {
+    try {
+      const r = await api.listSkillGroups();
+      setGroupList(r.groups || []);
+      setAllTotal(r.total || 0);
+    } catch { /* 分组加载失败不影响主列表 */ }
+  };
+  useEffect(() => { loadGroups(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** 左栏项：虚拟「全部」+ 各分组（含系统兜底组） */
+  const groupSidebarItems = useMemo(() => ([
+    { id: 'all', name: t('sk_group_all'), count: allTotal, virtual: true },
+    ...groupList.map((g) => ({ id: g.id, name: g.name, count: g.count, system: !!g.system })),
+  ]), [groupList, allTotal, t]);
+
+  const changeGroup = (gid) => {
+    curGroupRef.current = gid;
+    setCurGroup(gid);
+    crud.setPage(0);
+    crud.load();
+  };
+
+  const openGroupAdd = () => { setGroupDialog({ id: null, name: '' }); setGroupError(''); };
+  const openGroupRename = (g) => { setGroupDialog({ id: g.id, name: g.name }); setGroupError(''); };
+  const saveGroup = async () => {
+    const nm = String(groupDialog?.name || '').trim();
+    if (!nm) { setGroupError(t('sk_group_name_required')); return; }
+    setGroupSaving(true);
+    try {
+      await api.saveSkillGroup({ id: groupDialog.id || undefined, name: nm });
+      setGroupDialog(null);
+      await loadGroups();
+    } catch (e) { setGroupError(e.message); } finally { setGroupSaving(false); }
+  };
+
+  const doDelGroup = async () => {
+    const g = delGroupTarget;
+    setDelGroupTarget(null);
+    if (!g) return;
+    try {
+      await api.deleteSkillGroup(g.id);
+      if (curGroupRef.current === g.id) changeGroup('all'); else crud.load();
+      loadGroups();
+    } catch (e) { crud.setError(e.message); }
+  };
+
+  /** 分组名（空/未知 → 返回空串，由调用方显示「未分组」） */
+  const groupNameOf = (gid) => (groupList.find((g) => g.id === gid) || {}).name || '';
 
   const [editing, setEditing] = useState(null); // {id?, name...} | null
   const [saving, setSaving] = useState(false);
@@ -85,6 +153,7 @@ export default function SkillsPage() {
       await api.saveSkill(editing);
       // 顺序由服务端决定（创建时间倒序）→ 重拉保证与列表一致（编辑旧 Skill 不会错误置顶）
       crud.load();
+      loadGroups(); // 分组计数可能变化（新建/改归属）
       setEditing(null);
     } catch (e) {
       crud.setError(e.message);
@@ -118,6 +187,7 @@ export default function SkillsPage() {
     try {
       await api.deleteSkill(id);
       crud.setRows((l) => l.filter((x) => x.id !== id));
+      loadGroups(); // 分组计数 -1
       setConfirmDel(null);
     } catch (e) {
       crud.setError(e.message);
@@ -135,6 +205,29 @@ export default function SkillsPage() {
   });
 
   return (
+    /* ⚠️ 左栏必须放在 CrudPage **之外**：CrudPage 内部已渲染 PagedList（自带分页器与滚动容器），
+       若把「左栏 + 又一个 PagedList」塞进 children，会出现**两个分页器**，且左栏被卷进表格滚动区。
+       （2026-10-16 修复：分组侧栏上提一层，children 只留 <Table>。） */
+    <Box sx={{ display: 'flex', gap: 2, flex: 1, minHeight: 0 }}>
+      <GroupSidebar
+        items={groupSidebarItems}
+        selected={curGroup}
+        onSelect={changeGroup}
+        onAdd={openGroupAdd}
+        addLabel={t('sk_group_add')}
+        onEdit={openGroupRename}
+        editLabel={t('sk_group_rename')}
+        onDelete={(g) => setDelGroupTarget(g)}
+        delLabel={t('sk_group_del')}
+        renderName={(g) => (g.virtual ? g.name : (g.system ? (
+          <Stack direction="row" spacing={0.75} alignItems="center">
+            <span>{g.name}</span>
+            <Typography component="span" sx={{ fontSize: 10, color: 'text.disabled', border: '1px solid', borderColor: 'divider', borderRadius: '4px', px: 0.5 }}>
+              {t('sk_group_sys')}
+            </Typography>
+          </Stack>
+        ) : g.name))}
+      />
     <CrudPage
       list={crud}
       primary={(
@@ -191,6 +284,14 @@ export default function SkillsPage() {
                   )}
                   <TextField label={t('sk_name')} size="small" value={editing.name} required
                     onChange={(e) => setEditing((s) => ({ ...s, name: e.target.value }))} />
+                  <TextField select label={t('sk_group_col')} size="small" value={editing.groupId || ''}
+                    onChange={(e) => setEditing((s) => ({ ...s, groupId: e.target.value }))}
+                    helperText={t('sk_group_hint')}>
+                    <MenuItem value="">{t('sk_group_none')}</MenuItem>
+                    {groupList.filter((g) => !g.system).map((g) => (
+                      <MenuItem key={g.id} value={g.id}>{g.name}</MenuItem>
+                    ))}
+                  </TextField>
                   <TextField label={t('sk_desc')} size="small" value={editing.description}
                     onChange={(e) => setEditing((s) => ({ ...s, description: e.target.value }))} />
                   <TextField label={t('sk_content')} multiline minRows={10} maxRows={22} value={editing.content} required
@@ -229,6 +330,33 @@ export default function SkillsPage() {
             </DialogActions>
           </Dialog>
 
+          {/* 分组：新建 / 重命名 */}
+          <Dialog open={!!groupDialog} onClose={() => setGroupDialog(null)} maxWidth="xs" fullWidth>
+            <DialogTitle sx={{ fontWeight: 700 }}>{groupDialog?.id ? t('sk_group_rename') : t('sk_group_add')}</DialogTitle>
+            <DialogContent>
+              <TextField autoFocus fullWidth size="small" sx={{ mt: 1 }} label={t('sk_group_name')}
+                value={groupDialog?.name || ''} error={!!groupError} helperText={groupError}
+                onChange={(e) => { setGroupDialog((s) => ({ ...s, name: e.target.value })); setGroupError(''); }}
+                onKeyDown={(e) => { if (e.key === 'Enter') saveGroup(); }} />
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={() => setGroupDialog(null)}>{t('btn_cancel')}</Button>
+              <Button variant="contained" disabled={groupSaving} onClick={saveGroup}>{t('save')}</Button>
+            </DialogActions>
+          </Dialog>
+
+          {/* 分组：删除确认（组内 Skill 回「未分组」，不删 Skill） */}
+          <Dialog open={!!delGroupTarget} onClose={() => setDelGroupTarget(null)}>
+            <DialogTitle sx={{ fontWeight: 700 }}>{t('sk_group_del')}</DialogTitle>
+            <DialogContent>
+              <Typography>{t('sk_group_del_confirm', { name: delGroupTarget?.name || '', n: delGroupTarget?.count || 0 })}</Typography>
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={() => setDelGroupTarget(null)}>{t('btn_cancel')}</Button>
+              <Button color="error" variant="contained" onClick={doDelGroup}>{t('delete')}</Button>
+            </DialogActions>
+          </Dialog>
+
           {/* 解锁双重验证（Skill 锁定后须先解锁） */}
           <UnlockDialog
             open={!!unlockTarget} onClose={() => setUnlockTarget(null)} onUnlocked={crud.load}
@@ -239,13 +367,14 @@ export default function SkillsPage() {
       )}
     >
       {/* minWidth：列较多时给表格一个下限宽度，窄屏由外层 TableContainer 横向滚动 */}
-      <Table size="small" stickyHeader sx={{ minWidth: 1000 }}>
+      <Table size="small" stickyHeader sx={{ minWidth: 1120 }}>
         <TableHead>
           <TableRow>
             <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('col_op')}</TableCell>
             <TableCell sx={{ width: 56 }}>#</TableCell>
             <TableCell>{t('col_status')}</TableCell>
             <TableCell sx={{ minWidth: 140 }}>{t('sk_name')}</TableCell>
+            <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('sk_group_col')}</TableCell>
             <TableCell>{t('sk_col_desc')}</TableCell>
             <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('sk_col_size')}</TableCell>
             <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('sk_col_mount')}</TableCell>
@@ -254,7 +383,7 @@ export default function SkillsPage() {
         </TableHead>
         <TableBody>
           {crud.rows.length === 0 && !crud.loading && (
-            <TableRow><TableCell colSpan={8} align="center" sx={{ py: 4, color: 'text.secondary' }}>
+            <TableRow><TableCell colSpan={9} align="center" sx={{ py: 4, color: 'text.secondary' }}>
               {t('sk_empty')}
             </TableCell></TableRow>
           )}
@@ -294,6 +423,13 @@ export default function SkillsPage() {
                 <TableCell sx={{ fontWeight: 600, maxWidth: 280, ...ellipsis }}>
                   <span>{row.name}</span>
                 </TableCell>
+                <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                  {row.groupId && groupNameOf(row.groupId) ? (
+                    <Chip size="small" variant="outlined" color="primary" label={groupNameOf(row.groupId)} />
+                  ) : (
+                    <Typography variant="caption" color="text.secondary">{t('sk_group_none')}</Typography>
+                  )}
+                </TableCell>
                 <TableCell sx={{ fontSize: 12.5, color: 'text.secondary', maxWidth: 260, ...ellipsis }}>
                   <Tooltip title={row.description || ''}><span>{row.description || '-'}</span></Tooltip>
                 </TableCell>
@@ -320,5 +456,6 @@ export default function SkillsPage() {
         </TableBody>
       </Table>
     </CrudPage>
+    </Box>
   );
 }

@@ -19,6 +19,30 @@ const { REQUIRED_FIELDS, REQUIRED_BY_TYPE } = require('../engines/c2-prd/src/rul
 // 题目由 LLM 按工作流挂载的 Skill（出题规范）+ 知识库（业务依据）动态生成，问法个性化；
 // 但每题必须对应一个 C2 必填槽位（F1-F4/U1-U5/T…），答案落回原槽位 → PRD 管线零改动。
 // 兜底：LLM 失败 / 无 Key → 静默回退模板题组（question-bank），会话永不卡死。
+/**
+ * 项目型工作流的**语言要求行** —— 与「问答型」**同源**（都走 `llm.langRuleLine`，单一口径）。
+ *
+ * 样本 = 用户**自己输入的原始内容**（项目名 + 已作答的自由文本）——这就是「按输入语言」的口径。
+ * ⚠️ 不是账号语言：账号语言（`session.meta.lang`）**仅在完全判不出**时作回退。
+ * ⚠️ 实战教训（见 `llm.langRuleLine` 注释）：只说「跟随输入」不够 —— 提示词主体是中文时
+ *    模型会跟着**提示词的语言**走（英文指令照样产出中文），故必须把判定结论写死。
+ *
+ * 2026-10-16：项目型此前完全没接这条规则（问答型接了）→ 用户反馈「项目型不按输入语言提问/输出」。
+ */
+function langRuleOf(session) {
+  const parts = [String((session.meta && session.meta.project_name) || '')];
+  for (const sec of ['func', 'user', 'tech', 'brainstorm']) {
+    for (const [, v] of Object.entries((session.answers && session.answers[sec]) || {})) {
+      if (!v) continue;
+      if (v.raw) parts.push(String(v.raw));
+      if (Array.isArray(v.value)) parts.push(v.value.join(' '));
+    }
+  }
+  const fallback = (llm.LANG_NAME && session.meta && session.meta.lang)
+    ? llm.LANG_NAME[session.meta.lang] : undefined;
+  return llm.langRuleLine(parts.filter(Boolean).join('\n'), fallback);
+}
+
 function requiredSlots(type) {
   const slots = [];
   for (const [sec, ids] of Object.entries(REQUIRED_FIELDS)) {
@@ -133,6 +157,8 @@ async function genAiQuestion(session, caller) {
     ? `以下是管理员指定**必须问到**的槽位（优先为它们出题，问完之前先不要转向其它方面）：${requiredSlotsCfg.join('、')}`
     : '';
   const prompt = [
+    langRuleOf(session),
+    '',
     `用户${session.meta.nickname}正在 JAI-work 上做一个「${session.meta.type_name || session.meta.type}」类型的项目，项目名「${session.meta.project_name || '未命名'}」。`,
     wfDesc ? `这个工作流的职责与交付物：${wfDesc}。出题必须紧扣它的交付物，不要问与交付物无关的方面。` : '',
     skillText ? `以下是这个工作流的出题规范（Skill），出题风格与重点必须遵循它：\n${skillText}` : '',
@@ -213,6 +239,8 @@ async function genFollowupQuestion(session, caller) {
     }
   }
   const prompt = [
+    langRuleOf(session),
+    '',
     `用户${session.meta.nickname || '朋友'}已完成所有 C2 必填槽位的信息收集。`,
     '现在请出一道**补充追问**（自由问，不要求新槽位），目的是**深入挖掘 / 确认细节 / 启发用户**。',
     `已收集的信息：\n${raws.join('\n') || '（无）'}`,
@@ -756,6 +784,8 @@ async function genFollowup(session, caller) {
       }
     }
     const prompt = [
+      langRuleOf(session),
+      '',
       `用户${session.meta.nickname}想在 JAI-work 做一个「${session.meta.type_name || session.meta.type}」类型的应用，项目名「${session.meta.project_name || '未命名'}」。`,
       '固定题库已经问完，以下是已收集的需求信息：',
       raws.join('\n') || '（用户几乎没有提供信息）',
@@ -781,6 +811,9 @@ async function genFollowup(session, caller) {
 async function genReceipt(session, caller, raw) {
   try {
     const prompt = [
+      // 回执的样本 = 用户刚输入的这段话（比历史答案更准）
+      llm.langRuleLine(raw),
+      '',
       `用户${session.meta.nickname}刚刚在需求对话里自由输入了一段话：`,
       `「${raw.slice(0, 500)}」`,
       '',
@@ -827,6 +860,8 @@ async function genSummaryView(session, caller) {
     '收集到的全部需求信息：',
     raws.join('\n') || '（用户几乎没提供信息）',
     '',
+    langRuleOf(session),
+    '',
     '请把这些信息整理成一份「需求确认摘要」。要求：',
     '1. 按 Skill 的格式规范组织分节（没有格式规范时按业务逻辑自行分 3-5 节）；',
     '2. 每节一个 title，节内 2-8 个条目（label = 条目名，value = 内容）；',
@@ -869,6 +904,8 @@ async function finalize(session, notices, caller) {
         }
       }
       const prompt = [
+        langRuleOf(session),
+        '',
         `用户${session.meta.nickname}刚和 JAI-work 聊完需求，要做的项目是「${session.meta.project_name || '未命名'}」（${session.meta.type_name || session.meta.type}）。`,
         `收集到的要点：${raws.slice(0, 12).join('；').slice(0, 600)}`,
         '',

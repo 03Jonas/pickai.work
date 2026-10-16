@@ -13,6 +13,7 @@ const box = require('./secret-box.cjs');
 const cfg = require('./config.cjs');
 const logger = require('./logger.cjs');
 const catalog = require('./menu-catalog.cjs');
+const content = require('./content.cjs');   // V2.2 · 内容库（期望态展开：payload.content）
 const slugLib = require('./slug.cjs');
 const nginxMap = require('./nginx-map.cjs');
 const crypto = require('node:crypto');
@@ -221,6 +222,48 @@ function publicInstance(row) {
   return { ...rest, package_name: pkg ? pkg.name : null, ...urls };
 }
 
+/**
+ * V2.2 · 实例解析（**主域统一入口**专用：`pickai.work/u`、`pickai.work/admin`）
+ *
+ * 见 `docs/terminal/01-设计说明/02-对外地址方案（子域名）.md` §2.2 入口方式④。
+ * 输入「实例标识（slug）」或「实例名称」→ 返回该实例**用户端 / 中台**的对外绝对地址。
+ *
+ * ⚠️ 这是**唯一一个公开（免登录）的实例查询接口**，必须守住以下约束
+ *    （理由见设计说明 §2.2 / §10 安全）：
+ *    · **只做精确匹配** —— 无模糊、无前缀、无列表、无分页（不给批量枚举的便利）
+ *    · **响应只含目标 URL** —— 不返回实例 id / 名称 / 状态 / 分区，也就无法据此判断实例是否在运行
+ *    · **失败文案统一** —— 「不存在」「已删除」「地址算不出」一律同一句，不泄露差别
+ *    · 由调用方按 IP **限流**（`resolveThrottle`），且用 POST（不进 URL 日志与浏览器历史）
+ *
+ * @param {string} key    用户输入（slug 或实例名称）
+ * @param {string} target 'app'（默认，用户端）| 'console'（中台）
+ * @returns {{ok:true,url:string} | {ok:false,status:number,error:string}}
+ */
+const RESOLVE_NOT_FOUND = '未找到该实例';
+
+function resolveInstanceUrl(key, target) {
+  const raw = String(key || '').trim();
+  const wantConsole = target === 'console';
+  // 超长输入直接按「未找到」处理（不单独报错，避免多暴露一种状态）
+  if (!raw || raw.length > 120) return { ok: false, status: 404, error: RESOLVE_NOT_FOUND };
+
+  // ① 实例标识（slug）：大小写不敏感，精确匹配
+  let row = db.findInstanceBySlug(raw);
+  // ② 回退：实例名称（支持中文）—— ⚠️ name 无唯一约束，重名时不猜
+  if (!row) {
+    const hits = db.findInstancesByName(raw);
+    if (hits.length > 1) return { ok: false, status: 409, error: '该名称对应多个实例，请改用「实例标识」' };
+    row = hits[0] || null;
+  }
+  if (!row) return { ok: false, status: 404, error: RESOLVE_NOT_FOUND };
+
+  const urls = cfg.instanceUrls(row.slug, row.app_port);
+  const url = wantConsole ? urls.console_url : urls.app_url;
+  // 地址算不出（无域名且未配对外端口/公网地址）→ 与「未找到」同文案
+  if (!url) return { ok: false, status: 404, error: RESOLVE_NOT_FOUND };
+  return { ok: true, url };
+}
+
 function listInstances({ groupId } = {}) {
   const rows = db.listInstances();
   const groups = new Map(db.listOrgGroups().map((g) => [g.id, g]));
@@ -271,6 +314,11 @@ function buildConfigPayload(inst) {
     // 注：邮件服务配置（SMTP + 品牌样式）**不走这里** —— 见 agent-api.cjs 的 mailConfigOf()。
     //     原因：本载荷是「版本号驱动」的快照，实例若在新版 agent 生效前就回执了版本号，就永远补不上；
     //     而 SMTP 授权码也不该落进 instance_configs。故改由心跳/注册响应**每次实时携带**。
+    //
+    // V2.2 · 内容分发：该实例**应收的内容集**（工作流 / Skill / 知识库），由终端「官网配置」旁的
+    //   「内容库」分配产生。分配/撤回后由路由层调 refreshInstanceConfig() 重算并 bump 版本；
+    //   实例入组/出组等分组变更走本函数自身的调用点（batchMoveInstances 等）自动重算。
+    content: content.contentOfInstance(inst.id),
   };
 
   // 套餐额外下发：单功能按钮 + 四类配额（无套餐 → 不附带，实例侧一律放行/不限）
@@ -295,6 +343,22 @@ function safeJsonArray(v) {
     const a = JSON.parse(v || '[]');
     return Array.isArray(a) ? a : [];
   } catch { return []; }
+}
+
+/**
+ * V2.2 · 重算某实例的期望态并 **bump 版本**（内容分配 / 撤回后由路由层调用）。
+ *
+ * 为什么单独抽一个函数：内容分配改的是**终端台账**，要把结果「推送」到实例，必须落在
+ * `instance_configs` 上（版本号驱动 → 心跳对账 ≤60s 送达、离线不丢、天然幂等）。
+ * 调用方只关心「哪些实例受影响」，重算与版本递增的细节收在这里。
+ *
+ * @returns {object|null} 实例不存在 / 已软删 → null
+ */
+function refreshInstanceConfig(id) {
+  const inst = db.findInstance(String(id));
+  if (!inst || inst.status === 'deleted') return null;
+  db.saveInstanceConfig(String(id), buildConfigPayload(inst), { bump: true });
+  return publicInstance(inst);
 }
 
 /**
@@ -1015,10 +1079,14 @@ module.exports = {
   // 回收站（2026-10-15）：软删除实例的列表与恢复
   listTrashInstances, restoreInstance,
   getBrand, saveBrand, buildConfigPayload,
+  /** V2.2 · 重算某实例的期望态并 bump 版本（内容分配 / 撤回后调用；分组变更由本模块内部调用点覆盖） */
+  refreshInstanceConfig,
   // 套餐：存量迁移（启动时生成内置「标准版」并挂到未绑定的实例；旧形状套餐升级为新形状）
   ensureDefaultPackage, migratePackages,
   // 对外地址码 slug（设计说明 §4）+ nginx 映射（§6/§7）
   resolveSlug, changeInstanceSlug, ensureInstanceSlugs,
+  /** V2.2 · 主域统一入口：slug / 实例名称 → 实例的用户端 / 中台地址（公开接口用） */
+  resolveInstanceUrl,
   // M4 补充：默认配置固化（把当前生效品牌全量设为默认）
   brandMeta, freezeBrandDefault, clearBrandDefault, brandSnapshot,
   // M2：生命周期

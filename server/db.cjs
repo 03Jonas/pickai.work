@@ -139,6 +139,14 @@ db.exec(`
     system     INTEGER NOT NULL DEFAULT 0, -- 1=系统兜底组（不可删/不可改名）
     created_at TEXT NOT NULL
   );
+  -- Skill 分组（2026-10-15）：与工作流分组同款，**仅用于整理**（Skill 无受众/授权概念）
+  CREATE TABLE IF NOT EXISTS skill_groups (
+    id         TEXT PRIMARY KEY,
+    name       TEXT NOT NULL UNIQUE,      -- 分组名（唯一；系统组「未分组」由 system 标记）
+    sort       INTEGER NOT NULL DEFAULT 10,
+    system     INTEGER NOT NULL DEFAULT 0, -- 1=系统兜底组（不可删/不可改名）
+    created_at TEXT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS brand_settings (
     key        TEXT PRIMARY KEY,
     value      TEXT,
@@ -296,6 +304,7 @@ for (const migration of [
   'ALTER TABLE users ADD COLUMN vers_opacity TEXT',
   'ALTER TABLE skills ADD COLUMN builtin INTEGER NOT NULL DEFAULT 0',
   'ALTER TABLE skills ADD COLUMN locked INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE skills ADD COLUMN group_id TEXT', // Skill 分组（2026-10-15；空 = 未分组）
   // 敏感词分组（2026-10-02：原 category 自由文本升级为分组实体，词条挂 group_id）
   'ALTER TABLE sensitive_words ADD COLUMN group_id TEXT',
   'ALTER TABLE users ADD COLUMN group_id TEXT', // 用户分组（15-用户分组与工作流授权；空 = 未分组）
@@ -1061,9 +1070,9 @@ function deleteWorkflow(type) {
 // ---- Skill 仓库（skills：markdown 提示词片段，供工作流 LLM 节点挂载注入）----
 // builtin=1 的为内置模板 Skill（builtin-skills.cjs 播种）：中台可看可改，不可删除。
 const upsertSkill = db.prepare(`
-  INSERT INTO skills (id, name, description, content, enabled, builtin, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  INSERT INTO skills (id, name, description, content, enabled, builtin, group_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT(id) DO UPDATE SET name = excluded.name, description = excluded.description,
-    content = excluded.content, enabled = excluded.enabled, updated_at = excluded.updated_at
+    content = excluded.content, enabled = excluded.enabled, group_id = excluded.group_id, updated_at = excluded.updated_at
 `);
 const allSkillsStmt = db.prepare('SELECT * FROM skills ORDER BY created_at DESC, rowid DESC'); // 全站列表统一：创建时间倒序（最新在最上）；rowid 兜同毫秒批量创建
 
@@ -1072,11 +1081,12 @@ function publicSkill(row) {
     id: row.id, name: row.name, description: row.description || '',
     content: row.content, enabled: !!row.enabled, builtin: !!row.builtin,
     locked: !!row.locked,
+    groupId: row.group_id || null, // Skill 分组（2026-10-15；null = 未分组）
     createdAt: row.created_at, updatedAt: row.updated_at,
   };
 }
 
-/** 新增/更新 skill：{id?, name, description?, content, enabled?} → {ok, skill} | {ok:false, status, error} */
+/** 新增/更新 skill：{id?, name, description?, content, enabled?, groupId?} → {ok, skill} | {ok:false, status, error} */
 function saveSkill(s) {
   const name = String(s.name || '').trim();
   const content = String(s.content || '');
@@ -1086,10 +1096,16 @@ function saveSkill(s) {
   const id = s.id || `sk_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   const existing = s.id ? getSkillRaw(s.id) : null;
   if (s.id && !existing) return { ok: false, status: 404, error: 'skill 不存在' };
+  // 分组：未传（undefined）→ 保持原值（编辑旧 Skill 不带分组字段时不会丢组）；显式传空 → 回到未分组
+  let groupId = existing ? (existing.group_id || null) : null;
+  if (s.groupId !== undefined) {
+    groupId = s.groupId ? String(s.groupId) : null;
+    if (groupId && !getSkGroup.get(groupId)) return { ok: false, status: 400, error: '分组不存在' };
+  }
   const ts = now();
   // builtin 标记只由播种程序设置，API 保存不改变（防把内置项"洗白"成可删）
   const builtin = existing && existing.builtin ? 1 : 0;
-  upsertSkill.run(id, name, String(s.description || '').trim(), content, s.enabled === false ? 0 : 1, builtin, existing ? existing.created_at : ts, ts);
+  upsertSkill.run(id, name, String(s.description || '').trim(), content, s.enabled === false ? 0 : 1, builtin, groupId, existing ? existing.created_at : ts, ts);
   return { ok: true, skill: publicSkill(getSkillRaw(id)) };
 }
 
@@ -1127,7 +1143,11 @@ function seedBuiltinSkills() {
   const ts = now();
   for (const s of BUILTIN_SKILLS) {
     if (getSkillRaw(s.id)) continue;
-    upsertSkill.run(s.id, s.name, s.description || '', s.content, 1, 1, ts, ts);
+    // ⚠️ 参数必须与 upsertSkill 的占位符**逐位对齐**（9 列：id, name, description, content, enabled, builtin,
+    //    group_id, created_at, updated_at）。2026-10-16 修：C8 加 `group_id` 列时本行漏改，
+    //    9 占位符只传 8 值 → 参数错位 → `updated_at` 为 NULL → **空库首次启动直接抛错**
+    //    （生产库已有种子数据，`continue` 命中所以没暴露）。
+    upsertSkill.run(s.id, s.name, s.description || '', s.content, 1, 1, null, ts, ts);
   }
   kvSet('seed_skills_v1', now());
 }
@@ -1407,6 +1427,85 @@ function deleteWorkflowGroup(id) {
 /** 启动幂等：确保系统兜底组存在 */
 function migrateWorkflowGroups() {
   if (!getWfGroup.get(UNGROUPED_WF_GROUP_ID)) insWfGroup.run(UNGROUPED_WF_GROUP_ID, '未分组', 0, 1, now());
+}
+
+// ---- Skill 分组（skill_groups，2026-10-15）----
+// 归属存在 skills.group_id（独立列，非 JSON）；**仅组织维度** —— Skill 无受众/授权概念，
+// 故不像工作流分组那样参与可见性；只用于中台与终端的左栏整理。
+const UNGROUPED_SK_GROUP_ID = 'skg_uncategorized';
+const insSkGroup = db.prepare('INSERT INTO skill_groups (id, name, sort, system, created_at) VALUES (?, ?, ?, ?, ?)');
+const getSkGroup = db.prepare('SELECT * FROM skill_groups WHERE id = ?');
+const getSkGroupByName = db.prepare('SELECT * FROM skill_groups WHERE name = ?');
+const allSkGroups = db.prepare('SELECT * FROM skill_groups ORDER BY system DESC, sort, created_at');
+const maxSkGroupSort = db.prepare('SELECT COALESCE(MAX(sort), 0) AS m FROM skill_groups');
+const updSkGroup = db.prepare('UPDATE skill_groups SET name = ?, sort = ? WHERE id = ?');
+const delSkGroup = db.prepare('DELETE FROM skill_groups WHERE id = ?');
+const countSkInGroup = db.prepare('SELECT COUNT(*) AS c FROM skills WHERE group_id = ?');
+const allSkillsBrief = db.prepare('SELECT id, group_id FROM skills');
+
+/**
+ * 分组列表 + 各组 Skill 数。
+ * ⚠️ 系统兜底组「未分组」必须统计 **group_id 为 NULL** 的 Skill ——
+ *    直接按 `group_id = 兜底组 id` 统计**恒为 0**（未归属 Skill 的 group_id 是 NULL，不是兜底组 id）。
+ *    对照：工作流分组在 `admin-api.listWorkflowGroups` 里用「gid === '' 的数量」做了同样的加法。
+ */
+function listSkillGroups() {
+  const ungrouped = allSkillsBrief.all().filter((r) => !r.group_id).length;
+  return allSkGroups.all().map((g) => ({
+    ...g,
+    count: g.id === UNGROUPED_SK_GROUP_ID ? ungrouped : ((countSkInGroup.get(g.id) || {}).c || 0),
+  }));
+}
+function findSkillGroupById(id) { return getSkGroup.get(String(id || '')) || null; }
+function findSkillGroupByName(name) { return getSkGroupByName.get(String(name || '')) || null; }
+function saveSkillGroup(name) {
+  const nm = String(name || '').trim().slice(0, 40);
+  if (!nm) return { ok: false, status: 400, error: '请填写分组名称' };
+  if (findSkillGroupByName(nm)) return { ok: false, status: 409, error: '分组名已存在' };
+  const id = `skg_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  insSkGroup.run(id, nm, (maxSkGroupSort.get().m || 0) + 10, 0, now());
+  return { ok: true, group: findSkillGroupById(id) };
+}
+function updateSkillGroup(id, patch) {
+  const g = findSkillGroupById(id);
+  if (!g) return { ok: false, status: 404, error: '分组不存在' };
+  if (g.system) return { ok: false, status: 400, error: '系统分组不可修改' };
+  let nm = g.name;
+  if (patch && patch.name !== undefined) {
+    nm = String(patch.name || '').trim().slice(0, 40);
+    if (!nm) return { ok: false, status: 400, error: '请填写分组名称' };
+    const dup = findSkillGroupByName(nm);
+    if (dup && dup.id !== g.id) return { ok: false, status: 409, error: '分组名已存在' };
+  }
+  const sort = (patch && Number.isFinite(Number(patch.sort))) ? Number(patch.sort) : g.sort;
+  updSkGroup.run(nm, sort, g.id);
+  return { ok: true, group: findSkillGroupById(g.id) };
+}
+/** 删组：仅删组行；组内 Skill 的 group_id 由调用方清空 → 自动回到「未分组」 */
+function deleteSkillGroup(id) {
+  const g = findSkillGroupById(id);
+  if (!g) return { ok: false, status: 404, error: '分组不存在' };
+  if (g.system) return { ok: false, status: 400, error: '系统分组不可删除' };
+  delSkGroup.run(g.id);
+  return { ok: true };
+}
+/** 把 Skill 移到分组（groupId 为空/未分组 → 置 null）；返回组内计数变化由调用方重拉 */
+function setSkillGroup(id, groupId) {
+  const row = getSkillRaw(id);
+  if (!row) return { ok: false, status: 404, error: 'skill 不存在' };
+  const gid = (groupId && groupId !== UNGROUPED_SK_GROUP_ID) ? String(groupId) : null;
+  if (gid && !getSkGroup.get(gid)) return { ok: false, status: 400, error: '分组不存在' };
+  db.prepare('UPDATE skills SET group_id = ?, updated_at = ? WHERE id = ?').run(gid, now(), String(id));
+  return { ok: true, skill: publicSkill(getSkillRaw(id)) };
+}
+/** 某分组的 Skill id 清单（批量移动用） */
+function skillIdsInGroup(groupId) {
+  const gid = (groupId && groupId !== UNGROUPED_SK_GROUP_ID) ? String(groupId) : null;
+  return allSkillsBrief.all().filter((r) => (r.group_id || null) === gid).map((r) => r.id);
+}
+/** 启动幂等：确保系统兜底组存在 */
+function migrateSkillGroups() {
+  if (!getSkGroup.get(UNGROUPED_SK_GROUP_ID)) insSkGroup.run(UNGROUPED_SK_GROUP_ID, '未分组', 0, 1, now());
 }
 
 // ---- 敏感词分组（word_groups）----
@@ -1806,6 +1905,7 @@ function loadKnowledgeText(kbIds, budget = KB_BUDGET_CHARS) {
 // 播种内置模板 Skill（幂等；须在 upsertSkill 定义之后执行）
 seedBuiltinSkills();
 migrateWorkflowGroups(); // 工作流分组：确保系统兜底组「未分组」存在（幂等）
+migrateSkillGroups(); // Skill 分组：同上（幂等）
 
 // 敏感词分组迁移（幂等；建「未分组」系统组 + category 文本 → 分组实体）
 migrateWordGroups();
@@ -1996,6 +2096,9 @@ module.exports = {
   countIndustryTemplates, groupIndustryTemplates, seedIndustryTemplatesIfEmpty,
   listWorkflowGroups, findWorkflowGroupById, findWorkflowGroupByName, ensureWorkflowGroupByName,
   saveWorkflowGroup, updateWorkflowGroup, deleteWorkflowGroup, migrateWorkflowGroups, UNGROUPED_WF_GROUP_ID,
+  // Skill 分组（2026-10-15）
+  listSkillGroups, findSkillGroupById, findSkillGroupByName, saveSkillGroup, updateSkillGroup,
+  deleteSkillGroup, setSkillGroup, skillIdsInGroup, migrateSkillGroups, UNGROUPED_SK_GROUP_ID,
   listKnowledgeBases, findKnowledgeBase, saveKnowledgeBase, deleteKnowledgeBase, countKnowledgeBases,
   listKnowledgeDocs, findKnowledgeDoc, saveKnowledgeDoc, deleteKnowledgeDoc, deleteKnowledgeDocsBatch, countKnowledgeDocs,
   loadKnowledgeText, KB_ITEM_MAX_CHARS, KB_BUDGET_CHARS,

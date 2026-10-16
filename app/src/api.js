@@ -10,6 +10,7 @@ const client = createApiClient({
   userKey: 'jai_app_user',
   // 413 = 请求体超服务端 8MB 上限（上传走 base64，原文件约 >6MB 即触发）→ 给一句人话，别只甩状态码
   requestErrorText: (status) => (status === 413 ? tRaw('err_too_large') : tRaw('err_request', { status })),
+  timeoutText: tRaw('err_timeout'),
 });
 
 export const { getToken, getStoredUser, clearAuth } = client;
@@ -150,7 +151,10 @@ export const api = {
   },
   // POST /api/chat：提交答案（{ questionId, value, raw }）
   sendAnswer(sessionId, answer) {
-    return post('/chat', { sessionId, answer });
+    // ⚠️ 90s 超时：出题失败时服务端会重试一次（LLM 各 25s）→ 最坏约 50s；留足余量。
+    //    不给超时的话，上游 hang 住会让前端 busy 永久为 true → 用户既等不到结果、
+    //    也等不到「重新连接 AI」按钮（2026-10-16 用户反馈的「重试按钮不见」根因之一）。
+    return post('/chat', { sessionId, answer }, { timeoutMs: 90000 });
   },
   // POST /api/chat/undo：回退上一步
   undo(sessionId) {

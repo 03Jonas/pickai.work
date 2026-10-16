@@ -17,7 +17,11 @@ const { DatabaseSync } = require('node:sqlite');
 const path = require('node:path');
 const fs = require('node:fs');
 
-const DATA_DIR = path.join(__dirname, 'data');
+// 数据目录：默认 `term-server/data`；`JAI_DATA_DIR` 可覆盖 ——
+// 口径与 v1.0 业务后端一致，**主要为 QA 隔离**（回归脚本指向临时目录，不污染真实 term.db）。
+const DATA_DIR = process.env.JAI_DATA_DIR
+  ? path.resolve(String(process.env.JAI_DATA_DIR))
+  : path.join(__dirname, 'data');
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
 const DB_FILE = path.join(DATA_DIR, 'term.db');
@@ -235,6 +239,129 @@ db.exec(`
     created_at    TEXT NOT NULL,
     finished_at   TEXT
   );
+
+  -- =========================================================================
+  -- V2.2 · 内容库（工作流 / Skill / 知识库）：中台上传 → 终端保存 → 分配推送
+  --   · content_ 前缀刻意与「菜单 key」区分（本库里 menu 相关只用 kv / packages）
+  --   · content_hash 为幂等键：同内容重复上传不重复入库
+  --   · group_id 仅终端内整理用 —— **不参与推送**（推送落库到实例时一律未分组）
+  -- =========================================================================
+  CREATE TABLE IF NOT EXISTS content_workflows (
+    id                 TEXT PRIMARY KEY,
+    name               TEXT NOT NULL,
+    mode               TEXT,                 -- 工作流 key（中台 modes 的 key）
+    data_json          TEXT NOT NULL,        -- 工作流配置本体（含 nodeSkills / nodeKnowledge 引用）
+    group_id           TEXT,                 -- 终端内容分组（仅整理用）
+    source_instance_id TEXT,                 -- 来源实例（溯源）
+    source_ref_id      TEXT,                 -- 来源实例内的原始 id
+    content_hash       TEXT NOT NULL,
+    created_at         TEXT NOT NULL,
+    updated_at         TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_content_wf_hash ON content_workflows(content_hash);
+  CREATE TABLE IF NOT EXISTS content_skills (
+    id                 TEXT PRIMARY KEY,
+    name               TEXT NOT NULL,
+    description        TEXT NOT NULL DEFAULT '',
+    content            TEXT NOT NULL,
+    enabled            INTEGER NOT NULL DEFAULT 1,
+    group_id           TEXT,
+    source_instance_id TEXT,
+    source_ref_id      TEXT,
+    content_hash       TEXT NOT NULL,
+    created_at         TEXT NOT NULL,
+    updated_at         TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_content_sk_hash ON content_skills(content_hash);
+  CREATE TABLE IF NOT EXISTS content_knowledge_bases (
+    id                 TEXT PRIMARY KEY,
+    name               TEXT NOT NULL,
+    description        TEXT NOT NULL DEFAULT '',
+    enabled            INTEGER NOT NULL DEFAULT 1,
+    source_instance_id TEXT,
+    source_ref_id      TEXT,
+    content_hash       TEXT NOT NULL,
+    created_at         TEXT NOT NULL,
+    updated_at         TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_content_kb_hash ON content_knowledge_bases(content_hash);
+  CREATE TABLE IF NOT EXISTS content_knowledge_docs (
+    id         TEXT PRIMARY KEY,
+    kb_id      TEXT NOT NULL,
+    title      TEXT NOT NULL,
+    content    TEXT NOT NULL,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_content_kdocs_kb ON content_knowledge_docs(kb_id, sort_order);
+  -- 内容分组（仅终端内整理用；不参与推送，也不与中台同步）
+  CREATE TABLE IF NOT EXISTS content_groups (
+    id         TEXT PRIMARY KEY,
+    type       TEXT NOT NULL,              -- workflow | skill
+    name       TEXT NOT NULL,
+    sort       INTEGER NOT NULL DEFAULT 10,
+    system     INTEGER NOT NULL DEFAULT 0, -- 1=系统兜底组「未分组」
+    created_at TEXT NOT NULL,
+    UNIQUE(type, name)
+  );
+  -- 分配关系（内容 → 实例 / 分组）；UNIQUE 保证重复分配幂等
+  CREATE TABLE IF NOT EXISTS content_assignments (
+    id           TEXT PRIMARY KEY,
+    content_type TEXT NOT NULL,            -- workflow | skill | knowledge
+    content_id   TEXT NOT NULL,
+    target_type  TEXT NOT NULL,            -- instance | group
+    target_id    TEXT NOT NULL,
+    created_at   TEXT NOT NULL,
+    UNIQUE(content_type, content_id, target_type, target_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_content_assign_target ON content_assignments(target_type, target_id);
+  -- 上传台账（溯源 + 幂等 + 结果）
+  CREATE TABLE IF NOT EXISTS content_uploads (
+    id           TEXT PRIMARY KEY,
+    instance_id  TEXT NOT NULL,
+    content_type TEXT NOT NULL,
+    content_id   TEXT NOT NULL,
+    content_hash TEXT NOT NULL,
+    result       TEXT NOT NULL,            -- created | deduped | updated | failed
+    detail       TEXT,
+    created_at   TEXT NOT NULL
+  );
+  -- 分发操作日志（**只增不改**的流水：什么内容 · 何时 · 分发/撤回 · 给了哪个目标 · 实际落到哪些实例）
+  -- ⚠️ 与 content_assignments（**当前**分配关系，撤回即删行）语义不同：本表用于审计与排查，
+  --    内容 / 实例 / 分组被删后仍要能读，故**冗余存名称**。
+  CREATE TABLE IF NOT EXISTS content_dispatch_logs (
+    id           TEXT PRIMARY KEY,
+    action       TEXT NOT NULL,            -- assign | revoke
+    content_type TEXT NOT NULL,            -- workflow | skill | knowledge
+    content_id   TEXT NOT NULL,
+    content_name TEXT NOT NULL,
+    target_type  TEXT NOT NULL,            -- instance | group
+    target_id    TEXT NOT NULL,
+    target_name  TEXT NOT NULL,
+    instances    TEXT,                     -- JSON 数组 [{id,name}]：该目标展开到的实例（**名称快照**，实例删/改名后仍可读）
+    operator     TEXT,
+    created_at   TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_cdl_created ON content_dispatch_logs(created_at DESC);
+`);
+
+// ---------------------------------------------------------------------------
+// V2.2 · 平台官网配置（**终端独占**）
+//   · 一条记录 = 一套「官网设计」；**同一时刻只允许一条 is_active=1**（见 site.cjs 的 activate）
+//   · config_json = 页面配置（区块 schema 见 shared/site/site-schema.js，服务端只做安全清理，不校验字段）
+//   · 内容体量小（单页官网），故整份存 JSON 即可，不做拆表
+// ---------------------------------------------------------------------------
+db.exec(`
+  CREATE TABLE IF NOT EXISTS site_configs (
+    id          TEXT PRIMARY KEY,
+    name        TEXT NOT NULL,
+    config_json TEXT NOT NULL,
+    is_active   INTEGER NOT NULL DEFAULT 0,  -- ⚠️ V2.2 起语义 = **首页**（一套设计 = 一个单页；全局唯一）
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_site_active ON site_configs(is_active);
 `);
 
 // ---------------------------------------------------------------------------
@@ -397,6 +524,7 @@ const INSTANCE_COLUMNS = [
 const instanceAllStmt = db.prepare('SELECT * FROM instances WHERE status != ? ORDER BY created_at DESC');
 const instanceByIdStmt = db.prepare('SELECT * FROM instances WHERE id = ?');
 const instanceBySlugStmt = db.prepare('SELECT * FROM instances WHERE lower(slug) = lower(?) AND status != ?');
+const instanceByNameStmt = db.prepare('SELECT * FROM instances WHERE name = ? AND status != ?');
 const instanceDeletedStmt = db.prepare("SELECT * FROM instances WHERE status = 'deleted' ORDER BY deleted_at DESC");
 
 function listInstances() {
@@ -415,6 +543,18 @@ function findInstance(id) {
 /** 按对外地址码查找（大小写不敏感；已删除实例不算占用） */
 function findInstanceBySlug(slug) {
   return instanceBySlugStmt.get(String(slug || ''), 'deleted') || null;
+}
+
+/**
+ * V2.2 · 按**实例名称**精确查找（支持中文）。
+ * ⚠️ `instances.name` **没有唯一约束** → 可能命中多条，调用方必须处理「重名」分支
+ *    （主域统一入口遇到重名时不跳转，提示改用实例标识 —— 避免进错实例）。
+ * ⚠️ 只做**精确匹配**（`=`，不做 LIKE/前缀）—— 该查询服务于**公开**解析接口，模糊匹配会放大枚举面。
+ */
+function findInstancesByName(name) {
+  const v = String(name || '').trim();
+  if (!v) return [];
+  return instanceByNameStmt.all(v, 'deleted');
 }
 
 /**
@@ -859,12 +999,368 @@ function purgeInstance(instanceId) {
 // ---------------------------------------------------------------------------
 // 自检（启动时调用：确认库可用 + 表齐）
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// V2.2 · 内容库（工作流 / Skill / 知识库）
+//   链路：中台上传 → 终端保存（本段）→ 分配 → 推送（经 instance_configs 期望态下发）
+//   设计：docs/terminal/01-设计说明/04-内容分发（工作流·Skill·知识库）.md
+//   ⚠️ 「未分组」一律用 group_id = NULL 表示（不建兜底组行；左栏用虚拟项展示）
+// ---------------------------------------------------------------------------
+const jparse = (s) => { try { return JSON.parse(String(s)); } catch { return null; } };
+const cid = (p) => `${p}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+/** 前后端约定的「未分组」哨兵值（前端选中它 → 落库为 NULL） */
+const UNGROUPED_CONTENT_GROUP_ID = '__ungrouped__';
+
+// ---- 内容 · 工作流 ----
+const insCWf = db.prepare(`INSERT INTO content_workflows
+  (id, name, mode, data_json, group_id, source_instance_id, source_ref_id, content_hash, created_at, updated_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  ON CONFLICT(id) DO UPDATE SET name = excluded.name, mode = excluded.mode, data_json = excluded.data_json,
+    group_id = excluded.group_id, source_instance_id = excluded.source_instance_id,
+    source_ref_id = excluded.source_ref_id, content_hash = excluded.content_hash, updated_at = excluded.updated_at`);
+const getCWf = db.prepare('SELECT * FROM content_workflows WHERE id = ?');
+const cWfByHash = db.prepare('SELECT * FROM content_workflows WHERE content_hash = ?');
+const allCWf = db.prepare('SELECT * FROM content_workflows ORDER BY created_at DESC, rowid DESC');
+const delCWf = db.prepare('DELETE FROM content_workflows WHERE id = ?');
+const updCWfGroup = db.prepare('UPDATE content_workflows SET group_id = ?, updated_at = ? WHERE id = ?');
+
+function pubWorkflow(r) {
+  if (!r) return null;
+  return {
+    id: r.id, name: r.name, mode: r.mode || '', data: jparse(r.data_json),
+    groupId: r.group_id || null,
+    sourceInstanceId: r.source_instance_id || null, sourceRefId: r.source_ref_id || null,
+    contentHash: r.content_hash, createdAt: r.created_at, updatedAt: r.updated_at,
+  };
+}
+function findContentWorkflow(id) { return pubWorkflow(getCWf.get(String(id)) || null); }
+function findContentWorkflowByHash(h) { return pubWorkflow(cWfByHash.get(String(h)) || null); }
+function listContentWorkflows() { return allCWf.all().map(pubWorkflow); }
+function saveContentWorkflow(o) {
+  const id = String(o.id || '').trim() || cid('cw');
+  const cur = getCWf.get(id);
+  const ts = new Date().toISOString();
+  insCWf.run(
+    id, String(o.name || '').trim(), String(o.mode || ''), JSON.stringify(o.data == null ? {} : o.data),
+    o.groupId ? String(o.groupId) : null,
+    o.sourceInstanceId ? String(o.sourceInstanceId) : null, o.sourceRefId ? String(o.sourceRefId) : null,
+    String(o.contentHash || ''), cur ? cur.created_at : ts, ts,
+  );
+  return pubWorkflow(getCWf.get(id));
+}
+function deleteContentWorkflow(id) { delCWf.run(String(id)); return { ok: true }; }
+function setContentWorkflowGroup(id, groupId) {
+  const gid = (groupId && groupId !== UNGROUPED_CONTENT_GROUP_ID) ? String(groupId) : null;
+  updCWfGroup.run(gid, new Date().toISOString(), String(id));
+  return findContentWorkflow(id);
+}
+
+// ---- 内容 · Skill ----
+const insCSk = db.prepare(`INSERT INTO content_skills
+  (id, name, description, content, enabled, group_id, source_instance_id, source_ref_id, content_hash, created_at, updated_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  ON CONFLICT(id) DO UPDATE SET name = excluded.name, description = excluded.description,
+    content = excluded.content, enabled = excluded.enabled, group_id = excluded.group_id,
+    source_instance_id = excluded.source_instance_id, source_ref_id = excluded.source_ref_id,
+    content_hash = excluded.content_hash, updated_at = excluded.updated_at`);
+const getCSk = db.prepare('SELECT * FROM content_skills WHERE id = ?');
+const cSkByHash = db.prepare('SELECT * FROM content_skills WHERE content_hash = ?');
+const allCSk = db.prepare('SELECT * FROM content_skills ORDER BY created_at DESC, rowid DESC');
+const delCSk = db.prepare('DELETE FROM content_skills WHERE id = ?');
+const updCSkGroup = db.prepare('UPDATE content_skills SET group_id = ?, updated_at = ? WHERE id = ?');
+
+function pubSkill(r) {
+  if (!r) return null;
+  return {
+    id: r.id, name: r.name, description: r.description || '', content: r.content,
+    enabled: !!r.enabled, groupId: r.group_id || null,
+    sourceInstanceId: r.source_instance_id || null, sourceRefId: r.source_ref_id || null,
+    contentHash: r.content_hash, createdAt: r.created_at, updatedAt: r.updated_at,
+  };
+}
+function findContentSkill(id) { return pubSkill(getCSk.get(String(id)) || null); }
+function findContentSkillByHash(h) { return pubSkill(cSkByHash.get(String(h)) || null); }
+function listContentSkills() { return allCSk.all().map(pubSkill); }
+function saveContentSkill(o) {
+  const id = String(o.id || '').trim() || cid('cs');
+  const cur = getCSk.get(id);
+  const ts = new Date().toISOString();
+  insCSk.run(
+    id, String(o.name || '').trim(), String(o.description || ''), String(o.content || ''),
+    o.enabled === false ? 0 : 1, o.groupId ? String(o.groupId) : null,
+    o.sourceInstanceId ? String(o.sourceInstanceId) : null, o.sourceRefId ? String(o.sourceRefId) : null,
+    String(o.contentHash || ''), cur ? cur.created_at : ts, ts,
+  );
+  return pubSkill(getCSk.get(id));
+}
+function deleteContentSkill(id) { delCSk.run(String(id)); return { ok: true }; }
+function setContentSkillGroup(id, groupId) {
+  const gid = (groupId && groupId !== UNGROUPED_CONTENT_GROUP_ID) ? String(groupId) : null;
+  updCSkGroup.run(gid, new Date().toISOString(), String(id));
+  return findContentSkill(id);
+}
+
+// ---- 内容 · 知识库（库 + 条目两级）----
+const insCKb = db.prepare(`INSERT INTO content_knowledge_bases
+  (id, name, description, enabled, source_instance_id, source_ref_id, content_hash, created_at, updated_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  ON CONFLICT(id) DO UPDATE SET name = excluded.name, description = excluded.description,
+    enabled = excluded.enabled, source_instance_id = excluded.source_instance_id,
+    source_ref_id = excluded.source_ref_id, content_hash = excluded.content_hash, updated_at = excluded.updated_at`);
+const getCKb = db.prepare('SELECT * FROM content_knowledge_bases WHERE id = ?');
+const cKbByHash = db.prepare('SELECT * FROM content_knowledge_bases WHERE content_hash = ?');
+const allCKb = db.prepare('SELECT * FROM content_knowledge_bases ORDER BY created_at DESC, rowid DESC');
+const delCKb = db.prepare('DELETE FROM content_knowledge_bases WHERE id = ?');
+const kdocsOf = db.prepare('SELECT * FROM content_knowledge_docs WHERE kb_id = ? ORDER BY sort_order, rowid');
+const countKdocs = db.prepare('SELECT COUNT(*) AS n FROM content_knowledge_docs WHERE kb_id = ?');
+const delKdocsOf = db.prepare('DELETE FROM content_knowledge_docs WHERE kb_id = ?');
+const insKDoc = db.prepare('INSERT INTO content_knowledge_docs (id, kb_id, title, content, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+
+function pubKb(r, withDocs = false) {
+  if (!r) return null;
+  const o = {
+    id: r.id, name: r.name, description: r.description || '', enabled: !!r.enabled,
+    docCount: (countKdocs.get(r.id) || {}).n || 0,
+    sourceInstanceId: r.source_instance_id || null, sourceRefId: r.source_ref_id || null,
+    contentHash: r.content_hash, createdAt: r.created_at, updatedAt: r.updated_at,
+  };
+  if (withDocs) o.docs = kdocsOf.all(r.id).map((d) => ({ id: d.id, title: d.title, content: d.content, sortOrder: d.sort_order }));
+  return o;
+}
+function findContentKb(id, withDocs = false) { return pubKb(getCKb.get(String(id)) || null, withDocs); }
+function findContentKbByHash(h) { return pubKb(cKbByHash.get(String(h)) || null); }
+function listContentKbs() { return allCKb.all().map((r) => pubKb(r)); }
+/** 保存知识库（可选整组替换条目：docs 传入即全量替换，保证与上传内容一致） */
+function saveContentKb(o) {
+  const id = String(o.id || '').trim() || cid('ckb');
+  const cur = getCKb.get(id);
+  const ts = new Date().toISOString();
+  insCKb.run(
+    id, String(o.name || '').trim(), String(o.description || ''), o.enabled === false ? 0 : 1,
+    o.sourceInstanceId ? String(o.sourceInstanceId) : null, o.sourceRefId ? String(o.sourceRefId) : null,
+    String(o.contentHash || ''), cur ? cur.created_at : ts, ts,
+  );
+  if (Array.isArray(o.docs)) {
+    delKdocsOf.run(id);
+    o.docs.forEach((d, i) => {
+      insKDoc.run(cid('kd'), id, String(d.title || '').trim(), String(d.content || ''), Number.isFinite(Number(d.sortOrder)) ? Number(d.sortOrder) : i, ts, ts);
+    });
+  }
+  return pubKb(getCKb.get(id), true);
+}
+function deleteContentKb(id) { delKdocsOf.run(String(id)); delCKb.run(String(id)); return { ok: true }; }
+
+// ---- 内容分组（workflow / skill 各自一套；**仅供终端整理**）----
+const insCG = db.prepare('INSERT INTO content_groups (id, type, name, sort, system, created_at) VALUES (?, ?, ?, ?, 0, ?)');
+const getCG = db.prepare('SELECT * FROM content_groups WHERE id = ?');
+const cgByName = db.prepare('SELECT * FROM content_groups WHERE type = ? AND name = ?');
+const allCG = db.prepare('SELECT * FROM content_groups WHERE type = ? ORDER BY sort, created_at');
+const maxCGSort = db.prepare('SELECT COALESCE(MAX(sort), 0) AS m FROM content_groups WHERE type = ?');
+const updCGName = db.prepare('UPDATE content_groups SET name = ? WHERE id = ?');
+const delCG = db.prepare('DELETE FROM content_groups WHERE id = ?');
+
+const CONTENT_TYPES = ['workflow', 'skill'];
+function listContentGroups(type) {
+  return allCG.all(String(type)).map((g) => ({ id: g.id, type: g.type, name: g.name, sort: g.sort }));
+}
+function findContentGroup(id) { return getCG.get(String(id)) || null; }
+function saveContentGroup(type, name) {
+  const tp = String(type || '').trim();
+  const nm = String(name || '').trim().slice(0, 40);
+  if (!CONTENT_TYPES.includes(tp)) return { ok: false, status: 400, error: '内容类型不支持分组' };
+  if (!nm) return { ok: false, status: 400, error: '请填写分组名称' };
+  if (cgByName.get(tp, nm)) return { ok: false, status: 409, error: '分组名已存在' };
+  const id = cid('cg');
+  insCG.run(id, tp, nm, (maxCGSort.get(tp).m || 0) + 10, new Date().toISOString());
+  return { ok: true, group: findContentGroup(id) };
+}
+function updateContentGroup(id, name) {
+  const g = findContentGroup(id);
+  if (!g) return { ok: false, status: 404, error: '分组不存在' };
+  const nm = String(name || '').trim().slice(0, 40);
+  if (!nm) return { ok: false, status: 400, error: '请填写分组名称' };
+  const dup = cgByName.get(g.type, nm);
+  if (dup && dup.id !== g.id) return { ok: false, status: 409, error: '分组名已存在' };
+  updCGName.run(nm, g.id);
+  return { ok: true, group: findContentGroup(g.id) };
+}
+/** 删组：组内内容的 group_id 由调用方清空 → 自动回到「未分组」 */
+function deleteContentGroup(id) {
+  const g = findContentGroup(id);
+  if (!g) return { ok: false, status: 404, error: '分组不存在' };
+  delCG.run(g.id);
+  return { ok: true, type: g.type };
+}
+
+// ---- 分配关系（内容 → 实例 / 分组）----
+const insCA = db.prepare('INSERT OR IGNORE INTO content_assignments (id, content_type, content_id, target_type, target_id, created_at) VALUES (?, ?, ?, ?, ?, ?)');
+const caOf = db.prepare('SELECT * FROM content_assignments WHERE content_type = ? AND content_id = ? ORDER BY created_at');
+const caByTarget = db.prepare('SELECT * FROM content_assignments WHERE target_type = ? AND target_id = ?');
+const delCA = db.prepare('DELETE FROM content_assignments WHERE content_type = ? AND content_id = ? AND target_type = ? AND target_id = ?');
+const delCAByContent = db.prepare('DELETE FROM content_assignments WHERE content_type = ? AND content_id = ?');
+
+function pubAssign(r) { return { contentType: r.content_type, contentId: r.content_id, targetType: r.target_type, targetId: r.target_id, createdAt: r.created_at }; }
+function listContentAssignments(contentType, contentId) { return caOf.all(String(contentType), String(contentId)).map(pubAssign); }
+function addContentAssignment(contentType, contentId, targetType, targetId) {
+  insCA.run(cid('ca'), String(contentType), String(contentId), String(targetType), String(targetId), new Date().toISOString());
+  return listContentAssignments(contentType, contentId);
+}
+function removeContentAssignment(contentType, contentId, targetType, targetId) {
+  delCA.run(String(contentType), String(contentId), String(targetType), String(targetId));
+  return listContentAssignments(contentType, contentId);
+}
+/** 按目标（实例/分组）反查分配 —— 推送时算「该实例该收哪些内容」 */
+function listAssignmentsForTarget(targetType, targetId) { return caByTarget.all(String(targetType), String(targetId)).map(pubAssign); }
+function clearContentAssignments(contentType, contentId) { delCAByContent.run(String(contentType), String(contentId)); return []; }
+
+// ---- 上传台账（溯源 + 幂等 + 结果）----
+const insCU = db.prepare('INSERT INTO content_uploads (id, instance_id, content_type, content_id, content_hash, result, detail, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+const allCU = db.prepare('SELECT * FROM content_uploads ORDER BY created_at DESC LIMIT ?');
+function saveContentUpload(l) {
+  insCU.run(cid('cu'), String(l.instanceId || ''), String(l.contentType || ''), String(l.contentId || ''),
+    String(l.contentHash || ''), String(l.result || ''), l.detail ? String(l.detail) : null, new Date().toISOString());
+}
+function listContentUploads(limit = 100) { return allCU.all(Number(limit) || 100); }
+
+// ---- 分发操作日志（只增不改的流水；内容 / 目标 / 实例名称**冗余存**，删了也能读）----
+const insCDL = db.prepare(`INSERT INTO content_dispatch_logs
+  (id, action, content_type, content_id, content_name, target_type, target_id, target_name, instances, operator, created_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+const allCDL = db.prepare('SELECT * FROM content_dispatch_logs ORDER BY created_at DESC LIMIT ?');
+
+function pubDispatchLog(r) {
+  let instances = [];
+  try { instances = JSON.parse(r.instances || '[]'); } catch { instances = []; }
+  return {
+    id: r.id,
+    action: r.action,
+    contentType: r.content_type,
+    contentId: r.content_id,
+    contentName: r.content_name,
+    targetType: r.target_type,
+    targetId: r.target_id,
+    targetName: r.target_name,
+    instances: Array.isArray(instances) ? instances : [],
+    operator: r.operator || '',
+    createdAt: r.created_at,
+  };
+}
+
+function saveContentDispatchLog(l) {
+  insCDL.run(
+    cid('cdl'),
+    String(l.action || 'assign'),
+    String(l.contentType || ''), String(l.contentId || ''), String(l.contentName || ''),
+    String(l.targetType || ''), String(l.targetId || ''), String(l.targetName || ''),
+    JSON.stringify(Array.isArray(l.instances) ? l.instances : []),
+    l.operator ? String(l.operator) : null,
+    new Date().toISOString(),
+  );
+}
+
+function listContentDispatchLogs(limit = 500) {
+  return allCDL.all(Number(limit) || 500).map(pubDispatchLog);
+}
+
+// ---------------------------------------------------------------------------
+// V2.2 · 平台官网配置（设计列表 + 唯一启用）
+// ---------------------------------------------------------------------------
+const allSitesStmt = db.prepare('SELECT id, name, config_json, is_active, created_at, updated_at FROM site_configs ORDER BY updated_at DESC');
+const getSiteStmt = db.prepare('SELECT * FROM site_configs WHERE id = ?');
+const activeSiteStmt = db.prepare('SELECT * FROM site_configs WHERE is_active = 1 LIMIT 1');
+const insSiteStmt = db.prepare('INSERT INTO site_configs (id, name, config_json, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)');
+const updSiteStmt = db.prepare('UPDATE site_configs SET name = ?, config_json = ?, updated_at = ? WHERE id = ?');
+const delSiteStmt = db.prepare('DELETE FROM site_configs WHERE id = ?');
+const clearActiveStmt = db.prepare('UPDATE site_configs SET is_active = 0 WHERE is_active = 1');
+const setActiveStmt = db.prepare('UPDATE site_configs SET is_active = 1 WHERE id = ?');
+const touchSiteStmt = db.prepare('UPDATE site_configs SET updated_at = ? WHERE id = ?');
+
+function pubSite(r, withConfig) {
+  if (!r) return null;
+  const o = {
+    id: r.id, name: r.name,
+    isActive: !!r.is_active,   // ⚠️ V2.2 起 = **是否为首页**（一套设计 = 一个单页）
+    createdAt: r.created_at, updatedAt: r.updated_at,
+  };
+  // 区块数：列表要显示，但**不把 config 本体**带给列表（省流量）—— 故在此解析一次只留数字
+  let cfg = null;
+  try { cfg = JSON.parse(r.config_json || '{}'); } catch { cfg = {}; }
+  o.blockCount = Array.isArray(cfg && cfg.blocks) ? cfg.blocks.length : 0;
+  if (withConfig) o.config = cfg;
+  return o;
+}
+
+/** 设计列表（**不含 config 本体** —— 列表不需要，避免大对象往返） */
+function listSiteConfigs() { return allSitesStmt.all().map((r) => pubSite(r)); }
+/** 单个设计（含 config） */
+function getSiteConfig(id) { return pubSite(getSiteStmt.get(String(id)), true); }
+/** 当前启用的设计（含 config）；无 → null。**公开接口用这个**（V2.2 起 = 首页） */
+function getActiveSiteConfig() { return pubSite(activeSiteStmt.get(), true); }
+
+/**
+ * 新建 / 更新设计。
+ * ⚠️ 不改变 `is_active` —— 启用是独立动作（activateSiteConfig），避免「保存草稿把线上换掉」。
+ */
+function saveSiteConfig(s) {
+  const now = new Date().toISOString();
+  const id = String(s.id || '').trim() || `site_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  const name = String(s.name || '').trim() || '未命名官网';
+  const json = typeof s.configJson === 'string' ? s.configJson : JSON.stringify(s.config || {});
+  const exist = getSiteStmt.get(id);
+  if (exist) updSiteStmt.run(name, json, now, id);
+  else {
+    // ⚠️ 第一套设计**自动成为首页** —— 否则官网根路径在「建好第一页」前一直没内容
+    //    （V2.2 起 is_active 语义 = 首页；后续新建都是普通页面）
+    const first = db.prepare('SELECT COUNT(*) AS n FROM site_configs').get().n === 0;
+    insSiteStmt.run(id, name, json, first ? 1 : 0, now, now);
+  }
+  return pubSite(getSiteStmt.get(id), true);
+}
+
+/**
+ * 启用（唯一 active）：事务内先清全部再置该条。
+ * SQLite 单写者 + BEGIN IMMEDIATE 语义 → 不存在「两条同时 active」的窗口。
+ */
+function activateSiteConfig(id) {
+  const key = String(id);
+  if (!getSiteStmt.get(key)) return null;
+  db.exec('BEGIN');
+  try {
+    clearActiveStmt.run();
+    setActiveStmt.run(key);
+    db.exec('COMMIT');
+  } catch (err) {
+    try { db.exec('ROLLBACK'); } catch { /* 忽略 */ }
+    throw err;
+  }
+  return pubSite(getSiteStmt.get(key), true);
+}
+
+/** 删除设计（⚠️ 启用中的不可删 —— 由业务层 site.cjs 把关） */
+function deleteSiteConfig(id) { return delSiteStmt.run(String(id)).changes > 0; }
+
+/** 复制设计（副本默认**不启用**） */
+function duplicateSiteConfig(id, name) {
+  const src = getSiteStmt.get(String(id));
+  if (!src) return null;
+  const now = new Date().toISOString();
+  const nid = `site_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  insSiteStmt.run(nid, String(name || `${src.name} 副本`), src.config_json, 0, now, now);
+  return pubSite(getSiteStmt.get(nid), true);
+}
+
+function touchSiteConfig(id) { touchSiteStmt.run(new Date().toISOString(), String(id)); }
+
 const EXPECTED_TABLES = [
   'kv', 'terminal_accounts', 'org_groups', 'instances', 'instance_configs',
   'brand_default', 'licenses', 'notify_logs', 'deploy_jobs', 'mail_settings', 'mail_templates',
   'heartbeat_logs', 'packages',
   // V2.1 · 远程部署与升级通道
   'releases', 'upgrade_jobs',
+  // V2.2 · 内容库（工作流 / Skill / 知识库）+ 分组 + 分配 + 台账
+  'content_workflows', 'content_skills', 'content_knowledge_bases', 'content_knowledge_docs',
+  'content_groups', 'content_assignments', 'content_uploads', 'content_dispatch_logs',
+  // V2.2 · 平台官网配置（多套设计 + 唯一启用）
+  'site_configs',
 ];
 
 /** 返回库中所有业务表名（排除 sqlite_ 内部表） */
@@ -904,6 +1400,21 @@ module.exports = {
   findTerminalAccountByUsername,
   listTerminalAccounts,
   saveTerminalAccount,
+  // V2.2 · 内容库（工作流 / Skill / 知识库）
+  UNGROUPED_CONTENT_GROUP_ID,
+  findContentWorkflow, findContentWorkflowByHash, listContentWorkflows, saveContentWorkflow,
+  deleteContentWorkflow, setContentWorkflowGroup,
+  findContentSkill, findContentSkillByHash, listContentSkills, saveContentSkill,
+  deleteContentSkill, setContentSkillGroup,
+  findContentKb, findContentKbByHash, listContentKbs, saveContentKb, deleteContentKb,
+  listContentGroups, findContentGroup, saveContentGroup, updateContentGroup, deleteContentGroup,
+  listContentAssignments, addContentAssignment, removeContentAssignment,
+  listAssignmentsForTarget, clearContentAssignments,
+  saveContentUpload, listContentUploads,
+  saveContentDispatchLog, listContentDispatchLogs,
+  // V2.2 · 平台官网配置（多套设计 + 唯一启用）
+  listSiteConfigs, getSiteConfig, getActiveSiteConfig,
+  saveSiteConfig, activateSiteConfig, deleteSiteConfig, duplicateSiteConfig, touchSiteConfig,
   // 组织分组（两级）
   listOrgGroups,
   findOrgGroup,
@@ -916,6 +1427,7 @@ module.exports = {
   listDeletedInstances,
   findInstance,
   findInstanceBySlug,
+  findInstancesByName,
   findInstanceByBootstrapHash,
   saveInstance,
   usedPorts,

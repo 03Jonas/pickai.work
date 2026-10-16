@@ -1,0 +1,20 @@
+{
+  "name": "jai-work-site",
+  "version": "0.1.0",
+  "description": "JAI·work 平台官网（单页）：读终端公开接口 /api/term/site/public 运行时渲染，改内容无需重新构建",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.0",
+    "vite": "^5.4.0"
+  }
+}

@@ -18,6 +18,8 @@ import ShieldOutlinedIcon from '@mui/icons-material/ShieldOutlined';
 import DnsOutlinedIcon from '@mui/icons-material/DnsOutlined';
 import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined';
 import MailOutlineIcon from '@mui/icons-material/MailOutline';
+import PublicOutlinedIcon from '@mui/icons-material/PublicOutlined';
+import AutoAwesomeMotionOutlinedIcon from '@mui/icons-material/AutoAwesomeMotionOutlined';
 import CardGiftcardOutlinedIcon from '@mui/icons-material/CardGiftcardOutlined';
 import ManageAccountsOutlinedIcon from '@mui/icons-material/ManageAccountsOutlined';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
@@ -37,14 +39,18 @@ import BrandPage from './pages/BrandPage';
 import MailPage from './pages/MailPage';
 import AccountsPage from './pages/AccountsPage';
 import PackagesPage from './pages/PackagesPage';
+import SitePage from './pages/SitePage';
+import ContentPage from './pages/ContentPage';
 import FormShell from './components/FormShell';
 
 const MENUS = [
   { key: 'instances', titleKey: 'menu_instances', icon: <DnsOutlinedIcon fontSize="small" /> },
   { key: 'packages', titleKey: 'menu_packages', icon: <CardGiftcardOutlinedIcon fontSize="small" /> },
+  { key: 'content', titleKey: 'menu_content', icon: <AutoAwesomeMotionOutlinedIcon fontSize="small" /> },
   { key: 'accounts', titleKey: 'menu_accounts', icon: <ManageAccountsOutlinedIcon fontSize="small" /> },
   { key: 'brand', titleKey: 'menu_brand', icon: <PaletteOutlinedIcon fontSize="small" /> },
   { key: 'mail', titleKey: 'menu_mail', icon: <MailOutlineIcon fontSize="small" /> },
+  { key: 'site', titleKey: 'menu_site', icon: <PublicOutlinedIcon fontSize="small" /> },
 ];
 
 /**
@@ -153,10 +159,12 @@ export default function App() {
         >
           <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
             {page === 'instances' && <InstancesPage />}
+            {page === 'content' && <ContentPage />}
             {page === 'packages' && <PackagesPage />}
             {page === 'accounts' && <AccountsPage />}
             {page === 'brand' && <BrandPage onSaved={setBrand} />}
             {page === 'mail' && <MailPage />}
+            {page === 'site' && <SitePage brand={brand} />}
           </Box>
         </AppShell>
       </Box>

@@ -22,6 +22,26 @@ const { startServer } = require('../engines/c3-build/src/sandbox');
 const c5 = require('../engines/c5-generate/src/index');
 const c4docker = require('../engines/c4-docker/src/index');
 const llm = require('./llm.cjs');
+
+/**
+ * 语言要求行 —— 样本 = **用户原话**（项目名 + 已答自由文本）。
+ *
+ * 与「问答型」及 `c1-mock` **同源**（统一走 `llm.langRuleLine`，判定口径单一）：
+ * 输出语言只由用户输入内容决定，账号语言仅在判不出时兜底。
+ * ⚠️ 传进 C5 生成 prompt（`langLine`）：产物文案（页面标题 / 正文 / 按钮）要跟用户需求同语言 ——
+ *    只靠 SYSTEM_PROMPT 里那句「与需求同语言」不够，模型会跟着**中文提示词**走。
+ */
+function langLineOf(answerJson) {
+  const parts = [String((answerJson && answerJson.meta && answerJson.meta.project_name) || '')];
+  for (const sec of ['func', 'user', 'tech', 'brainstorm']) {
+    for (const [, v] of Object.entries((answerJson && answerJson[sec]) || {})) {
+      if (!v) continue;
+      if (v.raw) parts.push(String(v.raw));
+      if (Array.isArray(v.value)) parts.push(v.value.join(' '));
+    }
+  }
+  return llm.langRuleLine(parts.filter(Boolean).join('\n'));
+}
 const db = require('./db.cjs');
 const testPlan = require('./test-plan.cjs'); // C9 验收测试计划（按 PRD 用例逐条检查）+ C11 产物内容合规
 const contentGuard = require('./content-guard.cjs'); // M-⑧：内容合规检查前移到落盘之前（同 test-plan 的词库）
@@ -1080,6 +1100,8 @@ async function buildStage(task) {
     answerJson: task.answerJson,
     caller,
     mode,
+    // 语言要求：产物文案必须与**用户输入语言**一致（判定口径同问答型）
+    langLine: langLineOf(task.answerJson),
     // 注（2026-10-02）：原 scaffoldMode（取基础模式脚手架做 few-shot 锚点）已随脚手架机制移除
     pages,
     attempt: task.attempt,
@@ -1700,5 +1722,5 @@ async function sweepStalledTasks({ hours = STALLED_HOURS, onlyOrphan = false, lo
   return { ok: true, swept: items.length, items };
 }
 
-module.exports = { createQaTask, STATUS, STAGES, startBuild, restartTask, stopBuild, acceptBuild, getTask, saveTask, getTaskBySession, deleteProject, sweepStalledTasks, runPackage, computeVersion, sanitizeFileName, ITERATE_MODE, CHAT_MODE, baseModeOf, tasks, WORKFLOW_MODES: BUILTIN_MODES, BUILTIN_MODES, WORKFLOW_DEFAULTS, NODE_KEYS, WORKFLOW_FLOWS, DEFAULT_FLOW, flowOf, NODE_TOGGLES, MODE_TO_C2_TYPE, MODE_PAGES, MODE_TEMPLATE_SKILL, CONFIG_VERSION, normalizeWorkflowConfig, getWorkflowConfig, llmNodeExtras, allowsTemplateSkills, isBuiltinMode, isValidModeKey, normalizeModeKey, customModes, allModes, nextSortOrder, sortOrderOf, resolveBaseMode, modePages, c2TypeOf, pickRuntime,
+module.exports = { langLineOf, createQaTask, STATUS, STAGES, startBuild, restartTask, stopBuild, acceptBuild, getTask, saveTask, getTaskBySession, deleteProject, sweepStalledTasks, runPackage, computeVersion, sanitizeFileName, ITERATE_MODE, CHAT_MODE, baseModeOf, tasks, WORKFLOW_MODES: BUILTIN_MODES, BUILTIN_MODES, WORKFLOW_DEFAULTS, NODE_KEYS, WORKFLOW_FLOWS, DEFAULT_FLOW, flowOf, NODE_TOGGLES, MODE_TO_C2_TYPE, MODE_PAGES, MODE_TEMPLATE_SKILL, CONFIG_VERSION, normalizeWorkflowConfig, getWorkflowConfig, llmNodeExtras, allowsTemplateSkills, isBuiltinMode, isValidModeKey, normalizeModeKey, customModes, allModes, nextSortOrder, sortOrderOf, resolveBaseMode, modePages, c2TypeOf, pickRuntime,
   __setLlmCallerResolver: (fn) => { llmCallerResolver = fn; } };

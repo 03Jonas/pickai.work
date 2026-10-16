@@ -143,4 +143,42 @@ export const api = {
   // 默认配置固化：把**当前生效的整套品牌**全量设为默认（新建实例的初始品牌 + 各区块「恢复默认」的取值）
   freezeBrandDefault() { return post('/term/brand/freeze-default', {}); },
   clearBrandDefault() { return post('/term/brand/clear-default', {}); },
+
+  // ---- V2.2 · 平台官网配置（终端独占；平台门面 pickai.work）----
+  // 设计列表（不含 config 本体）
+  siteList() { return get('/term/site'); },
+  // 单个设计（含 config）
+  siteGet(id) { return get(`/term/site/${encodeURIComponent(id)}`); },
+  // 新建 / 保存：{ id?, name, config }；返回 { ok, site }
+  siteSave(payload) { return post('/term/site', payload); },
+  // 启用（唯一 active）
+  siteActivate(id) { return post(`/term/site/${encodeURIComponent(id)}/activate`, {}); },
+  // 复制（副本不启用）
+  siteDuplicate(id) { return post(`/term/site/${encodeURIComponent(id)}/duplicate`, {}); },
+  // 删除（启用中的不可删 → 409）
+  siteDelete(id) { return del(`/term/site/${encodeURIComponent(id)}`); },
+  // 上传官网图片 { dataUrl } → { ok, url }（落到终端 uploads，公开地址 /api/uploads/site-*.png）
+  uploadSiteImage(dataUrl) { return post('/term/site/upload', { dataUrl }); },
+
+  // ---- V2.2 · 内容库（工作流 / Skill / 知识库）—— 终端侧定位：**看 / 改 / 推** ----
+  // 内容只从中台上传而来（终端不做「新建」）
+  contentList(type) { return get(`/term/content/${type}`); },
+  contentGet(type, id) { return get(`/term/content/${type}/${encodeURIComponent(id)}`); },
+  // 编辑（元信息级：名称 / 描述 / 正文 / 启用 / 挂载关系）
+  contentUpdate(type, id, patch) { return post(`/term/content/${type}/${encodeURIComponent(id)}`, patch); },
+  contentDelete(type, id) { return del(`/term/content/${type}/${encodeURIComponent(id)}`); },
+  // 分配（**replace 语义**：targets = 最终目标集）→ 后端随即写各实例期望态并 bump 版本
+  contentAssign(type, id, targets) { return post(`/term/content/${type}/${encodeURIComponent(id)}/assign`, { targets }); },
+  contentRevoke(type, id) { return post(`/term/content/${type}/${encodeURIComponent(id)}/revoke`, {}); },
+  // 内容分组（**仅终端内整理用**，不参与推送、不带去实例）
+  contentMoveGroup(type, id, groupId) { return post(`/term/content/${type}/${encodeURIComponent(id)}/group`, { groupId }); },
+  contentGroups(type) { return get(`/term/content-groups/${type}`); },
+  contentSaveGroup(type, payload) { return post(`/term/content-groups/${type}`, payload); },
+  contentDeleteGroup(id) { return del(`/term/content-groups/${encodeURIComponent(id)}`); },
+  // 批量操作（对齐中台「批量删除」「批量调整分组」交互；分发为 replace 语义 + 去重后统一推送）
+  contentBatchDelete(type, ids) { return post(`/term/content/${type}/batch-delete`, { ids }); },
+  contentBatchMoveGroup(type, ids, groupId) { return post(`/term/content/${type}/batch-group`, { ids, groupId }); },
+  contentBatchAssign(type, ids, targets) { return post(`/term/content/${type}/batch-assign`, { ids, targets }); },
+  // 分发操作日志（只增不改的流水：什么内容 · 何时 · 分发/撤回 · 给了哪个目标 · 实际落到哪些实例）
+  contentLogs() { return get('/term/content-logs'); },
 };
