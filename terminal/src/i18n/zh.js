@@ -5,7 +5,7 @@
  *    删减前先确认没有组件在引用。
  */
 export default {
-  app_title: 'JAI·work 终端管理平台',
+  app_title: 'pickai.work 终端管理平台',
   app_sub: '管理各套中台与用户端实例',
 
   // 通用

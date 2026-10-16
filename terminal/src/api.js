@@ -1,5 +1,5 @@
 /**
- * JAI-work V2.0 终端管理平台 · API 层（对齐 term-server/index.cjs 路由契约）
+ * pickai.work V2.0 终端管理平台 · API 层（对齐 term-server/index.cjs 路由契约）
  * token 存 localStorage：jai_term_token / jai_term_user
  * token 管理、请求封装与统一错误在公共层 @shared/api；本文件只声明本端端点清单。
  */

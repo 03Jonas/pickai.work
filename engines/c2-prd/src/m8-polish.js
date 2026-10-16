@@ -1,5 +1,5 @@
 /**
- * JAI-work · C2 PRD 引擎 · M8 LLM 润色器（可选增强，默认开启、失败静默降级）
+ * pickai.work · C2 PRD 引擎 · M8 LLM 润色器（可选增强，默认开启、失败静默降级）
  * 作用范围：仅 features[].desc（大白话描述）与用户侧 PRD 的功能段落文案
  * 输入：结构化功能项（id+label+骨架预置描述）
  * 输出：一句 ≤40 字的大白话
@@ -18,7 +18,7 @@ const MAX_LEN = 40; // 一句 ≤40 字（C2 方案 §3 M8 输出规格）
 function buildPrompt(projectName, type, features) {
   const list = features.map((f) => `${f.id} ${f.label}：${f.desc}`).join('\n');
   return [
-    '你是 JAI-work 平台的文案润色助手。',
+    '你是 pickai.work 平台的文案润色助手。',
     `项目：${projectName}（应用类型：${type}）`,
     '把以下每个功能项的"功能描述"润色成一句给不懂技术的普通人看的大白话，要求：',
     '1. 说人话，不堆术语；2. 保留原意，不夸大、不承诺效果；3. 每句 ≤40 字；4. 与功能描述相同的语言（原文是中文就用简体中文，是 English 就用 English）。',

@@ -2,7 +2,7 @@
   "name": "jai-work-app",
   "private": true,
   "version": "0.1.0",
-  "description": "JAI-work 用户端前端（S1.1：向导 / 对话 / 摘要 / PRD 确认）",
+  "description": "pickai.work 用户端前端（S1.1：向导 / 对话 / 摘要 / PRD 确认）",
   "type": "module",
   "scripts": {
     "dev": "vite",

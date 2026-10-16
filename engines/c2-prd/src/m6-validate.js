@@ -1,5 +1,5 @@
 /**
- * JAI-work · C2 PRD 引擎 · M6 输出校验器
+ * pickai.work · C2 PRD 引擎 · M6 输出校验器
  * 输入：完整 PRD JSON（C2 方案 §7 schema v0.1）
  * 输出：{ ok, errors: [{ code, msg, path }] }
  * 校验清单（不通过则修规则重跑，不修数据）：

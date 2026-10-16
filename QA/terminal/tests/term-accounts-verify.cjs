@@ -1,5 +1,5 @@
 /**
- * JAI-work V2.0 · 终端账号管理 回归脚本 —— 可复跑
+ * pickai.work V2.0 · 终端账号管理 回归脚本 —— 可复跑
  *
  * 覆盖：列表字段与中台对齐 / 新增账号（含校验）/ 编辑 / 启用停用（两条保护）/ 重置密码 / 自助改密
  * 运行：node QA/terminal/tests/term-accounts-verify.cjs

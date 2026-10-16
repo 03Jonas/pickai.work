@@ -1,5 +1,5 @@
 /**
- * JAI-work · 公共层 · API 客户端工厂
+ * pickai.work · 公共层 · API 客户端工厂
  *
  * 两端 api.js 原先各写一遍：token 读写、登录态缓存、请求封装、统一错误抛出。
  * 真正有差异的只有「localStorage key 前缀」「错误文案」「端点清单」—— 故收进公共层。

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# JAI-work V2.1 · 升级通道回归（V2-QA-02）
+# pickai.work V2.1 · 升级通道回归（V2-QA-02）
 #
 # 覆盖：无指令不升级 / 升级成功 / sha256 校验失败不切版本 / 健康检查失败自动回滚 / 台账回执。
 # 做法：把宿主 Agent 跑在**临时根目录**（JAI_HOST_ROOT）里，compose 与健康检查用环境变量 mock，

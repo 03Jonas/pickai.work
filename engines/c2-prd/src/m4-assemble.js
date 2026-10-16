@@ -1,5 +1,5 @@
 /**
- * JAI-work · C2 PRD 引擎 · M4 PRD 组装器
+ * pickai.work · C2 PRD 引擎 · M4 PRD 组装器
  * 输入：M1 归一化中间态（normalized）+ M2 裁剪结果（crop）+ M3 计算结果（calc）
  * 输出：① 技术 PRD JSON（schema v0.1，C2 方案 §7）② 用户侧大白话 PRD（A4 展示文本，流程内核 §2.1）
  * 铁律：结构 100% 规则生成，LLM 零参与；只裁剪、不添加；不编造
@@ -139,7 +139,7 @@ const LABEL_TEXT = {
   U3: { expert: '很熟练', normal: '一般', beginner: '不太会用（界面要极简）' },
   U4: { mobile: '手机为主', desktop: '电脑为主', both: '都要（手机优先）' },
   U5: { simple: '简洁商务', vivid: '活泼明亮', professional: '沉稳专业', artistic: '文艺清新', clean: '简洁干净' },
-  T1: { self_hosted: '放在你自己的服务器/电脑（数据在你手里）', hosted: '由 JAI-work 托管（给你一个链接）' },
+  T1: { self_hosted: '放在你自己的服务器/电脑（数据在你手里）', hosted: '由 pickai.work 托管（给你一个链接）' },
   T2: { contact: '联系方式', pay: '支付/交易信息', health: '健康/医疗信息', none: '无敏感信息' },
   T4: { asap: '越快越好（核心优先）', urgent: '越快越好（核心优先）', month: '一个月内', quality: '不着急，做好为止' },
   T5: { both: '都有', server: '只有服务器', domain: '只有域名', none: '都没有（交付时给准备清单）' },

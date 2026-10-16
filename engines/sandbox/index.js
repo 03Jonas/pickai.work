@@ -1,5 +1,5 @@
 /**
- * JAI-work · 统一沙箱接口（适配层）
+ * pickai.work · 统一沙箱接口（适配层）
  *
  * 【为什么需要】项目有两套沙箱实现，契约却不一样：
  *   simple（c3-build/src/sandbox.js）：本地 child_process 起静态 server

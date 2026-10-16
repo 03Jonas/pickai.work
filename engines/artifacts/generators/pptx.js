@@ -1,5 +1,5 @@
 /**
- * JAI-work · 产出物生成器 · PPT（Ⅱ 渲染型）
+ * pickai.work · 产出物生成器 · PPT（Ⅱ 渲染型）
  *
  * 设计文档：docs/02-技术方案/13-可配置工作流框架.md §7.3
  *
@@ -62,7 +62,7 @@ function buildPrompt({ prd, answerJson, material, errors, attempt, prevFiles, co
   const isResult = flow === 'result' || (!prd && flow !== 'full');
   const parts = isResult
     ? [
-      '你是 JAI-work 的演示文稿生成器。请按下面的**任务说明与材料**，直接产出 PPT 的结构化内容；'
+      '你是 pickai.work 的演示文稿生成器。请按下面的**任务说明与材料**，直接产出 PPT 的结构化内容；'
       + '只处理材料里实际存在的内容，**不要自行补充与材料无关的结构**（如站点规划、页面清单、数据表）。',
       '', '## 输出协议（必须严格遵守）', PROTOCOL,
       '', '## 任务说明',
@@ -70,7 +70,7 @@ function buildPrompt({ prd, answerJson, material, errors, attempt, prevFiles, co
       `- 任务描述：${(answerJson?.meta && answerJson.meta.description) || '（未填写，按材料内容处理）'}`,
     ]
     : [
-      '你是 JAI-work 的演示文稿生成器。请根据下面**已由用户确认**的需求，产出 PPT 的结构化内容。',
+      '你是 pickai.work 的演示文稿生成器。请根据下面**已由用户确认**的需求，产出 PPT 的结构化内容。',
       '', '## 输出协议（必须严格遵守）', PROTOCOL,
       '', '## 已确认的需求（结论卡）', renderSpec(prd, answerJson),
     ];
@@ -126,7 +126,7 @@ async function renderPptx(deck, projectName) {
   const pptx = new Pptx();
   pptx.defineLayout({ name: 'JAI_16x9', width: 13.33, height: 7.5 });
   pptx.layout = 'JAI_16x9';
-  pptx.author = 'JAI-work';
+  pptx.author = 'pickai.work';
   pptx.title = String(deck.title || projectName);
 
   deck.slides.forEach((s, idx) => {

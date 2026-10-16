@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 清空测试数据（物理删除）—— JAI-work 运维脚本
+ * 清空测试数据（物理删除）—— pickai.work 运维脚本
  *
  * 清空范围（默认全清，可 --tasks/--users/--invites 单独指定）：
  *   1. 任务       tasks 表全删 + **项目产物目录**（os.tmpdir()/jai-gen/*）物理删除

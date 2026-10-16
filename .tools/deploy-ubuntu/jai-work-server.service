@@ -1,5 +1,5 @@
 [Unit]
-Description=JAI-work shared server (3101)
+Description=pickai.work shared server (3101)
 After=network.target
 
 [Service]

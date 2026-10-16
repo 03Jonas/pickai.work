@@ -1,5 +1,5 @@
 /**
- * JAI-work · T4/T5 · C5 生成引擎冒烟测试
+ * pickai.work · T4/T5 · C5 生成引擎冒烟测试
  * 运行：node QA/tests/c5-generate.test.js
  *
  * 覆盖（docs/02-技术方案/07-LLM生成闭环-技术方案.md §2/§3/§6-T4）：

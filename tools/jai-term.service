@@ -1,5 +1,5 @@
 [Unit]
-Description=JAI-work V2.0 Terminal Console (term-server)
+Description=pickai.work V2.0 Terminal Console (term-server)
 Documentation=file:///opt/jai-work/repo/tools/部署说明.md
 After=network.target
 

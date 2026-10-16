@@ -1,5 +1,5 @@
 /**
- * JAI-work · 公共层 · 字段渲染器（`FieldRenderer`）
+ * pickai.work · 公共层 · 字段渲染器（`FieldRenderer`）
  *
  * **schema 驱动**：根据 `field.type` 渲染对应表单项 —— 新增字段类型只需在此加一个 case，
  * 编辑器（SiteEditor）永远不改。

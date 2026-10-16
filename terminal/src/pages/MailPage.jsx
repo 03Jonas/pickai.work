@@ -21,7 +21,7 @@ import { useT } from '../i18n';
 
 const EMPTY = {
   mail_enabled: '1', mail_host: '', mail_port: '465', mail_user: '', mail_pass: '',
-  mail_from: '', mail_from_name: 'JAI·work', mail_secure: '1',
+  mail_from: '', mail_from_name: 'pickai.work', mail_secure: '1',
   mail_site_url: '', mail_banner_url: '', mail_logo_mode: 'brand', mail_logo_url: '',
   mail_lang: 'zh',
 };

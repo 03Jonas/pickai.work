@@ -1,5 +1,5 @@
 /**
- * JAI-work V2.0 · 终端管理平台 · 业务层（分组 / 实例台账 / 母品牌）
+ * pickai.work V2.0 · 终端管理平台 · 业务层（分组 / 实例台账 / 母品牌）
  *
  * 只做「终端平台自己的数据」——**不触碰任何实例的业务数据**（设计说明 §2.2）。
  * 数据访问一律走 db.cjs 的语义函数（禁止直接拼 SQL）。
@@ -48,13 +48,13 @@ const BRAND_KEYS = [...INSTANCE_BRAND_KEYS, ...TERMINAL_BRAND_KEYS];
 
 /** 品牌出厂默认（实例首建时的初始值 / 终端界面的兜底展示） */
 const BRAND_DEFAULTS = {
-  console_page_title: 'JAI·work',
-  console_browser_title: 'JAI·work 业务中台',
+  console_page_title: 'pickai.work',
+  console_browser_title: 'pickai.work 业务中台',
   console_slogan: '',
   console_logo: '',
   console_login_bg: '',
-  app_page_title: 'JAI·work',
-  app_browser_title: 'JAI·work',
+  app_page_title: 'pickai.work',
+  app_browser_title: 'pickai.work',
   app_slogan: '',
   app_logo: '',
   app_login_bg: '',
@@ -65,8 +65,8 @@ const BRAND_DEFAULTS = {
   user_agreement: '',
   privacy_policy: '',
   // 终端平台自身
-  terminal_page_title: 'JAI·work 终端管理平台',
-  terminal_browser_title: 'JAI·work 终端管理平台',
+  terminal_page_title: 'pickai.work 终端管理平台',
+  terminal_browser_title: 'pickai.work 终端管理平台',
   terminal_slogan: '',
   terminal_logo: '',
   terminal_login_bg: '',

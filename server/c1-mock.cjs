@@ -1,5 +1,5 @@
 /**
- * JAI-work · S1.1 前端 · C1 对话引擎（规则版 Mock，供前端界面跑通）
+ * pickai.work · S1.1 前端 · C1 对话引擎（规则版 Mock，供前端界面跑通）
  * 说明：S1.1 用规则驱动替代 LLM（确定性优先），输出与 C2 引擎完全兼容的 answer_json（见 QA/fixtures/c2-answers.js）
  *       规则来源：对话脚本 v1.2（问题模板 + R2 角色追加 / R3 类型跳过 / R4 前置覆盖 / A23 拦截 / C8 冲突）
  *       演进：接真 LLM 时保留本文件的会话骨架，替换"出题/判答"为 LLM 调用即可
@@ -159,7 +159,7 @@ async function genAiQuestion(session, caller) {
   const prompt = [
     langRuleOf(session),
     '',
-    `用户${session.meta.nickname}正在 JAI-work 上做一个「${session.meta.type_name || session.meta.type}」类型的项目，项目名「${session.meta.project_name || '未命名'}」。`,
+    `用户${session.meta.nickname}正在 pickai.work 上做一个「${session.meta.type_name || session.meta.type}」类型的项目，项目名「${session.meta.project_name || '未命名'}」。`,
     wfDesc ? `这个工作流的职责与交付物：${wfDesc}。出题必须紧扣它的交付物，不要问与交付物无关的方面。` : '',
     skillText ? `以下是这个工作流的出题规范（Skill），出题风格与重点必须遵循它：\n${skillText}` : '',
     knowledgeText ? `以下是业务参考资料（知识库），出题要贴合这些业务：\n${knowledgeText}` : '',
@@ -475,7 +475,7 @@ async function handleAnswer(session, payload, caller) {
       if (hit.type === 'blocked') {
         return {
           kind: 'blocked',
-          text: `抱歉，${session.meta.nickname}，涉及「${hit.word}」的内容 JAI-work 不能帮忙制作，这是平台规定，请理解。\n\n不过，如果你实际需要的是正常的网站 / 工具，我可以帮你做。`,
+          text: `抱歉，${session.meta.nickname}，涉及「${hit.word}」的内容 pickai.work 不能帮忙制作，这是平台规定，请理解。\n\n不过，如果你实际需要的是正常的网站 / 工具，我可以帮你做。`,
         };
       }
       notices.push(`提醒：医疗健康类需求可以做健康科普 / 信息展示类，但不能做诊断、开药、治疗建议类功能（这是平台合规红线）。`);
@@ -492,7 +492,7 @@ async function handleAnswer(session, payload, caller) {
       if (hit.type === 'blocked') {
         return {
           kind: 'blocked',
-          text: `抱歉，${session.meta.nickname}，涉及「${hit.word}」的内容 JAI-work 不能帮忙制作，这是平台规定，请理解。\n\n不过，如果你实际需要的是正常的网站 / 工具，我可以帮你做。`,
+          text: `抱歉，${session.meta.nickname}，涉及「${hit.word}」的内容 pickai.work 不能帮忙制作，这是平台规定，请理解。\n\n不过，如果你实际需要的是正常的网站 / 工具，我可以帮你做。`,
         };
       }
       notices.push(`提醒：医疗健康类需求可以做健康科普 / 信息展示类，但不能做诊断、开药、治疗建议类功能（这是平台合规红线）。`);
@@ -786,7 +786,7 @@ async function genFollowup(session, caller) {
     const prompt = [
       langRuleOf(session),
       '',
-      `用户${session.meta.nickname}想在 JAI-work 做一个「${session.meta.type_name || session.meta.type}」类型的应用，项目名「${session.meta.project_name || '未命名'}」。`,
+      `用户${session.meta.nickname}想在 pickai.work 做一个「${session.meta.type_name || session.meta.type}」类型的应用，项目名「${session.meta.project_name || '未命名'}」。`,
       '固定题库已经问完，以下是已收集的需求信息：',
       raws.join('\n') || '（用户几乎没有提供信息）',
       '',
@@ -854,7 +854,7 @@ async function genSummaryView(session, caller) {
     knowledgeText = extras.knowledgeText.slice(0, 3000);
   } catch { /* 加载失败 = 不注入 */ }
   const prompt = [
-    `用户${session.meta.nickname}刚和 JAI-work 聊完需求，项目「${session.meta.project_name || '未命名'}」（${session.meta.type_name || session.meta.type}）。`,
+    `用户${session.meta.nickname}刚和 pickai.work 聊完需求，项目「${session.meta.project_name || '未命名'}」（${session.meta.type_name || session.meta.type}）。`,
     skillText ? `以下是这个工作流的格式规范（Skill），需求摘要的分节与呈现方式必须遵循它：\n${skillText}` : '',
     knowledgeText ? `业务参考资料（知识库）：\n${knowledgeText}` : '',
     '收集到的全部需求信息：',
@@ -906,7 +906,7 @@ async function finalize(session, notices, caller) {
       const prompt = [
         langRuleOf(session),
         '',
-        `用户${session.meta.nickname}刚和 JAI-work 聊完需求，要做的项目是「${session.meta.project_name || '未命名'}」（${session.meta.type_name || session.meta.type}）。`,
+        `用户${session.meta.nickname}刚和 pickai.work 聊完需求，要做的项目是「${session.meta.project_name || '未命名'}」（${session.meta.type_name || session.meta.type}）。`,
         `收集到的要点：${raws.slice(0, 12).join('；').slice(0, 600)}`,
         '',
         '请写一句收尾话术，告诉用户需求已经记全了、接下来会整理成需求方案。',

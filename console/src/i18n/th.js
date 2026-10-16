@@ -1,4 +1,4 @@
-/** JAI-work console · ไทย (keys mirror zh.js 1:1) */
+/** pickai.work console · ไทย (keys mirror zh.js 1:1) */
 export default {
   username: 'ชื่อผู้ใช้',
   password: 'รหัสผ่าน',

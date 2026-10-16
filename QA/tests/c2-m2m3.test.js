@@ -1,5 +1,5 @@
 /**
- * JAI-work · C2 PRD 引擎 · M2+M3 验证脚本（QA）
+ * pickai.work · C2 PRD 引擎 · M2+M3 验证脚本（QA）
  * 运行：node QA/c2-m2m3.test.js（无第三方依赖，Node 原生 assert）
  * 覆盖：M2 页面裁剪（勾选/依赖/回退）、数据模型裁剪（表生成条件/F10 字段映射/加密标记）、
  *       部署形态、风格裁剪、M3 复杂度（L1-L3）、安全等级（basic/encrypt/encrypt_audit）、auth 组装、

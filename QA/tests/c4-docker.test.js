@@ -1,5 +1,5 @@
 /**
- * JAI-work · T10 · 容器沙箱测试（双模式）
+ * pickai.work · T10 · 容器沙箱测试（双模式）
  * 运行：node QA/tests/c4-docker.test.js
  *
  * Docker 可用 → **容器真跑**：ensureImage → startContainer（nginx:alpine 只读挂载产物）→

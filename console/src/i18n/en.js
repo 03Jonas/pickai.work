@@ -1,4 +1,4 @@
-/** JAI-work console · English (keys mirror zh.js 1:1) */
+/** pickai.work console · English (keys mirror zh.js 1:1) */
 export default {
   username: 'Username',
   password: 'Password',

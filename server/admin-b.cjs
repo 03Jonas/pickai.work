@@ -1,5 +1,5 @@
 /**
- * JAI-work · 中台 B 系列管理模块（B1 邀请码 / B2 用量统计 / B3 模型 / B5 监控 / B12 敏感词）
+ * pickai.work · 中台 B 系列管理模块（B1 邀请码 / B2 用量统计 / B3 模型 / B5 监控 / B12 敏感词）
  * 路由（由 index.cjs 挂载，prefix /api/admin，全需 admin token）：
  *   邀请码：POST /admin/invites   GET /admin/invites   DELETE /admin/invites/:code
  *   统计：   GET /admin/stats

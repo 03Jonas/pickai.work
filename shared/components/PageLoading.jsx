@@ -1,5 +1,5 @@
 /**
- * JAI-work · 公共层 · 页面级加载态
+ * pickai.work · 公共层 · 页面级加载态
  *
  * 水平垂直居中的转圈 —— 收口各端「页面级 loading」的重复写法。
  * 原在用户端 `app/src/components/ui.jsx`（PageLoading），2026-10-14 上提公共层，三端共用。

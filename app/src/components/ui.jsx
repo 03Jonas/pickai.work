@@ -1,5 +1,5 @@
 /**
- * JAI-work · 用户端公共 UI 组件
+ * pickai.work · 用户端公共 UI 组件
  * ErrorAlert   —— 页面级错误条（**2026-10-03 上提到公共层**，此处仅转出，见 shared/components/ErrorAlert）
  * PageLoading  —— 页面级加载态（原来各页复制 justify-center + CircularProgress）
  * BackNextBar  —— 底部「上一步 / 下一步」操作条，固化配色规范：

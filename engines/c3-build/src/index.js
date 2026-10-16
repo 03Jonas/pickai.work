@@ -1,5 +1,5 @@
 /**
- * JAI-work · C3 开发编排引擎 v0.1
+ * pickai.work · C3 开发编排引擎 v0.1
  * 职责：schema（PRD JSON）→ 选脚手架 → 注入数据 → 启动 C4 沙箱 → 返回预览 URL
  *
  * MVP 简化边界：

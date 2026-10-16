@@ -1,5 +1,5 @@
 /**
- * JAI-work · S1.2 · API 联调验证（任务状态机 + 生成编排）
+ * pickai.work · S1.2 · API 联调验证（任务状态机 + 生成编排）
  * 流程：构造 PRD → 确认 → 启动 build → 轮询状态 → 验收 → 停止 → 幂等保护
  * 运行：node QA/tests/build-api.test.js（自包含，无需 dev server）
  *
@@ -14,12 +14,12 @@ const BASE = 'http://localhost:5175';
 
 /** mock HTML（自洽，不引用任何本地资源 → 必过 c5 校验）；
  *  内容量按"合格产物"给足：C9 会按 PRD 用例逐条检查（页面可见内容、联系方式等） */
-const okHtml = (t = 'x') => `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>${t} · JAI-work 官网测试</title></head><body>
+const okHtml = (t = 'x') => `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>${t} · pickai.work 官网测试</title></head><body>
 <nav><a href="home.html">首页</a><a href="about.html">关于我们</a><a href="service.html">服务</a><a href="contact.html">联系我们</a></nav>
 <h1>${t}</h1>
-<p>这是 ${t} 页面的正文内容。JAI-work 官网测试站点，用于验证任务状态机与生成编排链路是否正常工作。</p>
+<p>这是 ${t} 页面的正文内容。pickai.work 官网测试站点，用于验证任务状态机与生成编排链路是否正常工作。</p>
 <p>我们提供专业的服务，欢迎随时联系我们。联系电话：020-8888-6666，邮箱：hello@example.com，地址：广州市天河区。</p>
-<footer>© 2026 JAI-work 官网测试</footer>
+<footer>© 2026 pickai.work 官网测试</footer>
 </body></html>`;
 
 /** mock LLM：从 prompt 中抽取目标 path，返回合法文件树（锚点返回 css+html，逐页返回单页） */
@@ -92,7 +92,7 @@ async function run() {
 
   // 构造 site 类型的 answerJson
   const siteAnswer = {
-    meta: { project_name: 'JAI-work 官网测试', type: 'site', template_id: 'site_landing', type_name: '官网 / 落地页', nickname: 'Jonas' },
+    meta: { project_name: 'pickai.work 官网测试', type: 'site', template_id: 'site_landing', type_name: '官网 / 落地页', nickname: 'Jonas' },
     func: {
       F1: { label: 'display' },
       F2: { labels: ['showcase'] },

@@ -1,4 +1,4 @@
-/** JAI-work 中台 · 马来语词典（Bahasa Melayu；与 zh/en/th key 对齐，勿单边增删） */
+/** pickai.work 中台 · 马来语词典（Bahasa Melayu；与 zh/en/th key 对齐，勿单边增删） */
 export default {
   // ---- 一期：登录 / 导航 / 分页 ----
   username: 'Nama pengguna',

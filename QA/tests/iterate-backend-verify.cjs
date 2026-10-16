@@ -61,7 +61,7 @@ const sessionIds = () => new Set(db.db.prepare('SELECT id FROM sessions').all().
     meta: {
       type: 'iterate',
       type_name: '官网/落地页',
-      project_name: 'JaiOS',
+      project_name: 'pickai.work',
       username: 'Jonas',
       iterateOf: TASK,
       doc_text: REQUEST,

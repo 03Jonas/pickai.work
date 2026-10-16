@@ -1,5 +1,5 @@
 /**
- * JAI-work · S1.2 · A5 进度可视化页（BuildPage）
+ * pickai.work · S1.2 · A5 进度可视化页（BuildPage）
  * 轮询 /api/build/:id，展示：4 阶段 Chip + 进度条 + 实时日志 + 沙箱预览 + 测试报告 + 验收/停止
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';

@@ -1,5 +1,5 @@
 /**
- * JAI-work V2.0 · 终端管理平台 · 持久化层（node:sqlite 内置，零依赖）
+ * pickai.work V2.0 · 终端管理平台 · 持久化层（node:sqlite 内置，零依赖）
  *
  * 独立数据库：term-server/data/term.db（**与任何业务实例的库完全无关**）
  * 设计依据：`docs/terminal/01-设计说明/01-V2.0设计说明.md` §3.1
@@ -369,6 +369,11 @@ db.exec(`
 // ⚠️ 必须放在任何 db.prepare 之前
 // ---------------------------------------------------------------------------
 const MIGRATIONS = [
+  // 2026-10-16 · 项目改名：品牌文案统一为 `pickai.work`（幂等，重复执行无副作用）
+  // ⚠️ WHERE 用**精确品牌名**判据（`·` 与 `-` 都不在 base64 字符集）→ 绝不会误伤密文/哈希列
+  // ⚠️ 邮箱（admin@example.com）等账号类数据**不动**
+  "UPDATE instances SET name = REPLACE(name, 'JAI-OS', 'pickai.work') WHERE name LIKE '%JAI-%' OR name LIKE '%JaiOS%'",
+  "UPDATE kv SET v = REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(v, 'JAI · work', 'pickai.work'), 'JAI·work', 'pickai.work'), 'JAI-work', 'pickai.work'), 'JAI-OS', 'pickai.work'), 'JaiOS', 'pickai.work') WHERE v LIKE '%JAI·work%' OR v LIKE '%JAI-work%' OR v LIKE '%JAI-OS%' OR v LIKE '%JaiOS%' OR v LIKE '%JAI · work%'",
   // 2026-10-13 · 实例初始管理员（新建实例时指定；部署时注入 JAI_ADMIN_USER / JAI_ADMIN_PASS）
   'ALTER TABLE instances ADD COLUMN admin_username TEXT',
   'ALTER TABLE instances ADD COLUMN admin_password_enc TEXT',

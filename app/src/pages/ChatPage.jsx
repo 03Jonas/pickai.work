@@ -1,5 +1,5 @@
 /**
- * JAI-work · S1.1 前端 · A2 多轮引导式对话页
+ * pickai.work · S1.1 前端 · A2 多轮引导式对话页
  * 交互：AI 逐题提问（打字机效果）→ 选项点击 / 多选确认 / 自由输入 → 回退上一步 → 收敛进摘要
  */
 import React, { useEffect, useRef, useState } from 'react';

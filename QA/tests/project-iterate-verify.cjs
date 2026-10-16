@@ -37,7 +37,7 @@ const check = (name, cond, extra = '') => {
   else { failed += 1; console.log(`  FAIL ${name}${extra ? ` — ${extra}` : ''}`); }
 };
 
-const LONG_DESC = '这是一个用来验证描述限长与省略号展示的临时描述：JaiOS 面向个人与小团队，把零散的想法、待办和资料集中到一处，随时能查、能改、能分享，让每天要做的事情一眼看得清、一步做得到，不需要额外学习成本。';
+const LONG_DESC = '这是一个用来验证描述限长与省略号展示的临时描述：pickai.work 面向个人与小团队，把零散的想法、待办和资料集中到一处，随时能查、能改、能分享，让每天要做的事情一眼看得清、一步做得到，不需要额外学习成本。';
 const sessionIds = () => new Set(db.db.prepare('SELECT id FROM sessions').all().map((r) => r.id));
 
 (async () => {
@@ -140,7 +140,7 @@ const sessionIds = () => new Set(db.db.prepare('SELECT id FROM sessions').all().
     check('首页标题「我的项目」渲染', (await js(`document.body.innerText.includes('我的项目')`)) === true);
 
     const cardInfo = await js(`(() => {
-      const card = [...document.querySelectorAll('div')].find((el) => el.textContent.includes('JaiOS') && el.textContent.includes('点击进入'));
+      const card = [...document.querySelectorAll('div')].find((el) => el.textContent.includes('pickai.work') && el.textContent.includes('点击进入'));
       if (!card) return { found: false };
       const descEl = [...card.querySelectorAll('p')].find((e) => e.textContent.includes('这是一个用来验证'));
       return {

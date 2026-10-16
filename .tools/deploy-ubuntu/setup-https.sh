@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# JAI-work · HTTPS 证书签发（Let's Encrypt / certbot，webroot 方式）
+# pickai.work · HTTPS 证书签发（Let's Encrypt / certbot，webroot 方式）
 #
 # 前置条件：
 #   1. 域名 A 记录已解析到本机（app / admin 等）

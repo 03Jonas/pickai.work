@@ -1,5 +1,5 @@
 /**
- * JAI-work · 用户自定义界面背景 + 中台默认背景 测试
+ * pickai.work · 用户自定义界面背景 + 中台默认背景 测试
  * 运行：node QA/tests/users-background.test.js（模块级独立可跑，会真实落库 db，测试数据自清理）
  *
  * 覆盖：

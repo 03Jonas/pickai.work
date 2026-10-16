@@ -1,5 +1,5 @@
 /**
- * JAI-work · 公共层 · 链接选择器（`LinkPicker`）
+ * pickai.work · 公共层 · 链接选择器（`LinkPicker`）
  *
  * 区块按钮 / 条目 / 导航 / 页脚共用。
  * 五态：none 纯展示 · url 外链 · anchor 页内区块 · **page 站内页面**（多页官网）· preset 预设入口。

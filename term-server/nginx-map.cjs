@@ -55,7 +55,7 @@ function renderMap(instances, domain) {
 
   const line = (host, port) => `    ${host.padEnd(38)} ${port};`;
   const text = [
-    '# JAI-work V2.0 · 实例 host → 端口映射（**由终端平台自动生成，勿手改**）',
+    '# pickai.work V2.0 · 实例 host → 端口映射（**由终端平台自动生成，勿手改**）',
     '# 改动路径：终端「实例管理」增删实例 / 改地址码 → term-server 重新渲染本文件 → nginx -t → reload',
     '',
     `map $host $inst_app_port {`,

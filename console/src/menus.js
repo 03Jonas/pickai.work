@@ -1,5 +1,5 @@
 /**
- * JAI-work 业务中台 · 菜单定义（唯一权威源）
+ * pickai.work 业务中台 · 菜单定义（唯一权威源）
  * MENUS = 默认定义（key/label/group）；menu_settings（可配置）覆盖显示名与顺序。
  *
  * 显示名优先级：menu_settings 自定义名 > i18n `menu_<key>` > 本文件 label（中文兜底）。

@@ -1,5 +1,5 @@
 /**
- * JAI-work · QA「生产库配置表」快照工具
+ * pickai.work · QA「生产库配置表」快照工具
  *
  * 为什么需要：QA 测试与 jai-work 服务共用同一个 server/data/jai-work.db。
  * 测试清理若直接 DELETE 配置表（brand_settings / menu_settings / mail_settings …），

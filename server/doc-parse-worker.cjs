@@ -1,5 +1,5 @@
 /**
- * JAI-work · 文档解析 · worker 线程入口
+ * pickai.work · 文档解析 · worker 线程入口
  *
  * 由 `doc-parse.cjs` 通过 `new Worker(...)` 启动，在**独立线程**里跑 `doc-parse-core.cjs`。
  * 解析结果经 postMessage 回传，随后**主动 close 端口**让本线程自然退出

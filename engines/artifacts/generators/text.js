@@ -1,5 +1,5 @@
 /**
- * JAI-work · 产出物生成器 · 文本类（Ⅰ 直出型）
+ * pickai.work · 产出物生成器 · 文本类（Ⅰ 直出型）
  *
  * 设计文档：docs/02-技术方案/13-可配置工作流框架.md §2.4 / §7.3
  *
@@ -99,7 +99,7 @@ function renderSpec(prd, answerJson) {
 /** 拼提示词：输出协议 + 结论卡 + 素材 + 修复上下文 + 管理员提示词/skill */
 function buildPrompt({ spec, prd, answerJson, material, errors, attempt, prevFiles, config, skillText }) {
   const parts = [
-    '你是 JAI-work 的产出物生成器。请根据下面**已由用户确认**的需求，直接产出最终交付物。',
+    '你是 pickai.work 的产出物生成器。请根据下面**已由用户确认**的需求，直接产出最终交付物。',
     '',
     '## 输出协议（必须严格遵守）',
     spec.protocol,

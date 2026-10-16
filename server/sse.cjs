@@ -1,5 +1,5 @@
 /**
- * JAI-work · SSE 推送（Server-Sent Events，零依赖）
+ * pickai.work · SSE 推送（Server-Sent Events，零依赖）
  *
  * 为什么用它：工单「新消息/新工单/状态变化」需要推送。SSE 用 Node 原生 http 即可实现
  * （客户端 EventSource 自带断线重连），不需要 WebSocket 库，符合本项目零依赖原则。

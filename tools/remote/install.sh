@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# JAI-work V2.1 · 目标机安装脚本（远程部署 · 一次性引导令牌换身份）
+# pickai.work V2.1 · 目标机安装脚本（远程部署 · 一次性引导令牌换身份）
 #
 # 客户机器上执行（需 root）：
 #   curl -fsSL https://<终端>/install.sh | sudo bash -s -- --terminal https://<终端> --token <令牌>
@@ -30,7 +30,7 @@ die()  { printf '\033[31m[失败]\033[0m %s\n' "$*" >&2; exit 1; }
 
 usage() {
   cat <<'EOF'
-JAI-work 目标机安装脚本
+pickai.work 目标机安装脚本
 
 用法：
   sudo bash install.sh --terminal <终端地址> --token <引导令牌> [--dir /opt/jai-work]
@@ -230,7 +230,7 @@ EOF
 chmod 600 "$INST_DIR/instance.env"
 
 cat > "$INST_DIR/nginx.conf" <<EOF
-# JAI-work V2.1 实例 $INSTANCE_ID · 由 install.sh 生成，请勿手工修改
+# pickai.work V2.1 实例 $INSTANCE_ID · 由 install.sh 生成，请勿手工修改
 server {
     listen 80;
     server_name _;
@@ -261,7 +261,7 @@ server {
 EOF
 
 cat > "$ROOT_DIR/docker-compose.yml" <<EOF
-# JAI-work V2.1 实例 $INSTANCE_ID · 由 install.sh 生成，请勿手工修改
+# pickai.work V2.1 实例 $INSTANCE_ID · 由 install.sh 生成，请勿手工修改
 name: jai-inst
 
 services:
@@ -309,7 +309,7 @@ chmod +x "$ROOT_DIR/host-agent.sh"
 
 cat > /etc/systemd/system/jai-host-agent.service <<EOF
 [Unit]
-Description=JAI-work 宿主 Agent（实例升级通道）
+Description=pickai.work 宿主 Agent（实例升级通道）
 After=network-online.target docker.service
 Wants=network-online.target
 

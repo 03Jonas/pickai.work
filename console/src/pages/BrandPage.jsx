@@ -1,5 +1,5 @@
 /**
- * JAI-work 业务中台 · 品牌管理
+ * pickai.work 业务中台 · 品牌管理
  * 配置中台端 / 用户端的页面标题、浏览器标签页标题、系统 logo、登录页背景图；
  * 图片 base64 上传至 server/data/uploads（经 /api/uploads 公开访问），各端单独保存、即时生效。
  *
@@ -59,7 +59,7 @@ export default function BrandPage({ onSaved }) {
           desc={t('brand_console_desc')}
           settings={settings} onChange={setSettings}
           keys={{ title: 'console_page_title', browserTitle: 'console_browser_title', slogan: 'console_slogan', copyright: 'footer_copyright', icp: 'footer_icp', logo: 'console_logo', loginBg: 'console_login_bg' }}
-          defaults={{ title: '业务中台', browserTitle: 'JAI·work 业务中台', slogan: 'JAI·work 业务中台', copyright: DEF_COPYRIGHT, icp: DEF_ICP, logo: '/api/uploads/logo.png', loginBg: '/api/uploads/wallpaper-01-tile.jpg' }}
+          defaults={{ title: '业务中台', browserTitle: 'pickai.work 业务中台', slogan: 'pickai.work 业务中台', copyright: DEF_COPYRIGHT, icp: DEF_ICP, logo: '/api/uploads/logo.png', loginBg: '/api/uploads/wallpaper-01-tile.jpg' }}
           saveBrand={api.saveBrand}
           uploadImage={api.uploadBrandImage}
           onSaved={onSaved}
@@ -71,7 +71,7 @@ export default function BrandPage({ onSaved }) {
           desc={t('brand_app_desc')}
           settings={settings} onChange={setSettings}
           keys={{ title: 'app_page_title', browserTitle: 'app_browser_title', slogan: 'app_slogan', logo: 'app_logo', loginBg: 'app_login_bg', defaultBg: 'app_default_bg', defaultBgOpacity: 'app_default_bg_opacity' }}
-          defaults={{ title: 'JAI · work', browserTitle: 'JAI · work', slogan: t('brand_def_slogan_app'), logo: '/api/uploads/logo.png', loginBg: '/api/uploads/wallpaper-02-orange.jpg' }}
+          defaults={{ title: 'pickai.work', browserTitle: 'pickai.work', slogan: t('brand_def_slogan_app'), logo: '/api/uploads/logo.png', loginBg: '/api/uploads/wallpaper-02-orange.jpg' }}
           saveBrand={api.saveBrand}
           uploadImage={api.uploadBrandImage}
           onSaved={onSaved}

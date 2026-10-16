@@ -1,5 +1,5 @@
 /**
- * JAI-work · 共享后端 · HTTP 基础件（零依赖）
+ * pickai.work · 共享后端 · HTTP 基础件（零依赖）
  *
  * 收编原先散在 index.cjs 里的三件事：
  *   1) sendJson      —— 统一 JSON 响应

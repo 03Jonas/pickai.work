@@ -1,5 +1,5 @@
 [Unit]
-Description=JAI-work HTTPS certificate expiry guard
+Description=pickai.work HTTPS certificate expiry guard
 Documentation=file:/opt/jai-work/cert-guard.cjs
 After=network-online.target
 

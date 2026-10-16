@@ -1,5 +1,5 @@
 /**
- * JAI-work · 共享服务（独立进程）· HTTP API 入口
+ * pickai.work · 共享服务（独立进程）· HTTP API 入口
  * 职责：独立于任何前端（用户端 app / 中台 console 共用），监听 3101
  * 路由（对齐原 vite 中间件契约，前端零改动）：
  *   GET  /api/meta                应用类型 + 行业模板

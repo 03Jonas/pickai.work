@@ -1,5 +1,5 @@
 /**
- * JAI-work 业务中台 · 右侧辅助面板
+ * pickai.work 业务中台 · 右侧辅助面板
  * 内容：当前用户卡 + 快捷入口（实时数据：运行中任务/失败任务） + 最近活动（最新 5 条任务）
  * 数据来自 props 的 tasks（由 App 统一 30s 轮询下发）
  */
@@ -218,7 +218,7 @@ export default function SidePanel({ user, packageName, onNavigate, tasks, onLogo
       {/* 版本提示 */}
       <Box sx={{ p: 2, mt: 'auto', textAlign: 'center' }}>
         <Typography variant="caption" sx={{ color: 'text.secondary', fontSize: 11 }}>
-          JAI-work Console · v1.0
+          pickai.work Console · v1.0
         </Typography>
       </Box>
     </Box>

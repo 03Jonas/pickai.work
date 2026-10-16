@@ -1,5 +1,5 @@
 /**
- * JAI-work · LLM 调用基建（F 主线：C1 接真 LLM · P1）
+ * pickai.work · LLM 调用基建（F 主线：C1 接真 LLM · P1）
  * Key 解析优先级：
  *   1. 用户 BYOK（users.api_key + api_key_meta，绑定时已 verifyKey 真实验证）
  *   2. 平台兜底（model_configs：is_default=1 且 status='active'）
@@ -51,7 +51,7 @@ function resolveConfig(userId, byokOnly = false) {
 //    「本提示词的语言不代表输出语言」。供 server 层各 prompt 复用；
 //    中台 admin-api 的 langLine 是同语义的另一份实现（额外带输入语言判定）。
 const LANG_FOLLOW = '语言要求（最高优先级）：始终使用与用户输入相同的语言（用户用中文就用简体中文，用 English 就用 English，其它同理）。注意：本提示词是中文写成的，那只是提示词自身的语言，**不代表输出语言**；代码、JSON 字段名与专有名词除外。';
-const DEFAULT_SYSTEM = `你是 JAI-work 平台的 AI 助手，面向不懂技术的普通用户，说话亲切自然、不堆术语。${LANG_FOLLOW}`;
+const DEFAULT_SYSTEM = `你是 pickai.work 平台的 AI 助手，面向不懂技术的普通用户，说话亲切自然、不堆术语。${LANG_FOLLOW}`;
 
 // ---- 「按输入语言执行」判定（全站统一口径，2026-10-11 收敛到一处）----
 // admin-api.langLine（生成工作流/Skill 场景）与 ai-test（中台「工作流指令化」场景）共用本函数。

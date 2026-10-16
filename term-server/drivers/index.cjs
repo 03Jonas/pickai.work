@@ -1,5 +1,5 @@
 /**
- * JAI-work V2.0 · 实例驱动选择器
+ * pickai.work V2.0 · 实例驱动选择器
  *
  * 两个驱动实现同一接口（available / create / start / stop / restart / status / remove / tailLog）：
  *   · container —— 每实例两个容器（node api + nginx web），**优先**

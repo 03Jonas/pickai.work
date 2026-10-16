@@ -1,5 +1,5 @@
 /**
- * JAI-work 业务中台 · 邮件服务
+ * pickai.work 业务中台 · 邮件服务
  * 配置注册验证码 / 任务通知的发信邮箱（SMTP）。支持服务商预设、授权码脱敏回显、未保存直接试发。
  * 配置存 mail_settings 表，保存即生效（无需重启服务）；环境变量 JAI_SMTP_* 作为兜底（中台未配完整时生效）。
  */
@@ -23,7 +23,7 @@ import { useConfirm } from '@shared/components/ConfirmDialog';
 const EMPTY = {
   mail_enabled: '1',
   mail_host: '', mail_port: '465', mail_secure: '1',
-  mail_user: '', mail_pass: '', mail_from: '', mail_from_name: 'JAI-work',
+  mail_user: '', mail_pass: '', mail_from: '', mail_from_name: 'pickai.work',
   mail_site_url: '', mail_banner_url: '', mail_logo_mode: 'brand', mail_logo_url: '',
 };
 

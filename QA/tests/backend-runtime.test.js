@@ -1,5 +1,5 @@
 /**
- * JAI-work · T11 带后端产物（runtime = node）回归
+ * pickai.work · T11 带后端产物（runtime = node）回归
  *
  * 覆盖：
  *   A. 运行时判定（pickRuntime）

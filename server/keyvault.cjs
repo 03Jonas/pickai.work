@@ -1,5 +1,5 @@
 /**
- * JAI-work · 凭证加解密（零依赖，node:crypto）
+ * pickai.work · 凭证加解密（零依赖，node:crypto）
  *
  * 用途：users.api_key（用户 BYOK）落库前加密，读取时解密，避免明文存储。
  * 算法：AES-256-GCM；密钥由 server/data/.secret 派生（与 auth.cjs 同源文件，重启不失效）。

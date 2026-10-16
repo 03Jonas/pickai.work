@@ -1,5 +1,5 @@
 /**
- * JAI-work · BYOK（Bring Your Own Key）模块
+ * pickai.work · BYOK（Bring Your Own Key）模块
  * 职责：
  *   verifyKey —— 用用户提供的 Key 对 LLM 服务发一次最小真实调用（max_tokens=1）验证有效性
  *   saveUserKey —— 验证通过后落库（api_key + api_key_meta）

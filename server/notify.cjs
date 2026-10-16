@@ -1,5 +1,5 @@
 /**
- * JAI-work · 任务通知（A15 完成/失败通知）
+ * pickai.work · 任务通知（A15 完成/失败通知）
  *
  * 【解决的问题】任务跑完或失败时没有任何通知，非技术用户只能一直盯着页面等。
  * 全库原先只有注册验证码邮件，任务节点是零通知。
@@ -77,7 +77,7 @@ function buildMail(task, event, lang = 'zh') {
     const hintText = code && ERROR_HINTS[code] ? (ERROR_HINTS[code][en ? 'en' : 'zh'] || ERROR_HINTS[code].zh) : '';
     const hint = hintText ? (en ? `\nNote: ${hintText}\n` : `\n说明：${hintText}\n`) : '';
     return {
-      subject: en ? `[JAI-work] Build failed for "${name}"` : `【JAI-work】「${name}」构建失败`,
+      subject: en ? `[pickai.work] Build failed for "${name}"` : `【pickai.work】「${name}」构建失败`,
       text: (en ? [
         `Your project "${name}" failed to build.`,
         '',
@@ -99,7 +99,7 @@ function buildMail(task, event, lang = 'zh') {
   // 默认：待验收（READY_FOR_REVIEW）
   const { passed, total } = countTests(task.testReport);
   return {
-    subject: en ? `[JAI-work] "${name}" is ready for review` : `【JAI-work】「${name}」已生成，等待验收`,
+    subject: en ? `[pickai.work] "${name}" is ready for review` : `【pickai.work】「${name}」已生成，等待验收`,
     text: (en ? [
       `Your project "${name}" is ready for your review.`,
       '',

@@ -1,5 +1,5 @@
 /**
- * JAI-work · T6/T8 · LLM 生成闭环管线集成测试（mock LLM）
+ * pickai.work · T6/T8 · LLM 生成闭环管线集成测试（mock LLM）
  * 运行：node QA/tests/c5-pipeline.test.js
  *
  * 覆盖（docs/02-技术方案/07-LLM生成闭环-技术方案.md §6-T8；失败路径与错误码重点验证：

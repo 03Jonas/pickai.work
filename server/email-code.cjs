@@ -1,5 +1,5 @@
 /**
- * JAI-work · 邮箱验证码 / 通用发信模块（零依赖：node:tls / node:net / node:crypto）
+ * pickai.work · 邮箱验证码 / 通用发信模块（零依赖：node:tls / node:net / node:crypto）
  * 职责：
  *   sendCode(email)      —— 生成 6 位验证码并发送到邮箱（60s 重发冷却，10 分钟有效，最多 5 次尝试）
  *   verifyCode(email, c) —— 校验并消费（一次性）
@@ -38,21 +38,21 @@ const PURPOSES = ['register', 'login', 'reset', 'aigroup'];
 // 每种用途的邮件文案：中文（默认）+ en 英文；用于「模板渲染失败」时的兜底主题与正文，以及 {{code_note}} 小字
 const PURPOSE_COPY = {
   register: {
-    subject: 'JAI-work 注册验证码', label: '注册账号', note: '该代码用于注册账号，有效时间 10 分钟。',
-    en: { subject: 'JAI-work sign-up code', label: 'creating your account', note: 'This code is for creating your account. Valid for 10 minutes.' },
+    subject: 'pickai.work 注册验证码', label: '注册账号', note: '该代码用于注册账号，有效时间 10 分钟。',
+    en: { subject: 'pickai.work sign-up code', label: 'creating your account', note: 'This code is for creating your account. Valid for 10 minutes.' },
   },
   login: {
-    subject: 'JAI-work 登录验证码', label: '登录账号', note: '该代码用于登录账号，有效时间 10 分钟。',
-    en: { subject: 'JAI-work sign-in code', label: 'signing in', note: 'This code is for signing in. Valid for 10 minutes.' },
+    subject: 'pickai.work 登录验证码', label: '登录账号', note: '该代码用于登录账号，有效时间 10 分钟。',
+    en: { subject: 'pickai.work sign-in code', label: 'signing in', note: 'This code is for signing in. Valid for 10 minutes.' },
   },
   reset: {
-    subject: 'JAI-work 重置密码验证码', label: '重置登录密码', note: '该代码用于重置登录密码，有效时间 10 分钟。',
-    en: { subject: 'JAI-work password reset code', label: 'resetting your password', note: 'This code is for resetting your password. Valid for 10 minutes.' },
+    subject: 'pickai.work 重置密码验证码', label: '重置登录密码', note: '该代码用于重置登录密码，有效时间 10 分钟。',
+    en: { subject: 'pickai.work password reset code', label: 'resetting your password', note: 'This code is for resetting your password. Valid for 10 minutes.' },
   },
   // 加入「AI 测试组」的安全校验（2026-10-11）：发到操作管理员邮箱，与注册/登录/重置分桶、互不通用
   aigroup: {
-    subject: 'JAI-work 加入 AI 测试组验证码', label: '将账号加入 AI 测试组', note: '该代码用于将账号加入 AI 测试组，有效时间 10 分钟。',
-    en: { subject: 'JAI-work AI-test group code', label: 'adding an account to the AI test group', note: 'This code is for adding an account to the AI test group. Valid for 10 minutes.' },
+    subject: 'pickai.work 加入 AI 测试组验证码', label: '将账号加入 AI 测试组', note: '该代码用于将账号加入 AI 测试组，有效时间 10 分钟。',
+    en: { subject: 'pickai.work AI-test group code', label: 'adding an account to the AI test group', note: 'This code is for adding an account to the AI test group. Valid for 10 minutes.' },
   },
 };
 /** 归一化用途：未知值回落到 register（兼容不传 purpose 的老前端） */
@@ -89,7 +89,7 @@ function normalizeConf(s = {}) {
     port: parseInt(s.port, 10) || 465,
     user, pass,
     from: String(s.from || '').trim() || user,
-    fromName: String(s.fromName || '').trim() || 'JAI-work',
+    fromName: String(s.fromName || '').trim() || 'pickai.work',
     tls: s.secure !== '0' && s.secure !== false && s.secure !== 'false',
   };
 }
@@ -184,7 +184,7 @@ function smtpSend({ conf, to, subject, text, html }) {
     function payload() {
       const useHtml = !!html;
       const head = [
-        `From: =?UTF-8?B?${b64(conf.fromName || 'JAI-work')}?= <${conf.from}>`,
+        `From: =?UTF-8?B?${b64(conf.fromName || 'pickai.work')}?= <${conf.from}>`,
         `To: <${to}>`,
         `Subject: =?UTF-8?B?${b64(subject)}?=`,
         'MIME-Version: 1.0',
@@ -255,8 +255,8 @@ async function sendCode(rawEmail, purpose = 'register') {
   try { lang = require('./mail-template.cjs').pickLang(lang, 'verify_code'); } catch { lang = 'zh'; }
   const copyL = (lang === 'en' && copy.en) ? { ...copy, ...copy.en } : copy;
   const text = lang === 'en'
-    ? `Your JAI-work verification code is: ${code}\n\nThis code is for ${copyL.label}. It is valid for 10 minutes. If you did not request it, please ignore this email.`
-    : `你的 JAI-work 验证码是：${code}\n\n该代码用于${copyL.label}，10 分钟内有效。如果不是你本人操作，请忽略本邮件。`;
+    ? `Your pickai.work verification code is: ${code}\n\nThis code is for ${copyL.label}. It is valid for 10 minutes. If you did not request it, please ignore this email.`
+    : `你的 pickai.work 验证码是：${code}\n\n该代码用于${copyL.label}，10 分钟内有效。如果不是你本人操作，请忽略本邮件。`;
   // 套用可配置邮件模板（verify_code）渲染 HTML；模板缺失/渲染异常回退纯文本
   let html = null;
   let subject = copyL.subject;
@@ -310,9 +310,9 @@ async function sendTestMail(rawTo, override = {}) {
   }
   if (!conf) conf = smtpConf();
   if (!conf) return { ok: false, status: 400, error: '邮件服务未配置完整（服务器地址 / 账号 / 授权码）' };
-  const text = `这是一封来自 JAI-work 的测试邮件。\n\n收到它说明邮件服务已配置成功，注册验证码与任务通知都可以正常发出。\n\n发信服务器：${conf.host}:${conf.port}`;
+  const text = `这是一封来自 pickai.work 的测试邮件。\n\n收到它说明邮件服务已配置成功，注册验证码与任务通知都可以正常发出。\n\n发信服务器：${conf.host}:${conf.port}`;
   try {
-    await smtpSend({ conf, to, subject: 'JAI-work 邮件服务测试', text });
+    await smtpSend({ conf, to, subject: 'pickai.work 邮件服务测试', text });
   } catch (e) {
     return { ok: false, status: 502, error: `测试邮件发送失败：${e.message}` };
   }

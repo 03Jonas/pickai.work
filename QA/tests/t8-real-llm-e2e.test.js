@@ -1,5 +1,5 @@
 /**
- * JAI-work · T8 · 真 LLM 全链路验证（一次性脚本，非常规 QA）
+ * pickai.work · T8 · 真 LLM 全链路验证（一次性脚本，非常规 QA）
  * 场景：06 任务表 T8 完成标志——「做个搬家公司官网」→ LLM 生成的任意外观网站可交付
  * 运行：node QA/tests/t8-real-llm-e2e.test.js
  * 说明：使用平台 model_configs 兜底 Key 真调用 LLM；产物写 tmp 并起沙箱探测；测完清理。

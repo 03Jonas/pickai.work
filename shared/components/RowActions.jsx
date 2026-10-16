@@ -1,5 +1,5 @@
 /**
- * JAI-work · 公共层 · 列表行操作按钮组
+ * pickai.work · 公共层 · 列表行操作按钮组
  *
  * 规范（三端一致）：操作列**最左、仅图标**，每个按钮用 Tooltip 说明用途。
  * 收口各页手写的 `<Tooltip><IconButton size="small"><XIcon/></IconButton></Tooltip>` 串。

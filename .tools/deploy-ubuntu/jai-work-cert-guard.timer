@@ -1,5 +1,5 @@
 [Unit]
-Description=Daily check of JAI-work HTTPS certificate expiry
+Description=Daily check of pickai.work HTTPS certificate expiry
 
 [Timer]
 OnCalendar=*-*-* 09:00:00

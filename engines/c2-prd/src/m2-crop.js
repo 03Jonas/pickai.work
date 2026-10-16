@@ -1,5 +1,5 @@
 /**
- * JAI-work · C2 PRD 引擎 · M2 骨架裁剪器（★核心）
+ * pickai.work · C2 PRD 引擎 · M2 骨架裁剪器（★核心）
  * 输入：M1 归一化中间态（normalized）
  * 输出：裁剪结果（pages / dataModel / deploy / style）
  * 铁律：① 只裁剪、不添加（F3 勾选即裁，绝不凭空加页面或表）

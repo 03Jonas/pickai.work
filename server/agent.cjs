@@ -1,5 +1,5 @@
 /**
- * JAI-work · 实例侧 Agent（V2.0 M3 · 配置下发通道）
+ * pickai.work · 实例侧 Agent（V2.0 M3 · 配置下发通道）
  *
  * 职责（**全部出站**，实例不开任何入站端口）：
  *   1) 首次注册   POST /api/agent/register    instanceId + 通道密钥明文 → 身份确认

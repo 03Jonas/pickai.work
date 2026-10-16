@@ -1,5 +1,5 @@
 /**
- * JAI-work 业务中台 · 首登强制改密（V2.0 M3-05）
+ * pickai.work 业务中台 · 首登强制改密（V2.0 M3-05）
  *
  * 触发：终端平台下发 admin 模板 / 重置口令后，实例把该账号标记 must_change_password=1；
  *      中台登录后 `user.mustChangePassword` 为真即弹出本弹窗。

@@ -1,5 +1,5 @@
 /**
- * JAI-work · C2 PRD 引擎 · 共享规则
+ * pickai.work · C2 PRD 引擎 · 共享规则
  * 来源：应用模板骨架 v1.0（页面 ID/表清单）+ C1 对话引擎 Prompt v0.1（§7 answer_json 结构）
  * 作用：M1 必填项预检、M6 引用一致性校验共用的"骨架 ID 全集"与"必填规则"
  */

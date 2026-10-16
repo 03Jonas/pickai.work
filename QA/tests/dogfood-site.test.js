@@ -1,6 +1,6 @@
 /**
- * JAI-work · 平台官网 dogfooding（端到端验证）
- * 场景：用平台自己的完整 HTTP 管线生成「JAI-work 平台官网」静态站
+ * pickai.work · 平台官网 dogfooding（端到端验证）
+ * 场景：用平台自己的完整 HTTP 管线生成「pickai.work 平台官网」静态站
  *   HTTP 对话 API（site 模式，题库 17 题）→ C2 PRD → 锁定 → LLM 生成 → TESTING → PACKAGING 真 zip → 验收
  *
  * 验证点：
@@ -56,11 +56,11 @@ const getRaw = async (url) => {
 /** mock HTML（自洽，不引用本地资源 → 必过 c5 校验）；
  *  内容量按"合格产物"给足：C9 会按 PRD 用例逐条检查（页面可见内容 / 表单 / 联系方式） */
 const CONTACT_FORM = '<form action="#"><input type="text" name="name" placeholder="你的称呼"><input type="tel" name="phone" placeholder="联系电话"><button type="submit">提交</button></form>';
-const okHtml = (t) => `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>JAI-work 平台官网 · ${t}</title></head>
+const okHtml = (t) => `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>pickai.work 平台官网 · ${t}</title></head>
 <body>
 <nav><a href="home.html">首页</a><a href="about.html">关于我们</a><a href="service.html">服务</a><a href="contact.html">联系我们</a></nav>
-<h1>JAI-work 平台官网</h1>
-<p>${t} 页面：用中文描述你在做的产品或服务，JAI-work 会把它变成可以私有化部署的网站与工具。</p>
+<h1>pickai.work 平台官网</h1>
+<p>${t} 页面：用中文描述你在做的产品或服务，pickai.work 会把它变成可以私有化部署的网站与工具。</p>
 <p>我们提供从需求对话、方案确认到自动开发、自动测试与打包交付的完整链路，普通人也能独立完成。</p>
 <p>联系方式：电话 020-8888-6666，邮箱 hello@example.com，地址广州市天河区。</p>
 ${t === 'contact' ? CONTACT_FORM : ''}
@@ -136,7 +136,7 @@ async function run() {
   const sess = await post('/session', {
     meta: {
       nickname: 'Jonas',
-      project_name: 'JAI-work 平台官网',
+      project_name: 'pickai.work 平台官网',
       type: 'site',
       template_id: 'company_site',
       type_name: '官网/落地页',
@@ -246,7 +246,7 @@ async function run() {
     assert.ok(fs.existsSync(path.join(extractDir, f)), `zip 应含 ${f}`);
   }
   const dep = fs.readFileSync(path.join(extractDir, 'DEPLOY.md'), 'utf8');
-  assert.ok(dep.includes('JAI-work 平台官网'), 'DEPLOY.md 应含项目名');
+  assert.ok(dep.includes('pickai.work 平台官网'), 'DEPLOY.md 应含项目名');
   assert.ok(dep.includes('测试报告'), 'DEPLOY.md 应含测试报告');
   console.log(`🔟 zip 解压校验：${expectFiles.length} 个关键文件全在，DEPLOY.md 含项目名+测试报告`);
 

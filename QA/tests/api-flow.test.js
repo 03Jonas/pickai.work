@@ -1,5 +1,5 @@
 /**
- * JAI-work · S1.1 · HTTP API 全流程验证（走 Vite dev server，模拟前端完整操作）
+ * pickai.work · S1.1 · HTTP API 全流程验证（走 Vite dev server，模拟前端完整操作）
  * 覆盖：session → chat 循环（含 undo 回退 + A23 拦截）→ prd（改名 edits）→ confirm
  * 前置：dev server 已启动（app：npm run dev，端口 5175）
  * 运行：node QA/api-flow.test.js

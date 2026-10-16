@@ -1,5 +1,5 @@
 /**
- * JAI-work · 公共层 · 分页列表容器（用户端 / 业务中台 / 终端平台共用）
+ * pickai.work · 公共层 · 分页列表容器（用户端 / 业务中台 / 终端平台共用）
  *
  * 结构：Paper(flex 列) + TableContainer(内部滚动, stickyHeader) + TablePagination + 加载遮罩
  * 用法：children 传 <Table stickyHeader size="small">…</Table>；页面自己切片 pagedRows。

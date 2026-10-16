@@ -1,5 +1,5 @@
 /**
- * JAI-work · C2 PRD 引擎 · QA 共享 Fixtures
+ * pickai.work · C2 PRD 引擎 · QA 共享 Fixtures
  * 来源：演练记录 #1 瑜伽馆预约 / #2 小区闲置交换 + 构造的 site/portal/tool 边界样例
  * 供 c2-m1m6.test.js、c2-m2m3.test.js、c2-m4m5.test.js 共用（避免双份数据漂移）
  */
@@ -55,7 +55,7 @@ const swapAnswer = {
     U5: { label: 'artistic', color: '米白浅木', raw: '文艺清新' },
   },
   tech: {
-    T1: { label: 'hosted', raw: 'JAI-work 托管' },
+    T1: { label: 'hosted', raw: 'pickai.work 托管' },
     T2: { labels: ['contact'], raw: '有手机号微信' },
     T4: { label: 'urgent', raw: '越快越好' },
     T5: { label: 'none', raw: '都没有' },

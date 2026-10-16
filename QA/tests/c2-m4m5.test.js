@@ -1,5 +1,5 @@
 /**
- * JAI-work · C2 PRD 引擎 · M4+M5 验证脚本（QA）
+ * pickai.work · C2 PRD 引擎 · M4+M5 验证脚本（QA）
  * 运行：node QA/c2-m4m5.test.js（无第三方依赖，Node 原生 assert）
  * 覆盖：M4 features 组装（核心动作/去重/类型追加/页面隐含/保底）、用户侧 PRD 文本（defaults 可见）、
  *       M5 测试种子（通用保底/模块专用/敏感附加）、buildPrd 完整管线（M6 集成/幂等/预检拦截）

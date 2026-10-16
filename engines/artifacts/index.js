@@ -1,5 +1,5 @@
 /**
- * JAI-work · 产出物注册表（artifact registry）
+ * pickai.work · 产出物注册表（artifact registry）
  *
  * 设计文档：docs/02-技术方案/13-可配置工作流框架.md §7.2
  *

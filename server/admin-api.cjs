@@ -1,5 +1,5 @@
 /**
- * JAI-work · 中台管理 API（给 JAI业务中台 console 用，全部需 admin token）
+ * pickai.work · 中台管理 API（给 pickai.work 业务中台 console 用，全部需 admin token）
  * 路由（由 index.cjs 挂载，prefix /api/admin）：
  *   GET  /admin/tasks              任务总览（全量，含用户名/项目名/状态/预览/zip）
  *   GET  /admin/tasks/:id          单个任务详情（含 prd 摘要）
@@ -1299,7 +1299,7 @@ function buildDraftPrompt(scene, withSkills) {
     ].join('\n')
     : '';
   return [
-    '你是 JAI-work 的业务中台助手。管理员会描述一个业务场景，请输出一份「工作流配置草稿」。',
+    '你是 pickai.work 的业务中台助手。管理员会描述一个业务场景，请输出一份「工作流配置草稿」。',
     '',
     '## 可选输入方式（input.kind，三选一）',
     '- qa：系统出题，用户逐题回答（适合从零构思）',
@@ -1513,7 +1513,7 @@ function buildBatchDraftPrompt(input) {
     ? [`- **管理员期望拆成 ${wanted} 个**：请优先按这个数量拆分（可在 ±1 内浮动）；若信息里确实只有更少的独立场景，就按实际数量给，**不要为凑数硬拆**；`]
     : [];
   return [
-    '你是 JAI-work 的业务中台助手。管理员要**批量创建**若干条工作流。',
+    '你是 pickai.work 的业务中台助手。管理员要**批量创建**若干条工作流。',
     '请根据下面三项信息，判断应该拆分成几个工作流（每条对应一类可独立交付的业务场景），',
     '并为每条工作流给出「名称」和「简要说明」。',
     '',
@@ -1743,7 +1743,7 @@ function buildOptimizePrompt(mode, wf, goals, note, withSkills) {
     .join('；') || '（无）';
   const cur = build.NODE_KEYS.map((k) => `### ${k}\n${(wf.nodePrompts && wf.nodePrompts[k]) || '（未配置 → 用平台内置提示词）'}`).join('\n\n');
   return [
-    '你是 JAI-work 的业务中台助手。管理员会给出一个工作流的**现有配置**，请在保留仍然成立的设定前提下优化它。',
+    '你是 pickai.work 的业务中台助手。管理员会给出一个工作流的**现有配置**，请在保留仍然成立的设定前提下优化它。',
     '',
     '## 工作流定位',
     `${(wf.meta && wf.meta.name) || mode}：${(wf.meta && wf.meta.desc) || '（无描述）'}`,
@@ -1910,7 +1910,7 @@ function saveSkill(body) { return db.saveSkill(body || {}); }
 /** AI 生成 Skill 草稿提示词：场景 → 领域知识包（教 AI「怎么做」，可执行指令而非科普） */
 function buildSkillDraftPrompt(scene) {
   return [
-    '你是 JAI-work 的业务中台助手。管理员会描述一个业务场景，请为它写一份「Skill 知识包」。',
+    '你是 pickai.work 的业务中台助手。管理员会描述一个业务场景，请为它写一份「Skill 知识包」。',
     '',
     '## Skill 是什么',
     '给 AI 的领域知识片段（markdown）：教 AI「怎么做」——领域规范、输出协议、纪律约束。',

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * JAI-work · HTTPS 证书到期守护（站外告警兜底）
+ * pickai.work · HTTPS 证书到期守护（站外告警兜底）
  *
  * 【为什么需要它】
  *   生产用 Let's Encrypt **公网 IP 地址证书**（shortlived profile），有效期仅 6 天，
@@ -65,7 +65,7 @@ function daysLeft() {
     process.exit(3);
   }
 
-  const subject = `【JAI-work】HTTPS 证书仅剩 ${left.toFixed(1)} 天，自动续期可能已失效`;
+  const subject = `【pickai.work】HTTPS 证书仅剩 ${left.toFixed(1)} 天，自动续期可能已失效`;
   const text = [
     '检测到生产站点 HTTPS 证书即将到期。',
     '',

@@ -1,5 +1,5 @@
 /**
- * JAI-work · S1.1 · C1 Mock 对话引擎 → C2 PRD 引擎 链路验证
+ * pickai.work · S1.1 · C1 Mock 对话引擎 → C2 PRD 引擎 链路验证
  * 场景：瑜伽馆预约（对齐演练记录 #1：tool 类，F5/F12/T3 跳过，U1 员工触发 R2，T2 含 pay 降级）
  * 运行：node QA/c1-mock-flow.test.js
  */

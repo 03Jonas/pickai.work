@@ -1,5 +1,5 @@
 /**
- * JAI-work V2.0 · 终端管理平台 · 鉴权（零依赖，node:crypto）
+ * pickai.work V2.0 · 终端管理平台 · 鉴权（零依赖，node:crypto）
  *
  * 与 v1.0 `server/auth.cjs` **同一套安全口径**（scrypt 哈希 / HMAC 无状态 token / 口令指纹 /
  * 24h TTL + 滑动续期 / 生产不回落弱口令），但**独立实现**——终端平台要能独立部署。

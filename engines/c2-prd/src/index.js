@@ -1,5 +1,5 @@
 /**
- * JAI-work · C2 PRD 引擎 · 模块出口
+ * pickai.work · C2 PRD 引擎 · 模块出口
  * 当前版本：M1（归一化）+ M2（骨架裁剪）+ M3（复杂度/安全）+ M4（组装器）+ M5（测试种子）+ M6（校验器）+ M7（展示与确认）+ M8（LLM 润色器）
  * 三个入口：
  *  - prepareAnswerJson()：中间态（normalized + crop + calc），供模块级调试/测试

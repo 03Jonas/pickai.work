@@ -1,4 +1,4 @@
-/** JAI-work 中台 · 中文词典（权威源；en/th 与之 key 对齐，勿单边增删） */
+/** pickai.work 中台 · 中文词典（权威源；en/th 与之 key 对齐，勿单边增删） */
 export default {
   // ---- 一期：登录 / 导航 / 分页 ----
   username: '用户名',

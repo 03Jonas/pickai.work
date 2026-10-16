@@ -1,5 +1,5 @@
 /**
- * JAI-work V2.0 终端管理平台 · 品牌信息
+ * pickai.work V2.0 终端管理平台 · 品牌信息
  * 配置「终端平台自身 / 中台 / 用户端」三套品牌（标题、浏览器标签、logo、登录背景），
  * 并把当前品牌固化为「默认配置」（新建实例的初始品牌来源）。
  *
@@ -108,7 +108,7 @@ export default function BrandPage({ onSaved }) {
         desc={t('brand_terminal_desc')}
         settings={settings} onChange={setSettings}
         keys={{ title: 'terminal_page_title', browserTitle: 'terminal_browser_title', slogan: 'terminal_slogan', copyright: 'terminal_copyright', icp: 'terminal_icp', logo: 'terminal_logo', loginBg: 'terminal_login_bg' }}
-        defaults={{ title: 'JAI·work 终端管理平台', browserTitle: 'JAI·work 终端管理平台', slogan: t('brand_def_slogan_term'), copyright: DEF_COPYRIGHT, icp: DEF_ICP, logo: '/api/uploads/logo.png', loginBg: '/api/uploads/wallpaper-01-tile.jpg' }}
+        defaults={{ title: 'pickai.work 终端管理平台', browserTitle: 'pickai.work 终端管理平台', slogan: t('brand_def_slogan_term'), copyright: DEF_COPYRIGHT, icp: DEF_ICP, logo: '/api/uploads/logo.png', loginBg: '/api/uploads/wallpaper-01-tile.jpg' }}
         saveBrand={api.saveBrand}
         uploadImage={api.uploadBrandImage}
         onSaved={handleSaved}
@@ -118,7 +118,7 @@ export default function BrandPage({ onSaved }) {
         desc={t('brand_console_desc')}
         settings={settings} onChange={setSettings}
         keys={{ title: 'console_page_title', browserTitle: 'console_browser_title', slogan: 'console_slogan', copyright: 'footer_copyright', icp: 'footer_icp', logo: 'console_logo', loginBg: 'console_login_bg' }}
-        defaults={{ title: '业务中台', browserTitle: 'JAI·work 业务中台', slogan: 'JAI·work 业务中台', copyright: DEF_COPYRIGHT, icp: DEF_ICP, logo: '/api/uploads/logo.png', loginBg: '/api/uploads/wallpaper-01-tile.jpg' }}
+        defaults={{ title: '业务中台', browserTitle: 'pickai.work 业务中台', slogan: 'pickai.work 业务中台', copyright: DEF_COPYRIGHT, icp: DEF_ICP, logo: '/api/uploads/logo.png', loginBg: '/api/uploads/wallpaper-01-tile.jpg' }}
         saveBrand={api.saveBrand}
         uploadImage={api.uploadBrandImage}
         onSaved={handleSaved}
@@ -128,7 +128,7 @@ export default function BrandPage({ onSaved }) {
         desc={t('brand_app_desc')}
         settings={settings} onChange={setSettings}
         keys={{ title: 'app_page_title', browserTitle: 'app_browser_title', slogan: 'app_slogan', logo: 'app_logo', loginBg: 'app_login_bg', defaultBg: 'app_default_bg', defaultBgOpacity: 'app_default_bg_opacity' }}
-        defaults={{ title: 'JAI · work', browserTitle: 'JAI · work', slogan: t('brand_def_slogan_app'), logo: '/api/uploads/logo.png', loginBg: '/api/uploads/wallpaper-02-orange.jpg' }}
+        defaults={{ title: 'pickai.work', browserTitle: 'pickai.work', slogan: t('brand_def_slogan_app'), logo: '/api/uploads/logo.png', loginBg: '/api/uploads/wallpaper-02-orange.jpg' }}
         saveBrand={api.saveBrand}
         uploadImage={api.uploadBrandImage}
         onSaved={handleSaved}

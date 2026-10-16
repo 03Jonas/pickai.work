@@ -1,5 +1,5 @@
 /**
- * JAI-work · C10 产物基础安全扫描回归
+ * pickai.work · C10 产物基础安全扫描回归
  *
  * 覆盖：高危规则（eval / javascript: / 外部表单 / 硬编码密钥 / child_process）阻断、
  *       提示级规则（document.write / innerHTML 拼接 / 外链脚本）不阻断、

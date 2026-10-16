@@ -1,5 +1,5 @@
 /**
- * JAI-work V2.0 · 实例驱动 · 本机多进程（process）
+ * pickai.work V2.0 · 实例驱动 · 本机多进程（process）
  *
  * 与 container 驱动实现同一接口（见 drivers/index.cjs）。
  * 隔离方式：**独立端口 + 独立数据目录 + 独立库 + 独立进程**（满足设计说明 §10 的隔离硬约束；
@@ -140,7 +140,7 @@ async function create(inst) {
   fs.mkdirSync(p.dataDir, { recursive: true });
   fs.mkdirSync(p.logsDir, { recursive: true });
   fs.writeFileSync(path.join(p.dir, 'README.txt'),
-    `JAI-work V2.0 实例目录\n\n实例：${inst.name}（${inst.id}）\n`
+    `pickai.work V2.0 实例目录\n\n实例：${inst.name}（${inst.id}）\n`
     + `用户端端口：${inst.app_port}\n中台端口：${inst.console_port}\n后端端口：${inst.server_port}\n`
     + '本目录由终端管理平台创建与维护；请勿手工改动 instance.json / pids.json。\n');
   writeInstanceConfig(inst);

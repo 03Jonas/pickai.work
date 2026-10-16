@@ -1,4 +1,4 @@
-/** JAI-work 用户端 · 中文词典（权威源；en/th 与之 key 对齐，勿单边增删） */
+/** pickai.work 用户端 · 中文词典（权威源；en/th 与之 key 对齐，勿单边增删） */
 export default {
   // ---- 一期：登录 / 导航 / 步骤条 ----
   tab_login: '登录',
@@ -335,7 +335,7 @@ export default {
   build_unverified: '未验证',
   build_unverified_note: '（另有 {n} 项本版无法验证）',
   build_no_key_title: '还差一步：绑定你的 AI 模型 Key',
-  build_no_key_desc: 'JAI-work 的成品由 AI 现场生成，需要你自己的模型 Key 才能开工。绑定后回来重新构建即可。',
+  build_no_key_desc: 'pickai.work 的成品由 AI 现场生成，需要你自己的模型 Key 才能开工。绑定后回来重新构建即可。',
   build_no_key_btn: '去绑定 Key',
   build_stop_alert: '任务已停止，如需继续可重新发起开发。',
   build_info_t: '交付信息',

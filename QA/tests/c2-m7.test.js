@@ -1,5 +1,5 @@
 /**
- * JAI-work · C2 PRD 引擎 · M7 展示与确认 · QA 验证
+ * pickai.work · C2 PRD 引擎 · M7 展示与确认 · QA 验证
  * 覆盖：编辑限制（name/desc）、结构字段拒绝、锁定后拒绝、patchUserText 同步、
  *       确认双锁定 + 状态推进、幂等、状态守卫、全链路集成
  * 运行：node QA/c2-m7.test.js

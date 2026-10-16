@@ -1,5 +1,5 @@
 /**
- * JAI-work · 数据目录权限收紧（安全 P0 · H-7，零依赖）
+ * pickai.work · 数据目录权限收紧（安全 P0 · H-7，零依赖）
  *
  * 背景：`server/data/` 下的 `.secret`（凭证加密主密钥）与 SQLite 库默认受 umask 影响，
  * 常见为 0644 —— 同机其它用户可读，等于拿到 BYOK Key 的解密能力。

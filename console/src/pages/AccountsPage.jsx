@@ -1,5 +1,5 @@
 /**
- * JAI-work 业务中台 · 账号管理
+ * pickai.work 业务中台 · 账号管理
  * 管理中台登录账号（role=admin）：新增 / 编辑（昵称 + 菜单权限勾选）/ 停用启用 / 自助修改密码。
  */
 import React, { useRef, useState } from 'react';

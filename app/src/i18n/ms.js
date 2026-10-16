@@ -1,4 +1,4 @@
-/** JAI-work 用户端 · 马来语词典（Bahasa Melayu；与 zh/en/th key 对齐，勿单边增删） */
+/** pickai.work 用户端 · 马来语词典（Bahasa Melayu；与 zh/en/th key 对齐，勿单边增删） */
 export default {
   // ---- 一期：登录 / 导航 / 步骤条 ----
   tab_login: 'Log masuk',
@@ -335,7 +335,7 @@ export default {
   build_unverified: 'Tidak disahkan',
   build_unverified_note: '（{n} lagi item tidak dapat disahkan dalam versi ini）',
   build_no_key_title: 'Tinggal satu langkah: ikat API Key model AI anda',
-  build_no_key_desc: 'Hasil JAI-work dijana oleh AI secara langsung, memerlukan API Key model anda sendiri untuk mula bekerja. Selepas mengikat, kembali dan bina semula.',
+  build_no_key_desc: 'Hasil pickai.work dijana oleh AI secara langsung, memerlukan API Key model anda sendiri untuk mula bekerja. Selepas mengikat, kembali dan bina semula.',
   build_no_key_btn: 'Pergi ikat Key',
   build_stop_alert: 'Tugasan telah dihentikan; jika ingin teruskan, boleh mulakan semula pembangunan.',
   build_info_t: 'Maklumat penghantaran',

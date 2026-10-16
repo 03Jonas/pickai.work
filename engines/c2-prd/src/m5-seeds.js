@@ -1,5 +1,5 @@
 /**
- * JAI-work · C2 PRD 引擎 · M5 测试用例种子生成（给 C9 的输入）
+ * pickai.work · C2 PRD 引擎 · M5 测试用例种子生成（给 C9 的输入）
  * 输入：M4 生成的 features[] + M1 归一化中间态
  * 输出：tests[]（每条 { featureId, case, level }，level ∈ 功能/质量/部署）
  * 规则（C2 方案 §3 M5）：每个功能项 ≥1 条；通用用例保底 + 按 module 追加专用模板 + 敏感数据附加

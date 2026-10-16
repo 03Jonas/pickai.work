@@ -1,5 +1,5 @@
 /**
- * JAI-work · 公共层 · 富文本编辑器（零依赖）
+ * pickai.work · 公共层 · 富文本编辑器（零依赖）
  *
  * 方案：contenteditable + document.execCommand 工具栏。
  * 为什么不上第三方编辑器（Quill/TipTap）：项目坚持零依赖（连 markdown 都自研），

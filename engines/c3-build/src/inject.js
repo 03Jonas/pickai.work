@@ -1,5 +1,5 @@
 /**
- * JAI-work · C3 引擎 · 占位符注入 + 风格 token + 页面裁剪
+ * pickai.work · C3 引擎 · 占位符注入 + 风格 token + 页面裁剪
  * 纯字符串替换：{{xxx}} → fieldMap[xxx]（缺值保底保留原占位符，开发期可发现）
  */
 

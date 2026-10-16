@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# JAI-work · 轻量服务器裸机部署脚本（幂等，root 运行）
+# pickai.work · 轻量服务器裸机部署脚本（幂等，root 运行）
 # 用法：在服务器上 bash /opt/jai-work/deploy.sh
 # 前置：已把  与同级部署文件上传到 /opt/jai-work/
 #

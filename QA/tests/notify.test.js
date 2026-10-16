@@ -1,5 +1,5 @@
 /**
- * JAI-work · 任务通知测试（notify.cjs · A15）
+ * pickai.work · 任务通知测试（notify.cjs · A15）
  * 覆盖：邮件内容组装（完成 / 各错误码的失败）、未配 SMTP 静默跳过、开关关闭、异常兜底。
  * 不真发信（显式清空 SMTP 环境变量）。运行：node QA/tests/notify.test.js
  */

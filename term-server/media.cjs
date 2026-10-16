@@ -1,5 +1,5 @@
 /**
- * JAI-work V2.0 · 终端管理平台 · 图片上传与静态读取
+ * pickai.work V2.0 · 终端管理平台 · 图片上传与静态读取
  *
  * 与 v1.0 `server/admin-api.cjs` 的 uploadBrandImage / readUpload **同构**（同一套安全规则），
  * 但独立实现：终端平台要能独立部署，运行期不依赖 v1.0 目录。

@@ -1,5 +1,5 @@
 /**
- * JAI-work · S1.1/S1.2 前端 · 主框架
+ * pickai.work · S1.1/S1.2 前端 · 主框架
  * 闭环：向导 → 对话 → 摘要 → PRD 确认 → 自动开发交付（A5 BuildPage）
  */
 import React, { useState, useEffect, useRef } from 'react';
@@ -191,7 +191,7 @@ export default function App({ mode = 'light', onToggleMode }) {
   const [storage, setStorage] = useState(null); // 空间占用（头像菜单进度条；打开菜单时拉取）
   const [langAnchor, setLangAnchor] = useState(null); // 语言切换菜单锚点
   // 品牌配置（公开接口）：加载 + 标签页标题/favicon 生效，由公共层 hook 统一处理
-  const { brand, setBrand } = useBrand({ fetchBrand: api.brand, prefix: 'app', defaultTitle: 'JAI · work' });
+  const { brand, setBrand } = useBrand({ fetchBrand: api.brand, prefix: 'app', defaultTitle: 'pickai.work' });
   // API Key 提醒弹窗（2026-10-15 用户口径优化）：
   //   ① 不再在登录回调里「立即弹」——改为**登录完成后**统一判断（见下方 useEffect，延迟 600ms 等首屏/上推动画结束）；
   //   ② 判定只看**是否已配置**（`apiKeyMasked` 有值即已配置），**不校验连通性、不要求 apiKeyVerified**
@@ -643,7 +643,7 @@ export default function App({ mode = 'light', onToggleMode }) {
             <Box component="img" src={brand?.app_logo || '/api/uploads/logo.png'} alt="logo"
               sx={{ width: 26, height: 26, borderRadius: '8px', objectFit: 'contain', alignSelf: 'center' }} />
             <Typography variant="h6" component="span" sx={{ color: 'primary.main', fontWeight: 800, letterSpacing: '-0.5px' }}>
-              {brand?.app_page_title || 'JAI · work'}
+              {brand?.app_page_title || 'pickai.work'}
             </Typography>
             <Typography variant="body2" component="span" sx={{ color: 'text.secondary' }}>
               {brand?.app_slogan || '不写一行代码，把你的想法交付成私有部署的软件'}

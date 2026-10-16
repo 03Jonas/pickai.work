@@ -1,7 +1,7 @@
 {
   "name": "jai-work-server",
   "version": "0.1.0",
-  "description": "JAI-work · 共享服务（独立进程）：用户端 app 与中台 console 共用",
+  "description": "pickai.work · 共享服务（独立进程）：用户端 app 与中台 console 共用",
   "private": true,
   "main": "index.cjs",
   "scripts": {

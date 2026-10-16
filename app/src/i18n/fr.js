@@ -1,4 +1,4 @@
-/** JAI-work 用户端 · 法语词典（Français；与 zh/en/th key 对齐，勿单边增删） */
+/** pickai.work 用户端 · 法语词典（Français；与 zh/en/th key 对齐，勿单边增删） */
 export default {
   // ---- 一期：登录 / 导航 / 步骤条 ----
   tab_login: 'Connexion',
@@ -335,7 +335,7 @@ export default {
   build_unverified: 'Non vérifié',
   build_unverified_note: '（{n} autres éléments non vérifiables dans cette version）',
   build_no_key_title: 'Il reste une étape : liez votre clé API de modèle IA',
-  build_no_key_desc: 'Les livrables de JAI-work sont générés par l’IA en direct ; votre propre clé de modèle est nécessaire pour démarrer. Liez-la, puis relancez la construction.',
+  build_no_key_desc: 'Les livrables de pickai.work sont générés par l’IA en direct ; votre propre clé de modèle est nécessaire pour démarrer. Liez-la, puis relancez la construction.',
   build_no_key_btn: 'Lier la clé',
   build_stop_alert: 'Tâche arrêtée ; pour continuer, vous pouvez relancer le développement.',
   build_info_t: 'Informations de livraison',

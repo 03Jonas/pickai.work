@@ -1,5 +1,5 @@
 /**
- * JAI-work · C2 PRD 引擎 · M3 复杂度与安全等级计算
+ * pickai.work · C2 PRD 引擎 · M3 复杂度与安全等级计算
  * 输入：M1 归一化中间态 + M2 裁剪结果（crop）
  * 输出：complexity（L1/L2/L3）+ estMinutes + security.level + auth
  * 来源：C2 实现方案 v0.1 §5 复杂度规则 / §6 安全等级 / §3 M3 auth 组装

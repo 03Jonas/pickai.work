@@ -1,5 +1,5 @@
 /**
- * JAI-work 业务中台 · Skill 仓库
+ * pickai.work 业务中台 · Skill 仓库
  * skill = markdown 提示词片段（领域知识包），供工作流 LLM 节点挂载，执行时注入模型。
  * 支持：新建（粘贴文本 / 上传 .md/.txt 文件）、编辑、启停、删除。
  * 列表形态与「模型管理」一致：工具行 + 分页表格（CrudPage / useCrudList）。

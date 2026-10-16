@@ -1,6 +1,6 @@
 #!/bin/bash
 # ============================================================================
-# JAI-work SSH 加固脚本（一次性运维；新机器部署后执行）
+# pickai.work SSH 加固脚本（一次性运维；新机器部署后执行）
 # 作用：关闭 SSH 密码登录（仅允许密钥），并把现有公钥铺到所有登录用户防锁死
 # 幂等：可重复执行。自校验：sshd -t 失败会自动回滚。
 # 前置：本机已能用密钥登录 root（authorized_keys 非空）。
@@ -41,7 +41,7 @@ done
 
 # --- 2) 高优先级 drop-in（字母序最前 → 首个取值生效，压过 cloud-init） ---
 cat > /etc/ssh/sshd_config.d/00-jai-hardening.conf <<'EOF'
-# JAI-work SSH hardening (key-only)
+# pickai.work SSH hardening (key-only)
 # NOTE: sshd_config.d/*.conf is Included early; FIRST value wins.
 # "00-" sorts before "50-cloud-init.conf", so this overrides cloud-init.
 PasswordAuthentication no

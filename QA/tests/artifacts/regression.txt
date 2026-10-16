@@ -15,13 +15,13 @@
 (Use `node --trace-warnings ...` to show where the warning was created)
    任务已起: t_munrl5le38uw
 步骤 2: 轮询任务状态
-E:\WorkBuddy\JAI work\jai-work-v1.0\server\db.cjs:166
+E:\WorkBuddy\pickai.work\jai-work-v1.0\server\db.cjs:166
   upsertTask.run(String(task.taskId), task.sessionId || null, JSON.stringify(task), now());
              ^
 
 Error: database is locked
-    at Object.saveTask (E:\WorkBuddy\JAI work\jai-work-v1.0\server\db.cjs:166:14)
-    at E:\WorkBuddy\JAI work\jai-work-v1.0\server\build-orchestrator.cjs:362:8
+    at Object.saveTask (E:\WorkBuddy\pickai.work\jai-work-v1.0\server\db.cjs:166:14)
+    at E:\WorkBuddy\pickai.work\jai-work-v1.0\server\build-orchestrator.cjs:362:8
     at process.processTicksAndRejections (node:internal/process/task_queues:103:5) {
   code: 'ERR_SQLITE_ERROR',
   errcode: 5,

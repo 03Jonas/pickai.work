@@ -1,4 +1,4 @@
-/** JAI-work 中台 · 法语词典（Français；与 zh/en/th key 对齐，勿单边增删） */
+/** pickai.work 中台 · 法语词典（Français；与 zh/en/th key 对齐，勿单边增删） */
 export default {
   // ---- 一期：登录 / 导航 / 分页 ----
   username: 'Nom d’utilisateur',

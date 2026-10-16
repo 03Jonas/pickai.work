@@ -1,4 +1,4 @@
-/** JAI-work user app · English (keys mirror zh.js 1:1) */
+/** pickai.work user app · English (keys mirror zh.js 1:1) */
 export default {
   tab_login: 'Sign in',
   tab_register: 'Sign up',
@@ -327,7 +327,7 @@ export default {
   build_unverified: 'Not verified',
   build_unverified_note: ' ({n} item(s) could not be verified in this version)',
   build_no_key_title: 'One more step: bind your AI model key',
-  build_no_key_desc: 'JAI-work generates the result live with AI, so it needs your own model key to start. Bind one, then rebuild.',
+  build_no_key_desc: 'pickai.work generates the result live with AI, so it needs your own model key to start. Bind one, then rebuild.',
   build_no_key_btn: 'Bind a key',
   build_stop_alert: 'Task stopped. Start a new build if you want to continue.',
   build_info_t: 'Delivery info',

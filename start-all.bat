@@ -1,10 +1,10 @@
 @echo off
 setlocal EnableDelayedExpansion
-title JAI-work All-in-One
+title pickai.work All-in-One
 cd /d "%~dp0"
 
 rem ==================================================================
-rem  JAI-work - start the WHOLE project from the repo root.
+rem  pickai.work - start the WHOLE project from the repo root.
 rem
 rem  One product = terminal (management platform) + console + user app + website.
 rem  Starts 6 services (one window manages them all, Ctrl+C = stop all):

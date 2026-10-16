@@ -1,5 +1,5 @@
 /**
- * JAI-work · BYOK（新注册用户强制绑定 API Key）冒烟测试
+ * pickai.work · BYOK（新注册用户强制绑定 API Key）冒烟测试
  * 运行：node QA/tests/byok.test.js（模块级独立可跑，会真实落库 db）
  *
  * 覆盖：

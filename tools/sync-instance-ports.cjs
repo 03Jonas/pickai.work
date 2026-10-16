@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * JAI-work V2.0 · 实例对外端口映射生成器（**无域名方案专用**）
+ * pickai.work V2.0 · 实例对外端口映射生成器（**无域名方案专用**）
  *
  * 【为什么需要】
  *   无域名时，每个实例必须独占一个**外部端口**（用户端 base 构建期固定 `/u/`、中台 `/admin/`，
@@ -184,7 +184,7 @@ async function main() {
   const usable = rows.filter((x) => seqOf(x) !== null);
   const skipped = rows.filter((x) => seqOf(x) === null);
 
-  const header = `# JAI-work V2.0 · 实例对外端口映射（**本文件由 tools/sync-instance-ports.cjs 自动生成，勿手工编辑**）
+  const header = `# pickai.work V2.0 · 实例对外端口映射（**本文件由 tools/sync-instance-ports.cjs 自动生成，勿手工编辑**）
 # 规则：实例对外端口 = ${BASE_PORT} + 序号 N，N 由 app_port 推导（app 端口 = ${APP_BASE}+N）
 # 生成时间：${new Date().toISOString()}
 # 实例数：${usable.length}${skipped.length ? `（另有 ${skipped.length} 条端口异常已跳过）` : ''}

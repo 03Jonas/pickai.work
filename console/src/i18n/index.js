@@ -1,5 +1,5 @@
 /**
- * JAI-work 业务中台 · 多语言（中文 / English / ไทย / Bahasa Melayu / Français）
+ * pickai.work 业务中台 · 多语言（中文 / English / ไทย / Bahasa Melayu / Français）
  * 机制（订阅 / 回退 / 占位符）在公共层 @shared/i18n；本文件只做「注入本端字典 + 注册实例」。
  * 字典按语言拆分在 ./zh.js ./en.js ./th.js ./ms.js ./fr.js（同目录），各语 key 必须一致——
  * 用 QA/tools/check-i18n.mjs 校验。

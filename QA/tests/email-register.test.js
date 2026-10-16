@@ -1,5 +1,5 @@
 /**
- * JAI-work · 邮箱验证码注册冒烟测试
+ * pickai.work · 邮箱验证码注册冒烟测试
  * 运行：node QA/tests/email-register.test.js（模块级独立可跑，会真实落库 db）
  *
  * 覆盖：

@@ -1,5 +1,5 @@
 /**
- * JAI-work · 内容安全检查测试（content-guard.cjs）
+ * pickai.work · 内容安全检查测试（content-guard.cjs）
  * 覆盖：统一词库取词顺序（中台词库优先 / 停用词不生效 / 内置兜底）、
  *       级别优先级、输入侧 checkInput 语义（blocked / medical / 不拦）、缓存失效。
  * 测试数据自清理。运行：node QA/tests/content-guard.test.js

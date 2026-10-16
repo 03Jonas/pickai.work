@@ -1,5 +1,5 @@
 /**
- * JAI-work 用户端 · 登录/邀请码注册页（未登录强制展示）
+ * pickai.work 用户端 · 登录/邀请码注册页（未登录强制展示）
  *
  * 三种入口（2026-10-05 扩展）：
  *   ① 密码登录：用户名/邮箱 + 密码 + 图形验证码
@@ -104,7 +104,7 @@ export default function LoginPage({ brand, onLogin, mode = 'light', onToggleMode
   const [fgLoading, setFgLoading] = useState(false);
 
   const loginBg = brand?.app_login_bg || '/api/uploads/wallpaper-02-orange.jpg';
-  const title = brand?.app_page_title || 'JAI · work';
+  const title = brand?.app_page_title || 'pickai.work';
 
   // 图形验证码：密码登录进入/失败后刷新（邮箱验证码登录不需要）
   const loadCaptcha = useCallback(() => {

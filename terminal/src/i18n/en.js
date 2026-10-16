@@ -3,7 +3,7 @@
  * Keys must stay identical to zh.js.
  */
 export default {
-  app_title: 'JAI·work Terminal Console',
+  app_title: 'pickai.work Terminal Console',
   app_sub: 'Manage every console + app instance',
 
   // common

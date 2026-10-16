@@ -1,5 +1,5 @@
 /**
- * JAI-work · 公共层 · 官网渲染器（`SiteRenderer`）
+ * pickai.work · 公共层 · 官网渲染器（`SiteRenderer`）
  *
  * 把一份 config（`site-schema` 的产物）渲染成完整单页官网：导航 + 区块 + 页脚。
  *

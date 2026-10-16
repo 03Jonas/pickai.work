@@ -1,5 +1,5 @@
 /**
- * JAI-work · C5 生成引擎（T4 · LLM 写代码闭环 · 阶段 1 静态页）
+ * pickai.work · C5 生成引擎（T4 · LLM 写代码闭环 · 阶段 1 静态页）
  * 职责：PRD → 逐页调用 LLM 生成静态站文件树 → 解析校验 → 返回 files
  *
  * 设计要点（docs/02-技术方案/07-LLM生成闭环-技术方案.md §2）：
@@ -10,7 +10,7 @@
  * 4. 静默降级：caller=null（无可用 Key）→ {ok:false, error:'no_llm'}，编排器走模板
  * 5. 修复循环：attempt>1 且 errors 非空时，prompt 切换为「修复」模式（只重生成失败文件）
  * 6. 演示账号凭据：产物涉及账号时强制「用户名 admin + 平台下发的随机 8 位密码」，
- *    禁弱口令（规范源 = docs/02-技术方案/JAI-work-流程内核v1.md §3.3）
+ *    禁弱口令（规范源 = docs/02-技术方案/pickai.work-流程内核v1.md §3.3）
  *    —— 密码由编排器 makeCredentials() 生成后传入，平台不让 LLM 自己编（避免重复/不合规）
  *
  * 本引擎只管「把 PRD 变成一棵合法的文件树」；试跑/修复编排/打包归 T5/T6/编排器。
@@ -54,7 +54,7 @@ const GEN_OPTS = { maxTokens: 8192, temperature: 0.7, timeout: 120000, json: tru
 // ---- 演示账号凭据（产品硬规则 · 2026-09-30 定案）----
 // 产物若涉及账号体系（登录/注册/后台），演示账号一律「用户名 admin + 随机 8 位密码」，
 // 禁止 admin/123456 这类弱口令。密码由平台生成后下发（不让 LLM 自己编，避免重复/不合规）。
-// 规则源：docs/02-技术方案/JAI-work-流程内核v1.md §3.3
+// 规则源：docs/02-技术方案/pickai.work-流程内核v1.md §3.3
 const CRED_USERNAME = 'admin';
 const CRED_CHARS = {
   upper: 'ABCDEFGHJKMNPQRSTUVWXYZ', // 剔除 I/O
@@ -303,7 +303,7 @@ function validateFileTree(files, { runtime = 'static' } = {}) {
 
 // ---- Prompt 组装 ----
 
-const SYSTEM_PROMPT = '你是 JAI-work 平台的静态网站生成引擎。只输出符合要求的 JSON，不输出解释性文字。产物文案使用与需求内容相同的语言（需求是中文就用简体中文，是 English 就用 English，其它同理；代码与标识符除外），代码规范整洁，适配手机端。';
+const SYSTEM_PROMPT = '你是 pickai.work 平台的静态网站生成引擎。只输出符合要求的 JSON，不输出解释性文字。产物文案使用与需求内容相同的语言（需求是中文就用简体中文，是 English 就用 English，其它同理；代码与标识符除外），代码规范整洁，适配手机端。';
 
 /** T11：带后端产物（runtime=node）的额外硬性要求，拼进锚点提示词 */
 const NODE_RULES = [
@@ -510,7 +510,7 @@ async function generate({ prd, answerJson, caller, mode = 'site', attempt = 1, e
     byPath.set('assets/main.js', {
       path: 'assets/main.js',
       content: [
-        '// JAI-work 生成 · 通用交互',
+        '// pickai.work 生成 · 通用交互',
         "document.addEventListener('DOMContentLoaded', function () {",
         "  const t = document.querySelector('.nav-toggle');",
         "  const l = document.querySelector('.nav-links');",

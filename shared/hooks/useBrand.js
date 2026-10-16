@@ -5,7 +5,7 @@
  * 差异只有「字段前缀（app_ / console_）」与「默认标题」，故参数化。
  *
  * 用法：
- *   const { brand, setBrand } = useBrand({ fetchBrand: api.brand, prefix: 'app', defaultTitle: 'JAI · work' });
+ *   const { brand, setBrand } = useBrand({ fetchBrand: api.brand, prefix: 'app', defaultTitle: 'pickai.work' });
  *   // 品牌管理页保存后：setBrand(newSettings)
  */
 import { useState, useEffect, useRef } from 'react';

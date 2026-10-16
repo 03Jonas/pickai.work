@@ -1,7 +1,7 @@
 {
   "name": "jai-work-site",
   "version": "0.1.0",
-  "description": "JAI·work 平台官网（单页）：读终端公开接口 /api/term/site/public 运行时渲染，改内容无需重新构建",
+  "description": "pickai.work 平台官网（单页）：读终端公开接口 /api/term/site/public 运行时渲染，改内容无需重新构建",
   "private": true,
   "type": "module",
   "scripts": {

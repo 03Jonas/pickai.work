@@ -1,5 +1,5 @@
 /**
- * JAI-work V2.0 · 终端平台 · 邮件服务（M4-07）
+ * pickai.work V2.0 · 终端平台 · 邮件服务（M4-07）
  *
  * 与 v1.0 中台邮件模块**同构**（零依赖 SMTP 客户端 / mail_settings 键值表 / (key,lang) 模板），
  * 但**完全独立**——终端要能独立部署，且发信身份是终端自己（不复用客户实例 SMTP）。
@@ -37,41 +37,41 @@ const TEMPLATE_LANGS = ['zh', 'en'];
 const DEFAULT_TEMPLATES = {
   license_expiring: {
     zh: {
-      subject: '【JAI·work】授权即将到期（剩余 {daysLeft} 天）',
+      subject: '【pickai.work】授权即将到期（剩余 {daysLeft} 天）',
       body: '实例「{instanceName}」的授权将于 {expiresAt} 到期，剩余 {daysLeft} 天。\n\n请在到期前完成续期，以免影响正常使用。续期后实例会自动恢复，无需重装、数据不受影响。',
     },
     en: {
-      subject: '[JAI·work] License expiring soon ({daysLeft} days left)',
+      subject: '[pickai.work] License expiring soon ({daysLeft} days left)',
       body: 'The license for instance "{instanceName}" will expire on {expiresAt} ({daysLeft} days left).\n\nPlease renew before it expires to avoid interruption. After renewal the instance recovers automatically — no reinstall, no data loss.',
     },
   },
   license_grace: {
     zh: {
-      subject: '【JAI·work】授权已到期（宽限期 {graceDays} 天）',
+      subject: '【pickai.work】授权已到期（宽限期 {graceDays} 天）',
       body: '实例「{instanceName}」的授权已于 {expiresAt} 到期，当前处于宽限期（{graceDays} 天）。\n\n宽限期内可登录查看，但无法新建项目或生成内容。请尽快办理续期。',
     },
     en: {
-      subject: '[JAI·work] License expired (grace period {graceDays} days)',
+      subject: '[pickai.work] License expired (grace period {graceDays} days)',
       body: 'The license for instance "{instanceName}" expired on {expiresAt} and is now in the grace period ({graceDays} days).\n\nYou can still sign in and view data, but cannot create projects or generate content. Please renew as soon as possible.',
     },
   },
   license_locked: {
     zh: {
-      subject: '【JAI·work】授权已到期并停止服务',
+      subject: '【pickai.work】授权已到期并停止服务',
       body: '实例「{instanceName}」的授权已于 {expiresAt} 到期，且宽限期（{graceDays} 天）已满，登录已被拒绝。\n\n服务仍在运行、数据完好无损；续期后立即恢复。请尽快联系平台办理续期。',
     },
     en: {
-      subject: '[JAI·work] License expired — sign-in disabled',
+      subject: '[pickai.work] License expired — sign-in disabled',
       body: 'The license for instance "{instanceName}" expired on {expiresAt} and the grace period ({graceDays} days) has ended. Sign-in is now disabled.\n\nThe service keeps running and your data is intact; it recovers immediately after renewal. Please contact the platform to renew.',
     },
   },
   license_renewed: {
     zh: {
-      subject: '【JAI·work】授权已续期至 {expiresAt}',
+      subject: '【pickai.work】授权已续期至 {expiresAt}',
       body: '实例「{instanceName}」的授权已成功续期，新到期日：{expiresAt}。\n\n无需任何操作，实例将在下次心跳时自动取得新授权并立即恢复。',
     },
     en: {
-      subject: '[JAI·work] License renewed to {expiresAt}',
+      subject: '[pickai.work] License renewed to {expiresAt}',
       body: 'The license for instance "{instanceName}" has been renewed. New expiry: {expiresAt}.\n\nNo action needed — the instance picks up the new license on its next heartbeat and recovers immediately.',
     },
   },
@@ -121,7 +121,7 @@ function normalizeConf(c) {
     user,
     pass,
     from: String(c.mail_from || '').trim() || user,
-    fromName: String(c.mail_from_name || '').trim() || 'JAI·work',
+    fromName: String(c.mail_from_name || '').trim() || 'pickai.work',
     tls: c.mail_secure !== '0' && c.mail_secure !== false,
     lang: c.mail_lang === 'en' ? 'en' : 'zh',
   };
@@ -167,7 +167,7 @@ function smtpSend({ conf, to, subject, text, html }) {
     const payload = () => {
       const useHtml = !!html;
       const head = [
-        `From: =?UTF-8?B?${b64(conf.fromName || 'JAI-work')}?= <${conf.from}>`,
+        `From: =?UTF-8?B?${b64(conf.fromName || 'pickai.work')}?= <${conf.from}>`,
         `To: <${to}>`,
         `Subject: =?UTF-8?B?${b64(subject)}?=`,
         'MIME-Version: 1.0',
@@ -245,8 +245,8 @@ async function sendMail(to, subject, text, { html, override } = {}) {
 async function sendTest(rawTo, override = {}) {
   const to = String(rawTo || '').trim();
   if (!EMAIL_RE.test(to)) return { ok: false, status: 400, error: '请填写正确的收件邮箱' };
-  const text = '这是一封来自 JAI·work 终端管理平台的测试邮件。\n\n收到它说明到期通知的邮件通道已配置成功。';
-  const r = await sendMail(to, 'JAI·work 终端平台 · 邮件服务测试', text, { override });
+  const text = '这是一封来自 pickai.work 终端管理平台的测试邮件。\n\n收到它说明到期通知的邮件通道已配置成功。';
+  const r = await sendMail(to, 'pickai.work 终端平台 · 邮件服务测试', text, { override });
   if (r.ok) return { ok: true, message: '测试邮件已发出，请查收（注意垃圾邮件箱）' };
   if (r.skipped === 'no-smtp') return { ok: false, status: 400, error: '邮件服务未配置完整（服务器 / 账号 / 授权码）' };
   return { ok: false, status: 502, error: `测试邮件发送失败：${r.error}` };
@@ -308,7 +308,7 @@ function shell(innerHtml) {
   const mail = getConfig();
   const brand = db.getBrandDefault ? db.getBrandDefault() : {};
   const siteUrl = siteUrlOf(mail);
-  const brandTitle = escapeHtml(brand.terminal_page_title || 'JAI·work 终端管理平台');
+  const brandTitle = escapeHtml(brand.terminal_page_title || 'pickai.work 终端管理平台');
   const year = new Date().getFullYear();
   const copyright = escapeHtml(brand.terminal_copyright || `© ${year} ${brandTitle} 保留所有权利`);
 

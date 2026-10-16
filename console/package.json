@@ -1,7 +1,7 @@
 {
   "name": "jai-work-console",
   "version": "0.1.0",
-  "description": "JAI-work 业务中台（管理端）：任务总览 / 用户管理 / 模板库",
+  "description": "pickai.work 业务中台（管理端）：任务总览 / 用户管理 / 模板库",
   "private": true,
   "type": "module",
   "scripts": {

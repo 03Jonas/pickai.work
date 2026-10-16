@@ -1,5 +1,5 @@
 /**
- * JAI-work · B-101 · 本地持久化层（node:sqlite 内置，零依赖）
+ * pickai.work · B-101 · 本地持久化层（node:sqlite 内置，零依赖）
  *
  * 会话（sessions）与任务（tasks）整对象 JSON 存储——MVP 阶段对象结构随版本演进，
  * 用固定列建表反而脆，JSON 序列化最稳；查询只按主键/id，无复杂检索需求。
@@ -287,6 +287,9 @@ db.exec(`
 // 存量库增量迁移：users 表补 BYOK 三列（幂等；ALTER 对已有行按 DEFAULT 0 填充
 // → 老用户 byok_required=0，天然豁免强制绑定，符合「仅新注册用户生效」）
 for (const migration of [
+  // 2026-10-16 · 项目改名：品牌文案统一为 `pickai.work`（幂等，重复执行无副作用）
+  // ⚠️ WHERE 用**精确品牌名**判据（`·` 与 `-` 不在 base64 字符集）→ 不会误伤加密列 / 图片 dataURL
+  "UPDATE brand_settings SET value = REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(value, 'JAI · work', 'pickai.work'), 'JAI·work', 'pickai.work'), 'JAI-work', 'pickai.work'), 'JAI-OS', 'pickai.work'), 'JaiOS', 'pickai.work') WHERE value LIKE '%JAI·work%' OR value LIKE '%JAI-work%' OR value LIKE '%JAI-OS%' OR value LIKE '%JaiOS%' OR value LIKE '%JAI · work%'",
   'ALTER TABLE users ADD COLUMN byok_required INTEGER NOT NULL DEFAULT 0',
   'ALTER TABLE users ADD COLUMN api_key TEXT',
   'ALTER TABLE users ADD COLUMN api_key_meta TEXT',

@@ -1,5 +1,5 @@
 /**
- * JAI-work V2.0 · 终端平台 · 授权签发与续期（M4-02 / M4-09）
+ * pickai.work V2.0 · 终端平台 · 授权签发与续期（M4-02 / M4-09）
  *
  * 授权文件（设计说明 §3.3）：
  *   { v, instanceId, instanceName, issuedAt, expiresAt, graceDays, menus, adminTemplate, sig }

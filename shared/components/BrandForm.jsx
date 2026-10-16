@@ -1,5 +1,5 @@
 /**
- * JAI-work · 公共层 · 品牌配置区块（业务中台 / 终端平台共用）
+ * pickai.work · 公共层 · 品牌配置区块（业务中台 / 终端平台共用）
  *
  * 上提背景（2026-10-14）：中台与终端的 `BrandPage` 各自复制了一份
  * `ImageField` / `bgOpacity` / `BrandSection` / `LegalSection`（逐字重复），
@@ -23,7 +23,7 @@ import ErrorAlert from './ErrorAlert';
 import { useT } from '../i18n';
 
 /** 登录页底部版权/备案号默认值（与各端 LoginPage 的兜底文案保持一致） */
-export const DEF_COPYRIGHT = '© 2026-现在 JAI-work.com 版权所有';
+export const DEF_COPYRIGHT = '© 2026-现在 pickai.work.com 版权所有';
 export const DEF_ICP = '粤ICP备20260930123456号';
 
 /**

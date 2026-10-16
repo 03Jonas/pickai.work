@@ -1,5 +1,5 @@
 /**
- * JAI-work · S1.4 双端 · 中台 API 冒烟测试（HTTP 级，需 server 跑在 3101）
+ * pickai.work · S1.4 双端 · 中台 API 冒烟测试（HTTP 级，需 server 跑在 3101）
  * 覆盖：登录 → 代开账号 → 用户登录 → 做应用 → 中台任务总览可见 → 任务详情 → 模板库
  * 运行：node QA/tests/console-api.test.js
  */

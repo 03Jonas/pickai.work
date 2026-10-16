@@ -1,5 +1,5 @@
 /**
- * JAI-work · 邮件模板引擎
+ * pickai.work · 邮件模板引擎
  * 三类可配置邮件：verify_code（邮箱验证码）/ task_done（任务完成）/ task_failed（任务失败）。
  * - 模板正文是纯文本多行，支持占位符 {{var}}；**{{code}} 单独成行**时渲染为灰底大字验证码块（含有效期小字）。
  * - HTML 外壳固定（横幅渐变 + 白卡片 + 底部 logo/版权），样式取自截图规范（Epic 风格）。
@@ -21,7 +21,7 @@ const DEFAULTS = {
   verify_code: {
     placeholders: '{{user}} {{code}}',
     zh: {
-      subject: 'JAI-work 邮箱验证码',
+      subject: 'pickai.work 邮箱验证码',
       body: [
         '{{user}}，您好：',
         '',
@@ -30,11 +30,11 @@ const DEFAULTS = {
         '如果您没有请求这个代码，请忽略本邮件。',
         '',
         '感谢您！',
-        'JAI-work 团队',
+        'pickai.work 团队',
       ].join('\n'),
     },
     en: {
-      subject: 'JAI-work verification code',
+      subject: 'pickai.work verification code',
       body: [
         'Hi {{user}},',
         '',
@@ -43,61 +43,61 @@ const DEFAULTS = {
         "If you didn't request this code, you can safely ignore this email.",
         '',
         'Thanks,',
-        'The JAI-work Team',
+        'The pickai.work Team',
       ].join('\n'),
     },
   },
   task_done: {
     placeholders: '{{user}} {{project_name}} {{detail}}',
     zh: {
-      subject: '【JAI-work】「{{project_name}}」已生成，等待验收',
+      subject: '【pickai.work】「{{project_name}}」已生成，等待验收',
       body: [
         '{{user}}，您好：',
         '',
         '{{detail}}',
-        '下一步：登录 JAI-work，打开预览确认效果没问题后点「验收」，即可下载部署包。',
+        '下一步：登录 pickai.work，打开预览确认效果没问题后点「验收」，即可下载部署包。',
         '',
         '感谢您！',
-        'JAI-work 团队',
+        'pickai.work 团队',
       ].join('\n'),
     },
     en: {
-      subject: '[JAI-work] "{{project_name}}" is ready for review',
+      subject: '[pickai.work] "{{project_name}}" is ready for review',
       body: [
         'Hi {{user}},',
         '',
         '{{detail}}',
-        'Next step: sign in to JAI-work, open the preview to confirm it looks right, then click "Accept" to download the deployment package.',
+        'Next step: sign in to pickai.work, open the preview to confirm it looks right, then click "Accept" to download the deployment package.',
         '',
         'Thanks,',
-        'The JAI-work Team',
+        'The pickai.work Team',
       ].join('\n'),
     },
   },
   task_failed: {
     placeholders: '{{user}} {{project_name}} {{detail}}',
     zh: {
-      subject: '【JAI-work】「{{project_name}}」构建失败',
+      subject: '【pickai.work】「{{project_name}}」构建失败',
       body: [
         '{{user}}，您好：',
         '',
         '{{detail}}',
-        '你可以登录 JAI-work，在「我的应用」里查看详情并一键重试。',
+        '你可以登录 pickai.work，在「我的应用」里查看详情并一键重试。',
         '',
         '感谢您！',
-        'JAI-work 团队',
+        'pickai.work 团队',
       ].join('\n'),
     },
     en: {
-      subject: '[JAI-work] Build failed for "{{project_name}}"',
+      subject: '[pickai.work] Build failed for "{{project_name}}"',
       body: [
         'Hi {{user}},',
         '',
         '{{detail}}',
-        'You can sign in to JAI-work, open "My Apps" to see the details, and retry with one click.',
+        'You can sign in to pickai.work, open "My Apps" to see the details, and retry with one click.',
         '',
         'Thanks,',
-        'The JAI-work Team',
+        'The pickai.work Team',
       ].join('\n'),
     },
   },
@@ -196,7 +196,7 @@ function shell(innerHtml) {
   const brand = db.getBrandSettings ? db.getBrandSettings() : {};
   const mail = db.getMailSettings ? db.getMailSettings() : {};
   const siteUrl = String(mail.mail_site_url || '').trim();
-  const brandTitle = escapeHtml(brand.console_browser_title || brand.title || 'JAI·work');
+  const brandTitle = escapeHtml(brand.console_browser_title || brand.title || 'pickai.work');
   const year = new Date().getFullYear();
   const copyright = escapeHtml(brand.company_name || `© ${year} ${brandTitle} 保留所有权利`);
 

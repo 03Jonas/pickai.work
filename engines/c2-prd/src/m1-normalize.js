@@ -1,5 +1,5 @@
 /**
- * JAI-work · C2 PRD 引擎 · M1 答案解析与归一化
+ * pickai.work · C2 PRD 引擎 · M1 答案解析与归一化
  * 输入：conversation.answer_json（C1 §7）
  * 输出：normalized 中间态（标签+原文+来源），供 M2 骨架裁剪
  * 三步：① 合法性预检（缺必填 → pending 并拒绝）② 字段归一化 ③ 清理 skipped + 降级同步

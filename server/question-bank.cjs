@@ -1,6 +1,6 @@
 /**
- * JAI-work · S1.1 前端 · 问题模板库（C1 规则版共用）
- * 来源：docs/02-技术方案/JAI-work-对话流程脚本-A1A4.md v1.2（F/U/T 三节问题 + R2/R3/R4 规则 + A23 词库）
+ * pickai.work · S1.1 前端 · 问题模板库（C1 规则版共用）
+ * 来源：docs/02-技术方案/pickai.work-对话流程脚本-A1A4.md v1.2（F/U/T 三节问题 + R2/R3/R4 规则 + A23 词库）
  * 说明：key 与 C2 引擎 m2/m3/m4 的合法 label 严格对齐（rules.js / PAGE_DEFS / LABEL_TEXT）
  *       选项 label 为展示文案，desc 为大白话解释（前端按钮副行）
  */
@@ -345,7 +345,7 @@ const T1 = {
   text: '做好的东西，你希望放在哪？',
   options: [
     { key: 'self_hosted', label: '放在我自己的服务器 / 电脑上', desc: '数据在你手里（推荐给在意数据的人）' },
-    { key: 'hosted', label: '由 JAI-work 托管', desc: '给我一个链接就行' },
+    { key: 'hosted', label: '由 pickai.work 托管', desc: '给我一个链接就行' },
     { key: 'self_hosted', label: '还没想好，你建议', desc: '推荐放自己服务器：数据在你手里，随时能搬走' },
   ],
 };
@@ -500,7 +500,7 @@ function sectionSummary(section, answers) {
 
 // ---- T2 命中 pay 的降级说明（对齐：在线支付第二期） ----
 const PAY_DEMOTE_NOTICE =
-  '说明一下：在线支付涉及资金安全和合规要求，JAI-work 第一版暂不承接支付功能，会在交付后作为二期增量升级。你的需求我先记下。';
+  '说明一下：在线支付涉及资金安全和合规要求，pickai.work 第一版暂不承接支付功能，会在交付后作为二期增量升级。你的需求我先记下。';
 
 // ---- 敏感词检测已迁出本文件 ----
 // 原 checkBlocked（只认硬编码词表）已由 server/content-guard.cjs 取代：

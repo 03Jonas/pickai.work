@@ -1,7 +1,7 @@
 {
   "name": "jai-work-c2-prd-engine",
   "version": "0.1.0",
-  "description": "JAI-work · C2 PRD 生成引擎（M1 归一化 + M6 校验器先行版）",
+  "description": "pickai.work · C2 PRD 生成引擎（M1 归一化 + M6 校验器先行版）",
   "main": "src/index.js",
   "scripts": {
     "test": "node ../../../QA/c2-m1m6.test.js"

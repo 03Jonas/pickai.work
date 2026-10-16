@@ -1,5 +1,5 @@
 /**
- * JAI-work V2.0 · 终端邮件服务（品牌样式 + 到期通知模板）回归脚本 —— 可复跑
+ * pickai.work V2.0 · 终端邮件服务（品牌样式 + 到期通知模板）回归脚本 —— 可复跑
  *
  * 覆盖：
  *   · 邮件配置纳入 4 个品牌样式字段（mail_site_url / mail_banner_url / mail_logo_mode / mail_logo_url）

@@ -1,5 +1,5 @@
 /**
- * JAI-work V2.0 · 实例驱动 · Docker 容器（container）
+ * pickai.work V2.0 · 实例驱动 · Docker 容器（container）
  *
  * 与 process 驱动同一接口（见 drivers/index.cjs）。**优先于 process 使用**（有 Docker 时）。
  *
@@ -63,7 +63,7 @@ async function available() {
 // ---------------------------------------------------------------------------
 
 function nginxConf(inst) {
-  return `# JAI-work V2.0 实例 ${inst.id} · 自动生成，请勿手工修改
+  return `# pickai.work V2.0 实例 ${inst.id} · 自动生成，请勿手工修改
 server {
     listen 80;
     server_name _;
@@ -117,7 +117,7 @@ function composeYml(inst) {
   const uid = typeof process.getuid === 'function' ? process.getuid() : null;
   const gid = typeof process.getgid === 'function' ? process.getgid() : null;
   const userLine = (uid !== null && gid !== null) ? `    user: "${uid}:${gid}"\n` : '';
-  return `# JAI-work V2.0 实例 ${inst.id}（${inst.name}）· 自动生成，请勿手工修改
+  return `# pickai.work V2.0 实例 ${inst.id}（${inst.name}）· 自动生成，请勿手工修改
 name: jai-${String(inst.id).replace(/[^a-z0-9_-]/gi, '').toLowerCase()}
 
 services:

@@ -1,5 +1,5 @@
 /**
- * JAI-work · 公共层 · 状态标签（列表状态列的统一写法）
+ * pickai.work · 公共层 · 状态标签（列表状态列的统一写法）
  *
  * 统一收口散落各页的 `<Chip size="small" variant="outlined" color={...} label={...} />`：
  *   形态固定（small + outlined），颜色一律走 MUI 主题枚举色（**不写自定义 hex**，深浅色自动跟随）。

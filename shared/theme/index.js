@@ -1,5 +1,5 @@
 /**
- * JAI-work · 公共层 · MUI 主题工厂 + 明暗模式持久化
+ * pickai.work · 公共层 · MUI 主题工厂 + 明暗模式持久化
  *
  * 两端 theme.js 原先各写一遍：createTheme 骨架、字体栈、滚动条 styleOverrides 逐字节相同，
  * 真正有差异的只有「调色板」与「各端特有的 components 覆盖」—— 故收进公共层，两端只传差异。

@@ -1,5 +1,5 @@
 /**
- * JAI-work · C2 PRD 引擎 · M8 LLM 润色器 · QA 验证
+ * pickai.work · C2 PRD 引擎 · M8 LLM 润色器 · QA 验证
  * 覆盖：降级路径（无 LLM / 抛错 / 非 JSON / 空对象）、成功路径（合法替换 / 限长 /
  *       部分非法保底 / 用户侧文本重建）、铁律（结构字段不变）、幂等、polishPrd 便捷入口集成
  * 运行：node QA/c2-m8.test.js

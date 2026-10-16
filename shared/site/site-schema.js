@@ -1,5 +1,5 @@
 /**
- * JAI-work · 公共层 · 官网（单页）配置 schema —— **唯一权威源**
+ * pickai.work · 公共层 · 官网（单页）配置 schema —— **唯一权威源**
  *
  * 设计文档：docs/02-技术方案/28-平台官网配置模块（终端）设计.md
  *
@@ -165,7 +165,7 @@ export const PAGE_SECTIONS = [
         { value: 'custom', label: 'site_opt_logo_custom' },
       ] },
       { key: 'logoUrl', type: 'image', label: 'site_f_logo_url' },
-      { key: 'title', type: 'text', label: 'site_f_nav_title', default: 'JAI·work' },
+      { key: 'title', type: 'text', label: 'site_f_nav_title', default: 'pickai.work' },
       { key: 'menu', type: 'list', label: 'site_f_nav_menu', itemLabel: 'site_f_menu_item', max: 8, fields: [
         { key: 'label', type: 'text', label: 'site_f_label', default: '' },
         { key: 'link', type: 'link', label: 'site_f_link' },
@@ -456,7 +456,7 @@ export function defaultPage() {
     version: 1,
     theme: { radius: 16, fontScale: 1, maxWidth: 1200, bg: '#FFFFFF' },
     nav: {
-      logoSource: 'brand', logoUrl: '', title: 'JAI·work',
+      logoSource: 'brand', logoUrl: '', title: 'pickai.work',
       menu: [],
       // ★ 右上角登录入口（需求明确项）—— 默认**只放一个「登录」**：
       //   点它弹「输入实例」弹窗，**用户端 / 中台在弹窗里选**（2026-10-16 用户定）。

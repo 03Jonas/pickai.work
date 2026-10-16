@@ -1,5 +1,5 @@
 /**
- * JAI-work · 全项目一键启动（仓库根）
+ * pickai.work · 全项目一键启动（仓库根）
  *
  * 一个产品 = 终端 + 中台 + 用户端 + 官网，一键拉起**共 6 个服务**：
  *   · 业务后端   3101
@@ -138,7 +138,7 @@ for (const s of picked) {
 
 const BANNER = '='.repeat(66);
 console.log(BANNER);
-console.log(`JAI-work 全项目一键启动   [侧别：${ONLY}]${DO_CHECK ? '   （--check 模式，不启动）' : ''}`);
+console.log(`pickai.work 全项目一键启动   [侧别：${ONLY}]${DO_CHECK ? '   （--check 模式，不启动）' : ''}`);
 console.log(BANNER);
 
 for (const s of runnable) {

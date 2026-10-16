@@ -1,5 +1,5 @@
 /**
- * JAI-work V2.2 · 终端管理平台 · 内容库（工作流 / Skill / 知识库）
+ * pickai.work V2.2 · 终端管理平台 · 内容库（工作流 / Skill / 知识库）
  *
  * 链路：**中台上传 → 终端保存（本模块）→ 分配 → 推送（经 instance_configs 期望态下发）**
  * 设计：`docs/terminal/01-设计说明/04-内容分发（工作流·Skill·知识库）.md`

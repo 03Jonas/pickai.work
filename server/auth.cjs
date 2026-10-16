@@ -1,5 +1,5 @@
 /**
- * JAI-work · 鉴权模块（零依赖，node:crypto）
+ * pickai.work · 鉴权模块（零依赖，node:crypto）
  * 职责：
  *   hashPassword / verifyPassword —— scrypt 哈希
  *   createToken / verifyToken —— 无状态 token（HMAC 签名，server 持有密钥）

@@ -1,5 +1,5 @@
 /**
- * JAI-work · 邮件服务冒烟测试（中台 SMTP 配置 + 真实发信链路）
+ * pickai.work · 邮件服务冒烟测试（中台 SMTP 配置 + 真实发信链路）
  * 运行：node QA/tests/mail-config.test.js（模块级独立可跑，会真实落库 db）
  *
  * 用自建假 SMTP 服务器（明文口，协议级对话）验证「配配置 → 真发信」：
@@ -185,7 +185,7 @@ async function main() {
         mail_user: 'sender@test.local',
         mail_pass: 'SECRET-AUTH-CODE',
         mail_from: 'sender@test.local',
-        mail_from_name: 'JAI 测试发件人',
+        mail_from_name: 'pickai.work 测试发件人',
       },
     }, token);
     assert.strictEqual(save.status, 200, `保存应 200：${JSON.stringify(save.data)}`);
@@ -224,7 +224,7 @@ async function main() {
     const body = mailBody(t2);
     const m = /(\d{6})/.exec(body);
     assert.ok(m, `验证码邮件正文应含 6 位数字：${body}`);
-    assert.strictEqual(fromName(t2), 'JAI 测试发件人', '注册验证码邮件应使用保存的发件人显示名');
+    assert.strictEqual(fromName(t2), 'pickai.work 测试发件人', '注册验证码邮件应使用保存的发件人显示名');
     assert.ok(t2.includes(mailNew), '收件人应为请求注册的邮箱');
     console.log('  ✅ 注册验证码：真实发信（响应无 devCode），邮件正文含 6 位码');
 

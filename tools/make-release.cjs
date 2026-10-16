@@ -1,5 +1,5 @@
 /**
- * JAI-work V2.1 · 发布包生成器（远程部署 + 升级通道）
+ * pickai.work V2.1 · 发布包生成器（远程部署 + 升级通道）
  *
  * 用法（在仓库根执行）：
  *   node tools/make-release.cjs                   # 版本取 package.json，同时生成 code + deps

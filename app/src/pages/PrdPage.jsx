@@ -1,5 +1,5 @@
 /**
- * JAI-work · S1.1 前端 · A4 PRD 预览与确认页
+ * pickai.work · S1.1 前端 · A4 PRD 预览与确认页
  * 展示用户侧大白话需求书（C2 引擎输出）→ 二次弹窗确认 → 双锁定 + 状态推进 BUILDING
  */
 import React, { useMemo, useState } from 'react';

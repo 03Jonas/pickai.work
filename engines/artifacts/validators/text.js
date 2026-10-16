@@ -1,5 +1,5 @@
 /**
- * JAI-work · 产出物校验器 · 文本类（md / json / csv / 源码包）
+ * pickai.work · 产出物校验器 · 文本类（md / json / csv / 源码包）
  *
  * 设计文档：docs/02-技术方案/13-可配置工作流框架.md §7.3
  *

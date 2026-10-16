@@ -1,5 +1,5 @@
 /**
- * JAI-work · 向导「上传文档」入口 · 文档解析（**worker 隔离执行**）
+ * pickai.work · 向导「上传文档」入口 · 文档解析（**worker 隔离执行**）
  *
  * 支持：md/markdown/txt 直读；docx（mammoth）；pdf（pdf-parse v2）；xlsx/xls（SheetJS）
  * 输出统一：{ ok, text, chars, truncated, info } / { ok:false, error }

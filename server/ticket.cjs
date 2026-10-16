@@ -1,5 +1,5 @@
 /**
- * JAI-work · 工单模块（tickets）
+ * pickai.work · 工单模块（tickets）
  *
  * 用户提交反馈 → 分类 → 按类型分流处理。分类用固定枚举：
  *   suggestion 建议 / workflow 工作流 / bug 问题 / other 其他
@@ -361,7 +361,7 @@ async function sendDigest() {
   const inner = `<p style="margin:0 0 2px;font-size:15px;line-height:1.8;color:#222;">您好：</p>` +
     `<p style="margin:0 0 2px;font-size:15px;line-height:1.8;color:#222;">当前有 <b style="font-size:18px;color:#DC2626;">${pending.length}</b> 个未读工单（按客服分组），请登录中台「工单管理」处理，明细如下：</p>` + sections;
   const html = mailTpl.renderFreeform(inner, `您好：\n\n当前有 ${pending.length} 个未读工单，请登录中台「工单管理」处理。`);
-  const r = await sendMail(to, `【JAI-work】未读工单汇总（${pending.length} 个）`, html.text || '', null, html.html);
+  const r = await sendMail(to, `【pickai.work】未读工单汇总（${pending.length} 个）`, html.text || '', null, html.html);
   return r.ok ? { ok: true, sent: pending.length } : { ok: false, error: r.error };
 }
 
@@ -389,7 +389,7 @@ async function sendAgentDigests() {
     const inner = `<p style="margin:0 0 2px;font-size:15px;line-height:1.8;color:#222;">${escapeHtml(name)}，您好：</p>` +
       `<p style="margin:0 0 2px;font-size:15px;line-height:1.8;color:#222;">您名下有 <b style="font-size:18px;color:#DC2626;">${mine.length}</b> 个未读工单，请登录中台「工单管理」处理，明细如下：</p>` + sections;
     const html = mailTpl.renderFreeform(inner, `${name}，您好：\n\n您名下有 ${mine.length} 个未读工单，请登录中台「工单管理」处理。`);
-    const r = await sendMail(to, `【JAI-work】您的未读工单汇总（${mine.length} 个）`, html.text || '', null, html.html);
+    const r = await sendMail(to, `【pickai.work】您的未读工单汇总（${mine.length} 个）`, html.text || '', null, html.html);
     results.push(r.ok ? { id: ag.id, sent: mine.length } : { id: ag.id, error: r.error });
   }
   return { ok: true, results };

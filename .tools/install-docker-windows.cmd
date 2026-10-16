@@ -1,9 +1,9 @@
 @echo off
 setlocal EnableExtensions
-title JAI-work - Docker Desktop installer (Windows)
+title pickai.work - Docker Desktop installer (Windows)
 
 rem ============================================================
-rem  JAI-work : install Docker Desktop on Windows 10/11
+rem  pickai.work : install Docker Desktop on Windows 10/11
 rem
 rem  PHASE 1  enable WSL2 Windows features  ->  REBOOT  ->  run again
 rem  PHASE 2  set WSL2 default + update kernel + install Docker Desktop

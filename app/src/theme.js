@@ -1,5 +1,5 @@
 /**
- * JAI-work 用户端 · MUI 主题（正常/浅色 与 深夜/深色 双模式，品牌主色：活力橙）
+ * pickai.work 用户端 · MUI 主题（正常/浅色 与 深夜/深色 双模式，品牌主色：活力橙）
  * createTheme 骨架、字体栈与滚动条样式在公共层 @shared/theme；本文件只声明本端调色板与组件覆盖。
  */
 import { createAppTheme, createModeStore } from '@shared/theme';

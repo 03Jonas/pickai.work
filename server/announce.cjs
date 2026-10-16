@@ -1,5 +1,5 @@
 /**
- * JAI-work · 公告（中台发布 → 用户端消息中心）
+ * pickai.work · 公告（中台发布 → 用户端消息中心）
  *
  * 能力：富文本内容（服务端白名单清理）、定向推送（全体 / 分组 / 指定人）、撤回。
  * 定向模型：scope = 'public' | 'group' | 'user'，target_ids 存 JSON：

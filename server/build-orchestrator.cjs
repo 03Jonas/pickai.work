@@ -1,5 +1,5 @@
 /**
- * JAI-work · S1.2 · 任务状态机 + 阶段编排器
+ * pickai.work · S1.2 · 任务状态机 + 阶段编排器
  * 状态：DRAFTING → PRD_READY → BUILDING → TESTING → PACKAGING → READY_FOR_REVIEW → DELIVERED
  * 存储：db.cjs（SQLite）持久化 + Map 运行时缓存；重启后终态任务可查，中间态标 FAILED
  *
@@ -967,7 +967,7 @@ async function singleFileDeliver({ file, projectName, version = null, taskId }) 
     `- 交付文件：${safeName}`,
     `- 大小：${Math.max(1, Math.round(buf.length / 1024))} KB`,
     version ? `- 版本：${version}` : '',
-    '', '本文件由 JAI-work 自动生成，直接使用上方交付文件即可。',
+    '', '本文件由 pickai.work 自动生成，直接使用上方交付文件即可。',
   ].filter(Boolean).join('\n');
   try { fs.writeFileSync(path.join(outDir, '交付说明.md'), note, 'utf8'); } catch { /* 旁路，忽略 */ }
 
@@ -1075,7 +1075,7 @@ async function buildStage(task) {
   const caller = resolveLlmCaller(task);
 
   if (!caller) {
-    const err = new Error('未检测到可用的 AI 模型 Key。JAI-work 的成品由 AI 现场生成，请先绑定你自己的 API Key 再开始构建');
+    const err = new Error('未检测到可用的 AI 模型 Key。pickai.work 的成品由 AI 现场生成，请先绑定你自己的 API Key 再开始构建');
     err.code = 'NO_LLM_KEY';
     throw err;
   }
@@ -1195,8 +1195,8 @@ async function materializeLlmFiles(task, files) {
     `# ${task.projectName}`,
     '',
     task.runtime === 'node'
-      ? '由 JAI-work AI 生成引擎（c5）自动生成。带后端应用：进入 `src/pages` 执行 `npm install && npm start` 即可启动（默认端口 3000，可用环境变量 PORT 覆盖）。'
-      : '由 JAI-work AI 生成引擎（c5）自动生成。把 `src/pages` 目录部署到任意静态服务器即可，入口 `home.html`。',
+      ? '由 pickai.work AI 生成引擎（c5）自动生成。带后端应用：进入 `src/pages` 执行 `npm install && npm start` 即可启动（默认端口 3000，可用环境变量 PORT 覆盖）。'
+      : '由 pickai.work AI 生成引擎（c5）自动生成。把 `src/pages` 目录部署到任意静态服务器即可，入口 `home.html`。',
     `生成时间：${new Date().toISOString()}`,
     '',
   ].join('\n'), 'utf8');
@@ -1375,7 +1375,7 @@ ${credentials ? `
 ${tests || '- 未运行测试'}
 
 ---
-由 JAI-work 自动生成 · ${new Date().toISOString()}
+由 pickai.work 自动生成 · ${new Date().toISOString()}
 `;
   fs.writeFileSync(path.join(pkgDir, 'DEPLOY.md'), deployDoc, 'utf8');
 

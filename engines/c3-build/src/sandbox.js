@@ -1,5 +1,5 @@
 /**
- * JAI-work · C3 引擎 · C4 沙箱 v0.1（简化版）
+ * pickai.work · C3 引擎 · C4 沙箱 v0.1（简化版）
  * 职责：spawn 一个 Node 子进程跑内嵌静态文件 server，提供 previewUrl
  *
  * 为什么用 child_process + 内嵌 server 而不是 Docker：

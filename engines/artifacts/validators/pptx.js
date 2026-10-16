@@ -1,5 +1,5 @@
 /**
- * JAI-work · 产出物校验器 · PPT（Ⅱ 渲染型）
+ * pickai.work · 产出物校验器 · PPT（Ⅱ 渲染型）
  *
  * ⚠️ 只做**结构校验**（格式正确 / 可解包 / 页数 / 每页有文字 / 无占位符），不验业务正确性。
  * pptx 本质是 zip：用 jszip（pptxgenjs 的依赖）解包读 ppt/slides/*.xml 做页数与文字检查。

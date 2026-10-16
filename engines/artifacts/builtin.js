@@ -1,5 +1,5 @@
 /**
- * JAI-work · 产出物注册表的「内置实现」装配
+ * pickai.work · 产出物注册表的「内置实现」装配
  *
  * 由 server/build-orchestrator.cjs 在启动时调用 install() 一次。
  * 这里只注册**引擎层**的实现（c5-generate / text 生成器与校验器）；

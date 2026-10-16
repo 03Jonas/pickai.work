@@ -1,5 +1,5 @@
 /**
- * JAI·work 平台官网（`pickai.work`）· 入口
+ * pickai.work 平台官网（`pickai.work`）· 入口
  *
  * 取数（**运行时**，改内容不用重新构建）：
  *   · GET /api/term/site/public   → 终端里「已启用」的那套官网配置
@@ -58,7 +58,7 @@ function setFavicon(href) {
 
 /** 兜底页：终端还没启用任何官网设计时的最小呈现 */
 function Fallback({ brand, onLogin }) {
-  const name = brand.terminal_page_title || 'JAI·work';
+  const name = brand.terminal_page_title || 'pickai.work';
   const slogan = brand.terminal_slogan || '中文对话 → 需求定稿 → 自动开发 → 私有化交付';
   const primary = '#33CCCC';
   const btn = { border: 'none', cursor: 'pointer', fontFamily: 'inherit', borderRadius: 12, fontWeight: 600, fontSize: 15 };
@@ -134,7 +134,7 @@ export default function App() {
     document.title = (cfg && cfg.seo && cfg.seo.title)
       || (state.site && state.site.name)
       || brand.terminal_page_title
-      || 'JAI·work';
+      || 'pickai.work';
     if (cfg && cfg.seo) {
       setMeta('description', cfg.seo.description);
       setFavicon(cfg.seo.favicon);

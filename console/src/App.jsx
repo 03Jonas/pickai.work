@@ -158,7 +158,7 @@ export default function App({ mode = 'light', onToggleMode }) {
   };
 
   // 品牌配置（公开接口，登录页也要用）：加载 + 标签页标题/favicon 生效，由公共层 hook 统一处理
-  const { brand, setBrand } = useBrand({ fetchBrand: api.brand, prefix: 'console', defaultTitle: 'JAI·work 业务中台' });
+  const { brand, setBrand } = useBrand({ fetchBrand: api.brand, prefix: 'console', defaultTitle: 'pickai.work 业务中台' });
 
   // 记住当前页（刷新后停留在同一页）
   useEffect(() => {
@@ -384,7 +384,7 @@ export default function App({ mode = 'light', onToggleMode }) {
             )}
           </>
         )}
-        title={menus.find((m) => m.key === page)?.label || 'JAI 业务中台'}
+        title={menus.find((m) => m.key === page)?.label || 'pickai.work 业务中台'}
         subtitle={(() => {
           const key = PAGE_SUBTITLES[page];
           const base = (() => {

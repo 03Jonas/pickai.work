@@ -1,7 +1,7 @@
 {
   "name": "jai-work-terminal",
   "version": "0.1.0",
-  "description": "JAI-work V2.0 终端管理平台（母体）：实例台账 / 分组 / 菜单下发 / 品牌 / 授权期限",
+  "description": "pickai.work V2.0 终端管理平台（母体）：实例台账 / 分组 / 菜单下发 / 品牌 / 授权期限",
   "private": true,
   "type": "module",
   "scripts": {

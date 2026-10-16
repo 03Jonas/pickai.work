@@ -1,4 +1,4 @@
-/** JAI-work user app · ไทย (keys mirror zh.js 1:1) */
+/** pickai.work user app · ไทย (keys mirror zh.js 1:1) */
 export default {
   tab_login: 'เข้าสู่ระบบ',
   tab_register: 'สมัคร',
@@ -327,7 +327,7 @@ export default {
   build_unverified: 'ยังไม่ตรวจสอบ',
   build_unverified_note: ' (มีอีก {n} รายการที่เวอร์ชันนี้ยังตรวจสอบไม่ได้)',
   build_no_key_title: 'อีกขั้นเดียว: ผูกคีย์โมเดล AI ของคุณ',
-  build_no_key_desc: 'ผลงานของ JAI-work สร้างโดย AI แบบสด ๆ จึงต้องใช้คีย์โมเดลของคุณเองจึงจะเริ่มได้ ผูกคีย์แล้วกลับมาสร้างใหม่',
+  build_no_key_desc: 'ผลงานของ pickai.work สร้างโดย AI แบบสด ๆ จึงต้องใช้คีย์โมเดลของคุณเองจึงจะเริ่มได้ ผูกคีย์แล้วกลับมาสร้างใหม่',
   build_no_key_btn: 'ไปผูกคีย์',
   build_stop_alert: 'งานถูกหยุดแล้ว หากต้องการต่อให้เริ่มพัฒนาใหม่',
   build_info_t: 'ข้อมูลการส่งมอบ',

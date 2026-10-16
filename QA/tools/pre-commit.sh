@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# JAI-work · 提交前自动检查（pre-commit hook）
+# pickai.work · 提交前自动检查（pre-commit hook）
 #
 # 为什么需要：项目硬规范要求「提交前三件套」+「改 .jsx 必跑两个扫描」，
 # 但此前全靠人工记忆 —— 历史上漏跑扫描导致过白屏（B-128）与 i18n 静默回显 key 名。

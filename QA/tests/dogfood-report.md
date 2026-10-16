@@ -1,10 +1,10 @@
 # S1.3-E · 平台官网 dogfooding 验收报告
 
-> 用平台自己的完整管线（HTTP 对话 API → C2 PRD 锁定 → C3 build → TESTING → PACKAGING 真 zip）生成「JAI-work 平台官网」静态站，端到端验证。
+> 用平台自己的完整管线（HTTP 对话 API → C2 PRD 锁定 → C3 build → TESTING → PACKAGING 真 zip）生成「pickai.work 平台官网」静态站，端到端验证。
 
 **测试脚本**：`QA/tests/dogfood-site.test.js`（HTTP 级，依赖 dev server 5175）
 **验收日期**：2026-09-03
-**站点名**：「JAI-work 平台官网」
+**站点名**：「pickai.work 平台官网」
 **类型**：`site`（公司官网模板 `company_site`）
 **管线耗时**：约 4-5 秒（对话 + PRD + build + test + package + accept）
 
@@ -69,7 +69,7 @@ site 场景 18 题（C1 规则版 mock 出题）：
 **dogfooding 测试断言**：
 - C3 产出 5 页：home / about / service / contact / activity
 - 5 页 HTTP 200 全部可达
-- 站名「JAI-work 平台官网」已注入 home.html 与 DEPLOY.md
+- 站名「pickai.work 平台官网」已注入 home.html 与 DEPLOY.md
 - 无 `{{xxx}}` 占位符残留
 - business 风格 token `#1E40AF`（深蓝）已注入 styles.css
 - 验收 4 条测试全过

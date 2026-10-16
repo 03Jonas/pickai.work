@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# JAI-work 快速冒烟启动（生产推荐改用 jai-work-server.service + Nginx）
+# pickai.work 快速冒烟启动（生产推荐改用 jai-work-server.service + Nginx）
 # 用法：bash start-prod.sh
 set -e
 

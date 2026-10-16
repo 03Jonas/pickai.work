@@ -1,5 +1,5 @@
 /**
- * JAI·work 平台官网 · 「输入实例」弹窗（`/u` 用户端 · `/admin` 中台）
+ * pickai.work 平台官网 · 「输入实例」弹窗（`/u` 用户端 · `/admin` 中台）
  *
  * 为什么是弹窗而不是独立页（用户 2026-10-16 定）：
  *   官网上的登录按钮点下去**不该离开官网**——弹窗输入实例标识/名称，解析后直接跳到该实例，
@@ -39,7 +39,7 @@ export default function ResolveDialog({ open, target = 'app', brand = {}, onClos
   // 登录目标（用户端 / 中台）—— 官网只放**一个「登录」按钮**，目标在弹窗里选
   const [mode, setMode] = useState(target === 'console' ? 'console' : 'app');
   const isConsole = mode === 'console';
-  const name = brand.terminal_page_title || 'JAI·work';
+  const name = brand.terminal_page_title || 'pickai.work';
   const slogan = brand.terminal_slogan || '';
   const logo = brand.terminal_logo || '';
 

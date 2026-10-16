@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * JAI-work · T12 真实 LLM 端到端（带后端产物 runtime=node）
+ * pickai.work · T12 真实 LLM 端到端（带后端产物 runtime=node）
  *
  * 目的：用**真实模型**跑一次「预约类产品」全链路，验证提示词与围栏在真实输出下可用：
  *   构造预约类 answerJson → C2 生成 PRD → 临时把 tool 模式切到 node 运行时
