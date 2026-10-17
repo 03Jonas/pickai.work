@@ -344,6 +344,14 @@ db.exec(`
     created_at   TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_cdl_created ON content_dispatch_logs(created_at DESC);
+  -- 中台菜单顺序（2026-10-17；**全局唯一一套**，与套餐无关，随配置下发到所有实例）
+  -- 与实例侧 menu_settings 同构：key = 菜单 key、label = 自定义名（空 = 用 i18n 默认）、sort = 顺序
+  CREATE TABLE IF NOT EXISTS console_menu_settings (
+    key        TEXT PRIMARY KEY,
+    label      TEXT,
+    sort       INTEGER NOT NULL DEFAULT 100,
+    updated_at TEXT NOT NULL
+  );
 `);
 
 // ---------------------------------------------------------------------------
@@ -402,6 +410,8 @@ const MIGRATIONS = [
   // 2026-10-15 · V2.1 升级通道：终端指定目标版本 + 目标机实际上报版本
   'ALTER TABLE instances ADD COLUMN target_version TEXT',
   'ALTER TABLE instances ADD COLUMN applied_version TEXT',
+  // 2026-10-17 · 内容库「知识库」分组：与工作流 / Skill 一致的组织维度（终端内整理用，不参与推送）
+  'ALTER TABLE content_knowledge_bases ADD COLUMN group_id TEXT',
 ];
 
 for (const sql of MIGRATIONS) {
@@ -1104,6 +1114,13 @@ function setContentSkillGroup(id, groupId) {
   return findContentSkill(id);
 }
 
+/** 知识库移动到分组（2026-10-17 补；与 workflow / skill 同口径） */
+function setContentKbGroup(id, groupId) {
+  const gid = (groupId && groupId !== UNGROUPED_CONTENT_GROUP_ID) ? String(groupId) : null;
+  updCKbGroup.run(gid, new Date().toISOString(), String(id));
+  return findContentKb(id);
+}
+
 // ---- 内容 · 知识库（库 + 条目两级）----
 const insCKb = db.prepare(`INSERT INTO content_knowledge_bases
   (id, name, description, enabled, source_instance_id, source_ref_id, content_hash, created_at, updated_at)
@@ -1118,12 +1135,14 @@ const delCKb = db.prepare('DELETE FROM content_knowledge_bases WHERE id = ?');
 const kdocsOf = db.prepare('SELECT * FROM content_knowledge_docs WHERE kb_id = ? ORDER BY sort_order, rowid');
 const countKdocs = db.prepare('SELECT COUNT(*) AS n FROM content_knowledge_docs WHERE kb_id = ?');
 const delKdocsOf = db.prepare('DELETE FROM content_knowledge_docs WHERE kb_id = ?');
+const updCKbGroup = db.prepare('UPDATE content_knowledge_bases SET group_id = ?, updated_at = ? WHERE id = ?');
 const insKDoc = db.prepare('INSERT INTO content_knowledge_docs (id, kb_id, title, content, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
 
 function pubKb(r, withDocs = false) {
   if (!r) return null;
   const o = {
     id: r.id, name: r.name, description: r.description || '', enabled: !!r.enabled,
+    groupId: r.group_id || null,
     docCount: (countKdocs.get(r.id) || {}).n || 0,
     sourceInstanceId: r.source_instance_id || null, sourceRefId: r.source_ref_id || null,
     contentHash: r.content_hash, createdAt: r.created_at, updatedAt: r.updated_at,
@@ -1163,9 +1182,26 @@ const maxCGSort = db.prepare('SELECT COALESCE(MAX(sort), 0) AS m FROM content_gr
 const updCGName = db.prepare('UPDATE content_groups SET name = ? WHERE id = ?');
 const delCG = db.prepare('DELETE FROM content_groups WHERE id = ?');
 
-const CONTENT_TYPES = ['workflow', 'skill'];
+const CONTENT_TYPES = ['workflow', 'skill', 'knowledge'];
+/** type → 该类型内容的「按 group_id 计数」语句（左栏分组后显示条目数用） */
+const CONTENT_GROUP_COUNT = {
+  workflow: db.prepare('SELECT COUNT(*) AS c FROM content_workflows WHERE group_id = ?'),
+  skill: db.prepare('SELECT COUNT(*) AS c FROM content_skills WHERE group_id = ?'),
+  knowledge: db.prepare('SELECT COUNT(*) AS c FROM content_knowledge_bases WHERE group_id = ?'),
+};
+
+/**
+ * 内容分组列表（含各组条目数）。
+ * ⚠️ 2026-10-17 补：原来只返回 id/type/name/sort，而左栏用 `g.count` 显示条目数 →
+ *    工作流 / Skill 的分组计数一直显示 0（前端 `g.count || 0`）。这里统一按 type 计数。
+ */
 function listContentGroups(type) {
-  return allCG.all(String(type)).map((g) => ({ id: g.id, type: g.type, name: g.name, sort: g.sort }));
+  const tp = String(type || '');
+  const stmt = CONTENT_GROUP_COUNT[tp];
+  return allCG.all(tp).map((g) => ({
+    id: g.id, type: g.type, name: g.name, sort: g.sort,
+    count: stmt ? ((stmt.get(g.id) || {}).c || 0) : 0,
+  }));
 }
 function findContentGroup(id) { return getCG.get(String(id)) || null; }
 function saveContentGroup(type, name) {
@@ -1235,6 +1271,11 @@ const allCDL = db.prepare('SELECT * FROM content_dispatch_logs ORDER BY created_
 function pubDispatchLog(r) {
   let instances = [];
   try { instances = JSON.parse(r.instances || '[]'); } catch { instances = []; }
+  // 目标是否仍存在（2026-10-17：分发记录要标出「已删除」目标，并去掉撤回按钮）
+  // ⚠️ 软删实例（deleted_at 非空）同样算「已删除」—— 分发给它没有意义，撤了也没对象。
+  const targetExists = r.target_type === 'group'
+    ? !!findOrgGroup(r.target_id)
+    : (() => { const i = findInstance(r.target_id); return !!i && !i.deleted_at; })();
   return {
     id: r.id,
     action: r.action,
@@ -1244,6 +1285,11 @@ function pubDispatchLog(r) {
     targetType: r.target_type,
     targetId: r.target_id,
     targetName: r.target_name,
+    targetExists,
+    // 对外地址码（slug）：仅**实例**目标有；分组没有 → 空串（前端显示 —）
+    targetSlug: r.target_type === 'instance'
+      ? (() => { const i = findInstance(r.target_id); return (i && !i.deleted_at && i.slug) ? String(i.slug) : ''; })()
+      : '',
     instances: Array.isArray(instances) ? instances : [],
     operator: r.operator || '',
     createdAt: r.created_at,
@@ -1264,6 +1310,41 @@ function saveContentDispatchLog(l) {
 
 function listContentDispatchLogs(limit = 500) {
   return allCDL.all(Number(limit) || 500).map(pubDispatchLog);
+}
+
+/** 按 id 取单条分发记录（「按记录撤回」用：由它反查四元组） */
+function findContentDispatchLog(id) {
+  return pubDispatchLog(db.prepare('SELECT * FROM content_dispatch_logs WHERE id = ?').get(String(id || '')) || null);
+}
+
+// ---- 中台菜单顺序（console_menu_settings；全局一套，2026-10-17）----
+const allMenuCfg = db.prepare('SELECT key, label, sort FROM console_menu_settings ORDER BY sort, key');
+const upsertMenuCfg = db.prepare(`
+  INSERT INTO console_menu_settings (key, label, sort, updated_at) VALUES (?, ?, ?, ?)
+  ON CONFLICT(key) DO UPDATE SET label = excluded.label, sort = excluded.sort, updated_at = excluded.updated_at
+`);
+
+/** 菜单顺序配置（{ key: {label, sort} }）；空 = 全部走默认顺序 */
+function listConsoleMenuSettings() {
+  const out = {};
+  for (const r of allMenuCfg.all()) out[r.key] = { label: r.label, sort: r.sort };
+  return out;
+}
+
+/** 保存（upsert 语义；items = [{key, label?, sort}]） */
+function saveConsoleMenuSettings(items) {
+  if (!Array.isArray(items)) return { ok: false, status: 400, error: 'items 必须是数组' };
+  const ts = new Date().toISOString();
+  let n = 0;
+  for (const it of items) {
+    const key = String((it && it.key) || '').trim();
+    if (!key) continue;
+    const label = it.label == null || String(it.label).trim() === '' ? null : String(it.label).trim().slice(0, 30);
+    const sort = Number.isFinite(Number(it.sort)) ? Number(it.sort) : 100;
+    upsertMenuCfg.run(key, label, sort, ts);
+    n += 1;
+  }
+  return { ok: true, saved: n };
 }
 
 // ---------------------------------------------------------------------------
@@ -1410,13 +1491,15 @@ module.exports = {
   findContentWorkflow, findContentWorkflowByHash, listContentWorkflows, saveContentWorkflow,
   deleteContentWorkflow, setContentWorkflowGroup,
   findContentSkill, findContentSkillByHash, listContentSkills, saveContentSkill,
-  deleteContentSkill, setContentSkillGroup,
+  deleteContentSkill, setContentSkillGroup, setContentKbGroup,
   findContentKb, findContentKbByHash, listContentKbs, saveContentKb, deleteContentKb,
   listContentGroups, findContentGroup, saveContentGroup, updateContentGroup, deleteContentGroup,
   listContentAssignments, addContentAssignment, removeContentAssignment,
   listAssignmentsForTarget, clearContentAssignments,
   saveContentUpload, listContentUploads,
-  saveContentDispatchLog, listContentDispatchLogs,
+  saveContentDispatchLog, listContentDispatchLogs, findContentDispatchLog,
+  // 中台菜单顺序（全局一套）
+  listConsoleMenuSettings, saveConsoleMenuSettings,
   // V2.2 · 平台官网配置（多套设计 + 唯一启用）
   listSiteConfigs, getSiteConfig, getActiveSiteConfig,
   saveSiteConfig, activateSiteConfig, deleteSiteConfig, duplicateSiteConfig, touchSiteConfig,

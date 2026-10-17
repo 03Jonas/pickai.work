@@ -78,8 +78,10 @@ export default function ContentPage() {
   const notify = (m) => { setSnack(m); window.setTimeout(() => setSnack(''), 2400); };
 
   const isLogs = type === 'logs';
-  // 只有工作流 / Skill 有内容分组（知识库与分发记录都没有）
-  const hasGroups = type === 'workflow' || type === 'skill';
+  // 工作流 / Skill / 知识库 都有内容分组（分发记录没有）
+  // ⚠️ 2026-10-17：知识库原本被排除 —— 后端 `content.moveToGroup(type)` 与 `content_groups.type`
+  //    本就是**按 type 通用**的（表列、批量接口、i18n 都已就位），前端只需放开这一个开关。
+  const hasGroups = type === 'workflow' || type === 'skill' || type === 'knowledge';
 
   // ---- 列表骨架（设计规范 §6）：`useCrudList` + `ListShell`（工具行 + 分页表格），与其他终端列表页同款 ----
   // ⚠️ 左栏「内容分组」直接复用 `list.filter` 作为选中项 —— 切换分组即重算筛选，并自动回到第 1 页
@@ -138,10 +140,10 @@ export default function ContentPage() {
     ];
   }, [list.rows, groups, t]);
 
-  // 空态 colSpan：内容列表 = 操作 / # / 名称 / 更新时间（4）+ 形态（工作流）/ 条目（知识库）+ 分组（仅工作流与 Skill）
+  // 空态 colSpan：内容列表 = 操作 / # / 名称 / 更新时间（4）+ 形态（工作流）/ 条目（知识库）+ 分组（工作流 / Skill / 知识库）
   //            分发记录 = # / 时间 / 动作 / 内容 / 目标 / 送达实例 / 操作人（7）
   const colCount = isLogs
-    ? 7
+    ? 9 // 分发记录：操作 / # / 时间 / 动作 / 内容 / 目标 / 对外地址码 / 实例 / 操作人
     : 4 + (type === 'workflow' ? 1 : 0) + (type === 'knowledge' ? 1 : 0) + (hasGroups ? 1 : 0);
 
   // ---- 批量：勾选范围为**当前页**（与中台工作流「调整分组」一致，避免跨页盲选）----
@@ -243,16 +245,42 @@ export default function ContentPage() {
     } catch (e) { setErr(String((e && e.message) || e)); } finally { setBusy(false); }
   };
 
-  const revoke = async (row) => {
-    const okc = await confirm({ message: t('content_revoke_confirm', { name: row.name }), danger: true });
+  /**
+   * 撤回**单条分发记录**（2026-10-17；取代原「撤回该内容全部分发」）。
+   * 一次只撤「内容 × 目标」这一条；目标是分组时，把该分组展开到的实例**一起**摘除。
+   * ⚠️ 只从实例期望配置里摘除，**不删实例本地内容**（设计说明 §4.4）。
+   */
+  const revokeLog = async (logRow) => {
+    const okc = await confirm({
+      title: t('content_revoke'),
+      message: t('content_revoke_log_confirm', {
+        content: `${t(`content_type_${logRow.contentType}`)}「${logRow.contentName}」`,
+        target: `${t(logRow.targetType === 'instance' ? 'content_log_target_instance' : 'content_log_target_group')}「${logRow.targetName}」`,
+        n: (logRow.instances || []).length,
+      }),
+      danger: true,
+    });
     if (!okc) return;
     setBusy(true);
     try {
-      await api.contentRevoke(type, row.id);
-      notify(t('content_revoked'));
+      const r = await api.contentRevoke(logRow.id);
+      notify(t('content_revoked_n', { n: (r && r.removed) || 1 }));
       load();
     } catch (e) { setErr(String((e && e.message) || e)); } finally { setBusy(false); }
   };
+
+  /**
+   * 每条「内容 × 目标」四元组的**最新动作**（列表按 created_at DESC → 首见即最新）。
+   * `assign` = 该分发仍有效、可撤回；`revoke` = 已撤过、不能再撤。
+   */
+  const revokeState = useMemo(() => {
+    const m = new Map();
+    for (const l of list.rows) {
+      const k = `${l.contentType}:${l.contentId}:${l.targetType}:${l.targetId}`;
+      if (!m.has(k)) m.set(k, l.action);
+    }
+    return m;
+  }, [list.rows]);
 
   // ---- 内容分组 ----
   const saveGroup = async () => {
@@ -361,14 +389,16 @@ export default function ContentPage() {
           >
             {isLogs ? (
               /* 分发记录：只读流水（无操作列）—— 什么内容 · 何时 · 分发/撤回 · 给了哪个目标 · 实际落到哪些实例 */
-              <Table size="small" stickyHeader sx={{ minWidth: 960 }}>
+              <Table size="small" stickyHeader sx={{ minWidth: 1140 }}>
                 <TableHead>
                   <TableRow>
+                    <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('col_op')}</TableCell>
                     <TableCell sx={{ width: 56 }}>#</TableCell>
                     <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('content_log_time')}</TableCell>
                     <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('content_log_action')}</TableCell>
                     <TableCell sx={{ minWidth: 200 }}>{t('content_log_content')}</TableCell>
                     <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('content_log_target')}</TableCell>
+                    <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('content_log_slug')}</TableCell>
                     <TableCell sx={{ minWidth: 220 }}>{t('content_log_instances')}</TableCell>
                     <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('content_log_operator')}</TableCell>
                   </TableRow>
@@ -385,6 +415,18 @@ export default function ContentPage() {
                   {/* ⚠️ 行变量必须叫 row —— 叫 t 会遮蔽 i18n 的 t 函数（白屏根因） */}
                   {list.pagedRows.map((row, idx) => (
                     <TableRow key={row.id} hover>
+                      {/* 撤回：只有「分发」记录可撤 —— 四元组最新动作仍是 assign，且**目标仍存在** */}
+                      <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                        <RowActions actions={[
+                          (row.action === 'assign' && row.targetExists !== false
+                            && revokeState.get(`${row.contentType}:${row.contentId}:${row.targetType}:${row.targetId}`) === 'assign')
+                            ? {
+                                icon: <UndoOutlinedIcon fontSize="small" />, title: t('content_revoke'),
+                                color: 'warning', disabled: busy, onClick: () => revokeLog(row),
+                              }
+                            : { icon: <UndoOutlinedIcon fontSize="small" />, title: t('content_revoked_row'), disabled: true },
+                        ]} />
+                      </TableCell>
                       <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
                         {list.page * list.rowsPerPage + idx + 1}
                       </TableCell>
@@ -402,6 +444,16 @@ export default function ContentPage() {
                       <TableCell sx={{ fontSize: 12.5, color: 'text.secondary', whiteSpace: 'nowrap' }}>
                         {t(row.targetType === 'instance' ? 'content_log_target_instance' : 'content_log_target_group')}
                         ：{row.targetName}
+                        {/* 目标已删除（实例管理里删了 / 分组删了）→ 标出来，且不给撤回（撤了也没对象） */}
+                        {row.targetExists === false && (
+                          <Typography component="span" sx={{ ml: 0.5, fontSize: 11.5, color: 'error.main' }}>
+                            {t('content_log_target_deleted')}
+                          </Typography>
+                        )}
+                      </TableCell>
+                      {/* 对外地址码（slug）：仅实例目标有；分组无 → — */}
+                      <TableCell sx={{ fontFamily: 'monospace', fontSize: 12, color: 'text.secondary', whiteSpace: 'nowrap' }}>
+                        {row.targetSlug || '—'}
                       </TableCell>
                       <TableCell sx={{ fontSize: 12.5, color: 'text.secondary', maxWidth: 320, ...ellipsis }}>
                         {(row.instances || []).length ? row.instances.map((x) => x.name).join('、') : '—'}
@@ -450,10 +502,6 @@ export default function ContentPage() {
                         <RowActions actions={[
                           { icon: <EditOutlinedIcon fontSize="small" />, title: t('content_edit'), disabled: busy, onClick: () => openEdit(row) },
                           { icon: <SendOutlinedIcon fontSize="small" />, title: t('content_assign'), color: 'primary', disabled: busy, onClick: () => openAssign(row) },
-                          // 撤回：仅「已分发」才出现（未分发时整项不渲染）
-                          row.assignCount > 0 && {
-                            icon: <UndoOutlinedIcon fontSize="small" />, title: t('content_revoke'), disabled: busy, onClick: () => revoke(row),
-                          },
                           { icon: <DeleteOutlineIcon fontSize="small" />, title: t('btn_delete'), danger: true, disabled: busy, onClick: () => remove(row) },
                         ]} />
                       )}

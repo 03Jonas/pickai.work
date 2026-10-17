@@ -15,7 +15,7 @@
  */
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Box, Typography, Button, Stack, Chip, TextField, Alert, IconButton, Tooltip,
+  Box, Typography, Button, Stack, Chip, TextField, Alert, IconButton, Tooltip, CircularProgress,
 } from '@mui/material';
 import SupportAgentOutlinedIcon from '@mui/icons-material/SupportAgentOutlined';
 import SmartToyOutlinedIcon from '@mui/icons-material/SmartToyOutlined';
@@ -218,7 +218,11 @@ export default function QaPanel({
           ))}
           {busy && (
             <ChatBubble side="admin" name={t('qa_ai_name')} brand={brand}>
-              <Typography variant="body2" color="text.secondary">{t('qa_thinking')}</Typography>
+              {/* 加载动画：纯文字容易被误读成「卡住了」（用户 2026-10-17 要求）——MUI 原生 CircularProgress */}
+              <Stack direction="row" spacing={1} alignItems="center">
+                <CircularProgress size={13} thickness={5} color="inherit" sx={{ color: 'text.secondary' }} />
+                <Typography variant="body2" color="text.secondary">{t('qa_thinking')}</Typography>
+              </Stack>
             </ChatBubble>
           )}
         </Stack>

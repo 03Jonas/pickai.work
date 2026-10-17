@@ -357,7 +357,7 @@ function updateContent(type, id, patch = {}) {
 // ---------------------------------------------------------------------------
 
 function listGroups(type) {
-  if (!['workflow', 'skill'].includes(type)) return { ok: false, status: 400, error: '只有工作流与 Skill 支持分组' };
+  if (!['workflow', 'skill', 'knowledge'].includes(type)) return { ok: false, status: 400, error: '只有工作流 / Skill / 知识库支持分组' };
   return { ok: true, groups: db.listContentGroups(type) };
 }
 
@@ -395,7 +395,11 @@ function moveToGroup(type, id, groupId) {
     if (!db.findContentSkill(id)) return fail(404, '内容不存在');
     return { ok: true, item: db.setContentSkillGroup(id, groupId) };
   }
-  return fail(400, '只有工作流与 Skill 支持分组');
+  if (type === 'knowledge') {
+    if (!db.findContentKb(id)) return fail(404, '内容不存在');
+    return { ok: true, item: db.setContentKbGroup(id, groupId) };
+  }
+  return fail(400, '只有工作流 / Skill / 知识库支持分组');
 }
 
 // ---------------------------------------------------------------------------
@@ -423,7 +427,7 @@ function batchDelete(type, ids) {
 }
 
 function batchMoveToGroup(type, ids, groupId) {
-  if (!['workflow', 'skill'].includes(type)) return fail(400, '只有工作流与 Skill 支持分组');
+  if (!['workflow', 'skill', 'knowledge'].includes(type)) return fail(400, '只有工作流 / Skill / 知识库支持分组');
   const list = normIds(ids);
   if (!list.length) return fail(400, '请选择要移动的内容');
   const done = []; const failed = [];
@@ -444,6 +448,9 @@ function batchAssign(type, ids, targets, opts = {}) {
   if (!list.length) return fail(400, '请选择要分发的内容');
   const want = normTargets(targets);
   if (!want.length) return fail(400, '请至少选择一个目标');
+  // 2026-10-17 · 目标存在性校验（防「显示已分发、实例收不到」的分发黑洞）
+  const bad = validateTargets(want);
+  if (bad) return bad;
   const done = []; const failed = []; const affected = new Set();
   for (const id of list) {
     const r = assign(type, id, want, opts);
@@ -469,6 +476,25 @@ function normTargets(targets) {
       targetId: String((t && t.targetId) || '').trim(),
     }))
     .filter((t) => (t.targetType === 'instance' || t.targetType === 'group') && t.targetId);
+}
+
+/**
+ * 校验分发目标的存在性（2026-10-17 补）。
+ *
+ * ⚠️ 此前 `assign` 不校验：传到不存在 / 已删的目标也会「成功」写库，
+ *    但期望态展开时谁都收不到 —— 表现为「显示已分发，实例就是没有内容」的分发黑洞。
+ *    软删实例（`deleted_at` 非空）同样拒绝：分发给它没有意义。
+ */
+function validateTargets(list) {
+  for (const t of list) {
+    if (t.targetType === 'group') {
+      if (!db.findOrgGroup(t.targetId)) return fail(400, `分组不存在或已删除：${t.targetId}`);
+    } else {
+      const inst = db.findInstance(t.targetId);
+      if (!inst || inst.deleted_at) return fail(400, `实例不存在或已删除：${t.targetId}`);
+    }
+  }
+  return null;
 }
 
 /**
@@ -511,6 +537,9 @@ function assign(type, id, targets, opts = {}) {
   if (!getContent(type, id)) return fail(404, '内容不存在');
   const want = normTargets(targets);
   if (!want.length) return fail(400, '请至少选择一个目标');
+  // 2026-10-17 · 目标存在性校验（防「显示已分发、实例收不到」的分发黑洞）
+  const bad = validateTargets(want);
+  if (bad) return bad;
 
   const cur = db.listContentAssignments(type, id);
   const key = (t) => `${t.targetType}:${t.targetId}`;
@@ -535,13 +564,43 @@ function assign(type, id, targets, opts = {}) {
   return { ok: true, added, removed, assignments: db.listContentAssignments(type, id) };
 }
 
-/** 撤回全部分配（**不删实例本地内容** —— 设计说明 §4.4）；逐目标记撤回日志 */
+/**
+ * 撤回某内容的**全部**分配（**不删实例本地内容** —— 设计说明 §4.4）。
+ *
+ * ⚠️ 2026-10-17：**前端入口已彻底移除**（内容列表不再提供「撤回全部」，只能按分发记录逐条撤）。
+ *    保留此函数仅用于 QA 回归与内部调用；请勿在 UI 上重新暴露。
+ */
 function revokeAll(type, id, opts = {}) {
   if (!CONTENT_TYPES.includes(type)) return fail(400, '未知内容类型');
   const cur = db.listContentAssignments(type, id);
   db.clearContentAssignments(type, id);
   for (const t of cur) logDispatch('revoke', type, id, t, opts.operator);
   return { ok: true, removed: cur.length };
+}
+
+/**
+ * 撤回**单条分发记录**（2026-10-17；前端唯一入口）。
+ *
+ * 由日志行反查四元组（content × target）→ 删对应的**一条** assignment → 记 revoke 日志。
+ * ⚠️ 先算 `affected` 再删 assignment：撤回后该内容可能已无分配，`affectedInstances` 会返回空。
+ * ⚠️ **不删实例本地内容**（设计说明 §4.4）—— 只从实例期望配置里摘除。
+ */
+function revokeDispatchLog(logId, opts = {}) {
+  const log = db.findContentDispatchLog(logId);
+  if (!log) return fail(404, '分发记录不存在');
+  if (log.action !== 'assign') return fail(400, '只能撤回「分发」记录（撤回产生的记录不可再撤）');
+  const type = log.contentType;
+  const id = log.contentId;
+  if (!CONTENT_TYPES.includes(type)) return fail(400, '未知内容类型');
+  const t = { targetType: log.targetType, targetId: log.targetId };
+  const key = (x) => `${x.targetType}:${x.targetId}`;
+  if (!db.listContentAssignments(type, id).some((x) => key(x) === key(t))) {
+    return fail(400, '该分发已撤回，不能重复撤回');
+  }
+  const affected = affectedInstances(type, id);
+  db.removeContentAssignment(type, id, t.targetType, t.targetId);
+  logDispatch('revoke', type, id, t, opts.operator);
+  return { ok: true, removed: 1, affected };
 }
 
 /** 分发操作日志（最近 N 条；只读流水，供「分发记录」页） */
@@ -639,7 +698,7 @@ module.exports = {
   validateUpload, ingest,
   listContent, getContent, updateContent, deleteContent,
   listGroups, saveGroup, deleteGroup, moveToGroup,
-  assign, revokeAll, assignmentsOfTarget, listContentAssignments,
+  assign, revokeDispatchLog, assignmentsOfTarget, listContentAssignments,
   // 批量操作（删除 / 移动分组 / 分发）—— 对齐中台批量交互
   batchDelete, batchMoveToGroup, batchAssign,
   // 分发操作日志（只增不改的流水）

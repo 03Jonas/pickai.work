@@ -935,7 +935,7 @@ async function deliverStage(task) {
       file: files[0], projectName: task.projectName, version: task.version, taskId: task.taskId,
     });
   }
-  // 多文件产出物：打包（拷贝产物 + 写部署说明 + Compress-Archive 生成真 zip）
+  // 多文件产出物：打包（拷贝产物 + 写部署说明 + 纯 JS 生成真 zip）
   return runPackage({
     c3Result: task.c3Result,
     projectName: task.projectName,
@@ -1311,7 +1311,7 @@ function sanitizeFileName(name) {
 }
 
 /**
- * 打包：拷贝 workdir 产物到 pkgDir + 写 DEPLOY.md + PowerShell Compress-Archive 生成 zip
+ * 打包：拷贝 workdir 产物到 pkgDir + 写 DEPLOY.md + 纯 JS（jszip）生成 zip
  * @param {Object} args
  * @param {Object} args.c3Result - C3 build 返回值（含 workdir/previewUrl/buildMs）
  * @param {string} args.projectName - 项目名（用于 DEPLOY.md 标题 + zip 命名）
@@ -1388,35 +1388,19 @@ ${tests || '- 未运行测试'}
   }
   const sizeKB = Math.round(totalBytes / 1024 * 100) / 100;
 
-  // 6) 生成真 zip —— 跨平台：Windows 用 PowerShell Compress-Archive（native），
-  //    其余（Linux/macOS）用系统 zip 命令（Ubuntu 部署前需 `sudo apt install zip`）。
-  //    B-114：Windows spawnSync 偶发 EBUSY（前面刚做完大量文件操作，句柄未释放即 spawn），
-  //    实测稳定复现 → EBUSY 时退避重试，其他错误直接抛。
+  // 6) 生成真 zip —— **纯 JS（jszip），三平台同一条路径**，不 spawn 任何外部进程。
+  //    历史实现：Windows 走 PowerShell Compress-Archive、Linux/macOS 走系统 `zip` 命令，两个坑：
+  //    ① 容器基镜像（node:22-alpine）与最小化 Ubuntu **不带 zip 二进制** → `spawn zip ENOENT`
+  //       （2026-10-17 实测）；补 `apt install zip` 治不了容器（alpine 连 apt 都没有）；
+  //    ② PowerShell 分支在本机 runtime 下偶发 EBUSY（B-114），得靠退避重试兜。
+  //    jszip 是 pptxgenjs 的传递依赖（随 server 依赖一起装好），解析口径与
+  //    engines/artifacts/validators/pptx.js 的 loadDep 一致 —— 不新增依赖、不改安装步骤。
+  //    ⚠️ 别再退回外部命令（含 Compress-Archive）——「产物交付」是最不该依赖宿主环境的环节。
   const zipPath = path.join(path.dirname(pkgDir), fileName);
   if (fs.existsSync(zipPath)) fs.unlinkSync(zipPath);
-  let lastErr = null;
-  if (process.platform === 'win32') {
-    const psq = (s) => String(s).replace(/'/g, "''");
-    const psArgs = [
-      '-NoProfile', '-NonInteractive', '-Command',
-      `Compress-Archive -Path '${psq(pkgDir)}/*' -DestinationPath '${psq(zipPath)}' -Force`,
-    ];
-    for (let attempt = 1; attempt <= 3; attempt++) {
-      try { await execFileAsync('powershell', psArgs, 30000); lastErr = null; break; }
-      catch (e) { lastErr = e; if (!/EBUSY/i.test(String(e.message))) break; await sleep(attempt * 400); }
-    }
-  } else {
-    // Linux/macOS：在 pkgDir 内递归打包内容（zip 根为 src/、DEPLOY.md，不含顶层目录）
-    try {
-      await execFileAsync('zip', ['-r', '-q', zipPath, '.'], 30000, { cwd: pkgDir });
-      lastErr = null;
-    } catch (e) { lastErr = e; }
-  }
-  if (lastErr) {
-    const tip = process.platform === 'win32'
-      ? `PowerShell Compress-Archive 失败: ${lastErr.message}`
-      : `zip 命令失败（Ubuntu 请先执行 \`sudo apt install zip\`）: ${lastErr.message}`;
-    throw new Error(tip);
+  const entryCount = await writeZipFromDir(pkgDir, zipPath);
+  if (entryCount !== fileCount) {
+    throw new Error(`zip 条目数与文件数不一致（${entryCount} ≠ ${fileCount}）: ${zipPath}`);
   }
   if (!fs.existsSync(zipPath)) {
     throw new Error(`zip 文件未生成: ${zipPath}`);
@@ -1450,6 +1434,56 @@ function walkAllFiles(dir) {
     else out.push(p);
   }
   return out;
+}
+
+/**
+ * 懒加载 jszip —— 与 `engines/artifacts/validators/pptx.js` 的 loadDep 同款解析口径
+ * （server/node_modules → 仓库根 node_modules → 裸 require）。
+ * 依赖来源：pptxgenjs → jszip（server 包已声明 pptxgenjs），故**无需在 package.json 里重复声明**、
+ * 部署侧也无需改安装步骤。
+ */
+let _JSZip = null;
+function loadZipDep() {
+  if (_JSZip) return _JSZip;
+  // ① server/node_modules → ② 仓库根 node_modules（workspaces 默认提升到这里）→ ③ 裸 require
+  for (const r of [path.join(__dirname, 'node_modules'), path.join(__dirname, '..', 'node_modules')]) {
+    try { _JSZip = require(path.join(r, 'jszip')); return _JSZip; } catch { /* 试下一个 */ }
+  }
+  try { _JSZip = require('jszip'); return _JSZip; } catch { /* 试下一个 */ }
+  // ④ 兜底：版本冲突时 npm 会把 jszip **嵌套**进 pptxgenjs/node_modules（前三级都找不到）→ 从 pptxgenjs 解析
+  try {
+    const pptxDir = path.dirname(require.resolve('pptxgenjs', { paths: [__dirname, path.join(__dirname, '..')] }));
+    _JSZip = require(require.resolve('jszip', { paths: [pptxDir] }));
+    return _JSZip;
+  } catch { /* 落到下面统一报错 */ }
+  throw new Error('缺少 jszip 依赖，无法生成交付 zip —— 请在仓库根执行 npm install（jszip 随 pptxgenjs 装入）');
+}
+
+/**
+ * 把目录打包成 zip（纯 JS，Windows / Linux / macOS 完全同构）。
+ * 语义等价于旧的 `zip -r -q out.zip .`（cwd = dir）：条目名为**相对路径**（POSIX 分隔符）、
+ * zip 根即目录内容（src/…、DEPLOY.md 等），不含顶层目录名。
+ * ⚠️ 只写文件条目：空目录不产生条目（解压时按需自动建目录，不影响交付结构）。
+ * @returns {number} 写入的条目数（= 目录内文件数，供调用方做一致性校验）
+ */
+async function writeZipFromDir(dir, zipPath) {
+  const JSZip = loadZipDep();
+  const zip = new JSZip();
+  const files = walkAllFiles(dir);
+  for (const fp of files) {
+    const rel = path.relative(dir, fp).split(path.sep).join('/');
+    const st = fs.statSync(fp);
+    // 读 Buffer 传入（避免文本模式转码）；date 保留 mtime，与 zip 命令行为一致
+    zip.file(rel, fs.readFileSync(fp), { date: st.mtime });
+  }
+  const buf = await zip.generateAsync({
+    type: 'nodebuffer',
+    compression: 'DEFLATE',
+    compressionOptions: { level: 6 },
+    platform: 'UNIX', // 外部属性按 unix 0644 写，与 `zip` 命令产出的包同语义
+  });
+  fs.writeFileSync(zipPath, buf);
+  return files.length;
 }
 
 /** 主动停止 build（含沙箱） */

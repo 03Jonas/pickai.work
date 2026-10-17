@@ -144,6 +144,11 @@ export const api = {
   // 批量删除某库下的知识条目（ids 必须都属于该库，服务端校验防跨库误删；单次上限 500）
   batchDeleteKnowledgeDocs(kbId, ids) { return post('/admin/knowledge/docs/batch-delete', { kb_id: kbId, ids }); },
   importKnowledgeMd(payload) { return post('/admin/knowledge/import', payload); },
+  // 知识库分组（2026-10-17：与 Skill 分组同款交互，纯组织维度 —— 不影响挂载 / 授权）
+  listKnowledgeGroups() { return get('/admin/knowledge-groups'); },
+  saveKnowledgeGroup(payload) { return post('/admin/knowledge-groups', payload); }, // {id?} 有 id 改名，无 id 新建
+  deleteKnowledgeGroup(id) { return post(`/admin/knowledge-groups/${encodeURIComponent(id)}/delete`); },
+  batchMoveKnowledgeToGroup(ids, groupId) { return post('/admin/knowledge/batch-group', { ids, groupId }); },
   // ---- 工作流 v2（模式列表 + 节点提示词/skill 配置，保存即生效）----
   listModes() { return get('/admin/modes'); },
   saveMode(mode, payload) { return post(`/admin/modes/${encodeURIComponent(mode)}`, payload); },

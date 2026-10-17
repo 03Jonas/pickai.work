@@ -147,6 +147,14 @@ db.exec(`
     system     INTEGER NOT NULL DEFAULT 0, -- 1=系统兜底组（不可删/不可改名）
     created_at TEXT NOT NULL
   );
+  -- 知识库分组（2026-10-17）：与 Skill 分组同为**纯组织维度**（不参与挂载/授权）
+  CREATE TABLE IF NOT EXISTS knowledge_groups (
+    id         TEXT PRIMARY KEY,
+    name       TEXT NOT NULL UNIQUE,
+    sort       INTEGER NOT NULL DEFAULT 10,
+    system     INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS brand_settings (
     key        TEXT PRIMARY KEY,
     value      TEXT,
@@ -215,6 +223,21 @@ db.exec(`
     updated_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_knowledge_docs_kb ON knowledge_docs(kb_id, sort_order);
+  -- V2.2 · 终端分发内容落地（2026-10-17）
+  --   终端把「工作流 / Skill / 知识库」的**完整本体**随配置下发，实例侧落此表；
+  --   与本地自建的 workflows / skills / knowledge_bases **分表存**——本地 workflows 的主键是 type
+  --   （site/content/...，语义为「工作流类型」），与终端的 id 不同构，混存会撞主键、污染本地数据。
+  --   local_edited=1 → 实例侧改过 → 终端后续同步**不再覆盖**（但撤回仍生效）。
+  CREATE TABLE IF NOT EXISTS terminal_content (
+    type        TEXT NOT NULL,              -- workflow | skill | knowledge
+    id          TEXT NOT NULL,              -- 终端侧内容 id
+    name        TEXT NOT NULL,
+    payload     TEXT NOT NULL,              -- JSON：完整内容本体（含 docs / data / content）
+    from_ref    TEXT,                       -- 溯源：instance:<id> / group:<id>
+    local_edited INTEGER NOT NULL DEFAULT 0,
+    updated_at  TEXT NOT NULL,
+    PRIMARY KEY (type, id)
+  );
   CREATE TABLE IF NOT EXISTS industry_templates (
     id         TEXT PRIMARY KEY,
     mode       TEXT NOT NULL,                      -- 所属模式：site / portal / tool / doc / chat（含中台自定义模式）
@@ -308,6 +331,7 @@ for (const migration of [
   'ALTER TABLE skills ADD COLUMN builtin INTEGER NOT NULL DEFAULT 0',
   'ALTER TABLE skills ADD COLUMN locked INTEGER NOT NULL DEFAULT 0',
   'ALTER TABLE skills ADD COLUMN group_id TEXT', // Skill 分组（2026-10-15；空 = 未分组）
+  'ALTER TABLE knowledge_bases ADD COLUMN group_id TEXT', // 知识库分组（2026-10-17；空 = 未分组）
   // 敏感词分组（2026-10-02：原 category 自由文本升级为分组实体，词条挂 group_id）
   'ALTER TABLE sensitive_words ADD COLUMN group_id TEXT',
   'ALTER TABLE users ADD COLUMN group_id TEXT', // 用户分组（15-用户分组与工作流授权；空 = 未分组）
@@ -979,6 +1003,56 @@ function getMailSettings() {
   return out;
 }
 
+// ---- 终端分发内容（terminal_content；V2.2 · 2026-10-17）----
+const allTerminalContent = db.prepare('SELECT type, id, name, payload, from_ref, local_edited, updated_at FROM terminal_content ORDER BY updated_at DESC');
+const upsertTerminalContent = db.prepare(`
+  INSERT INTO terminal_content (type, id, name, payload, from_ref, local_edited, updated_at)
+  VALUES (?, ?, ?, ?, ?, 0, ?)
+  ON CONFLICT(type, id) DO UPDATE SET
+    name = excluded.name, payload = excluded.payload, from_ref = excluded.from_ref, updated_at = excluded.updated_at
+  WHERE terminal_content.local_edited = 0
+`);
+const delTerminalContent = db.prepare('DELETE FROM terminal_content WHERE type = ? AND id = ?');
+const delTerminalContentByType = db.prepare('DELETE FROM terminal_content WHERE type = ?');
+const markTerminalContentEdited = db.prepare('UPDATE terminal_content SET local_edited = 1, updated_at = ? WHERE type = ? AND id = ?');
+const findTerminalContent = db.prepare('SELECT * FROM terminal_content WHERE type = ? AND id = ?');
+
+/** 全部终端下发内容（按 type 分组的原始行） */
+function listTerminalContent() {
+  return allTerminalContent.all();
+}
+
+/** 落地下发内容（replace 语义：不在集合内的删掉；已本地编辑的不覆盖） */
+function applyTerminalContent(content) {
+  const now = new Date().toISOString();
+  const want = [];
+  const push = (type, arr) => {
+    for (const it of (Array.isArray(arr) ? arr : [])) {
+      if (it && it.id) want.push({ type, id: String(it.id), name: String(it.name || ''), payload: it, from: it.from || null });
+    }
+  };
+  push('workflow', content.workflows);
+  push('skill', content.skills);
+  push('knowledge', content.knowledgeBases);
+  // ① 先删「本次没下发」的（撤回即此路径）；本地编辑过的也一并删 —— 撤回必须生效
+  for (const type of ['workflow', 'skill', 'knowledge']) {
+    const keep = new Set(want.filter((w) => w.type === type).map((w) => w.id));
+    for (const row of db.prepare('SELECT id FROM terminal_content WHERE type = ?').all(type)) {
+      if (!keep.has(row.id)) delTerminalContent.run(type, row.id);
+    }
+  }
+  // ② 再 upsert（SQL 里带 local_edited=0 条件 → 不覆盖实例侧改过的）
+  for (const w of want) {
+    upsertTerminalContent.run(w.type, w.id, w.name, JSON.stringify(w.payload), w.from, now);
+  }
+  return { kept: want.length };
+}
+
+/** 标记某条为「实例侧已编辑」→ 终端后续同步不再覆盖 */
+function markTerminalEdited(type, id) {
+  markTerminalContentEdited.run(new Date().toISOString(), String(type), String(id));
+}
+
 // ---- 菜单配置（menu_settings：中台菜单显示名 + 排序）----
 const upsertMenu = db.prepare(`
   INSERT INTO menu_settings (key, label, sort, updated_at) VALUES (?, ?, ?, ?)
@@ -1511,6 +1585,92 @@ function migrateSkillGroups() {
   if (!getSkGroup.get(UNGROUPED_SK_GROUP_ID)) insSkGroup.run(UNGROUPED_SK_GROUP_ID, '未分组', 0, 1, now());
 }
 
+// ---- 知识库分组（knowledge_groups，2026-10-17）----
+// 归属存在 knowledge_bases.group_id（独立列）；**纯组织维度** —— 知识库被工作流按 id 挂载，
+// 与分组无关（改组不影响任何挂载 / 授权 / 分发）。
+const UNGROUPED_KB_GROUP_ID = 'kbg_uncategorized';
+const insKbGroup = db.prepare('INSERT INTO knowledge_groups (id, name, sort, system, created_at) VALUES (?, ?, ?, ?, ?)');
+const getKbGroup = db.prepare('SELECT * FROM knowledge_groups WHERE id = ?');
+const getKbGroupByName = db.prepare('SELECT * FROM knowledge_groups WHERE name = ?');
+const allKbGroups = db.prepare('SELECT * FROM knowledge_groups ORDER BY system DESC, sort, created_at');
+const maxKbGroupSort = db.prepare('SELECT COALESCE(MAX(sort), 0) AS m FROM knowledge_groups');
+const updKbGroup = db.prepare('UPDATE knowledge_groups SET name = ?, sort = ? WHERE id = ?');
+const delKbGroup = db.prepare('DELETE FROM knowledge_groups WHERE id = ?');
+const countKbInGroup = db.prepare('SELECT COUNT(*) AS c FROM knowledge_bases WHERE group_id = ?');
+const countKbUngrouped = db.prepare('SELECT COUNT(*) AS c FROM knowledge_bases WHERE group_id IS NULL');
+const updKbGroupOf = db.prepare('UPDATE knowledge_bases SET group_id = ?, updated_at = ? WHERE id = ?');
+
+/**
+ * 分组列表 + 各组知识库数。
+ * ⚠️ 系统兜底组「未分组」必须统计 **group_id 为 NULL** 的知识库 —— 按 `group_id = 兜底组 id`
+ *    统计**恒为 0**（未归属的 group_id 是 NULL）。与 Skill 分组同一坑。
+ */
+function listKnowledgeGroups() {
+  const ungrouped = Number((countKbUngrouped.get() || {}).c) || 0;
+  return allKbGroups.all().map((g) => ({
+    ...g,
+    count: g.id === UNGROUPED_KB_GROUP_ID ? ungrouped : ((countKbInGroup.get(g.id) || {}).c || 0),
+  }));
+}
+function findKnowledgeGroupById(id) { return getKbGroup.get(String(id || '')) || null; }
+function findKnowledgeGroupByName(name) { return getKbGroupByName.get(String(name || '')) || null; }
+
+function saveKnowledgeGroup(name) {
+  const nm = String(name || '').trim().slice(0, 40);
+  if (!nm) return { ok: false, status: 400, error: '请填写分组名称' };
+  if (findKnowledgeGroupByName(nm)) return { ok: false, status: 409, error: '分组名已存在' };
+  const id = `kbg_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  insKbGroup.run(id, nm, (maxKbGroupSort.get().m || 0) + 10, 0, now());
+  return { ok: true, group: findKnowledgeGroupById(id) };
+}
+
+function updateKnowledgeGroup(id, patch) {
+  const g = findKnowledgeGroupById(id);
+  if (!g) return { ok: false, status: 404, error: '分组不存在' };
+  if (g.system) return { ok: false, status: 400, error: '系统分组不可修改' };
+  let nm = g.name;
+  if (patch && patch.name !== undefined) {
+    nm = String(patch.name || '').trim().slice(0, 40);
+    if (!nm) return { ok: false, status: 400, error: '请填写分组名称' };
+    const dup = findKnowledgeGroupByName(nm);
+    if (dup && dup.id !== g.id) return { ok: false, status: 409, error: '分组名已存在' };
+  }
+  const sort = (patch && Number.isFinite(Number(patch.sort))) ? Number(patch.sort) : g.sort;
+  updKbGroup.run(nm, sort, g.id);
+  return { ok: true, group: findKnowledgeGroupById(g.id) };
+}
+
+/** 删组：仅删组行；组内知识库的 group_id 由调用方清空 → 自动回到「未分组」 */
+function deleteKnowledgeGroup(id) {
+  const g = findKnowledgeGroupById(id);
+  if (!g) return { ok: false, status: 404, error: '分组不存在' };
+  if (g.system) return { ok: false, status: 400, error: '系统分组不可删除' };
+  delKbGroup.run(g.id);
+  return { ok: true };
+}
+
+/** 把知识库移到分组（groupId 空/兜底组 → 置 null） */
+function setKnowledgeGroup(id, groupId) {
+  const row = findKnowledgeBase(id);
+  if (!row) return { ok: false, status: 404, error: '知识库不存在' };
+  const gid = (groupId && groupId !== UNGROUPED_KB_GROUP_ID) ? String(groupId) : null;
+  if (gid && !getKbGroup.get(gid)) return { ok: false, status: 400, error: '分组不存在' };
+  updKbGroupOf.run(gid, now(), String(id));
+  return { ok: true, kb: findKnowledgeBase(id) };
+}
+
+/** 某分组的知识库 id 清单（删组时批量回未分组用） */
+function knowledgeIdsInGroup(groupId) {
+  const gid = (groupId && groupId !== UNGROUPED_KB_GROUP_ID) ? String(groupId) : null;
+  return db.prepare('SELECT id, group_id FROM knowledge_bases').all()
+    .filter((r) => (r.group_id || null) === gid).map((r) => r.id);
+}
+
+/** 启动幂等：确保系统兜底组存在 */
+function migrateKnowledgeGroups() {
+  if (!getKbGroup.get(UNGROUPED_KB_GROUP_ID)) insKbGroup.run(UNGROUPED_KB_GROUP_ID, '未分组', 0, 1, now());
+}
+
 // ---- 敏感词分组（word_groups）----
 const insGroup = db.prepare('INSERT INTO word_groups (id, name, sort, system, created_at) VALUES (?, ?, ?, ?, ?)');
 const getGroup = db.prepare('SELECT * FROM word_groups WHERE id = ?');
@@ -1909,6 +2069,7 @@ function loadKnowledgeText(kbIds, budget = KB_BUDGET_CHARS) {
 seedBuiltinSkills();
 migrateWorkflowGroups(); // 工作流分组：确保系统兜底组「未分组」存在（幂等）
 migrateSkillGroups(); // Skill 分组：同上（幂等）
+migrateKnowledgeGroups(); // 知识库分组：同上（幂等；2026-10-17）
 
 // 敏感词分组迁移（幂等；建「未分组」系统组 + category 文本 → 分组实体）
 migrateWordGroups();
@@ -2081,6 +2242,8 @@ module.exports = {
   markAnnouncementRead, readAnnouncementIds,
   TICKET_TYPES, TICKET_STATUS,
   listConsoleAccounts, findConsoleAccount, saveConsoleAccount, setConsoleMustChange, listEndUsers, findEndUser,
+  // V2.2 · 终端分发内容
+  listTerminalContent, applyTerminalContent, markTerminalEdited, findTerminalContent,
   listSupportAgents, parseSupportTypes,
   listUserGroups, findUserGroupById, resolveUserGroupId, saveUserGroup, updateUserGroup, deleteUserGroup,
   expandGroupsWithDescendants, userGroupChain, UNGROUPED_USER_GROUP_ID, AI_TEST_GROUP_ID,
@@ -2103,6 +2266,10 @@ module.exports = {
   listSkillGroups, findSkillGroupById, findSkillGroupByName, saveSkillGroup, updateSkillGroup,
   deleteSkillGroup, setSkillGroup, skillIdsInGroup, migrateSkillGroups, UNGROUPED_SK_GROUP_ID,
   listKnowledgeBases, findKnowledgeBase, saveKnowledgeBase, deleteKnowledgeBase, countKnowledgeBases,
+  // 知识库分组（2026-10-17）
+  UNGROUPED_KB_GROUP_ID,
+  listKnowledgeGroups, findKnowledgeGroupById, findKnowledgeGroupByName, saveKnowledgeGroup,
+  updateKnowledgeGroup, deleteKnowledgeGroup, setKnowledgeGroup, knowledgeIdsInGroup, migrateKnowledgeGroups,
   listKnowledgeDocs, findKnowledgeDoc, saveKnowledgeDoc, deleteKnowledgeDoc, deleteKnowledgeDocsBatch, countKnowledgeDocs,
   loadKnowledgeText, KB_ITEM_MAX_CHARS, KB_BUDGET_CHARS,
   saveSkill, loadSkill, listSkills, deleteSkill, setSkillLocked, seedBuiltinSkills,

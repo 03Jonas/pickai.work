@@ -8,12 +8,12 @@
  * 上传**只收 .md**，严格按制作规范解析（`##` 为条目边界），入库前先给解析预览。
  * 设计见 docs/03-功能设计/。
  */
-import React, { useState } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import RowActions from '@shared/components/RowActions';
 import {
   Table, TableHead, TableBody, TableRow, TableCell, Button, IconButton, Typography,
   Stack, TextField, Dialog, DialogTitle, DialogContent, DialogActions, Chip, Alert,
-  Tooltip, Box, Divider, Checkbox,
+  Tooltip, Box, Divider, Checkbox, MenuItem,
 } from '@mui/material';
 import ErrorAlert from '@shared/components/ErrorAlert';
 import { fmtDateTime } from '@shared/utils/format';
@@ -25,6 +25,7 @@ import BlockOutlinedIcon from '@mui/icons-material/BlockOutlined';
 import PlayCircleOutlineIcon from '@mui/icons-material/PlayCircleOutline';
 import UploadOutlinedIcon from '@mui/icons-material/UploadOutlined';
 import RefreshIcon from '@mui/icons-material/Refresh';
+import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import MenuBookOutlinedIcon from '@mui/icons-material/MenuBookOutlined';
 import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
@@ -33,6 +34,7 @@ import { api } from '../api';
 import { useT } from '../i18n';
 import CrudPage from '../components/CrudPage';
 import FilterChips from '@shared/components/FilterChips';
+import GroupSidebar from '@shared/components/GroupSidebar';
 import FormDialog from '../components/FormDialog';
 import { useCrudList } from '@shared/hooks/useCrudList';
 import { useFilePicker } from '@shared/hooks/useFilePicker';
@@ -41,6 +43,8 @@ import { useConfirm } from '@shared/components/ConfirmDialog';
 const EMPTY_KB = { id: '', name: '', description: '', enabled: true };
 const EMPTY_DOC = { id: '', kb_id: '', title: '', content: '' };
 const ellipsis = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
+/** 系统兜底组（与 server/db.cjs 的 UNGROUPED_KB_GROUP_ID 对应） */
+const KB_UNGROUPED = 'kbg_uncategorized';
 
 /** md 制作规范示例（与设计 §2.6 一致；同时用于「下载模板」） */
 const MD_SPEC_SAMPLE = [
@@ -69,8 +73,23 @@ export default function KnowledgePage() {
 
 function KnowledgeList({ onOpen }) {
   const t = useT();
+
+  // ---- 知识库分组（2026-10-17）：左栏管理 + 列表批量调整（与 Skill / 工作流同款交互）----
+  // 分组是**纯组织维度**：知识库被工作流按 id 挂载，改分组不影响任何挂载 / 授权 / 分发。
+  const [curGroup, setCurGroup] = useState('all');   // 'all' | 分组 id | KB_UNGROUPED
+  const curGroupRef = useRef('all');
+  const [groupList, setGroupList] = useState([]);
+
   const crud = useCrudList({
-    fetcher: async () => (await api.listKnowledge()).bases || [],
+    fetcher: async () => {
+      const all = (await api.listKnowledge()).bases || [];
+      const g = (await api.listKnowledgeGroups()).groups || [];
+      setGroupList(g);
+      const cur = curGroupRef.current;
+      if (cur === 'all') return all;
+      if (cur === KB_UNGROUPED) return all.filter((x) => !x.groupId);
+      return all.filter((x) => String(x.groupId || '') === cur);
+    },
     filterFn: (f) => (row) => {
       if (f === 'all') return true;
       if (f === 'enabled') return !!row.enabled;
@@ -84,6 +103,20 @@ function KnowledgeList({ onOpen }) {
   const [saving, setSaving] = useState(false);
   const [confirmDel, setConfirmDel] = useState(null);
   const [specOpen, setSpecOpen] = useState(false);
+
+  // 分组管理弹窗（新建 / 改名 / 删除）
+  const [groupDialog, setGroupDialog] = useState(null); // { id?, name }
+  const [groupError, setGroupError] = useState('');
+  const [groupSaving, setGroupSaving] = useState(false);
+  const [delGroupTarget, setDelGroupTarget] = useState(null);
+
+  // 批量调整分组
+  const [moveMode, setMoveMode] = useState(false);
+  const [sel, setSel] = useState(() => new Map());   // id → row
+  const [moveOpen, setMoveOpen] = useState(false);
+  const [moveToId, setMoveToId] = useState('');      // '' = 未分组
+  const [moveError, setMoveError] = useState('');
+  const [moving, setMoving] = useState(false);
 
   const save = async () => {
     setSaving(true);
@@ -118,7 +151,92 @@ function KnowledgeList({ onOpen }) {
     }
   };
 
+  // ---- 分组：左栏切换 / 管理 / 批量调整（与 Skill 分组同款）----
+  const changeGroup = (gid) => {
+    curGroupRef.current = gid;
+    setCurGroup(gid);
+    crud.setPage(0);
+    crud.load();
+  };
+
+  /** 左栏数据源（含各组计数；「未分组」用后端兜底组的 count） */
+  const groupItems = useMemo(() => ([
+    { id: 'all', name: t('kb_group_all'), count: crud.total, virtual: true, depth: 0 },
+    ...groupList.map((g) => ({ id: g.id, name: g.name, count: g.count || 0, system: !!g.system, depth: 0 })),
+  ]), [groupList, crud.total, t]);
+
+  const openGroupAdd = () => { setGroupDialog({ id: null, name: '' }); setGroupError(''); };
+  const openGroupRename = (g) => { setGroupDialog({ id: g.id, name: g.name }); setGroupError(''); };
+
+  const saveGroup = async () => {
+    const nm = String(groupDialog?.name || '').trim();
+    if (!nm) { setGroupError(t('kb_group_name_required')); return; }
+    setGroupSaving(true);
+    try {
+      await api.saveKnowledgeGroup({ id: groupDialog?.id || undefined, name: nm });
+      setGroupDialog(null);
+      crud.load();
+    } catch (e) { setGroupError(e.message); } finally { setGroupSaving(false); }
+  };
+
+  const doDelGroup = async () => {
+    const g = delGroupTarget;
+    if (!g) return;
+    try {
+      await api.deleteKnowledgeGroup(g.id);
+      if (curGroupRef.current === g.id) changeGroup('all'); else crud.load();
+    } catch (e) {
+      crud.setError(e.message);
+    } finally {
+      setDelGroupTarget(null);
+    }
+  };
+
+  // ---- 批量调整分组 ----
+  const toggleRow = (row) => setSel((n) => {
+    const m = new Map(n);
+    if (m.has(row.id)) m.delete(row.id); else m.set(row.id, row);
+    return m;
+  });
+  const allChecked = crud.pagedRows.length > 0 && crud.pagedRows.every((r) => sel.has(r.id));
+  const toggleAll = () => setSel(allChecked ? new Map() : new Map(crud.pagedRows.map((r) => [r.id, r])));
+  const exitMoveMode = () => { setMoveMode(false); setSel(new Map()); };
+
+  const doBatchMove = async () => {
+    setMoveError('');
+    setMoving(true);
+    try {
+      const r = await api.batchMoveKnowledgeToGroup([...sel.keys()], moveToId);
+      if (!r || !r.ok) throw new Error((r && r.error) || t('kb_group_move_fail'));
+      setMoveOpen(false);
+      exitMoveMode();
+      crud.load(); // 分组计数随之刷新（groupList 在 fetcher 里重拉）
+    } catch (e) { setMoveError(e.message); } finally { setMoving(false); }
+  };
+
   return (
+    /* ⚠️ 左栏必须放在 CrudPage **之外**：CrudPage 内部已渲染 PagedList（自带分页器与滚动容器），
+       若把「左栏 + 又一个 PagedList」塞进 children，会出现**两个分页器**且左栏被卷进表格滚动区。 */
+    <Box sx={{ display: 'flex', gap: 2, flex: 1, minHeight: 0 }}>
+      <GroupSidebar
+        items={groupItems}
+        selected={curGroup}
+        onSelect={changeGroup}
+        onAdd={openGroupAdd}
+        addLabel={t('kb_group_add')}
+        onEdit={openGroupRename}
+        editLabel={t('kb_group_rename')}
+        onDelete={(g) => setDelGroupTarget(g)}
+        delLabel={t('kb_group_del')}
+        renderName={(g) => (g.virtual ? g.name : (g.system ? (
+          <Stack direction="row" spacing={0.75} alignItems="center">
+            <span>{g.name}</span>
+            <Typography component="span" sx={{ fontSize: 10, color: 'text.disabled', border: '1px solid', borderColor: 'divider', borderRadius: '4px', px: 0.5 }}>
+              {t('kb_group_sys')}
+            </Typography>
+          </Stack>
+        ) : g.name))}
+      />
     <CrudPage
       list={crud}
       primary={(
@@ -129,6 +247,22 @@ function KnowledgeList({ onOpen }) {
           <Button variant="text" size="small" startIcon={<HelpOutlineIcon />} onClick={() => setSpecOpen(true)}>
             {t('kb_spec_btn')}
           </Button>
+          {/* 批量调整分组（与 Skill / 工作流同款：进入移动模式 → 勾选 → 选目标组） */}
+          {moveMode ? (
+            <>
+              <Button variant="contained" color="primary" disabled={sel.size === 0 || moving}
+                startIcon={<FolderOutlinedIcon />}
+                onClick={() => { setMoveError(''); setMoveToId(''); setMoveOpen(true); }}>
+                {t('kb_group_move')}（{sel.size}）
+              </Button>
+              <Button variant="text" onClick={exitMoveMode}>{t('btn_cancel')}</Button>
+            </>
+          ) : (
+            <Button variant="outlined" startIcon={<FolderOutlinedIcon />}
+              onClick={() => { setSel(new Map()); setMoveMode(true); }}>
+              {t('kb_group_move')}
+            </Button>
+          )}
         </>
       )}
       filters={(
@@ -183,6 +317,53 @@ function KnowledgeList({ onOpen }) {
             </DialogActions>
           </Dialog>
 
+          {/* 批量调整分组：确认目标分组（与 Skill / 工作流同款交互） */}
+          <Dialog open={moveOpen} onClose={() => setMoveOpen(false)} maxWidth="xs" fullWidth>
+            <DialogTitle sx={{ fontWeight: 700 }}>{t('kb_group_move')}</DialogTitle>
+            <DialogContent>
+              <Typography variant="body2" sx={{ mb: 2 }}>{t('kb_group_move_for', { n: sel.size })}</Typography>
+              <TextField select size="small" fullWidth autoFocus label={t('kb_group_col')}
+                value={moveToId} onChange={(e) => { setMoveToId(e.target.value); setMoveError(''); }}>
+                {groupList.filter((g) => !g.system).map((g) => (
+                  <MenuItem key={g.id} value={g.id}>{g.name}</MenuItem>
+                ))}
+                <MenuItem value="">{t('kb_group_none')}</MenuItem>
+              </TextField>
+              {moveError && <Alert severity="error" sx={{ mt: 1.5 }}>{moveError}</Alert>}
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={() => setMoveOpen(false)}>{t('btn_cancel')}</Button>
+              <Button variant="contained" disabled={moving} onClick={doBatchMove}>{t('btn_confirm')}</Button>
+            </DialogActions>
+          </Dialog>
+
+          {/* 分组管理：新建 / 改名 */}
+          <Dialog open={!!groupDialog} onClose={() => setGroupDialog(null)} maxWidth="xs" fullWidth>
+            <DialogTitle sx={{ fontWeight: 700 }}>{groupDialog?.id ? t('kb_group_rename') : t('kb_group_add')}</DialogTitle>
+            <DialogContent>
+              <TextField autoFocus fullWidth size="small" sx={{ mt: 1 }} label={t('kb_group_name')}
+                value={groupDialog?.name || ''} error={!!groupError} helperText={groupError}
+                onChange={(e) => { setGroupDialog((s) => ({ ...s, name: e.target.value })); setGroupError(''); }}
+                onKeyDown={(e) => { if (e.key === 'Enter') saveGroup(); }} />
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={() => setGroupDialog(null)}>{t('btn_cancel')}</Button>
+              <Button variant="contained" disabled={groupSaving} onClick={saveGroup}>{t('save')}</Button>
+            </DialogActions>
+          </Dialog>
+
+          {/* 删除分组确认（组内知识库回「未分组」，不会被删除） */}
+          <Dialog open={!!delGroupTarget} onClose={() => setDelGroupTarget(null)} maxWidth="xs">
+            <DialogTitle sx={{ fontWeight: 700 }}>{t('kb_group_del')}</DialogTitle>
+            <DialogContent>
+              <Typography>{t('kb_group_del_confirm', { name: delGroupTarget?.name || '', n: delGroupTarget?.count || 0 })}</Typography>
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={() => setDelGroupTarget(null)}>{t('btn_cancel')}</Button>
+              <Button color="error" variant="contained" onClick={doDelGroup}>{t('delete')}</Button>
+            </DialogActions>
+          </Dialog>
+
           {/* md 制作规范 */}
           <MdSpecDialog open={specOpen} onClose={() => setSpecOpen(false)} />
         </>
@@ -191,10 +372,18 @@ function KnowledgeList({ onOpen }) {
       <Table stickyHeader size="small">
         <TableHead>
           <TableRow>
+            {moveMode && (
+              <TableCell sx={{ width: 44, pr: 0 }}>
+                <Checkbox size="small" checked={allChecked}
+                  indeterminate={!allChecked && crud.pagedRows.some((r) => sel.has(r.id))}
+                  onChange={toggleAll} />
+              </TableCell>
+            )}
             <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('col_op')}</TableCell>
             <TableCell sx={{ width: 56 }}>#</TableCell>
             <TableCell>{t('col_status')}</TableCell>
             <TableCell>{t('kb_col_name')}</TableCell>
+            <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('kb_group_col')}</TableCell>
             <TableCell>{t('kb_col_desc')}</TableCell>
             <TableCell align="center">{t('kb_col_docs')}</TableCell>
             <TableCell>{t('kb_col_usage')}</TableCell>
@@ -203,12 +392,17 @@ function KnowledgeList({ onOpen }) {
         </TableHead>
         <TableBody>
           {crud.total === 0 && !crud.loading && (
-            <TableRow><TableCell colSpan={8} align="center" sx={{ py: 5, color: 'text.secondary' }}>
+            <TableRow><TableCell colSpan={moveMode ? 10 : 9} align="center" sx={{ py: 5, color: 'text.secondary' }}>
               {t('kb_empty_hint')}
             </TableCell></TableRow>
           )}
           {crud.pagedRows.map((row, idx) => (
-            <TableRow key={row.id} hover sx={{ opacity: row.enabled ? 1 : 0.5 }}>
+            <TableRow key={row.id} hover selected={moveMode && sel.has(row.id)} sx={{ opacity: row.enabled ? 1 : 0.5 }}>
+              {moveMode && (
+                <TableCell sx={{ width: 44, pr: 0 }}>
+                  <Checkbox size="small" checked={sel.has(row.id)} onChange={() => toggleRow(row)} />
+                </TableCell>
+              )}
               <TableCell sx={{ whiteSpace: 'nowrap' }}>
                 <RowActions actions={[
                   { icon: <MenuBookOutlinedIcon fontSize="small" />, title: t('kb_manage_docs'), color: 'primary', onClick: () => onOpen(row) },
@@ -228,6 +422,9 @@ function KnowledgeList({ onOpen }) {
                   color={row.enabled ? 'success' : 'default'} variant="outlined" onClick={() => toggle(row)} />
               </TableCell>
               <TableCell sx={{ fontWeight: 600, maxWidth: 200, ...ellipsis }}>{row.name}</TableCell>
+              <TableCell sx={{ whiteSpace: 'nowrap', color: 'text.secondary', fontSize: 12.5 }}>
+                {(groupList.find((g) => g.id === row.groupId) || {}).name || t('kb_group_none')}
+              </TableCell>
               <TableCell sx={{ maxWidth: 260, ...ellipsis, color: 'text.secondary' }}>
                 {row.description || '-'}
               </TableCell>
@@ -243,6 +440,7 @@ function KnowledgeList({ onOpen }) {
         </TableBody>
       </Table>
     </CrudPage>
+    </Box>
   );
 }
 

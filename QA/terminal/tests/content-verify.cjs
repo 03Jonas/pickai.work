@@ -136,7 +136,32 @@ let g = ok(content.saveGroup('skill', { name: '质检类' }), '建分组应成�
 const gid = g.group.id;
 check('重复名 → 409', () => assert.equal(content.saveGroup('skill', { name: '质检类' }).status, 409));
 check('同名可用在另一类型', () => assert.equal(content.saveGroup('workflow', { name: '质检类' }).ok, true));
-check('knowledge 不支持分组', () => assert.equal(content.listGroups('knowledge').status, 400));
+// 2026-10-17 · 目标存在性校验（防「显示已分发、实例收不到」的分发黑洞）
+check('分发到不存在的分组 → 400', () => {
+  const r = content.assign('workflow', 'wf-demo', [{ targetType: 'group', targetId: 'g-not-exist' }]);
+  assert.equal(r.ok, false);
+  assert.equal(r.status, 400);
+});
+check('分发到不存在的实例 → 400', () => {
+  const r = content.assign('workflow', 'wf-demo', [{ targetType: 'instance', targetId: 'inst-not-exist' }]);
+  assert.equal(r.ok, false);
+  assert.equal(r.status, 400);
+});
+check('批量分发到无效目标 → 400', () => {
+  const r = content.batchAssign('workflow', ['wf-demo'], [{ targetType: 'group', targetId: 'g-nope' }]);
+  assert.equal(r.ok, false);
+  assert.equal(r.status, 400);
+});
+// 2026-10-17：知识库分组放开（对齐工作流 / Skill）—— 原来这里断言的是 400「不支持」
+check('knowledge 支持分组', () => assert.equal(content.listGroups('knowledge').ok, true));
+const kg = ok(content.saveGroup('knowledge', { name: '质检类' }), 'knowledge 建分组应成功');
+{
+  const kb = db.saveContentKb({ id: 'ckb-qa-1', name: 'QA 库', description: '', contentHash: 'qa-hash' });
+  ok(content.moveToGroup('knowledge', kb.id, kg.group.id), 'knowledge 移动到分组应成功');
+  check('knowledge 归属已写入', () => assert.equal(db.findContentKb('ckb-qa-1').groupId, kg.group.id));
+  ok(content.moveToGroup('knowledge', kb.id, db.UNGROUPED_CONTENT_GROUP_ID), 'knowledge 移回未分组应成功');
+  check('knowledge 未分组哨兵落库为 null', () => assert.equal(db.findContentKb('ckb-qa-1').groupId, null));
+}
 
 r = ok(content.moveToGroup('skill', 'sk-a', gid), '移动到分组应成功');
 check('归属已写入', () => assert.equal(db.findContentSkill('sk-a').groupId, gid));
@@ -350,6 +375,27 @@ check('撤回全部 → 逐目标记 revoke', () => {
   ok(content.revokeAll('workflow', 'wf-demo'), '撤回全部');
   assert.equal(content.listDispatchLogs().items.length, n + 1);
 });
+// 2026-10-17 · 按记录撤回（**前端唯一入口**：一次撤「内容 × 目标」一条）
+{
+  ok(content.assign('workflow', 'wf-demo', [{ targetType: 'instance', targetId: 'inst-log1' }]), '造一条分发');
+  const lg = content.listDispatchLogs().items.find((x) => x.action === 'assign' && x.contentId === 'wf-demo');
+  check('按记录撤回：撤单条 assign', () => {
+    const r = content.revokeDispatchLog(lg.id);
+    assert.equal(r.ok, true);
+    assert.equal(r.removed, 1);
+  });
+  check('按记录撤回：重复撤 → 400', () => {
+    assert.equal(content.revokeDispatchLog(lg.id).status, 400);
+  });
+  check('按记录撤回：撤 revoke 记录 → 400', () => {
+    const rl = content.listDispatchLogs().items.find((x) => x.action === 'revoke');
+    assert.ok(rl, '有撤回记录');
+    assert.equal(content.revokeDispatchLog(rl.id).status, 400);
+  });
+  check('按记录撤回：记录不存在 → 404', () => {
+    assert.equal(content.revokeDispatchLog('cdl_nope').status, 404);
+  });
+}
 check('内容删除后日志仍可读（名称快照）', () => {
   ok(content.ingest('inst-x', { workflow: { id: 'wf-tmp', name: '临时流', mode: 'tmp', data: {} } }), '造内容');
   ok(content.assign('workflow', 'wf-tmp', [{ targetType: 'instance', targetId: 'inst-log1' }]), '分发');

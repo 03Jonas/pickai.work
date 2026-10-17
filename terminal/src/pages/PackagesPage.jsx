@@ -13,9 +13,11 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Box, Stack, Button, Typography, IconButton, Tooltip, Table, TableHead, TableBody,
   TableRow, TableCell, Chip, TextField, Divider, Alert, CircularProgress, Checkbox,
-  FormControlLabel, Paper, Drawer, ButtonBase,
+  FormControlLabel, Paper, Drawer, ButtonBase, Dialog, DialogTitle, DialogContent, DialogActions,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
+import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
+import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import BlockOutlinedIcon from '@mui/icons-material/BlockOutlined';
@@ -48,6 +50,10 @@ export default function PackagesPage() {
   const [formError, setFormError] = useState('');
   const [notice, setNotice] = useState('');
   const [instDlg, setInstDlg] = useState(null);    // 占用实例侧拉：{ pkg, data, loading, error }
+  // 中台菜单顺序（2026-10-17；全局一套，与套餐无关）
+  const [menuDlg, setMenuDlg] = useState(null);    // [{key,label,group}]（打开时按当前生效顺序初始化）
+  const [menuBusy, setMenuBusy] = useState(false);
+  const [menuError, setMenuError] = useState('');
 
   const list = useCrudList({
     fetcher: async () => (await api.packages()).packages || [],
@@ -72,6 +78,52 @@ export default function PackagesPage() {
   }, []);
 
   const featsOf = (menuKey) => features[menuKey] || [];
+
+  /**
+   * 中台菜单顺序（2026-10-17）。
+   * 全局一套配置，随配置下发到**所有实例**；实例中台侧对应入口已设为只读，统一在这里调。
+   * 只调**顺序**（上移 / 下移）—— 名称沿用各端 i18n 默认（避免切语言后名不动）。
+   */
+  const openMenuCfg = async () => {
+    setMenuError('');
+    setMenuBusy(true);
+    try {
+      const [cfg, saved] = await Promise.all([api.consoleMenu(), api.menuCatalog()]);
+      const cur = (saved && saved.items) || cfg.items || {};
+      const items = (cfg.catalog || []).map((m) => ({ ...m }));
+      items.sort((a, b) => ((cur[a.key] && cur[a.key].sort) ?? 100 + items.indexOf(a)) - ((cur[b.key] && cur[b.key].sort) ?? 100 + items.indexOf(b)));
+      setMenuDlg(items);
+    } catch (e) {
+      setMenuError(String((e && e.message) || e));
+    } finally {
+      setMenuBusy(false);
+    }
+  };
+
+  const moveMenu = (index, dir) => {
+    setMenuDlg((items) => {
+      const next = [...items];
+      const to = index + dir;
+      if (to < 0 || to >= next.length) return items;
+      [next[index], next[to]] = [next[to], next[index]];
+      return next;
+    });
+  };
+
+  const saveMenuCfg = async () => {
+    if (!menuDlg) return;
+    setMenuBusy(true);
+    setMenuError('');
+    try {
+      await api.saveConsoleMenu(menuDlg.map((m, i) => ({ key: m.key, sort: i + 1 })));
+      setNotice(t('pkg_console_menu_saved'));
+      setMenuDlg(null);
+    } catch (e) {
+      setMenuError(String((e && e.message) || e));
+    } finally {
+      setMenuBusy(false);
+    }
+  };
 
   const openCreate = () => {
     // 配额初始值 = 字典里的出厂默认（用户/邀请码/中台账号不限，工作流 100）
@@ -204,7 +256,11 @@ export default function PackagesPage() {
       <ListShell
         list={list}
         primary={(
-          <Button variant="contained" startIcon={<AddIcon />} onClick={openCreate}>{t('pkg_new')}</Button>
+          <>
+            <Button variant="contained" startIcon={<AddIcon />} onClick={openCreate}>{t('pkg_new')}</Button>
+            {/* 中台菜单顺序（全局一套，所有实例共用；与套餐无关） */}
+            <Button variant="outlined" startIcon={<ArrowUpwardIcon />} onClick={openMenuCfg}>{t('pkg_console_menu')}</Button>
+          </>
         )}
         filters={(
           <FilterChips
@@ -453,6 +509,39 @@ export default function PackagesPage() {
       </Drawer>
 
       {confirmDialog}
+      {/* 中台菜单顺序（全局一套，所有实例共用；2026-10-17） */}
+      <Dialog open={!!menuDlg} onClose={() => setMenuDlg(null)} maxWidth="xs" fullWidth>
+        <DialogTitle sx={{ fontWeight: 700 }}>{t('pkg_console_menu')}</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2" sx={{ mb: 1.5, color: 'text.secondary' }}>
+            {t('pkg_console_menu_hint')}
+          </Typography>
+          {menuError && <Alert severity="error" sx={{ mb: 1.5 }}>{menuError}</Alert>}
+          {menuBusy && !menuDlg ? (
+            <Box sx={{ py: 4, textAlign: 'center' }}><CircularProgress size={20} /></Box>
+          ) : (
+            <Stack spacing={0.5}>
+              {(menuDlg || []).map((m, i) => (
+                <Paper key={m.key} variant="outlined"
+                  sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 1.5, py: 0.5 }}>
+                  <Typography sx={{ width: 26, color: 'text.disabled', fontSize: 12.5 }}>{i + 1}</Typography>
+                  <Typography sx={{ flex: 1, fontSize: 13.5 }}>{m.label}</Typography>
+                  <IconButton size="small" disabled={i === 0 || menuBusy} onClick={() => moveMenu(i, -1)}>
+                    <ArrowUpwardIcon fontSize="small" />
+                  </IconButton>
+                  <IconButton size="small" disabled={menuBusy || i === (menuDlg || []).length - 1} onClick={() => moveMenu(i, 1)}>
+                    <ArrowDownwardIcon fontSize="small" />
+                  </IconButton>
+                </Paper>
+              ))}
+            </Stack>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setMenuDlg(null)}>{t('btn_cancel')}</Button>
+          <Button variant="contained" disabled={menuBusy || !menuDlg} onClick={saveMenuCfg}>{t('btn_save')}</Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 }

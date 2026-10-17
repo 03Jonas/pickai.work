@@ -117,15 +117,19 @@ const MENU_ICONS = {
 const NARROW_PAGES = ['aiTest', 'brand', 'mail'];
 
 // 用户端入口地址（部署不写死），优先级：
-//   ① 终端下发的 agent.appUrl（最准 —— 它知道实例的用户端端口 / 子域）；
+//   ① 终端下发的 agent.appUrl（**生产唯一权威** —— 它按部署方式算准了用户端端口 / 子域）；
 //   ② 构建期 VITE_APP_URL；
-//   ③ 本地兜底推导：生产是「中台在 /admin/ 下、用户端在同源 /u/」，本地开发是 5180↔5175 相邻端口。
-const FALLBACK_APP_URL = (() => {
-  if (import.meta.env.VITE_APP_URL) return import.meta.env.VITE_APP_URL;
-  const { origin, pathname } = window.location;
-  if (pathname.startsWith('/admin')) return `${origin}/u/`;
-  return `${origin.replace(/:5180$/, ':5175')}/`;
-})();
+//   ③ **仅开发环境**兜底：本地是 5180↔5175 相邻端口。
+//
+// ⚠️ 2026-10-17 实测踩坑：原实现在**生产**也兜底 `${origin}/u/` —— 这对**远程部署必然算错**：
+//    远程实例用户端在 `:4102`、中台在 `:4202`（宿主机上两个不同端口），`${origin}/u/` 会拼成
+//    `<目标机>:4202/u/`（中台端口 + 用户端路径）→ 打不开。生产拿不到下发值就**不跳**并提示。
+const FALLBACK_APP_URL = import.meta.env.VITE_APP_URL
+  || (import.meta.env.DEV
+    ? (window.location.pathname.startsWith('/admin')
+      ? `${window.location.origin}/u/`
+      : `${window.location.origin.replace(/:5180$/, ':5175')}/`)
+    : '');
 
 export default function App({ mode = 'light', onToggleMode }) {
   const t = useT();
@@ -359,7 +363,13 @@ export default function App({ mode = 'light', onToggleMode }) {
             <SidebarItem
               icon={<RocketLaunchOutlinedIcon />}
               label={t('console_entry')}
-              onClick={() => window.open(agentAppUrl || FALLBACK_APP_URL, '_blank')}
+              onClick={() => {
+                // ⚠️ 拿不到下发地址时**不猜** —— 远程部署的用户端在另一个端口（:`<appPort>`），
+                //    凭 origin 推必然是错的（2026-10-17 实测踩到）→ 明确告知而不是跳一个打不开的地址。
+                const url = agentAppUrl || FALLBACK_APP_URL;
+                if (!url) { window.alert(t('console_entry_no_url')); return; }
+                window.open(url, '_blank');
+              }}
             />
             <SidebarItem icon={<LogoutIcon />} label={t('logout')} onClick={handleLogout} />
           </>

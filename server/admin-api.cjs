@@ -763,6 +763,54 @@ function batchMoveSkillsToGroup(ids, groupId) {
   return { ok: true, moved };
 }
 
+// ---- 知识库分组（2026-10-17：与 Skill 分组同款交互 / 同一套语义）----
+function listKnowledgeGroups() {
+  const groups = db.listKnowledgeGroups().map((g) => ({
+    id: g.id, name: g.name, count: g.count || 0, system: !!g.system, sort: g.sort,
+  }));
+  return { ok: true, groups, total: db.countKnowledgeBases() };
+}
+
+/** 新建（无 id）/ 改名（带 id）知识库分组 */
+function saveKnowledgeGroup(body) {
+  const id = String((body && body.id) || '').trim();
+  if (id) return db.updateKnowledgeGroup(id, { name: body && body.name });
+  return db.saveKnowledgeGroup(body && body.name);
+}
+
+/** 删除分组：组内知识库自动回到「未分组」（清空 group_id），再删组行 */
+function deleteKnowledgeGroupApi(id) {
+  const g = db.findKnowledgeGroupById(id);
+  if (!g) return { ok: false, status: 404, error: '分组不存在' };
+  if (g.system) return { ok: false, status: 400, error: '系统分组不可删除' };
+  let moved = 0;
+  for (const kid of db.knowledgeIdsInGroup(g.id)) {
+    if (db.setKnowledgeGroup(kid, null).ok) moved += 1;
+  }
+  const r = db.deleteKnowledgeGroup(g.id);
+  if (!r.ok) return r;
+  return { ok: true, moved };
+}
+
+/**
+ * 批量移动知识库到分组（上限 200）：返回 { moved } 实际移动数。
+ * ⚠️ 分组**不影响知识库的挂载/授权** —— 工作流按 id 引用知识库，改组只是中台侧的整理动作。
+ */
+function batchMoveKnowledgeToGroup(ids, groupId) {
+  const list = (Array.isArray(ids) ? ids : []).map((x) => String(x || '').trim()).filter(Boolean);
+  if (!list.length) return { ok: false, status: 400, error: '请先选择知识库' };
+  if (list.length > 200) return { ok: false, status: 400, error: '单次最多移动 200 个' };
+  const gid = String(groupId || '').trim();
+  if (gid && gid !== db.UNGROUPED_KB_GROUP_ID && !db.findKnowledgeGroupById(gid)) {
+    return { ok: false, status: 400, error: '目标分组不存在' };
+  }
+  let moved = 0;
+  for (const id of [...new Set(list)]) {
+    if (db.setKnowledgeGroup(id, gid).ok) moved += 1;
+  }
+  return { ok: true, moved };
+}
+
 /** 模式列表：5 个工作模式全量（文案 + 生效配置 + 更新时间） *//**
  * 模式列表：内置 5 个 + 中台新建的自定义模式，**按 sortOrder 升序**。
  * 列表顺序 = 用户端向导卡片顺序（唯一权威源）。
@@ -2128,6 +2176,7 @@ function listKnowledge() {
     ok: true,
     bases: db.listKnowledgeBases().map((kb) => ({
       ...kb,
+      groupId: kb.group_id || null,
       docCount: db.countKnowledgeDocs(kb.id),
       usage: usage[kb.id] || [],
     })),
@@ -2250,6 +2299,8 @@ module.exports = {
   listModes, saveMode, createMode, copyMode, deleteMode, moveMode, appTypesWithOverrides, setWorkflowCover,
   listWorkflowGroups, saveWorkflowGroup, deleteWorkflowGroupApi, moveWorkflowToGroup, batchMoveWorkflowsToGroup,
   listSkillGroups, saveSkillGroup, deleteSkillGroupApi, moveSkillToGroup, batchMoveSkillsToGroup,
+  // 知识库分组（2026-10-17）
+  listKnowledgeGroups, saveKnowledgeGroup, deleteKnowledgeGroupApi, batchMoveKnowledgeToGroup,
   setModeLocked, sendUnlockCode, sendAiGroupCode, verifyUnlockCredentials, requestEmailChange, confirmEmailChange,
   listSkills, saveSkill, deleteSkill, draftSkill,
   listArtifacts, draftWorkflow, optimizeWorkflow,

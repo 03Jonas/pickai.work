@@ -10,7 +10,7 @@ import GroupSidebar from '@shared/components/GroupSidebar';
 import {
   Table, TableHead, TableBody, TableRow, TableCell, Box, MenuItem,
   Button, Chip, Alert, Dialog, DialogTitle, DialogContent, DialogActions,
-  TextField, IconButton, Tooltip, Stack, Typography, InputAdornment, CircularProgress,
+  TextField, IconButton, Tooltip, Stack, Typography, InputAdornment, CircularProgress, Checkbox,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
@@ -18,6 +18,7 @@ import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import BlockOutlinedIcon from '@mui/icons-material/BlockOutlined';
 import PlayCircleOutlineIcon from '@mui/icons-material/PlayCircleOutline';
 import UploadOutlinedIcon from '@mui/icons-material/UploadOutlined';
+import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import LockOpenOutlinedIcon from '@mui/icons-material/LockOpenOutlined';
@@ -183,6 +184,15 @@ export default function SkillsPage() {
   const doUnlock = async (creds) => api.unlockSkill(unlockTarget.id, creds);
   const [unlockTarget, setUnlockTarget] = useState(null);
 
+  // ---- 批量调整分组（对齐工作流 / 用户管理：工具栏进按钮 → 列表勾选 → 弹窗选目标组）----
+  // ⚠️ 分组只在**列表上**调整，新建 / 编辑弹窗**不再出现分组字段**（用户 2026-10-17 定）
+  const [moveMode, setMoveMode] = useState(false);
+  const [sel, setSel] = useState(() => new Map()); // id → row
+  const [moveOpen, setMoveOpen] = useState(false);
+  const [moveToId, setMoveToId] = useState('');    // '' = 未分组（Skill 的 groupId 为空即未分组）
+  const [moveError, setMoveError] = useState('');
+  const [moving, setMoving] = useState(false);
+
   const remove = async (id) => {
     try {
       await api.deleteSkill(id);
@@ -192,6 +202,29 @@ export default function SkillsPage() {
     } catch (e) {
       crud.setError(e.message);
     }
+  };
+
+  // ---- 批量调整分组（与工作流同款交互）----
+  const toggleRow = (row) => setSel((n) => {
+    const m = new Map(n);
+    if (m.has(row.id)) m.delete(row.id); else m.set(row.id, row);
+    return m;
+  });
+  const allChecked = crud.pagedRows.length > 0 && crud.pagedRows.every((r) => sel.has(r.id));
+  const toggleAll = () => setSel(allChecked ? new Map() : new Map(crud.pagedRows.map((r) => [r.id, r])));
+  const exitMoveMode = () => { setMoveMode(false); setSel(new Map()); };
+
+  const doBatchMove = async () => {
+    setMoveError('');
+    setMoving(true);
+    try {
+      const r = await api.batchMoveSkillsToGroup([...sel.keys()], moveToId);
+      if (!r || !r.ok) throw new Error((r && r.error) || t('sk_group_move_fail'));
+      setMoveOpen(false);
+      exitMoveMode();
+      crud.load();
+      loadGroups(); // 分组计数变化
+    } catch (e) { setMoveError(e.message); } finally { setMoving(false); }
   };
 
   // 上传 .md/.txt → 填入编辑器内容（useFilePicker 统一文件选择读取）
@@ -239,6 +272,22 @@ export default function SkillsPage() {
             {t('sk_upload')}
           </Button>
           <input {...filePicker.inputProps} />
+          {/* 批量调整分组：与工作流 / 用户管理同款交互（进入移动模式 → 列表勾选 → 选目标组） */}
+          {moveMode ? (
+            <>
+              <Button variant="contained" color="primary" disabled={sel.size === 0 || moving}
+                startIcon={<FolderOutlinedIcon />}
+                onClick={() => { setMoveError(''); setMoveToId(''); setMoveOpen(true); }}>
+                {t('sk_group_move')}（{sel.size}）
+              </Button>
+              <Button variant="text" onClick={exitMoveMode}>{t('btn_cancel')}</Button>
+            </>
+          ) : (
+            <Button variant="outlined" startIcon={<FolderOutlinedIcon />}
+              onClick={() => { setSel(new Map()); setMoveMode(true); }}>
+              {t('sk_group_move')}
+            </Button>
+          )}
         </>
       )}
       filters={(
@@ -282,16 +331,10 @@ export default function SkillsPage() {
                       {aiMsg && <Alert severity={aiMsg.type} sx={{ py: 0.25 }}>{aiMsg.text}</Alert>}
                     </>
                   )}
+                  {/* 分组**不在这里**调整 —— 走列表工具栏的「调整分组」（与工作流 / 用户管理一致，
+                      用户 2026-10-17 定：新建 / 编辑弹窗只填内容，归类在列表上批量做） */}
                   <TextField label={t('sk_name')} size="small" value={editing.name} required
                     onChange={(e) => setEditing((s) => ({ ...s, name: e.target.value }))} />
-                  <TextField select label={t('sk_group_col')} size="small" value={editing.groupId || ''}
-                    onChange={(e) => setEditing((s) => ({ ...s, groupId: e.target.value }))}
-                    helperText={t('sk_group_hint')}>
-                    <MenuItem value="">{t('sk_group_none')}</MenuItem>
-                    {groupList.filter((g) => !g.system).map((g) => (
-                      <MenuItem key={g.id} value={g.id}>{g.name}</MenuItem>
-                    ))}
-                  </TextField>
                   <TextField label={t('sk_desc')} size="small" value={editing.description}
                     onChange={(e) => setEditing((s) => ({ ...s, description: e.target.value }))} />
                   <TextField label={t('sk_content')} multiline minRows={10} maxRows={22} value={editing.content} required
@@ -357,6 +400,26 @@ export default function SkillsPage() {
             </DialogActions>
           </Dialog>
 
+          {/* 批量调整分组：确认目标分组（与工作流 / 用户管理同款交互） */}
+          <Dialog open={moveOpen} onClose={() => setMoveOpen(false)} maxWidth="xs" fullWidth>
+            <DialogTitle sx={{ fontWeight: 700 }}>{t('sk_group_move')}</DialogTitle>
+            <DialogContent>
+              <Typography variant="body2" sx={{ mb: 2 }}>{t('sk_group_move_for', { n: sel.size })}</Typography>
+              <TextField select size="small" fullWidth autoFocus label={t('sk_group_col')}
+                value={moveToId} onChange={(e) => { setMoveToId(e.target.value); setMoveError(''); }}>
+                {groupList.filter((g) => !g.system).map((g) => (
+                  <MenuItem key={g.id} value={g.id}>{g.name}</MenuItem>
+                ))}
+                <MenuItem value="">{t('sk_group_none')}</MenuItem>
+              </TextField>
+              {moveError && <Alert severity="error" sx={{ mt: 1.5 }}>{moveError}</Alert>}
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={() => setMoveOpen(false)}>{t('btn_cancel')}</Button>
+              <Button variant="contained" disabled={moving} onClick={doBatchMove}>{t('btn_confirm')}</Button>
+            </DialogActions>
+          </Dialog>
+
           {/* 解锁双重验证（Skill 锁定后须先解锁） */}
           <UnlockDialog
             open={!!unlockTarget} onClose={() => setUnlockTarget(null)} onUnlocked={crud.load}
@@ -370,6 +433,13 @@ export default function SkillsPage() {
       <Table size="small" stickyHeader sx={{ minWidth: 1120 }}>
         <TableHead>
           <TableRow>
+            {moveMode && (
+              <TableCell sx={{ width: 44, pr: 0 }}>
+                <Checkbox size="small" checked={allChecked}
+                  indeterminate={!allChecked && crud.pagedRows.some((r) => sel.has(r.id))}
+                  onChange={toggleAll} />
+              </TableCell>
+            )}
             <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('col_op')}</TableCell>
             <TableCell sx={{ width: 56 }}>#</TableCell>
             <TableCell>{t('col_status')}</TableCell>
@@ -383,14 +453,19 @@ export default function SkillsPage() {
         </TableHead>
         <TableBody>
           {crud.rows.length === 0 && !crud.loading && (
-            <TableRow><TableCell colSpan={9} align="center" sx={{ py: 4, color: 'text.secondary' }}>
+            <TableRow><TableCell colSpan={moveMode ? 10 : 9} align="center" sx={{ py: 4, color: 'text.secondary' }}>
               {t('sk_empty')}
             </TableCell></TableRow>
           )}
           {/* 注意：行变量必须叫 row —— 叫 t 会遮蔽 i18n 的 t 函数（09-30 白屏根因） */}
           {crud.pagedRows.map((row, idx) => {
             return (
-              <TableRow key={row.id} hover>
+              <TableRow key={row.id} hover selected={moveMode && sel.has(row.id)}>
+                {moveMode && (
+                  <TableCell sx={{ width: 44, pr: 0 }}>
+                    <Checkbox size="small" checked={sel.has(row.id)} onChange={() => toggleRow(row)} />
+                  </TableCell>
+                )}
                 <TableCell sx={{ whiteSpace: 'nowrap' }}>
                   <RowActions actions={[
                     { icon: <EditOutlinedIcon fontSize="small" />, title: t('edit'), onClick: () => setEditing({ ...row }) },

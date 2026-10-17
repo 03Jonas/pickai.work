@@ -702,6 +702,13 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, admin.listSkillGroups());
     }
 
+    // GET /api/admin/knowledge-groups 知识库分组列表（含各组知识库数）——须在 405 守卫之前
+    if (p === '/admin/knowledge-groups' && req.method === 'GET') {
+      const a = guard(req, res, 'menu:knowledge');
+      if (!a.ok) return;
+      return sendJson(res, admin.listKnowledgeGroups());
+    }
+
     // GET /api/admin/word-groups 分组列表（含组内词条计数）
     if (p === '/admin/word-groups' && req.method === 'GET') {
       const a = guard(req, res, 'admin');
@@ -1828,6 +1835,29 @@ const server = http.createServer(async (req, res) => {
       const a = guard(req, res, 'menu:skills');
       if (!a.ok) return;
       const r = admin.saveSkillGroup(body);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+
+    // POST /api/admin/knowledge-groups 新建 / 改名（带 id）知识库分组 {id?, name}
+    if (p === '/admin/knowledge-groups') {
+      const a = guard(req, res, 'menu:knowledge');
+      if (!a.ok) return;
+      const r = admin.saveKnowledgeGroup(body);
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // POST /api/admin/knowledge-groups/:id/delete 删除分组（组内知识库回「未分组」；系统组拒绝）
+    const kbgDel = /^\/admin\/knowledge-groups\/([^/]+)\/delete$/.exec(p);
+    if (kbgDel) {
+      const a = guard(req, res, 'menu:knowledge');
+      if (!a.ok) return;
+      const r = admin.deleteKnowledgeGroupApi(decodeURIComponent(kbgDel[1]));
+      return sendJson(res, r, r.ok ? 200 : r.status || 400);
+    }
+    // POST /api/admin/knowledge/batch-group 批量移动知识库到分组 {ids:[], groupId}（空 = 未分组；上限 200）
+    if (p === '/admin/knowledge/batch-group') {
+      const a = guard(req, res, 'menu:knowledge');
+      if (!a.ok) return;
+      const r = admin.batchMoveKnowledgeToGroup(body && body.ids, body && body.groupId);
       return sendJson(res, r, r.ok ? 200 : r.status || 400);
     }
     // POST /api/admin/skill-groups/:id/delete 删除分组（组内 Skill 回「未分组」；系统组拒绝）

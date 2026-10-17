@@ -174,6 +174,69 @@ async function localizeImage(url) {
 }
 
 /**
+ * 确保某张图片**本实例自持**，返回 `{ ref, downloaded }`。
+ *
+ * 与 `localizeImage` 的分工：
+ *   · 绝对外链（外站图床）→ 交给 `localizeImage`（含 SSRF 守卫）；
+ *   · **相对路径** `/api/uploads/<name>` → 图在**终端**的 uploads 里，本实例本不该有：
+ *       - 本机部署：终端已把它同步进实例数据目录（`term-server/brand-assets.cjs`）；
+ *       - **远程部署**：目标机本地没有 → 必须由实例**主动从终端拉一次**，否则页面 404 图裂。
+ *     拉取走 `TERMINAL_URL`（部署期注入的**受信**配置源，故不再过 SSRF 守卫：
+ *     本机容器部署时它是 `host.docker.internal:3200`，会被内网规则误杀）。
+ *
+ * 幂等：文件名唯一（终端上传时生成）→ 本地已存在即跳过；失败一律降级返回原值。
+ */
+async function ensureLocalImage(ref) {
+  const u = String(ref || '').trim();
+  if (!u) return { ref: u, downloaded: false };
+  if (/^https?:\/\//i.test(u)) return { ref: await localizeImage(u), downloaded: false };
+
+  const m = /^\/api\/uploads\/([a-z0-9_-]+\.(png|jpg|jpeg|gif|webp))$/i.exec(u);
+  if (!m) return { ref: u, downloaded: false };
+  const name = m[1];
+  if (fs.existsSync(path.join(UPLOADS_DIR, name))) return { ref: u, downloaded: false };
+  if (!TERMINAL_URL) return { ref: u, downloaded: false };   // 独立部署（未接终端）→ 无处可拉
+
+  try {
+    const res = await fetch(`${TERMINAL_URL}/api/uploads/${name}`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (!res.ok) return { ref: u, downloaded: false };
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (!buf.length || buf.length > 8 * 1024 * 1024) return { ref: u, downloaded: false };
+    fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+    fs.writeFileSync(path.join(UPLOADS_DIR, name), buf);
+    logger.info('[agent] 品牌图已从终端拉取到本地', { name, bytes: buf.length });
+    return { ref: u, downloaded: true };
+  } catch (e) {
+    logger.warn('[agent] 品牌图拉取失败（保留相对路径，页面可能 404）', { name, err: String((e && e.message) || e) });
+    return { ref: u, downloaded: false };
+  }
+}
+
+/** 品牌里的图片字段（与终端 `term-server/term-api.cjs` 的 BRAND_IMG_KEYS 保持一致） */
+const BRAND_IMG_KEYS = ['console_logo', 'console_login_bg', 'app_logo', 'app_login_bg', 'app_default_bg'];
+
+/**
+ * 品牌图本地化（幂等，可反复调用）：把库里品牌引用的图片逐个确保到**本实例** uploads。
+ *
+ * 为什么独立于「品牌只播种一次」：播种标记一旦置位就永不再写品牌配置，
+ * 若首次播种时下载失败（终端临时不可达等），品牌图会**永久缺失** —— 故每次心跳都做一次
+ * 存在性检查（已存在即几个 `existsSync`，代价可忽略），缺失才补拉。
+ */
+async function ensureBrandImagesLocal() {
+  let settings = {};
+  try {
+    settings = (db.getBrandSettings && db.getBrandSettings()) || {};
+  } catch { return 0; }
+  let n = 0;
+  for (const k of BRAND_IMG_KEYS) {
+    if (!settings[k]) continue;
+    const r = await ensureLocalImage(settings[k]);
+    if (r.downloaded) n += 1;
+  }
+  return n;
+}
+
+/**
  * 邮件服务配置继承（SMTP host/port/user/pass/from/secure + 邮件品牌样式 banner/logo/site/语言）。
  *
  * 与品牌同一原则：**只做默认** —— 仅在从未播种过时写一次，此后实例在中台自行管理，
@@ -185,12 +248,18 @@ async function localizeImage(url) {
  * ⚠️ mail_pass 由 db 层自动经 keyvault 加密落库（见 db.cjs 的 MAIL_SECRET_KEYS）。
  */
 async function applyMailConfig(cfg) {
+  // 已播种过 → 不再跟随终端（口径：邮件配置**只在新建实例时带过去**，后续任意修改都不影响已有实例）
+  if (db.kvGet(K_MAIL_SEEDED)) return false;
+  // 2026-10-17：**无论终端此刻有没有配邮件，都先标记已播种**。
+  // 原实现是「配置为空就 return、不标记」→ 「新建实例时终端还没配邮件」的实例，
+  // 会在终端后续配置好邮件时被心跳/注册响应带上 → 变相成了「后续修改也会影响」。
+  db.kvSet(K_MAIL_SEEDED, '1');
   const mailCfg = nonEmpty(cfg);
   if (!Object.keys(mailCfg).length) return false;
-  if (db.kvGet(K_MAIL_SEEDED)) return false;   // 已播种过 → 不再跟随终端
   // 邮件里的两张图先**本地化**：图原在终端，实例本地没有 → 邮件无法内嵌 → 收件人图裂
+  // （ensureLocalImage 同时覆盖「终端下发相对路径」的场景：远程部署时主动从终端拉一次）
   for (const k of ['mail_banner_url', 'mail_logo_url']) {
-    if (mailCfg[k]) mailCfg[k] = await localizeImage(mailCfg[k]);
+    if (mailCfg[k]) mailCfg[k] = (await ensureLocalImage(mailCfg[k])).ref;
   }
   try {
     db.saveMailSettings(mailCfg);
@@ -265,6 +334,27 @@ function applyConfig(payload, version) {
   if (Array.isArray(payload.menus)) {
     db.kvSet(K_MENU_KEYS, JSON.stringify(payload.menus.map(String)));
     db.kvSet(K_SOURCE, 'terminal');
+  }
+
+  // ①c 中台菜单**顺序 / 自定义名**（2026-10-17；终端全局配置，随配置下发，与套餐无关）
+  //     写入实例本地 menu_settings → 中台侧栏与页面标题据此排序 / 改名（空 label = 用 i18n 默认名）
+  if (payload.menuSettings && typeof payload.menuSettings === 'object' && !Array.isArray(payload.menuSettings)) {
+    const items = Object.entries(payload.menuSettings)
+      .map(([key, v]) => ({ key, label: v && v.label, sort: v && v.sort }))
+      .filter((x) => x.key);
+    if (items.length) db.saveMenuSettings(items);
+  }
+
+  // ①d 终端分发内容（V2.2 · 2026-10-17）：工作流 / Skill / 知识库的**完整本体**
+  //     → 落 terminal_content 表；replace 语义（终端撤了 → 对应行删掉）；
+  //     实例侧改过的条目不被覆盖（SQL 内 local_edited=0 条件），但撤回仍然生效。
+  if (payload.content && typeof payload.content === 'object' && !Array.isArray(payload.content)) {
+    try {
+      const r = db.applyTerminalContent(payload.content);
+      if (r && r.kept) logger.info('[agent] 终端分发内容已落地', { kept: r.kept });
+    } catch (e) {
+      logger.warn('[agent] 终端分发内容落地失败（不影响运行）', { err: String((e && e.message) || e) });
+    }
   }
 
   // ①b 套餐：单功能按钮 + 四类配额（2026-10-14）
@@ -448,6 +538,11 @@ async function tick() {
   // 邮件服务配置：心跳每次实时携带（不依赖版本号）→ 首次收到即继承，之后由实例自行管理
   // ⚠️ applyMailConfig 是 async（内部要把图片下载到本地供邮件内嵌）→ 必须 await
   if (r.json.mailConfig) await applyMailConfig(r.json.mailConfig);
+  // 品牌图本地化（幂等，**每次心跳**都查）：本实例必须自持品牌图 ——
+  //   本机部署由终端同步进实例数据目录；**远程部署**时目标机没有，由实例主动从终端拉。
+  // ⚠️ 不能只在「收到期望配置」那一刻做：心跳大多不带 config（版本一致），那时代码根本不会执行
+  //    → 图会一直缺（2026-10-17 实测踩到）。不 await：纯文件操作，已存在时仅几个 existsSync。
+  ensureBrandImagesLocal().catch(() => {});
   if (r.json.appUrl) applyAppUrl(r.json.appUrl);
   // 套餐名：每次心跳实时同步（终端改绑套餐 → 下一轮心跳即更新右上角标签）
   if ('packageName' in r.json) applyPackageName(r.json.packageName);
