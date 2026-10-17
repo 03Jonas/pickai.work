@@ -219,6 +219,9 @@ do_upgrade() {   # $1=version $2=codeUrl $3=codeSha $4=depsUrl $5=depsSha $6=loc
 
   # ⑤ 切版本 + 重启
   if [ "$ok" = "1" ]; then
+    # ⚠️ 同 install.sh：新版本目录里必须先有**空的 node_modules 目录**，否则 compose 挂载
+    #    `/app/node_modules` 时要在只读的 `/app` 里创建挂载点 → 报 read-only file system
+    mkdir -p "$code_dir/node_modules"
     switch_link "$code_dir" "$ROOT_DIR/current"
     set_current_version "$ver"
     log "  已切到 $ver，重启容器…"

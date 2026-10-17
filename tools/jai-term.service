@@ -14,6 +14,17 @@ Environment=NODE_ENV=production
 Environment=TZ=Asia/Shanghai
 Environment=JAI_TERM_PORT=3200
 
+# ⚠️ 生产必设 —— 终端**对外地址**（设计说明 §2：终端 = os.pickai.work）
+#    用途：① 下发到实例的品牌图 / 邮件图**绝对地址**；② 实例 Agent 回连；③ 交付安装命令。
+#    ⚠️ 不设 → publicBaseUrl() 回退 http://127.0.0.1:3200，会被原样写进实例库 →
+#       实例页面 <img src="http://127.0.0.1:3200/..."> 指向客户端本机 + 混合内容被浏览器阻断 → 图裂。
+#       2026-10-17 在新服务器实测踩坑（实例中台 logo 加载不出来）。
+#    自检：curl -s https://<实例域名>/api/brand | grep -c 127.0.0.1   → 必须为 0
+Environment=JAI_TERM_PUBLIC_URL=https://os.pickai.work
+
+# 业务域名（<slug>.<域名> 子域方案；未设 → 走「终端 host + 8443+N」端口方案）
+Environment=JAI_PUBLIC_DOMAIN=pickai.work
+
 # ⚠️ 生产必设：终端管理员口令（不设 → 首次启动随机生成并打印到 journalctl）
 #    占位符（如 CHANGE_ME_xxx）会被当作「未设置」处理，同样随机生成。
 # Environment=JAI_TERM_ADMIN_USER=admin

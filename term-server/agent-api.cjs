@@ -28,6 +28,10 @@ const notify = require('./notify.cjs');
 const mail = require('./mail.cjs');
 const bootstrapMod = require('./bootstrap.cjs');   // V2.1 · 引导令牌（远程部署换身份）
 const content = require('./content.cjs');          // V2.2 · 内容库（工作流 / Skill / 知识库）
+// V2.2 · 品牌图随配置下发：邮件 Banner/Logo 与品牌图同源（都存在终端 uploads），
+// 需在每次心跳/注册时确保实例本地有文件（幂等）。term-api 不反向依赖本模块，无循环。
+const brandAssets = require('./brand-assets.cjs');
+const termApi = require('./term-api.cjs');
 
 const TS_SKEW_MS = 5 * 60 * 1000;
 const NONCE_TTL_MS = 10 * 60 * 1000;
@@ -123,11 +127,23 @@ function pendingOf(inst) {
  * ⚠️ 只有此处带 mail_pass 明文（getConfig 已解密），它**刻意不落 instance_configs**。
  *    通道是实例的出站请求 —— 生产 HTTPS / 本机 127.0.0.1。
  */
-function mailConfigOf() {
+function mailConfigOf(inst) {
   const c = mail.getConfig();
-  // ⚠️ 邮件品牌样式的两张图（Banner / Logo）同样存在**终端**的 uploads 里，
-  //    下发相对路径会让实例侧 404（图裂）→ 转终端的公开绝对地址。
-  for (const k of ['mail_banner_url', 'mail_logo_url']) c[k] = cfg.publicUrl(c[k]);
+  // ✅ 2026-10-17 起：邮件 Banner / Logo 下发**相对路径**，并确保文件已同步到实例本地 ——
+  //    实例侧 `mail-template.cjs` 的 inlineLocalImage() 正是匹配 `/api/uploads/<file>`
+  //    并读出本地文件**内嵌成 data URI**（任何邮箱都能显示，不依赖公网地址）。
+  //    ⚠️ 旧写法用 cfg.publicUrl() 转绝对地址：终端漏配 JAI_TERM_PUBLIC_URL 时是回环地址，
+  //       配了也是实例取不到的跨域地址 → 邮件预览图裂（同品牌图那条链路的根因）。
+  for (const k of ['mail_banner_url', 'mail_logo_url']) c[k] = brandAssets.normalizeUploadRef(c[k]);
+  // 心跳是最高频的接触点 → 顺带做一次品牌 + 邮件图同步（幂等：同名同大小直接跳过），
+  // 从而覆盖「实例先部署、图后到」以及错过的创建/刷新路径。失败不影响心跳。
+  if (inst && inst.id) {
+    try {
+      termApi.syncInstanceBrandAssets(inst.id, [c.mail_banner_url, c.mail_logo_url]);
+    } catch (e) {
+      logger.warn('品牌/邮件图同步失败（不影响心跳响应）', { instance: inst.id, err: String((e && e.message) || e) });
+    }
+  }
   return c;
 }
 
@@ -141,13 +157,13 @@ function mailConfigOf() {
  *   · 未配域名 / 无 slug → null（实例侧回落到本地推导）
  */
 function appUrlOf(inst) {
-  const d = cfg.publicDomain();
-  const slug = inst && inst.slug;
-  if (!d || !slug) return null;
-  const isLocal = d === 'localhost' || d.endsWith('.localhost');
-  return isLocal
-    ? `http://${slug}.${d}:${Number(inst.app_port) || 0}/`
-    : `https://${slug}.${d}/`;
+  // ⚠️ 统一走 `cfg.instanceUrlsOf(inst)`（按部署方式分流）。
+  //    这里原来自己拼 `<slug>.<域名>` —— 对**远程部署**的实例会指向终端这台机器（域名 DNS 在终端），
+  //    于是实例中台右上角「打开用户端」跳到一个打不开的地址（2026-10-17 实测踩到）。
+  //    远程实例应指向目标机：`http://<目标机IP>:<app_port>/`。
+  if (!inst) return null;
+  const urls = cfg.instanceUrlsOf(inst);
+  return urls.app_url || null;
 }
 
 /**
@@ -183,12 +199,17 @@ function licenseBundle(inst) {
  * · code：代码包（server/engines/dist/instance-runtime），每次升级都传
  * · deps：依赖包（node_modules），按 `lock_hash` 与 code 包匹配；不匹配则退化为「最新一个 deps 包」
  */
-function releaseInfo() {
+function releaseInfo(baseUrl) {
   const code = db.latestCodeRelease();
   const deps = code && code.lock_hash
     ? db.findDepsReleaseByLock(code.lock_hash)
     : (db.listReleases().find((r) => r.kind === 'deps') || null);
-  const urlOf = (row) => (row ? `${cfg.publicBaseUrl()}/api/agent/release/${encodeURIComponent(row.file_name)}` : null);
+  // ⚠️ 必须优先用调用方传入的 `baseUrl`（= `cfg.publicBaseFrom(req)`，含**请求头兜底**）。
+  //    裸 `publicBaseUrl()` 在未配 `JAI_TERM_PUBLIC_URL` 时返回**回环地址** → 下发给目标机的
+  //    下载地址变成 `http://127.0.0.1:3200/...`，在目标机上指向**它自己** → `curl: (7) 连接被拒`
+  //    （2026-10-17 实测踩到；同类坑此前在「安装命令」上出现过一次）。
+  const base = String(baseUrl || cfg.publicBaseUrl()).replace(/\/+$/, '');
+  const urlOf = (row) => (row ? `${base}/api/agent/release/${encodeURIComponent(row.file_name)}` : null);
   return {
     version: code ? code.version : null,
     code: code ? { url: urlOf(code), sha256: code.sha256, size: code.size } : null,
@@ -204,7 +225,7 @@ function releaseInfo() {
  *
  * ⚠️ 通道密钥明文只在本次响应出现（通道是 HTTPS）；令牌一次性，本接口成功后即作废。
  */
-function bootstrap(body = {}, meta = {}) {
+function bootstrap(body = {}, meta = {}, opts = {}) {
   const token = String(body.token || '').trim();
   const r = bootstrapMod.consume(token, {
     hostname: body.hostname ? String(body.hostname) : null,
@@ -226,15 +247,19 @@ function bootstrap(body = {}, meta = {}) {
     instanceId: inst.id,
     instanceName: inst.name,
     channelKey: key,                  // ⚠️ 明文（目标机据此做 HMAC）
-    terminalUrl: cfg.publicBaseUrl(),
+    // 终端对外地址：目标机据此回连 → 必须目标机可达（漏配 JAI_TERM_PUBLIC_URL 时按请求头兜底）
+    terminalUrl: opts.baseUrl || cfg.publicBaseUrl(),
     configVersion: p.configVersion,
     config: p.payload,
-    mailConfig: mailConfigOf(),
+    mailConfig: mailConfigOf(inst),
     appUrl: appUrlOf(inst),
     packageName: packageNameOf(inst),
     ports: { server: inst.server_port, app: inst.app_port, console: inst.console_port },
     ...licenseBundle(inst),
-    release: releaseInfo(),
+    // 终端看到的**客户端公网出口 IP**：安装脚本用它拼「浏览器直接可用」的地址 ——
+    // 目标机自己 `hostname -I` 拿到的一般是内网 IP（如腾讯云 10.x），外网打不开。
+    hostIp: (meta && meta.ip) || null,
+    release: releaseInfo(opts.baseUrl),
   };
 }
 
@@ -247,12 +272,12 @@ function bootstrap(body = {}, meta = {}) {
  *   · **不因「有 pending 任务」而停止下发** —— 宿主 Agent 可能离线，指令必须能重发；
  *     重复执行由宿主 Agent 侧保证（已 applied 即跳过）。
  */
-function upgradeDirective(inst) {
+function upgradeDirective(inst, opts = {}) {
   const target = inst.target_version ? String(inst.target_version) : '';
   if (!target) return null;
   if (inst.applied_version && String(inst.applied_version) === target) return null;
 
-  const rel = releaseInfo();
+  const rel = releaseInfo(opts.baseUrl);
   // ⚠️ 版本号在 releaseInfo() 的**顶层** `version`（`code` 对象里只有 url/sha256/size，
   //    这样 `"code":{"url":...}` 的前缀才能被目标机用 grep 稳定提取）。
   if (!rel.code || String(rel.version) !== target) return null;
@@ -284,7 +309,7 @@ function upgradeDirective(inst) {
  * 上报：当前版本 / 容器态 / 磁盘 / Docker 版本；回执：上一次升级的结果。
  * 返回：升级指令（无则 null）+ 最新授权包（宿主 Agent 不需要，但保持响应形状统一便于排障）。
  */
-function hostHeartbeat(inst, body = {}) {
+function hostHeartbeat(inst, body = {}, opts = {}) {
   const now = new Date().toISOString();
   const report = {
     version: body.version ? String(body.version) : null,
@@ -300,6 +325,14 @@ function hostHeartbeat(inst, body = {}) {
     applied_version: report.version || inst.applied_version || null,
     host_info_json: JSON.stringify({ ...safeParse(inst.host_info_json), ...report, at: now }),
   };
+
+  // 远程部署完成判定：**宿主 Agent 能发心跳**本身就说明 install.sh 已跑完最后一步
+  // （`⑥ 宿主 Agent` 在「启动容器」之后；安装中途失败时脚本 exit，Agent 根本不会被装）。
+  // ⚠️ 不做这一步，实例会**永远停在「部署中」**（2026-10-17 实测：容器与心跳都正常，界面却一直显示部署中）。
+  if (String(inst.status) === 'deploying') {
+    patch.status = 'running';
+    patch.deployed_at = inst.deployed_at || now;
+  }
 
   // 升级结果回执（宿主 Agent 执行完成后随心跳带回）
   const up = body.upgrade && typeof body.upgrade === 'object' ? body.upgrade : null;
@@ -324,7 +357,7 @@ function hostHeartbeat(inst, body = {}) {
   return {
     ok: true,
     serverTime: now,
-    upgrade: upgradeDirective(db.findInstance(inst.id) || inst),
+    upgrade: upgradeDirective(db.findInstance(inst.id) || inst, opts),
     ...licenseBundle(inst),
   };
 }
@@ -362,7 +395,7 @@ function regThrottle(ip) {
 }
 
 /** 首次注册：instanceId + 通道密钥明文 → 身份确认，返回完整期望态 */
-function register(body = {}) {
+function register(body = {}, opts = {}) {
   const id = String(body.instanceId || '').trim();
   const key = String(body.channelKey || '');
   if (!id || !key) return { ok: false, status: 400, error: '缺少 instanceId 或 channelKey' };
@@ -395,12 +428,13 @@ function register(body = {}) {
     ok: true,
     instanceId: id,
     instanceName: inst.name,
-    terminalUrl: cfg.publicBaseUrl(),
+    // 同上：面向实例的终端地址必须可达（漏配时按请求头兜底）
+    terminalUrl: opts.baseUrl || cfg.publicBaseUrl(),
     registeredAt: now,
     configVersion: p.configVersion,
     config: p.payload,
     // 邮件服务配置（SMTP + 品牌样式）：实时携带，实例侧「只做默认」写入一次
-    mailConfig: mailConfigOf(),
+    mailConfig: mailConfigOf(inst),
     // 用户端对外地址：由终端算准（中台前端推不出实例的用户端端口）
     appUrl: appUrlOf(inst),
     // 套餐名（实时）：中台右上角账号标签展示；换套餐无需等版本号递增
@@ -461,7 +495,7 @@ function heartbeat(inst, body = {}) {
     appliedVersion,
     pendingConfig,
     // 邮件服务配置：实时携带（不依赖版本号），实例侧只做默认写入一次
-    mailConfig: mailConfigOf(),
+    mailConfig: mailConfigOf(inst),
     // 用户端对外地址（随心跳刷新：slug / 端口都可能变）
     appUrl: appUrlOf(inst),
     // 套餐名（实时）：中台右上角账号标签展示；换套餐无需等版本号递增

@@ -42,6 +42,9 @@ export const api = {
 
   // ---- 菜单能力目录（含每菜单的可用动作：标准 view/create/update/delete + 扩展）----
   menuCatalog() { return get('/term/menu-catalog'); },
+  // 中台菜单顺序（全局一套；2026-10-17）
+  consoleMenu() { return get('/term/console-menu'); },
+  saveConsoleMenu(items) { return post('/term/console-menu', { items }); },
   // ---- 对外地址（子域名方案 · 设计说明 §4/§7）：域名配置 + nginx 映射状态 ----
   addressMap() { return get('/term/nginx-map'); },
 
@@ -169,7 +172,7 @@ export const api = {
   contentDelete(type, id) { return del(`/term/content/${type}/${encodeURIComponent(id)}`); },
   // 分配（**replace 语义**：targets = 最终目标集）→ 后端随即写各实例期望态并 bump 版本
   contentAssign(type, id, targets) { return post(`/term/content/${type}/${encodeURIComponent(id)}/assign`, { targets }); },
-  contentRevoke(type, id) { return post(`/term/content/${type}/${encodeURIComponent(id)}/revoke`, {}); },
+  contentRevoke(logId) { return post(`/term/content/dispatch-logs/${encodeURIComponent(logId)}/revoke`, {}); },
   // 内容分组（**仅终端内整理用**，不参与推送、不带去实例）
   contentMoveGroup(type, id, groupId) { return post(`/term/content/${type}/${encodeURIComponent(id)}/group`, { groupId }); },
   contentGroups(type) { return get(`/term/content-groups/${type}`); },

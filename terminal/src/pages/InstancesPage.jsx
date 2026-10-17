@@ -566,6 +566,7 @@ export default function InstancesPage() {
                 <TableCell sx={{ width: 56 }}>#</TableCell>
                 <TableCell>{t('col_status')}</TableCell>
                 <TableCell>{t('col_name')}</TableCell>
+                <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('col_deploy_mode')}</TableCell>
                 <TableCell>{t('col_group')}</TableCell>
                 <TableCell>{t('col_package')}</TableCell>
                 <TableCell>{t('col_admin')}</TableCell>
@@ -646,6 +647,13 @@ export default function InstancesPage() {
                         </Typography>
                       )}
                     </TableCell>
+                    {/* 部署方式：本机部署 = 实例与终端同机（终端直接管容器）；
+                        远程部署 = 目标机持引导令牌接入（终端不持有目标机凭据） */}
+                    <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                      <Chip size="small" variant="outlined"
+                        color={row.deploy_mode === 'remote' ? 'info' : 'default'}
+                        label={row.deploy_mode === 'remote' ? t('deploy_remote') : t('deploy_local')} />
+                    </TableCell>
                     <TableCell>
                       {row.group_name
                         ? <Chip size="small" variant="outlined" label={row.group_name} />
@@ -677,7 +685,7 @@ export default function InstancesPage() {
               })}
               {!list.loading && list.pagedRows.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={10} sx={{ py: 5, textAlign: 'center', color: 'text.secondary' }}>{t('inst_empty')}</TableCell>
+                  <TableCell colSpan={11} sx={{ py: 5, textAlign: 'center', color: 'text.secondary' }}>{t('inst_empty')}</TableCell>
                 </TableRow>
               )}
             </TableBody>

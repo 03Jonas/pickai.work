@@ -46,6 +46,9 @@ const INSTALL_SH = path.join(__dirname, '..', 'tools', 'remote', 'install.sh');
 /** V2.1 · 宿主 Agent 脚本（终端以 `GET /host-agent.sh` 提供） */
 const HOST_AGENT_SH = path.join(__dirname, '..', 'tools', 'remote', 'host-agent.sh');
 
+// 说明：终端「对外地址」的稳健取值统一走 `cfg.publicBaseFrom(req)`（见 config.cjs）——
+// 漏配 JAI_TERM_PUBLIC_URL 时按请求头兜底，避免把回环地址写进远程部署命令与实例配置。
+
 const PORT = Number(process.env.JAI_TERM_PORT) || 3200;
 // 监听地址：默认仅本机回环 —— 终端是控制平面，外部一律经 nginx（8443）反代进来，
 // 不该裸在所有网卡上。与实例后端 JAI_BIND 口径一致。
@@ -337,18 +340,20 @@ route('POST', '/api/term/content/:type/:id/assign', async (req, res, params) => 
   return reply(res, { ...r, pushed });
 });
 
-/** 撤回全部分配（**不删实例本地内容**）→ 撤回同样要推送（让实例期望态摘掉这些内容） */
-route('POST', '/api/term/content/:type/:id/revoke', async (req, res, params) => {
+/**
+ * 撤回**单条分发记录**（2026-10-17；一次撤「内容 × 目标」这一条，分组目标则摘除其展开的全部实例）
+ * → 撤回同样要推送（让实例期望态摘掉这些内容）。**不删实例本地内容**（设计说明 §4.4）。
+ * ⚠️ 路径 5 段（/content/dispatch-logs/:id/revoke），不会被 4 段的 `/content/:type/:id/...` 抢先匹配。
+ */
+route('POST', '/api/term/content/dispatch-logs/:id/revoke', async (req, res, params) => {
   const a = guard(req, res);
   if (!a) return undefined;
-  // ⚠️ 先算出受影响实例，再撤回 —— revokeAll 之后分配关系已空，算不出目标了
-  const affected = content.affectedInstances(params.type, params.id);
-  const r = content.revokeAll(params.type, params.id, { operator: a.user && a.user.username });
+  const r = content.revokeDispatchLog(params.id, { operator: a.user && a.user.username });
   const pushed = [];
   if (r.ok) {
-    for (const iid of affected) {
+    for (const iid of r.affected || []) {
       try { if (termApi.refreshInstanceConfig(iid)) pushed.push(iid); }
-      catch (err) { logger.warn('内容撤回推送失败', { content: `${params.type}:${params.id}`, instance: iid, err: String(err.message || err) }); }
+      catch (err) { logger.warn('内容撤回推送失败', { log: params.id, instance: iid, err: String(err.message || err) }); }
     }
   }
   return reply(res, { ...r, pushed });
@@ -374,6 +379,32 @@ route('GET', '/api/term/content-groups/:type', async (req, res, params) => {
   const a = guard(req, res);
   if (!a) return undefined;
   return reply(res, content.listGroups(params.type));
+});
+
+/**
+ * 中台菜单顺序（2026-10-17；**全局一套**，所有实例共用，与套餐无关）。
+ * GET 读当前配置；POST 保存后**遍历所有实例**重算配置（bump config_version）→ 下次心跳即生效。
+ * ⚠️ 实例中台侧对应功能已设为只读（`MenuConfigDialog` 的 source==='terminal'），统一在这里配。
+ */
+route('GET', '/api/term/console-menu', async (req, res) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  return reply(res, { ok: true, items: db.listConsoleMenuSettings() });
+});
+
+route('POST', '/api/term/console-menu', async (req, res) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const body = await readBody(req);
+  const r = db.saveConsoleMenuSettings(body && body.items);
+  if (!r.ok) return reply(res, r, r.status || 400);
+  // 全局配置 → 所有实例都要重新拉一次（刷新失败的只记日志，不阻断保存）
+  let refreshed = 0;
+  for (const inst of db.listInstances()) {
+    try { if (termApi.refreshInstanceConfig(inst.id)) refreshed += 1; }
+    catch (err) { logger.warn('菜单顺序：实例配置刷新失败', { instance: inst.id, err: String(err.message || err) }); }
+  }
+  return reply(res, { ...r, refreshed });
 });
 
 route('POST', '/api/term/content-groups/:type', async (req, res, params) => {
@@ -1015,14 +1046,16 @@ route('POST', '/api/term/instances/:id/bootstrap', async (req, res, params) => {
   const body = await readBody(req);
   const r = bootstrapMod.issue(params.id, { ttlDays: body && body.ttlDays });
   if (!r.ok) return reply(res, r);
+  // ⚠️ 安装命令里的终端地址必须**目标机可达**：漏配 JAI_TERM_PUBLIC_URL 时回落到请求头推导
+  const terminalBase = cfg.publicBaseFrom(req);
   return sendJson(res, {
     ok: true,
     token: r.token,                 // ⚠️ 明文，仅此一次
     expiresAt: r.expiresAt,
     ttlDays: r.ttlDays,
-    installCommand: bootstrapMod.installCommand(r.token),
+    installCommand: bootstrapMod.installCommand(r.token, { terminalUrl: terminalBase }),
     publicKeyFingerprint: licenseKeys.keyInfo().fingerprint,
-    terminalUrl: cfg.publicBaseUrl(),
+    terminalUrl: terminalBase,
   });
 });
 
@@ -1044,7 +1077,7 @@ route('POST', '/api/agent/register', async (req, res) => {
     return sendJson(res, { error: `请求过于频繁，请 ${Math.ceil(gate.retryAfterMs / 1000)} 秒后再试` }, 429);
   }
   const raw = await readRaw(req);
-  return reply(res, agentApi.register(parseJson(raw)));
+  return reply(res, agentApi.register(parseJson(raw), { baseUrl: cfg.publicBaseFrom(req) }));
 });
 
 route('POST', '/api/agent/heartbeat', async (req, res) => {
@@ -1096,7 +1129,7 @@ route('POST', '/api/agent/bootstrap', async (req, res) => {
     return sendJson(res, { error: `请求过于频繁，请 ${Math.ceil(gate.retryAfterMs / 1000)} 秒后再试` }, 429);
   }
   const raw = await readRaw(req);
-  const r = agentApi.bootstrap(parseJson(raw), { ip: auth.clientIp(req) });
+  const r = agentApi.bootstrap(parseJson(raw), { ip: auth.clientIp(req) }, { baseUrl: cfg.publicBaseFrom(req) });
   if (!r.ok) return sendJson(res, { error: r.error }, r.status || 401);
   return sendJsonNoStore(res, r);   // ⚠️ 含通道密钥明文 → 禁止缓存
 });
@@ -1109,7 +1142,7 @@ route('POST', '/api/agent/host', async (req, res) => {
   const raw = await readRaw(req);
   const authR = agentApi.authAgent(req, raw);
   if (!authR.ok) return sendJson(res, { error: authR.error }, authR.status || 401);
-  return reply(res, agentApi.hostHeartbeat(authR.instance, parseJson(raw)));
+  return reply(res, agentApi.hostHeartbeat(authR.instance, parseJson(raw), { baseUrl: cfg.publicBaseFrom(req) }));
 });
 
 /**
@@ -1264,6 +1297,17 @@ function bootstrap() {
     if (s.filled) logger.info(`地址码补齐：已为 ${s.filled} 套存量实例生成 slug`);
   } catch (e) {
     logger.warn('地址码补齐失败（不影响终端运行，可稍后在界面为实例指定）', { err: String((e && e.message) || e) });
+  }
+
+  // 品牌图下发（V2.2 · 2026-10-17）：把品牌 / 邮件样式引用的图片补齐到每个实例的本地 uploads。
+  // 画面统一用相对路径 `/api/uploads/<file>`（走实例自己的 origin）→ 同源、不受实例站点
+  // CSP `img-src 'self'` 限制、无混合内容、实例交付后不依赖终端可达。幂等：已在则跳过。
+  try {
+    const b = termApi.ensureBrandAssets();
+    if (b.copied) logger.info(`品牌图下发：${b.copied} 个文件已同步到 ${b.touched} 套实例本地`);
+    if (b.missing && b.missing.length) logger.warn('品牌图下发：部分图片在终端侧找不到源文件', { missing: b.missing });
+  } catch (e) {
+    logger.warn('品牌图下发失败（不影响终端运行）', { err: String((e && e.message) || e) });
   }
 
   // nginx 实例映射（设计说明 §6/§7）：按当前台账渲染一次。

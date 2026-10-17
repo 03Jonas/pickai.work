@@ -10,9 +10,33 @@
  */
 const TERM_PORT = Number(process.env.JAI_TERM_PORT || 3200);
 
+/**
+ * ⚠️ 回环兜底告警只打一次（每次调用都打会刷爆 journal）。
+ *
+ * 为什么必须告警：`publicBaseUrl()` 的回退值是**回环地址**，而它会被
+ * `publicUrl()` 用来生成**写进实例库**的绝对地址（品牌图 / 邮件图）——
+ * 结果就是实例页面 `<img src="http://127.0.0.1:3200/...">`：
+ *   ① 指向**客户端自己**的 3200 端口（必然连不上）；
+ *   ② 页面是 https，加载 http 图属**混合内容**，浏览器直接阻断。
+ * 2026-10-17 实测踩坑：新服务器单元漏配 `JAI_TERM_PUBLIC_URL` → 实例中台 logo 图裂。
+ */
+let warnedLoopback = false;
+function warnLoopbackOnce(fallback) {
+  if (warnedLoopback) return;
+  warnedLoopback = true;
+  const msg = `[config] ⚠️ 未设置 JAI_TERM_PUBLIC_URL —— 对外绝对地址（品牌图 / 邮件图 / 交付安装命令）`
+    + `将生成为回环地址 ${fallback}，实例端浏览器无法加载。`
+    + `请在部署环境显式设置，如 JAI_TERM_PUBLIC_URL=https://os.pickai.work`;
+  if (process.env.NODE_ENV === 'production') console.warn(msg);
+  else console.log(msg);
+}
+
 function publicBaseUrl() {
   const env = String(process.env.JAI_TERM_PUBLIC_URL || '').trim();
-  return (env || `http://127.0.0.1:${TERM_PORT}`).replace(/\/+$/, '');
+  if (env) return env.replace(/\/+$/, '');
+  const fallback = `http://127.0.0.1:${TERM_PORT}`;
+  warnLoopbackOnce(fallback);
+  return fallback;
 }
 
 /** 对外绝对地址（拼相对路径，如品牌图 /api/uploads/xxx） */
@@ -21,6 +45,31 @@ function publicUrl(relPath) {
   if (!p) return '';
   if (/^https?:\/\//i.test(p)) return p; // 已是绝对地址
   return publicBaseUrl() + (p.startsWith('/') ? p : `/${p}`);
+}
+
+/**
+ * 终端「对外地址」的稳健取值 —— **面向外部使用方**（远程部署安装命令、实例 Agent 回连地址、
+ * 中台展示的「已连接终端」）时必须用这个，而不是裸的 `publicBaseUrl()`。
+ *
+ * 顺序：① 显式配置 `JAI_TERM_PUBLIC_URL`（非回环）→ 最权威；
+ *      ② 由**请求头**推导（`Host` + `X-Forwarded-Proto`，nginx 已按此透传）→ 漏配时的兜底；
+ *      ③ `publicBaseUrl()` 的回环兜底（本机开发：实例与终端同机，仍可用）。
+ *
+ * ⚠️ 2026-10-17 实测坑：漏配 `JAI_TERM_PUBLIC_URL` 时，远程部署安装命令会变成
+ *    `curl -fsSL http://127.0.0.1:3200/install.sh` —— **指向目标机自己**，必然失败，
+ *    且报错是 curl 连接被拒，很容易误判成网络问题。
+ *
+ * @param {object} [req] http.IncomingMessage（省略 → 退化为 publicBaseUrl()）
+ */
+function publicBaseFrom(req) {
+  const configured = publicBaseUrl();
+  if (configured && !/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(configured)) return configured;
+  const h = (req && req.headers) || {};
+  const host = String(h['x-forwarded-host'] || h.host || '').trim();
+  if (!host) return configured;
+  const proto = String(h['x-forwarded-proto'] || '').split(',')[0].trim()
+    || ((req.socket && req.socket.encrypted) ? 'https' : 'http');
+  return `${proto}://${host}`.replace(/\/+$/, '');
 }
 
 /** 业务域名（不含协议与端口；未配置返回空串） */
@@ -71,8 +120,27 @@ function directPorts() {
  *    且无域名下对外端口是 `8443+N`（不是内部的 4100+N）——前端自己拼会拼成
  *    `http://<host>:4201/jaios/` 这种**必然打不开**的地址（2026-10-15 实测踩坑）。
  */
-function instanceUrls(slug, appPort) {
+function instanceUrls(slug, appPort, opts = {}) {
   const app = Number(appPort);
+  // ⓪ **远程部署**（V2.1）：实例在**目标机**上，终端既不代理它、也拿不到它的凭据 ——
+  //    地址只能来自**目标机自己上报的信息**（`instances.host_info_json.ip`）。
+  //    ⚠️ 绝不能走 ② 的域名方案：`<slug>.<JAI_PUBLIC_DOMAIN>` 的 DNS 与 nginx 都在**终端**这台机器上，
+  //    指的是终端而不是目标机 → 用户点开必然打不开（2026-10-17 实测：jonas 被推成
+  //    `https://jonas.pickai.work`，而实例其实在 <prod-ip>）。
+  //    目标机对外形态由 `tools/remote/install.sh` 决定：docker 直映射端口、**不动宿主 nginx**、
+  //    用户端 `http://<ip>:<appPort>/u`、中台 `http://<ip>:<consolePort>/admin`（无证书）。
+  if (opts.deployMode === 'remote' && opts.hostIp) {
+    const ip = String(opts.hostIp).trim();
+    if (ip) {
+      const scheme = /^https?$/i.test(String(opts.scheme || '')) ? String(opts.scheme).toLowerCase() : 'http';
+      const cPort = Number(opts.consolePort) || (Number.isInteger(app) && app > 0 ? app + 100 : 0);
+      return {
+        landing_url: `${scheme}://${ip}:${app}/`,
+        app_url: `${scheme}://${ip}:${app}/u`,
+        console_url: cPort ? `${scheme}://${ip}:${cPort}/admin/` : '',
+      };
+    }
+  }
   // ① 本机开发：直连实例端口（http；实例前端只绑回环，无 nginx 参与）
   //    端口规则与 term-api 分配器一致：app = 4100+N、console = 4200+N（即 app + 100）
   //    ⚠️ 主机名用 `127.0.0.1` 而**不是** `<slug>.localhost`：本机无 nginx，子域不经过反代；
@@ -108,9 +176,31 @@ function instanceUrls(slug, appPort) {
   };
 }
 
+/** 实例行里的目标机 IP（远程部署时由 `host_info_json` 上报；本机部署为空） */
+function hostIpOf(row) {
+  try { return String((JSON.parse((row && row.host_info_json) || '{}') || {}).ip || '').trim(); } catch { return ''; }
+}
+
+/**
+ * **从实例行直接算对外地址** —— 唯一的统一入口。
+ *
+ * 凡是要拿「某实例的用户端 / 中台地址」的地方都必须用它，**不要各处自己拼**：
+ * 2026-10-17 实测就是有三处各拼各的（`publicInstance` / `resolveInstance` / `appUrlOf`），
+ * 结果远程部署实例被拼成 `<slug>.<域名>`（DNS 与 nginx 都在终端机器上）→ 点开必然打不开。
+ */
+function instanceUrlsOf(row) {
+  if (!row) return { landing_url: '', app_url: '', console_url: '' };
+  return instanceUrls(row.slug, row.app_port, {
+    deployMode: row.deploy_mode || 'local',
+    hostIp: hostIpOf(row),
+    consolePort: row.console_port,
+  });
+}
+
 module.exports = {
   TERM_PORT,
   publicBaseUrl,
+  publicBaseFrom,
   publicUrl,
   publicDomain,
   instanceHost,
@@ -118,4 +208,6 @@ module.exports = {
   APP_PORT_BASE,
   instanceExternalPort,
   instanceUrls,
+  instanceUrlsOf,
+  hostIpOf,
 };

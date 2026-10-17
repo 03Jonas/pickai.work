@@ -12,8 +12,7 @@
 # Node 22.5+（node:sqlite 内置要求），建议用官方二进制或 nvm
 node -v          # 必须 >= 22.5.0
 
-# 打包交付包需要 zip（C6 引擎在 Linux 上调用）
-sudo apt install -y zip
+# 打包交付包（C6）不需要系统 zip —— 已改为纯 JS（jszip）生成，零外部命令
 
 # 反代 + 静态托管
 sudo apt install -y nginx

@@ -16,6 +16,8 @@ const catalog = require('./menu-catalog.cjs');
 const content = require('./content.cjs');   // V2.2 · 内容库（期望态展开：payload.content）
 const slugLib = require('./slug.cjs');
 const nginxMap = require('./nginx-map.cjs');
+const brandAssets = require('./brand-assets.cjs');   // V2.2 · 品牌图随配置下发到实例本地
+const mail = require('./mail.cjs');                 // 邮件样式里的两张图同属「随配置下发的图」（prune 的 keep 全集）
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const net = require('node:net');
@@ -218,7 +220,9 @@ function publicInstance(row) {
   const pkg = row.package_id ? db.findPackage(row.package_id) : null;
   // 对外访问地址（用户端 / 中台）由后端下发 —— 前端不知道「域名方案 vs 无域名方案」的
   // 端口规则，自己拼会把内部端口（4201）当成对外地址（必然打不开）。
-  const urls = cfg.instanceUrls(row.slug, row.app_port);
+  // ⚠️ 统一走 `cfg.instanceUrlsOf(row)`：它会按**部署方式**分流 —— 远程部署的实例在目标机上，
+  //    `http://<目标机IP>:<端口>`；本地部署才用 `<slug>.<域名>`（见 config.cjs ⓪ 段）。
+  const urls = cfg.instanceUrlsOf(row);
   return { ...rest, package_name: pkg ? pkg.name : null, ...urls };
 }
 
@@ -257,7 +261,8 @@ function resolveInstanceUrl(key, target) {
   }
   if (!row) return { ok: false, status: 404, error: RESOLVE_NOT_FOUND };
 
-  const urls = cfg.instanceUrls(row.slug, row.app_port);
+  // ⚠️ 统一入口（按部署方式分流）：远程部署实例指向**目标机**，本地部署才用 `<slug>.<域名>`
+  const urls = cfg.instanceUrlsOf(row);
   const url = wantConsole ? urls.console_url : urls.app_url;
   // 地址算不出（无域名且未配对外端口/公网地址）→ 与「未找到」同文案
   if (!url) return { ok: false, status: 404, error: RESOLVE_NOT_FOUND };
@@ -285,16 +290,86 @@ function packageOf(inst) {
 
 /**
  * 品牌字段里属于「图片地址」的部分。
- * ⚠️ 这些图存在**终端**的 uploads 目录，实例本地并没有该文件 —— 下发**相对路径**会让
- * 实例中台把 `<img src="/api/uploads/x.jpg">` 请求到自己的服务（404 → 图裂）。
- * 因此下发前一律转成**终端的公开绝对地址**（config.publicUrl）。
+ *
+ * ✅ 2026-10-17 起：这些图**随配置一起复制到实例本地**（`brand-assets.syncBrandImages`
+ *    落在 `<instances>/<id>/data/uploads/`），因此下发**相对路径** `/api/uploads/<file>` ——
+ *    实例页面走自己的 origin：同源 → 不受 CSP `img-src 'self'` 限制、无混合内容、交付后不依赖终端。
+ *
+ * ⚠️ 旧写法是「转终端公开绝对地址」（`config.publicUrl`），那条路必然图裂：
+ *    · 终端未配 `JAI_TERM_PUBLIC_URL` → 回环地址 `http://127.0.0.1:3200/...`：
+ *      指向客户端自己的端口 + 混合内容被浏览器阻断；
+ *    · 配了正确域名 → 跨域取图，被实例站点 CSP `img-src 'self'` 拦掉。
+ *    （2026-10-17 新服务器实测：实例中台 Logo 加载不出来）
+ *
+ * 归一化只针对**本平台引用**：用户手工粘贴的外链图床原样下发。
  */
 const BRAND_IMG_KEYS = new Set([
   'console_logo', 'console_login_bg', 'app_logo', 'app_login_bg', 'app_default_bg',
 ]);
 function instBrandValue(k, v) {
   if (!BRAND_IMG_KEYS.has(k)) return v;
-  return cfg.publicUrl(v);   // 空值 → ''（publicUrl 对空串返回空串）
+  return brandAssets.normalizeUploadRef(v);   // 空值 → ''；外链 → 原样
+}
+
+/** 当前生效品牌里「属于图片」的引用（供 brand-assets 同步到实例本地；与 instBrandValue 共用同一份清单） */
+function brandImageRefs() {
+  const brand = getBrand();
+  return [...BRAND_IMG_KEYS].map((k) => brand[k]).filter((v) => typeof v === 'string' && v.trim());
+}
+
+/**
+ * 「品牌 + 邮件样式」引用的**全部**图片 —— `prune` 的 keep 全集必须用它。
+ *
+ * ⚠️ 2026-10-17 实测踩坑：早先 `prune` 只拿到品牌图，**邮件 Banner / Logo 被当成"已废弃的旧图"删掉**
+ *    （它们同样以 `brand-` 前缀存在实例 uploads，且终端侧也有同名文件 → 恰好满足"是终端推的"判据）。
+ *    凡是「删除类」逻辑，keep 集合必须与「可能存在的全部来源」严格对齐。
+ */
+function allBrandImageRefs() {
+  const out = brandImageRefs();
+  try {
+    const m = mail.getConfig();
+    for (const k of ['mail_banner_url', 'mail_logo_url']) {
+      if (m && typeof m[k] === 'string' && m[k].trim()) out.push(m[k]);
+    }
+  } catch { /* 邮件模块异常不应影响品牌同步 */ }
+  return out;
+}
+
+/**
+ * 把「品牌 + 可选附加引用（如邮件 Banner / Logo）」的图片同步到指定实例本地。
+ * 失败一律**不抛**：图片缺失只影响观感，不该阻断实例创建 / 配置刷新 / 心跳。
+ */
+function syncInstanceBrandAssets(instId, extraRefs = []) {
+  const empty = { ok: true, total: 0, copied: [], skipped: [], missing: [], failed: [] };
+  if (!instId) return empty;
+  try {
+    // prune：这里传的正是**当前引用全集**（品牌图 + 邮件图）→ 顺带清掉终端推过的历史旧图
+    return brandAssets.syncBrandImages(
+      String(instId),
+      [...allBrandImageRefs(), ...(extraRefs || [])],
+      { prune: true },
+    );
+  } catch (err) {
+    logger.warn('品牌图同步异常（已忽略）', { instance: String(instId), err: String((err && err.message) || err) });
+    return { ...empty, ok: false, failed: [{ file: '*', error: String((err && err.message) || err) }] };
+  }
+}
+
+/**
+ * 启动补齐（幂等）：为所有未删除实例补齐品牌图。
+ * 用途：存量实例升级到「图落实例」口径后免手工修；也兜住终端重启期间错过的实例。
+ */
+function ensureBrandAssets() {
+  const insts = db.listInstances().filter((i) => i.status !== 'deleted');
+  let copied = 0;
+  let touched = 0;
+  const missing = [];
+  for (const i of insts) {
+    const r = syncInstanceBrandAssets(i.id);
+    if (r.copied.length) { copied += r.copied.length; touched += 1; }
+    if (r.missing.length) missing.push({ instance: i.id, files: r.missing });
+  }
+  return { ok: true, instances: insts.length, touched, copied, missing };
 }
 
 function buildConfigPayload(inst) {
@@ -305,6 +380,9 @@ function buildConfigPayload(inst) {
 
   const payload = {
     menus: pkg ? menus.map((m) => m.key) : safeJsonArray(inst.menu_keys),
+    // 中台菜单顺序 / 自定义名（2026-10-17；**全局一套**，所有实例共用，与套餐无关）
+    // 实例侧写入本地 menu_settings → 中台侧栏与页面标题据此排序/改名
+    menuSettings: db.listConsoleMenuSettings(),
     // ⚠️ 只带**实例用**的品牌字段（剔掉 terminal_*）——终端的品牌不属于实例
     // ⚠️ 图片类字段转**绝对地址**（图存在终端；下发相对路径实例侧 404 → 图裂），见 instBrandValue
     brand: Object.fromEntries(INSTANCE_BRAND_KEYS.map((k) => [k, instBrandValue(k, brand[k])])),
@@ -358,6 +436,8 @@ function refreshInstanceConfig(id) {
   const inst = db.findInstance(String(id));
   if (!inst || inst.status === 'deleted') return null;
   db.saveInstanceConfig(String(id), buildConfigPayload(inst), { bump: true });
+  // 品牌图随配置一起落地（幂等）：保证实例侧读到相对路径时本地文件已就位（否则 404 图裂）
+  syncInstanceBrandAssets(String(id));
   return publicInstance(inst);
 }
 
@@ -596,6 +676,20 @@ async function createInstance(input = {}) {
   };
   db.saveInstance(inst);
   db.saveInstanceConfig(id, buildConfigPayload(inst), { bump: false });
+  // 品牌图随配置一起落地（幂等）：实例首次启动时本地已有图，首屏不必等终端可达
+  syncInstanceBrandAssets(id);
+
+  // 新建后**立即**刷新 nginx 映射。
+  // 为什么必须有：映射更新原本只在「终端启动自检」里做 → 新建实例后 <slug>.<域名> 一直打不开，
+  // 直到有人重启终端。现象是浏览器报 ERR_HTTP2_PROTOCOL_ERROR —— 因为未知 Host 命中
+  // `if ($inst_app_port = 0) return 444;`，而 444 在 HTTP/2 下表现为协议错误（很容易误判成网络故障）。
+  // 用 applyAll（按当前台账全量渲染）而不是 applyForInstance，语义更直接。
+  try {
+    await nginxMap.applyAll(db.listInstances());
+  } catch (e) {
+    logger.warn('nginx 映射刷新失败（不影响实例创建）', { id, err: String((e && e.message) || e) });
+  }
+
   return { ok: true, instance: publicInstance(db.findInstance(id)) };
 }
 
@@ -821,6 +915,8 @@ async function deployInstance(id, { recreate = false, createdBy } = {}) {
   db.saveInstance({ ...inst, status: 'deploying' });
 
   try {
+    // 部署前把品牌图补齐到实例本地（幂等）：容器起来时文件已就位，避免首屏图裂
+    syncInstanceBrandAssets(id);
     const r = recreate ? await driver.restart(inst) : await driver.create(inst);
     db.saveInstance({
       ...inst,
@@ -943,6 +1039,15 @@ async function purgeInstance(id, { confirmName, createdBy } = {}) {
 
     const rows = db.purgeInstance(id);
     detail += `driver=${driver.NAME} driverRemoved=${driverRemoved} dirGone=${dirGone} rows=${JSON.stringify(rows)}`;
+
+    // 删除后**立即**刷新 nginx 映射（移除该 host）。
+    // ⚠️ 这里必须用 applyAll 而**不是** applyForInstance —— 后者在「实例不在台账里」时会把传入的
+    //    inst 补回列表，导致已删实例的 host 残留在映射中（域名还能访问到已删实例）。
+    try {
+      await nginxMap.applyAll(db.listInstances());
+    } catch (e) {
+      logger.warn('nginx 映射刷新失败（不影响删除结果）', { id, err: String((e && e.message) || e) });
+    }
 
     // 审计留痕：记录已被清掉 → 用「<id>(purged)」作 instance_id 保留可查记录
     db.saveDeployJob({
@@ -1079,6 +1184,8 @@ module.exports = {
   // 回收站（2026-10-15）：软删除实例的列表与恢复
   listTrashInstances, restoreInstance,
   getBrand, saveBrand, buildConfigPayload,
+  /** V2.2 · 品牌图随配置下发到实例本地（2026-10-17）：引用收集 / 同步 / 启动补齐 */
+  brandImageRefs, allBrandImageRefs, syncInstanceBrandAssets, ensureBrandAssets,
   /** V2.2 · 重算某实例的期望态并 bump 版本（内容分配 / 撤回后调用；分组变更由本模块内部调用点覆盖） */
   refreshInstanceConfig,
   // 套餐：存量迁移（启动时生成内置「标准版」并挂到未绑定的实例；旧形状套餐升级为新形状）
