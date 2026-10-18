@@ -191,6 +191,10 @@ export const api = {
   // V2.2 · 内容分发：把工作流（连同它挂载的 Skill 与知识库）**出站**上传到终端
   // 返回 { ok, terminal, uploaded:{skills,knowledgeBases}, missing:{skills[],knowledgeBases[]} }
   uploadWorkflowToTerminal(mode) { return post('/admin/workflows/upload-to-terminal', { mode }); },
+  // V2.2 · 工作流市场（2026-10-17）：终端已上架的货架列表（透传，不缓存）+ 下载到本实例
+  // 下载 = 在终端幂等写 assignment 并记 `download` 动作日志 → 本实例心跳（≤60s）落地为本地 tasks
+  workflowMarket() { return get('/admin/workflow-market'); },
+  downloadWorkflowFromMarket(id) { return post(`/admin/workflow-market/${encodeURIComponent(id)}/download`, {}); },
   saveSkill(payload) { return post('/admin/skills', payload); },
   draftSkill(scene) { return post('/admin/skills/draft', { scene }); },
   deleteSkill(id) { return del(`/admin/skills/${encodeURIComponent(id)}`); },

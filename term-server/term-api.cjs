@@ -1177,6 +1177,104 @@ function saveBrand(patch = {}) {
   return { ok: true, updated: n, brand: getBrand() };
 }
 
+/** V2.2 · 发布包列表（版本管理页）—— code / deps 分开返回，按时间倒序 */
+function listReleasePackages() {
+  const rows = db.listReleases();
+  const pick = (r) => ({ id: r.id, version: r.version, kind: r.kind, fileName: r.file_name, sha256: r.sha256, size: r.size, lockHash: r.lock_hash, note: r.note, createdAt: r.created_at });
+  return {
+    codes: rows.filter((r) => r.kind === 'code').map(pick).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))),
+    deps: rows.filter((r) => r.kind === 'deps').map(pick).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))),
+  };
+}
+
+/** V2.2 · 删除发布包（表 + 磁盘文件；被实例 target_version 指向的版本不允许删） */
+function deleteReleasePackage(id) {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const row = db.listReleases().find((r) => String(r.id) === String(id));
+  if (!row) return { ok: false, status: 404, error: '发布包不存在' };
+  if (row.kind === 'code') {
+    const inUse = db.listInstances().filter((i) => String(i.target_version || '') === String(row.version));
+    if (inUse.length) {
+      return { ok: false, status: 400, error: `该版本正被 ${inUse.map((i) => i.name).join('、')} 的升级任务使用，无法删除` };
+    }
+  }
+  try { fs.unlinkSync(path.join(__dirname, 'releases', row.file_name)); } catch { /* 文件可能已不在 */ }
+  db.deleteRelease(row.id);
+  logger.info('发布包已删除', { id: row.id, fileName: row.file_name });
+  return { ok: true };
+}
+
+/**
+ * V2.2 · 上传发布包（2026-10-18 用户要求补界面入口）。
+ * 之前 `make-release.cjs` 只能在本机跑、且需手工写 releases 表 —— 交付现场没法这么干。
+ *
+ * 支持两种包名（与 make-release 产出一致）：
+ *   · `code-<版本>.tar.gz`
+ *   · `deps-<lockhash>.tar.gz`
+ * 校验：文件名格式 → 落盘 → 算 sha256 → 登记 releases 表（同版本覆盖）。
+ */
+function saveReleaseFile(fileName, buf) {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const crypto = require('node:crypto');
+  const name = String(fileName || '').trim();
+  const mc = /^code-([0-9A-Za-z._-]+)\.tar\.gz$/.exec(name);
+  const md = /^deps-([0-9a-f]{8,})\.tar\.gz$/.exec(name);
+  if (!mc && !md) return { ok: false, status: 400, error: '文件名不合法（需 code-<版本>.tar.gz 或 deps-<lockhash>.tar.gz）' };
+  if (!buf || !buf.length) return { ok: false, status: 400, error: '文件为空' };
+  if (buf.length > 200 * 1024 * 1024) return { ok: false, status: 400, error: '文件过大（上限 200MB）' };
+
+  const dir = path.join(__dirname, 'releases');
+  try { fs.mkdirSync(dir, { recursive: true }); } catch { /* 已存在 */ }
+  fs.writeFileSync(path.join(dir, name), buf);
+
+  const sha256 = crypto.createHash('sha256').update(buf).digest('hex');
+  const kind = mc ? 'code' : 'deps';
+  const version = mc ? mc[1] : '-';
+  const lockHash = md ? md[1] : null;
+
+  // 同 (kind, version) 已存在则更新记录（换包不换版本）
+  const exist = db.findRelease(kind, version);
+  db.saveRelease({
+    id: exist ? exist.id : db.newReleaseId(),
+    version, kind, file_name: name, sha256, size: buf.length,
+    lock_hash: lockHash || (exist ? exist.lock_hash : null),
+    note: `上传于 ${new Date().toISOString().slice(0, 10)}`,
+    created_at: new Date().toISOString(),
+  });
+
+  // 上传 code 包时，把同 lockhash 的 deps 关联上（若 deps 先传了）
+  logger.info('发布包已上传', { name, kind, version, size: buf.length });
+  return { ok: true, fileName: name, kind, version, sha256, size: buf.length };
+}
+
+/**
+ * V2.1 · 可升级版本清单（releases 表里的 code 包，创建时间倒序）—— 升级弹窗的下拉数据源。
+ */
+function listUpgradeVersions() {
+  return db.listReleases()
+    .filter((r) => r.kind === 'code')
+    .map((r) => ({ version: r.version, size: r.size, createdAt: r.created_at }));
+}
+
+/**
+ * V2.1 · 指定实例升级到某版本 —— 只写 `target_version`，agent 下次心跳即拉包执行（链路早已就绪）。
+ * 校验：实例存在 / 包存在 / 未已在目标版本。
+ */
+function requestUpgrade(id, version) {
+  const inst = db.findInstance(id);
+  if (!inst || inst.status === 'deleted') return { ok: false, status: 404, error: '实例不存在' };
+  const v = String(version || '').trim();
+  if (!v) return { ok: false, status: 400, error: '目标版本必填' };
+  if (!db.findRelease('code', v)) return { ok: false, status: 400, error: `版本 ${v} 的升级包不存在，请先上传发布包` };
+  if (inst.applied_pkg_version && String(inst.applied_pkg_version) === v) {
+    return { ok: false, status: 400, error: `该实例已在 ${v}，无需升级` };
+  }
+  const updated = db.saveInstance({ ...inst, target_version: v });
+  return { ok: true, version: v, instance: updated ? { id: updated.id, target_version: updated.target_version } : null };
+}
+
 module.exports = {
   BRAND_KEYS, BRAND_DEFAULTS, INSTANCE_BRAND_KEYS, TERMINAL_BRAND_KEYS, UNGROUPED_ID,
   listGroupTree, saveGroup, deleteGroup,
@@ -1186,6 +1284,10 @@ module.exports = {
   getBrand, saveBrand, buildConfigPayload,
   /** V2.2 · 品牌图随配置下发到实例本地（2026-10-17）：引用收集 / 同步 / 启动补齐 */
   brandImageRefs, allBrandImageRefs, syncInstanceBrandAssets, ensureBrandAssets,
+  /** V2.1 · 升级按钮：可用版本清单 + 指定实例目标版本 */
+  listUpgradeVersions, requestUpgrade,
+  /** V2.2 · 上传发布包（界面入口） */
+  saveReleaseFile, listReleasePackages, deleteReleasePackage,
   /** V2.2 · 重算某实例的期望态并 bump 版本（内容分配 / 撤回后调用；分组变更由本模块内部调用点覆盖） */
   refreshInstanceConfig,
   // 套餐：存量迁移（启动时生成内置「标准版」并挂到未绑定的实例；旧形状套餐升级为新形状）

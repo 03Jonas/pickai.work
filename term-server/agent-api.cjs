@@ -195,12 +195,21 @@ function licenseBundle(inst) {
 }
 
 /**
- * V2.1 · 最新可交付发布包（code + 与之匹配的 deps）—— 安装与升级共用同一口径。
- * · code：代码包（server/engines/dist/instance-runtime），每次升级都传
- * · deps：依赖包（node_modules），按 `lock_hash` 与 code 包匹配；不匹配则退化为「最新一个 deps 包」
+ * V2.1 · 可交付发布包（code + 与之匹配的 deps）—— 安装与升级共用。
+ * · code：代码包（server/engines/dist/instance-runtime）。
+ * · deps：依赖包（node_modules），按 `lock_hash` 与 code 包匹配；不匹配则退化为「最新一个 deps 包」。
+ *
+ * @param {string} [version] 指定版本时**按版本精确取 code 包**（用于升级）；
+ *                            省略时取「日期最新」的 code 包（用于全新安装 / bootstrap）。
+ *
+ * ⚠️ 为什么升级必须按版本取、不能取「日期最新」：
+ *    今天（10-17）若重建了 2.1.0 包，它的 `created_at` 比 10-15 的 2.1.1 更新 →
+ *    `latestCodeRelease()`（ORDER BY created_at DESC）会返回 2.1.0，
+ *    导致 `upgradeDirective` 里 `rel.version("2.1.0") !== target("2.1.1")` → 直接 return null、
+ *    升级指令永不下发（2026-10-17 实测：实例持续心跳却永远停在 2.1.0）。
  */
-function releaseInfo(baseUrl) {
-  const code = db.latestCodeRelease();
+function releaseInfo(baseUrl, version) {
+  const code = version ? db.findRelease('code', version) : db.latestCodeRelease();
   const deps = code && code.lock_hash
     ? db.findDepsReleaseByLock(code.lock_hash)
     : (db.listReleases().find((r) => r.kind === 'deps') || null);
@@ -275,9 +284,10 @@ function bootstrap(body = {}, meta = {}, opts = {}) {
 function upgradeDirective(inst, opts = {}) {
   const target = inst.target_version ? String(inst.target_version) : '';
   if (!target) return null;
-  if (inst.applied_version && String(inst.applied_version) === target) return null;
+  if (inst.applied_pkg_version && String(inst.applied_pkg_version) === target) return null;
 
-  const rel = releaseInfo(opts.baseUrl);
+  // ⚠️ 按目标版本精确取发布包（而非「日期最新」）—— 否则今天重建的低版本包会盖掉目标版本（见 releaseInfo 注释）。
+  const rel = releaseInfo(opts.baseUrl, target);
   // ⚠️ 版本号在 releaseInfo() 的**顶层** `version`（`code` 对象里只有 url/sha256/size，
   //    这样 `"code":{"url":...}` 的前缀才能被目标机用 grep 稳定提取）。
   if (!rel.code || String(rel.version) !== target) return null;
@@ -290,13 +300,13 @@ function upgradeDirective(inst, opts = {}) {
   if (!active) {
     const j = db.saveUpgradeJob({
       instance_id: inst.id,
-      from_version: inst.applied_version || null,
+      from_version: inst.applied_pkg_version || null,
       to_version: target,
       status: 'pending',
     });
     jobId = j ? j.id : null;
   }
-  return { version: target, from: inst.applied_version || null, jobId, code: rel.code, deps: rel.deps };
+  return { version: target, from: inst.applied_pkg_version || null, jobId, code: rel.code, deps: rel.deps };
 }
 
 /**
@@ -322,7 +332,7 @@ function hostHeartbeat(inst, body = {}, opts = {}) {
   const patch = {
     ...inst,
     last_heartbeat_at: now,
-    applied_version: report.version || inst.applied_version || null,
+    applied_version: report.version || inst.applied_pkg_version || null,
     host_info_json: JSON.stringify({ ...safeParse(inst.host_info_json), ...report, at: now }),
   };
 
@@ -348,7 +358,7 @@ function hostHeartbeat(inst, body = {}, opts = {}) {
       });
     }
     // 只有「成功」才推进 applied_version；失败/回滚保持原版本（回滚后 applied 仍是旧版本）
-    if (String(up.status) === 'done') patch.applied_version = String(up.toVersion);
+    if (String(up.status) === 'done') patch.applied_pkg_version = String(up.toVersion);
     logger.info('宿主 Agent 升级回执', { instanceId: inst.id, to: up.toVersion, status: up.status });
   }
 
@@ -590,6 +600,31 @@ function uploadContent(inst, body = {}) {
   return { ok: true, ids: r.ids, results: r.results, summary: r.summary, bytes: r.bytes };
 }
 
+// ---------------------------------------------------------------------------
+// 工作流市场（实例中台自助取用；认证由路由层完成）
+// ---------------------------------------------------------------------------
+
+/**
+ * 市场货架列表（已上架工作流）+ 本实例「已下载」标记。
+ * @param {object} inst 已认证的实例行
+ */
+function marketWorkflows(inst) {
+  const instanceId = inst && inst.id ? String(inst.id) : '';
+  if (!instanceId) return { ok: false, status: 401, error: '实例身份缺失' };
+  return content.listMarketWorkflows(instanceId);
+}
+
+/**
+ * 从市场下载一份工作流到本实例（写 assignment + 记 `download` 动作日志）。
+ * @param {object} inst 已认证的实例行
+ * @param {string} contentId 终端内容库中的工作流 id
+ */
+function downloadMarketWorkflow(inst, contentId) {
+  const instanceId = inst && inst.id ? String(inst.id) : '';
+  if (!instanceId) return { ok: false, status: 401, error: '实例身份缺失' };
+  return content.downloadFromMarket(instanceId, contentId);
+}
+
 module.exports = {
   authAgent, register, heartbeat, applyResult,
   setPendingAdminReset, instanceHealth, channelKeyOf, signBase, sign,
@@ -600,4 +635,6 @@ module.exports = {
   bootstrap, releaseInfo, hostHeartbeat, upgradeDirective,
   // V2.2 · 内容上传（中台「上传到终端」的落点）
   uploadContent,
+  // 工作流市场（实例自助浏览 / 下载）
+  marketWorkflows, downloadMarketWorkflow,
 };

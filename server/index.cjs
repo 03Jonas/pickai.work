@@ -847,10 +847,18 @@ const server = http.createServer(async (req, res) => {
       // 归属口径统一为 ownsTask（task.userId 优先，存量任务回退 task.sessionUsername）——
       // startBuild 两个字段都会写，故正常任务必命中其一。
       const mineTasks = db.loadTasksByOwner(a.user.id, a.user.username);
+      // V2.2（2026-10-17）：终端推送来的任务（session_id 为 `zhong_` 统一下发格式）**没有归属用户**，
+      // 但口径是「与实例自建无差别」→ 登录用户都应能看到。故并入列表（按 taskId 去重）。
+      const seenIds = new Set(mineTasks.map((t) => String(t.taskId)));
+      for (const t of db.loadTasks()) {
+        const sid = String((t && t.sessionId) || '');
+        if (sid.startsWith('zhong_') && !seenIds.has(String(t.taskId))) { mineTasks.push(t); seenIds.add(String(t.taskId)); }
+      }
       const sessMap = db.loadSessionsByIds(mineTasks.map((t) => t.sessionId));
       const entries = mineTasks
         .map((t) => ({ t, s: t.sessionId ? (sessMap.get(String(t.sessionId)) || null) : null }))
-        .filter(({ t }) => ownsTask(t, a.user));
+        // ⚠️ 终端推送的任务同样跳过 ownsTask（无归属用户），否则又被滤掉
+        .filter(({ t }) => String(t.sessionId || '').startsWith('zhong_') || ownsTask(t, a.user));
       // 版本号与中台任务总览同口径：改造前的历史任务没有 t.version，按「同名同用户 + 创建时间升序」补算
       const versionOf = buildVersionMap(entries.map(({ t, s }) => ({ t, session: s })));
       // 存量任务（本改造前建的）没有 t.flow —— 按工作流 mode 反查形态兜底；
@@ -1299,6 +1307,17 @@ const server = http.createServer(async (req, res) => {
         quotaBytes: cfg.quotaMb * 1024 * 1024, // 0 = 不限
         ttlHours: cfg.ttlHours,
       });
+    }
+
+    // GET /api/admin/workflow-market —— V2.2 · 工作流市场货架列表。
+    // 数据源在**终端内容库**（market_visible = 1 的工作流），本实例只透传 + 归一化，
+    // 不落库不缓存 → 终端上/下架对用户端刷新即生效。见 docs/03-功能设计/18-工作流市场功能设计.md
+    // ⚠️ 必须写在下方 `req.method !== 'POST'` 全局 405 守卫之前（项目硬规范）
+    if (p === '/admin/workflow-market' && req.method === 'GET') {
+      const a = guard(req, res, 'menu:workflows');
+      if (!a.ok) return;
+      const r = await admin.listWorkflowMarket();
+      return sendJson(res, r, r.ok ? 200 : (r.status || 502));
     }
 
     if (req.method !== 'POST') return sendJson(res, { error: `不支持的请求方法 ${req.method}` }, 405);
@@ -1791,6 +1810,16 @@ const server = http.createServer(async (req, res) => {
       if (!a.ok) return;
       const r = await admin.uploadWorkflowToTerminal(body && body.mode);
       return sendJson(res, r, r.ok ? 200 : (r.status || 400));
+    }
+    // POST /api/admin/workflow-market/:id/download —— V2.2 · 从市场下载一份工作流到本实例。
+    // 终端侧幂等写 assignment + 记 `download` 动作日志（不是「分发」）→ 心跳（≤60s）落地为本地 tasks，
+    // 落地后**全量可改**（本地副本，与终端再无绑定，除非再次下载覆盖）。
+    const mkDl = /^\/admin\/workflow-market\/([^/]+)\/download$/.exec(p);
+    if (mkDl && req.method === 'POST') {
+      const a = guard(req, res, 'menu:workflows');
+      if (!a.ok) return;
+      const r = await admin.downloadFromMarket(decodeURIComponent(mkDl[1]));
+      return sendJson(res, r, r.ok ? 200 : (r.status || 502));
     }
 
     // 兼容旧路由：POST /api/admin/workflows {type, config}

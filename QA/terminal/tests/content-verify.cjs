@@ -178,6 +178,15 @@ check('组内 Skill 回未分组（**未删除**）', () => {
 
 // ---------------------------------------------------------------------------
 console.log('[8] 分配');
+// 2026-10-17 · assign 已加「目标存在性校验」（防分发黑洞）→ 回归需先造出真实实例与分组
+const NOW0 = new Date().toISOString();
+db.saveInstance({
+  id: 'inst-0002', name: '目标实例', status: 'running',
+  app_port: 4102, console_port: 4192, server_port: 3102,
+  created_at: NOW0,
+});
+db.db.prepare('INSERT OR IGNORE INTO org_groups (id, name, parent_id, sort, created_at) VALUES (?, ?, ?, ?, ?)')
+  .run('grp-a', '华东销售部', null, 0, NOW0);
 r = ok(content.assign('workflow', 'wf-demo', [
   { targetType: 'instance', targetId: 'inst-0002' },
   { targetType: 'group', targetId: 'grp-a' },
@@ -287,7 +296,8 @@ check('空选择 / 空目标 → 400', () => {
   assert.equal(content.batchMoveToGroup('skill', [], null).status, 400);
   assert.equal(content.batchAssign('workflow', ['wf-demo'], []).status, 400);
 });
-check('knowledge 不支持调整分组 → 400', () => assert.equal(content.batchMoveToGroup('knowledge', ['kb-1'], null).status, 400));
+// 2026-10-17 · knowledge 已支持调整分组（与 workflow / skill 同口径）→ 断言正向
+check('knowledge 支持调整分组', () => assert.equal(content.batchMoveToGroup('knowledge', ['kb-1'], null).ok, true));
 
 // 批量分发（replace 语义）：affected 去重 → 调用方据此只 bump 一次版本
 r = ok(content.batchAssign('workflow', ['wf-demo'], [{ targetType: 'group', targetId: 'grp-a' }]), '批量分发应成功');
@@ -333,7 +343,7 @@ check('条数上限：超限被截断到 batchMax', () => {
 // ---------------------------------------------------------------------------
 console.log('[13] 分发记录（只增不改的流水）');
 // 造数据：组织分组行（供目标名快照）+ 一个新实例进该分组
-db.db.prepare('INSERT INTO org_groups (id, name, parent_id, sort, created_at) VALUES (?, ?, ?, ?, ?)')
+db.db.prepare('INSERT OR IGNORE INTO org_groups (id, name, parent_id, sort, created_at) VALUES (?, ?, ?, ?, ?)')
   .run('grp-a', '华东销售部', null, 0, NOW);
 db.db.prepare('INSERT INTO instances (id, name, status, group_id, created_at) VALUES (?, ?, ?, ?, ?)')
   .run('inst-log1', '日志实例一', 'running', 'grp-a', NOW);

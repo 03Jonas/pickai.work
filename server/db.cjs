@@ -223,21 +223,6 @@ db.exec(`
     updated_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_knowledge_docs_kb ON knowledge_docs(kb_id, sort_order);
-  -- V2.2 · 终端分发内容落地（2026-10-17）
-  --   终端把「工作流 / Skill / 知识库」的**完整本体**随配置下发，实例侧落此表；
-  --   与本地自建的 workflows / skills / knowledge_bases **分表存**——本地 workflows 的主键是 type
-  --   （site/content/...，语义为「工作流类型」），与终端的 id 不同构，混存会撞主键、污染本地数据。
-  --   local_edited=1 → 实例侧改过 → 终端后续同步**不再覆盖**（但撤回仍生效）。
-  CREATE TABLE IF NOT EXISTS terminal_content (
-    type        TEXT NOT NULL,              -- workflow | skill | knowledge
-    id          TEXT NOT NULL,              -- 终端侧内容 id
-    name        TEXT NOT NULL,
-    payload     TEXT NOT NULL,              -- JSON：完整内容本体（含 docs / data / content）
-    from_ref    TEXT,                       -- 溯源：instance:<id> / group:<id>
-    local_edited INTEGER NOT NULL DEFAULT 0,
-    updated_at  TEXT NOT NULL,
-    PRIMARY KEY (type, id)
-  );
   CREATE TABLE IF NOT EXISTS industry_templates (
     id         TEXT PRIMARY KEY,
     mode       TEXT NOT NULL,                      -- 所属模式：site / portal / tool / doc / chat（含中台自定义模式）
@@ -342,6 +327,13 @@ for (const migration of [
   'ALTER TABLE workflows ADD COLUMN created_at TEXT', // 工作流创建时间（2026-10-06；老库回填见下方 UPDATE）
   'ALTER TABLE invite_codes ADD COLUMN group_id TEXT', // 邀请码绑定的用户分组（2026-10-08；空 = 不绑定）
   'ALTER TABLE tasks ADD COLUMN ignored INTEGER NOT NULL DEFAULT 0', // 中台「忽略」标记（2026-10-09；只影响任务总览显示，不改任务状态）
+  // V2.2（2026-10-17）：终端推送来源的内容 hash。独立成列而非塞在 data.__terminal 里 ——
+  // 实例侧编辑会用表单数据重建对象，塞 data 里的溯源信息会被冲掉 → 终端误判「内容变了」而覆盖实例改动。
+  'ALTER TABLE tasks ADD COLUMN terminal_hash TEXT',
+  // V2.2（2026-10-17）：终端推送来源 hash（Skill / 知识库同样加）。独立成列而非塞在 data 里 ——
+  // 实例侧编辑会用表单数据重建对象，塞 data 里的溯源会被冲掉 → 终端误判「内容变了」而覆盖实例改动。
+  'ALTER TABLE skills ADD COLUMN terminal_hash TEXT',
+  'ALTER TABLE knowledge_bases ADD COLUMN terminal_hash TEXT',
   // M3-05（2026-10-14）：中台账号「首次登录须改密」标记（终端下发 admin 模板 / 重置口令时置 1）
   'ALTER TABLE console_accounts ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0',
 ]) {
@@ -433,7 +425,19 @@ const upsertTask = db.prepare(`
                                 updated_at = excluded.updated_at
 `);
 const getTask = db.prepare('SELECT data FROM tasks WHERE id = ?');
+const getTaskRowStmt = db.prepare('SELECT id, session_id, terminal_hash FROM tasks WHERE id = ?');
 const allTasks = db.prepare('SELECT data, ignored FROM tasks');
+const setTaskTermHash = db.prepare('UPDATE tasks SET terminal_hash = ? WHERE id = ?');
+
+/** 取 task 的行级字段（id / session_id / terminal_hash）—— 终端推送的 hash 比对用 */
+function getTaskRow(id) {
+  return getTaskRowStmt.get(String(id)) || null;
+}
+
+/** 写 task 的终端来源 hash（终端推送落地用；null = 本地自建） */
+function setTaskTerminalHash(id, hash) {
+  setTaskTermHash.run(hash == null ? null : String(hash), String(id));
+}
 const tasksBySession = db.prepare('SELECT data FROM tasks WHERE session_id = ?');
 const setTaskIgnoredStmt = db.prepare('UPDATE tasks SET ignored = ? WHERE id = ?');
 
@@ -466,8 +470,14 @@ function loadSession(id) {
   try { return JSON.parse(row.data); } catch { return null; }
 }
 
-function saveTask(task) {
+function saveTask(task, opts = {}) {
   if (!task || !task.taskId) return;
+  // 2026-10-17：`zhong_` 前缀是**终端统一下发格式**（见 agent.applyTerminalWorkflows 的
+  // `zhong_年月日_编码`）—— 自建会话不得使用，否则会与终端推送来的撞车、被当成终端内容删掉。
+  // 仅终端落地路径可传 { internal: true } 绕过。
+  if (!opts.internal && String(task.sessionId || '').startsWith('zhong_')) {
+    throw new Error('sessionId 不得使用 zhong_ 前缀（终端统一下发格式，实例侧保留）');
+  }
   upsertTask.run(String(task.taskId), task.sessionId || null, JSON.stringify(task), now());
 }
 
@@ -1003,56 +1013,6 @@ function getMailSettings() {
   return out;
 }
 
-// ---- 终端分发内容（terminal_content；V2.2 · 2026-10-17）----
-const allTerminalContent = db.prepare('SELECT type, id, name, payload, from_ref, local_edited, updated_at FROM terminal_content ORDER BY updated_at DESC');
-const upsertTerminalContent = db.prepare(`
-  INSERT INTO terminal_content (type, id, name, payload, from_ref, local_edited, updated_at)
-  VALUES (?, ?, ?, ?, ?, 0, ?)
-  ON CONFLICT(type, id) DO UPDATE SET
-    name = excluded.name, payload = excluded.payload, from_ref = excluded.from_ref, updated_at = excluded.updated_at
-  WHERE terminal_content.local_edited = 0
-`);
-const delTerminalContent = db.prepare('DELETE FROM terminal_content WHERE type = ? AND id = ?');
-const delTerminalContentByType = db.prepare('DELETE FROM terminal_content WHERE type = ?');
-const markTerminalContentEdited = db.prepare('UPDATE terminal_content SET local_edited = 1, updated_at = ? WHERE type = ? AND id = ?');
-const findTerminalContent = db.prepare('SELECT * FROM terminal_content WHERE type = ? AND id = ?');
-
-/** 全部终端下发内容（按 type 分组的原始行） */
-function listTerminalContent() {
-  return allTerminalContent.all();
-}
-
-/** 落地下发内容（replace 语义：不在集合内的删掉；已本地编辑的不覆盖） */
-function applyTerminalContent(content) {
-  const now = new Date().toISOString();
-  const want = [];
-  const push = (type, arr) => {
-    for (const it of (Array.isArray(arr) ? arr : [])) {
-      if (it && it.id) want.push({ type, id: String(it.id), name: String(it.name || ''), payload: it, from: it.from || null });
-    }
-  };
-  push('workflow', content.workflows);
-  push('skill', content.skills);
-  push('knowledge', content.knowledgeBases);
-  // ① 先删「本次没下发」的（撤回即此路径）；本地编辑过的也一并删 —— 撤回必须生效
-  for (const type of ['workflow', 'skill', 'knowledge']) {
-    const keep = new Set(want.filter((w) => w.type === type).map((w) => w.id));
-    for (const row of db.prepare('SELECT id FROM terminal_content WHERE type = ?').all(type)) {
-      if (!keep.has(row.id)) delTerminalContent.run(type, row.id);
-    }
-  }
-  // ② 再 upsert（SQL 里带 local_edited=0 条件 → 不覆盖实例侧改过的）
-  for (const w of want) {
-    upsertTerminalContent.run(w.type, w.id, w.name, JSON.stringify(w.payload), w.from, now);
-  }
-  return { kept: want.length };
-}
-
-/** 标记某条为「实例侧已编辑」→ 终端后续同步不再覆盖 */
-function markTerminalEdited(type, id) {
-  markTerminalContentEdited.run(new Date().toISOString(), String(type), String(id));
-}
-
 // ---- 菜单配置（menu_settings：中台菜单显示名 + 排序）----
 const upsertMenu = db.prepare(`
   INSERT INTO menu_settings (key, label, sort, updated_at) VALUES (?, ?, ?, ?)
@@ -1186,10 +1146,36 @@ function saveSkill(s) {
   return { ok: true, skill: publicSkill(getSkillRaw(id)) };
 }
 
+/** 取 skill 原始行（含 terminal_hash）—— 终端推送的 hash 比对用 */
 function getSkillRaw(id) {
   return db.prepare('SELECT * FROM skills WHERE id = ?').get(String(id)) || null;
 }
 
+/** 写 skill 的终端来源 hash（终端推送落地用；null = 本地自建） */
+function setSkillTerminalHash(id, hash) {
+  db.prepare('UPDATE skills SET terminal_hash = ? WHERE id = ?').run(hash == null ? null : String(hash), String(id));
+}
+
+/** 写知识库的终端来源 hash（终端推送落地用；null = 本地自建） */
+function setKbTerminalHash(id, hash) {
+  db.prepare('UPDATE knowledge_bases SET terminal_hash = ? WHERE id = ?').run(hash == null ? null : String(hash), String(id));
+}
+
+/**
+ * 终端推送落地专用：直接 upsert skill。
+ * ⚠️ 不能走 `saveSkill` —— 它假定「带 id = 编辑已有项」，id 不存在就返回 404，
+ *    而终端下发的 id 在实例侧必然是首次出现。
+ */
+function upsertTerminalSkill(s) {
+  const ts = now();
+  upsertSkill.run(String(s.id), String(s.name || ''), String(s.description || ''), String(s.content || ''), s.enabled === 0 ? 0 : 1, 0, null, ts, ts);
+}
+
+/** 终端推送落地专用：直接 upsert 知识库（同理不走 saveKnowledgeBase 的业务校验） */
+function upsertTerminalKb(k) {
+  const ts = now();
+  insKb.run(String(k.id), String(k.name || ''), String(k.description || ''), k.enabled === 0 ? 0 : 1, 0, ts, ts);
+}
 /** 读 skill（供编排层拼接 prompt；未启用/不存在 → null） */
 function loadSkill(id) {
   const row = getSkillRaw(id);
@@ -2230,7 +2216,7 @@ function markAnnouncementRead(annId, userId) { insReadStmt.run(String(annId), St
 function readAnnouncementIds(userId) { return new Set(readIdsStmt.all(String(userId)).map((r) => r.announcement_id)); }
 
 module.exports = {
-  saveSession, loadSession, saveTask, loadTask, loadTasks, setTaskIgnored, saveAiRun, loadAiRun, listAiRuns, deleteAiRuns, loadTasksBySession, firstTaskIdBySession,
+  saveSession, loadSession, saveTask, loadTask, loadTasks, setTaskIgnored, getTaskRow, setTaskTerminalHash, saveAiRun, loadAiRun, listAiRuns, deleteAiRuns, loadTasksBySession, firstTaskIdBySession,
   loadTasksByOwner, loadSessionsByIds,
   deleteTask, deleteSession,
   countTasksByName,
@@ -2242,8 +2228,6 @@ module.exports = {
   markAnnouncementRead, readAnnouncementIds,
   TICKET_TYPES, TICKET_STATUS,
   listConsoleAccounts, findConsoleAccount, saveConsoleAccount, setConsoleMustChange, listEndUsers, findEndUser,
-  // V2.2 · 终端分发内容
-  listTerminalContent, applyTerminalContent, markTerminalEdited, findTerminalContent,
   listSupportAgents, parseSupportTypes,
   listUserGroups, findUserGroupById, resolveUserGroupId, saveUserGroup, updateUserGroup, deleteUserGroup,
   expandGroupsWithDescendants, userGroupChain, UNGROUPED_USER_GROUP_ID, AI_TEST_GROUP_ID,
@@ -2273,5 +2257,7 @@ module.exports = {
   listKnowledgeDocs, findKnowledgeDoc, saveKnowledgeDoc, deleteKnowledgeDoc, deleteKnowledgeDocsBatch, countKnowledgeDocs,
   loadKnowledgeText, KB_ITEM_MAX_CHARS, KB_BUDGET_CHARS,
   saveSkill, loadSkill, listSkills, deleteSkill, setSkillLocked, seedBuiltinSkills,
+  getSkillRaw, setSkillTerminalHash, findKnowledgeBase, setKbTerminalHash,
+  upsertTerminalSkill, upsertTerminalKb,
   db,
 };

@@ -73,13 +73,47 @@ if (!['all', 'biz', 'term', 'site'].includes(ONLY)) {
 }
 const want = (group) => ONLY === 'all' || ONLY === group;
 
+/* ---------- 本地联调引导（仅开发：term 组启动时给本地 server 注入终端凭证）---------- */
+// 让全家桶起完后「工作流市场」等依赖终端的功能直接可见可用。仅开发便利，不影响生产部署
+// （生产中实例由终端容器注入凭证，不会走这里；且 .local-agent.env 已落 term-server/data/，被 .gitignore 忽略）。
+// 设 JAI_SKIP_LOCAL_BOOTSTRAP=1 可禁用（例如你已手动接好终端）。
+const LOCAL_AGENT_ENV = path.join(ROOT, 'term-server', 'data', '.local-agent.env');
+function readLocalAgentEnv() {
+  try {
+    const txt = fs.readFileSync(LOCAL_AGENT_ENV, 'utf8');
+    const out = {};
+    for (const line of txt.split('\n')) {
+      if (line.trimStart().startsWith('#')) continue;
+      const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/);
+      if (m) out[m[1]] = m[2];
+    }
+    return out;
+  } catch { return {}; }
+}
+const needBootstrap = want('term') && !process.env.JAI_SKIP_LOCAL_BOOTSTRAP;
+function runBootstrap() {
+  return new Promise((resolve, reject) => {
+    const p = spawn(nodeBin, [path.join(ROOT, 'term-server', 'local-bootstrap.cjs')], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, NODE_OPTIONS: CLEAN_NODE_OPTIONS },
+    });
+    const tag = (t) => `[本地引导] ${String(t).trimEnd()}`;
+    p.stdout.on('data', (d) => process.stdout.write(tag(d) + '\n'));
+    p.stderr.on('data', (d) => process.stderr.write(tag(d) + '\n'));
+    p.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`local-bootstrap 失败 code=${code}`))));
+  });
+}
+
 /* ---------- 服务定义（目录按职责平铺在仓库根）---------- */
 const SERVICES = [
   // --- 业务侧：中台 + 用户端 + 后端 ---
   { group: 'biz', name: '业务后端', cwd: path.join(ROOT, 'server'), port: 3101,
     entry: path.join(ROOT, 'server', 'index.cjs'),
     args: [path.join(ROOT, 'server', 'index.cjs')],
-    env: { JAI_SERVER_PORT: '3101' }, url: 'http://localhost:3101/health' },
+    env: { JAI_SERVER_PORT: '3101' },
+    // ⚠️ 终端凭证在 spawn 时才读（bootstrap 刚写完 .local-agent.env）—— 顶层读会是空（首次启动拿不到）
+    mergeLocalAgentEnv: true,
+    url: 'http://localhost:3101/health' },
   { group: 'biz', name: '用户端', cwd: path.join(ROOT, 'app'), port: 5175,
     entry: viteCli(path.join(ROOT, 'app')),
     args: [viteCli(path.join(ROOT, 'app')), '--port', '5175', '--strictPort'],
@@ -163,14 +197,22 @@ if (DO_CHECK) {
 }
 
 /* ---------- 启动 ---------- */
-const stamp = () => new Date().toTimeString().slice(0, 8);
+async function main() {
+  if (needBootstrap) {
+    try { await runBootstrap(); }
+    catch (e) { console.error(`[ERROR] 本地联调引导失败：${e.message}（工作流市场等终端功能需手动接终端）`); }
+  }
+  const stamp = () => new Date().toTimeString().slice(0, 8);
 const children = [];
 let shuttingDown = false;
 
 for (const s of runnable) {
+  const childEnv = { ...process.env, ...(s.env || {}), NODE_OPTIONS: CLEAN_NODE_OPTIONS };
+  // 业务后端：bootstrap 刚写完凭证文件 → 此刻才读，保证**首次启动**也能拿到终端三变量
+  if (s.mergeLocalAgentEnv && needBootstrap) Object.assign(childEnv, readLocalAgentEnv());
   const child = spawn(nodeBin, s.args, {
     cwd: s.cwd,
-    env: { ...process.env, ...(s.env || {}), NODE_OPTIONS: CLEAN_NODE_OPTIONS },
+    env: childEnv,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   const tag = () => `[${stamp()}][${s.name}]`;
@@ -270,3 +312,6 @@ function stopAll(exitCode) {
 process.on('SIGINT', () => stopAll(0));
 process.on('SIGTERM', () => stopAll(0));
 process.on('exit', () => { shuttingDown = true; });
+} // end main()
+
+main();

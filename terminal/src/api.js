@@ -101,6 +101,28 @@ export const api = {
   revokeBootstrap(id) { return del(`/term/instances/${encodeURIComponent(id)}/bootstrap`); },
   // V2.1 · 升级记录（当前版本 / 目标版本 / 最近若干次结果与日志）
   instanceUpgrades(id) { return get(`/term/instances/${encodeURIComponent(id)}/upgrades`); },
+  // V2.1 · 升级按钮（2026-10-17）
+  upgradeVersions() { return get('/term/upgrade-versions'); },
+  requestUpgrade(id, version) { return post(`/term/instances/${encodeURIComponent(id)}/upgrade`, { version }); },
+  // V2.2 · 版本管理（2026-10-18）：发布包列表 / 删除（上传见 uploadRelease）
+  releases() { return get('/term/releases'); },
+  deleteRelease(id) { return post(`/term/releases/${encodeURIComponent(id)}/delete`, {}); },
+  // V2.2 · 升级令牌（2026-10-18）：签发 / 状态 / 吊销；外部运维机用 POST /api/agent/upgrade 触发
+  upgradeTokenStatus(id) { return get(`/term/instances/${encodeURIComponent(id)}/upgrade-token`); },
+  issueUpgradeToken(id, version, ttlHours) { return post(`/term/instances/${encodeURIComponent(id)}/upgrade-token`, { version, ttlHours }); },
+  revokeUpgradeToken(id) { return post(`/term/instances/${encodeURIComponent(id)}/upgrade-token/revoke`, {}); },
+  // V2.2 · 上传发布包（原始二进制 + 文件名走 header）
+  uploadRelease(fileName, buf) {
+    return fetch('/api/term/releases', {
+      method: 'POST',
+      headers: { 'X-File-Name': fileName, Authorization: `Bearer ${getToken()}` },
+      body: buf,
+    }).then(async (r) => {
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || `上传失败（${r.status}）`);
+      return j;
+    });
+  },
 
   // ---- M3 · 配置下发 ----
   // 心跳健康（最后心跳 / 在线判定 / 版本 / 健康摘要 / 心跳历史）
@@ -182,6 +204,9 @@ export const api = {
   contentBatchDelete(type, ids) { return post(`/term/content/${type}/batch-delete`, { ids }); },
   contentBatchMoveGroup(type, ids, groupId) { return post(`/term/content/${type}/batch-group`, { ids, groupId }); },
   contentBatchAssign(type, ids, targets) { return post(`/term/content/${type}/batch-assign`, { ids, targets }); },
-  // 分发操作日志（只增不改的流水：什么内容 · 何时 · 分发/撤回 · 给了哪个目标 · 实际落到哪些实例）
+  // 工作流市场：上架 / 下架（**与分发正交** —— 只改市场可见性，不动任何 assignment、不推送）
+  contentSetMarket(type, id, visible) { return post(`/term/content/${type}/${encodeURIComponent(id)}/market`, { visible }); },
+  contentBatchMarket(type, ids, visible) { return post(`/term/content/${type}/batch-market`, { ids, visible }); },
+  // 分发操作日志（只增不改的流水：什么内容 · 何时 · 分发/下载/撤回 · 给了哪个目标 · 实际落到哪些实例）
   contentLogs() { return get('/term/content-logs'); },
 };

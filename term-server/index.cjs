@@ -28,6 +28,7 @@ const packageApi = require('./package-api.cjs');
 const catalog = require('./menu-catalog.cjs');
 const agentApi = require('./agent-api.cjs');
 const content = require('./content.cjs');   // V2.2 · 内容库（工作流 / Skill / 知识库）
+const upgradeToken = require('./upgrade-token.cjs');   // V2.2 · 升级令牌（外部运维机手动触发升级）
 const licenseApi = require('./license-api.cjs');
 const licenseKeys = require('./license-keys.cjs');
 const mail = require('./mail.cjs');
@@ -55,7 +56,7 @@ const PORT = Number(process.env.JAI_TERM_PORT) || 3200;
 // 仅在「容器内运行、需被容器外访问」等场景显式设 JAI_TERM_HOST=0.0.0.0。
 const HOST = String(process.env.JAI_TERM_HOST || '').trim() || '127.0.0.1';
 const SERVICE = 'jai-term';
-const VERSION = '2.0.0-m1';
+const VERSION = '2.3.0';
 const STARTED_AT = Date.now();
 
 /**
@@ -314,6 +315,25 @@ route('POST', '/api/term/content/:type/batch-assign', async (req, res, params) =
   }
   const { affected, ...rest } = r;   // `affected` 是内部字段，不外泄
   return reply(res, { ...rest, pushed });
+});
+
+/**
+ * 批量上架 / 下架（工作流市场）。
+ * ⚠️ 与分发**正交** —— 只改市场可见性，不动任何 assignment，故**无需推送**（不 bump 版本）。
+ */
+route('POST', '/api/term/content/:type/batch-market', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const body = await readBody(req);
+  return reply(res, content.batchSetContentMarketVisible(params.type, body && body.ids, body && body.visible));
+});
+
+/** 单条上架 / 下架（工作流市场） */
+route('POST', '/api/term/content/:type/:id/market', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const body = await readBody(req);
+  return reply(res, content.setContentMarketVisible(params.type, params.id, body && body.visible));
 });
 
 /** 编辑（**元信息级**：名称/描述/启用/挂载关系/正文；节点配置本体不在可改范围） */
@@ -1016,10 +1036,82 @@ route('GET', '/api/term/instances/:id/upgrades', async (req, res, params) => {
   if (!inst) return sendJson(res, { error: '实例不存在' }, 404);
   return sendJson(res, {
     ok: true,
-    currentVersion: inst.applied_version || inst.version || null,
+    currentVersion: inst.applied_pkg_version || inst.version || null,
     targetVersion: inst.target_version || null,
     jobs: db.listUpgradeJobs(inst.id, 20),
   });
+});
+
+// V2.1 · 升级按钮（2026-10-17 补齐前端入口）：可用版本清单 + 指定实例目标版本
+route('GET', '/api/term/upgrade-versions', async (req, res) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  return sendJson(res, { ok: true, versions: termApi.listUpgradeVersions() });
+});
+
+// V2.2 · 版本管理（2026-10-18）：发布包列表 / 上传 / 删除
+route('GET', '/api/term/releases', async (req, res) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  return sendJson(res, { ok: true, ...termApi.listReleasePackages() });
+});
+
+route('POST', '/api/term/releases', async (req, res) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const name = String(req.headers['x-file-name'] || '').trim();
+  const buf = await readRaw(req);
+  const r = termApi.saveReleaseFile(name, buf);
+  return sendJson(res, r, r.ok ? 200 : (r.status || 400));
+});
+
+route('POST', '/api/term/releases/:id/delete', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const r = termApi.deleteReleasePackage(params.id);
+  return sendJson(res, r, r.ok ? 200 : (r.status || 400));
+});
+
+// V2.2 · 升级令牌（2026-10-18）：生成 / 查状态 / 吊销，均在终端登录态下操作
+route('GET', '/api/term/instances/:id/upgrade-token', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const r = upgradeToken.status(params.id);
+  return sendJson(res, r, r.ok ? 200 : (r.status || 400));
+});
+
+route('POST', '/api/term/instances/:id/upgrade-token', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const body = await readBody(req);
+  const r = upgradeToken.issue(params.id, { version: body && body.version, ttlHours: body && body.ttlHours });
+  return sendJson(res, r, r.ok ? 200 : (r.status || 400));
+});
+
+route('POST', '/api/term/instances/:id/upgrade-token/revoke', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const r = upgradeToken.revoke(params.id);
+  return sendJson(res, r, r.ok ? 200 : (r.status || 400));
+});
+
+/**
+ * V2.2 · **升级令牌换一次升级**（`/api/agent/upgrade`，**免登录** —— 令牌即凭证）。
+ * 供实施/运维人员在**另一台服务器**上手动触发：不需要终端账号，也不需要通道密钥。
+ * 令牌**只授权升到签发时锁定的版本**，TTL 内可重复调用。
+ */
+route('POST', '/api/agent/upgrade', async (req, res) => {
+  const body = await readBody(req);
+  const r = upgradeToken.consume(body && body.token, { version: body && body.version });
+  return sendJson(res, r, r.ok ? 200 : (r.status || 401));
+});
+
+route('POST', '/api/term/instances/:id/upgrade', async (req, res, params) => {
+  const a = guard(req, res);
+  if (!a) return undefined;
+  const body = await readBody(req);
+  const r = termApi.requestUpgrade(params.id, body && body.version);
+  return sendJson(res, r, r.ok ? 200 : (r.status || 400));
 });
 
 // ---------------------------------------------------------------------------
@@ -1101,6 +1193,36 @@ route('POST', '/api/agent/upload-content', async (req, res) => {
   const authR = agentApi.authAgent(req, raw);
   if (!authR.ok) return sendJson(res, { error: authR.error }, authR.status || 401);
   return reply(res, agentApi.uploadContent(authR.instance, parseJson(raw)));
+});
+
+// ---------------------------------------------------------------------------
+// 工作流市场（实例 Agent 鉴权）—— 实例中台「工作流市场」浏览 / 下载的落点
+// ---------------------------------------------------------------------------
+
+/**
+ * 市场货架列表（已上架工作流的 id / name / desc + 本实例已下载集）。
+ * ⚠️ GET 无请求体 → 与 `/api/agent/release/:file` 同约定：签名对象是**空字符串的 sha256**。
+ */
+route('GET', '/api/agent/market/workflows', async (req, res) => {
+  const raw = await readRaw(req);
+  const authR = agentApi.authAgent(req, raw);
+  if (!authR.ok) return sendJson(res, { error: authR.error }, authR.status || 401);
+  return reply(res, agentApi.marketWorkflows(authR.instance));
+});
+
+/** 从市场下载一份工作流到本实例（写 assignment + 记 `download` 动作日志） */
+route('POST', '/api/agent/market/workflows/:id/download', async (req, res, params) => {
+  const raw = await readRaw(req);
+  const authR = agentApi.authAgent(req, raw);
+  if (!authR.ok) return sendJson(res, { error: authR.error }, authR.status || 401);
+  const r = agentApi.downloadMarketWorkflow(authR.instance, params.id);
+  // 下载写了一条新 assignment → 立刻重算该实例期望态并 bump 版本（心跳 ≤60s 送达）
+  if (r.ok && !r.already) {
+    try { termApi.refreshInstanceConfig(String(authR.instance.id)); }
+    catch (err) { logger.warn('市场下载推送失败', { instance: authR.instance.id, content: params.id, err: String(err.message || err) }); }
+  }
+  const { affected, ...rest } = r;   // `affected` 是内部字段，不外泄
+  return reply(res, rest);
 });
 
 // ---------------------------------------------------------------------------

@@ -606,6 +606,42 @@ async function uploadWorkflowToTerminal(mode) {
   };
 }
 
+/**
+ * 工作流市场 · 货架列表（V2.2，2026-10-17）。
+ * 数据源在**终端内容库**（`content_workflows.market_visible = 1`），本实例只做透传 + 归一化，
+ * 不落库、不缓存 —— 保证「终端上/下架」对用户端**即时生效**（刷新即变）。
+ * 不做实例侧可见性过滤：市场是全实例共享货架，能否下载由终端侧的 assignment 决定。
+ * @returns {{ ok:boolean, items:Array, error?:string }}
+ */
+async function listWorkflowMarket() {
+  const r = await agent.marketWorkflows();
+  if (!r.ok) return { ok: false, status: 502, error: r.error || '读取工作流市场失败' };
+  const items = (r.items || []).map((it) => ({
+    id: String(it.id || ''),
+    name: String(it.name || ''),
+    desc: String(it.desc || ''),
+    flow: String(it.flow || ''),
+    updatedAt: it.updatedAt || null,
+    downloaded: !!it.downloaded, // 本实例是否已下载（决定按钮显「下载」还是「已下载」）
+  }));
+  return { ok: true, items, total: items.length };
+}
+
+/**
+ * 工作流市场 · 下载一份工作流到本实例（V2.2，2026-10-17）。
+ * 终端侧：幂等写 assignment + 记 `download` 动作日志 → 下一轮心跳（≤60s）落地为本地 tasks。
+ * 落地后**全量可改**（本地副本，与终端再无绑定关系，除非再次下载覆盖）。
+ * @param {string} contentId 终端内容库中的工作流 id
+ */
+async function downloadFromMarket(contentId) {
+  const id = String(contentId || '').trim();
+  if (!id) return { ok: false, status: 400, error: '缺少工作流 id' };
+  const r = await agent.downloadMarketWorkflow(id);
+  if (!r.ok) return { ok: false, status: 502, error: r.error || '下载失败' };
+  logger.info('工作流市场下载', { contentId: id, already: !!r.already });
+  return { ok: true, already: !!r.already, contentId: r.downloadId || id };
+}
+
 function modeMeta(mode) {
   const base = qb.APP_TYPES.find((t) => t.key === mode) || {};
   const ov = build.getWorkflowConfig(mode).meta || {};
@@ -2172,15 +2208,13 @@ function knowledgeUsage() {
 /** 库列表（含条目数与挂载情况） */
 function listKnowledge() {
   const usage = knowledgeUsage();
-  return {
-    ok: true,
-    bases: db.listKnowledgeBases().map((kb) => ({
-      ...kb,
-      groupId: kb.group_id || null,
-      docCount: db.countKnowledgeDocs(kb.id),
-      usage: usage[kb.id] || [],
-    })),
-  };
+  const bases = db.listKnowledgeBases().map((kb) => ({
+    ...kb,
+    groupId: kb.group_id || null,
+    docCount: db.countKnowledgeDocs(kb.id),
+    usage: usage[kb.id] || [],
+  }));
+  return { ok: true, bases };
 }
 
 /** 新建 / 编辑知识库 */
@@ -2286,6 +2320,8 @@ module.exports = {
   listTasks, taskDetail, retryTask, ignoreTask, modeMeta, optimizeAiInstruction,
   // V2.2 · 内容分发：把工作流（含引用的 Skill / 知识库）上传到终端
   uploadWorkflowToTerminal,
+  // V2.2 · 工作流市场：货架列表（透传终端）+ 下载到本实例
+  listWorkflowMarket, downloadFromMarket,
   buildDraftPrompt, // AI 生成工作流提示词（验证脚本断言新模块已内联，2026-10-10）
   listIndustryTemplates, saveIndustryTemplate, deleteIndustryTemplate,
   listConsoleAccounts, createConsoleAccount, updateConsoleAccount,

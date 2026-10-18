@@ -46,6 +46,8 @@ import ErrorAlert from '@shared/components/ErrorAlert';
 import FilterChips from '@shared/components/FilterChips';
 import UnlockDialog from '../components/UnlockDialog';
 import BatchWorkflowDialog from '../components/BatchWorkflowDialog';
+import WorkflowMarketDialog from '../components/WorkflowMarketDialog';
+import WorkflowFolderIcon, { WorkflowMarketIcon } from '../components/WorkflowFolderIcon';
 import { useCrudList } from '@shared/hooks/useCrudList';
 import WorkflowEditor from './WorkflowEditor';
 import WorkflowSortPage from './WorkflowSortPage';
@@ -204,6 +206,7 @@ export default function WorkflowsPage() {
   const [saving, setSaving] = useState(false);
   const [createOpen, setCreateOpen] = useState(false); // 新建弹窗
   const [batchOpen, setBatchOpen] = useState(false);   // 批量建工作流弹窗
+  const [marketOpen, setMarketOpen] = useState(false); // V2.2 · 工作流市场弹窗
   const [draft, setDraft] = useState(EMPTY_DRAFT);
   // v3：AI 生成草稿（scene = 场景描述；pendingDraft = AI 返回的完整配置，创建时一并提交）
   const [scene, setScene] = useState('');
@@ -590,6 +593,36 @@ export default function WorkflowsPage() {
                 </Typography>
               </Box>
             </MenuItem>
+            {/* V2.2 · 工作流市场（2026-10-17）：终端已上架的工作流货架，浏览 + 下载到本实例。
+                与「上传到终端」互为反向 —— 上传是出站投递，这里是入站领取。
+                未接终端时不显示（市场数据源在终端，接了才有货架）。 */}
+            {termReady && (
+              <MenuItem sx={{
+                  alignItems: 'flex-start', gap: 1.25, py: 1, px: 1.25, borderRadius: '10px',
+                  '&:hover': { bgcolor: 'rgba(255,102,51,0.07)' },
+                  '&:hover .wf-new-ico': { bgcolor: '#FFE3D6', color: '#FF6633' },
+                  '&:hover .wf-new-title': { color: '#FF6633' },
+              }} onClick={() => {
+                setNewMenuEl(null);
+                setMarketOpen(true);
+              }}>
+                <Box className="wf-new-ico" sx={{
+  width: 32, height: 32, borderRadius: '9px', flexShrink: 0,
+  bgcolor: 'action.hover', color: 'text.secondary', display: 'flex', alignItems: 'center', justifyContent: 'center',
+  transition: 'all 0.15s ease',
+                }}>
+                  <WorkflowMarketIcon size={18} />
+                </Box>
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography className="wf-new-title" sx={{ fontSize: 13.5, fontWeight: 600, lineHeight: 1.4 }}>
+                    {t('wf_market_entry')}
+                  </Typography>
+                  <Typography sx={{ fontSize: 12, color: 'text.secondary', lineHeight: 1.5 }}>
+                    {t('wf_market_entry_desc')}
+                  </Typography>
+                </Box>
+              </MenuItem>
+            )}
           </Menu>
 
           {/* 分组：新建 / 重命名（组名唯一，系统分组不可改） */}
@@ -706,6 +739,13 @@ export default function WorkflowsPage() {
             open={batchOpen}
             onClose={() => setBatchOpen(false)}
             onDone={onBatchDone}
+          />
+
+          {/* V2.2 · 工作流市场（2026-10-17）：浏览终端已上架的货架 → 下载到本实例（落地后全量可改） */}
+          <WorkflowMarketDialog
+            open={marketOpen}
+            onClose={() => setMarketOpen(false)}
+            onDownloaded={() => { setCreateMsg(null); }}
           />
 
           {/* 删除确认（除「继续迭代」外均可删；锁定的行按钮已禁用） */}

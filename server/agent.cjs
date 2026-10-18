@@ -90,11 +90,16 @@ function signBase(instanceId, ts, nonce, raw) {
   return [String(instanceId), String(ts), String(nonce), bodyHash(raw)].join('\n');
 }
 
-/** 出站请求：{ signed } 决定是否带签名头（register 用明文密钥，不签名） */
-async function call(apiPath, bodyObj, { signed = true } = {}) {
+/**
+ * 出站请求：{ signed } 决定是否带签名头（register 用明文密钥，不签名）。
+ * ⚠️ 2026-10-17 · { method } 支持 GET：GET **无请求体** → 与终端约定一致，签名对象是**空字符串的
+ *    sha256**（`bodyHash('')`）。终端侧 `authAgent` 在 GET 时也按空体取值，两端口径必须一致。
+ */
+async function call(apiPath, bodyObj, { signed = true, method = 'POST' } = {}) {
   const id = identity();
   if (!id.url) return { status: 0, json: {}, error: '未配置 JAI_TERMINAL_URL' };
-  const raw = JSON.stringify(bodyObj || {});
+  const verb = String(method || 'POST').toUpperCase();
+  const raw = verb === 'GET' ? '' : JSON.stringify(bodyObj || {});
   const headers = { 'Content-Type': 'application/json' };
   if (signed) {
     if (!id.instanceId || !id.channelKey) return { status: 0, json: {}, error: '缺少实例身份（instanceId / channelKey）' };
@@ -109,7 +114,9 @@ async function call(apiPath, bodyObj, { signed = true } = {}) {
   const ctrl = new AbortController();
   const timerRef = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   try {
-    const res = await fetch(id.url + apiPath, { method: 'POST', headers, body: raw, signal: ctrl.signal });
+    const res = await fetch(id.url + apiPath, {
+      method: verb, headers, ...(verb === 'GET' ? {} : { body: raw }), signal: ctrl.signal,
+    });
     const text = await res.text();
     let json = {};
     try { json = JSON.parse(text); } catch { /* 非 JSON 响应 */ }
@@ -247,6 +254,79 @@ async function ensureBrandImagesLocal() {
  *
  * ⚠️ mail_pass 由 db 层自动经 keyvault 加密落库（见 db.cjs 的 MAIL_SECRET_KEYS）。
  */
+/**
+ * 把终端分发的内容落成**与实例自建无差别**的数据（2026-10-17 用户定稿）。
+ *
+ * · **工作流 → `tasks` 表**：`taskId` = 终端内容 id，`session_id` = `zhong_年月日_编码`
+ * · **Skill → `skills` 表**、**知识库 → `knowledge_bases` + `knowledge_docs`**（条目级联替换）
+ * · **replace 语义**：本次没下发的 → 删掉对应行（撤回即此路径）
+ * · **hash 相同 → 跳过**（实例侧编辑不丢；不同才覆盖）。hash 存**独立列** `terminal_hash` ——
+ *   塞 data 里会被实例编辑重建对象冲掉，导致终端误判「内容变了」而覆盖实例改动。
+ * ⚠️ 中台侧禁止生成 `zhong_` 前缀的 session_id（`db.saveTask` 有硬校验）。
+ */
+function applyTerminalContent(content) {
+  const now = new Date().toISOString();
+  const out = { workflows: { upserted: 0, removed: 0 }, skills: { upserted: 0, removed: 0 }, knowledge: { upserted: 0, removed: 0 } };
+
+  // ---- ① 工作流 → tasks ----
+  const wfs = (Array.isArray(content.workflows) ? content.workflows : []).filter((w) => w && w.id && w.sessionId);
+  const keepWf = new Set(wfs.map((w) => String(w.sessionId)));
+  for (const t of db.loadTasks()) {
+    const sid = String((t && t.sessionId) || '');
+    if (sid.startsWith('zhong_') && !keepWf.has(sid)) { db.deleteTask(t.id || t.taskId); out.workflows.removed += 1; }
+  }
+  for (const w of wfs) {
+    const row = db.getTaskRow(w.id);
+    const hash = w.hash || null;
+    if (row && row.terminal_hash && row.terminal_hash === hash) continue;
+    db.saveTask({
+      taskId: String(w.id), sessionId: String(w.sessionId),
+      name: w.name || '', mode: w.mode || undefined,
+      ...(w.data || {}),
+      __terminal: { hash, from: w.from || null, at: now },
+    }, { internal: true });
+    db.setTaskTerminalHash(w.id, hash);
+    out.workflows.upserted += 1;
+  }
+
+  // ---- ② Skill → skills 表 ----
+  const sks = (Array.isArray(content.skills) ? content.skills : []).filter((s) => s && s.id);
+  const keepSk = new Set(sks.map((s) => String(s.id)));
+  for (const s of db.listSkills()) {
+    // ⚠️ listSkills() 的输出映射不含 terminal_hash → 必须回查原始行
+    if (db.getSkillRaw(s.id)?.terminal_hash && !keepSk.has(String(s.id))) { db.deleteSkill(s.id); out.skills.removed += 1; }
+  }
+  for (const s of sks) {
+    const row = db.getSkillRaw(s.id);
+    const hash = s.hash || null;
+    if (row && row.terminal_hash && row.terminal_hash === hash) continue;
+    db.upsertTerminalSkill({ id: s.id, name: s.name, description: s.description || '', content: s.content || '', enabled: s.enabled !== 0 });
+    db.setSkillTerminalHash(s.id, hash);
+    out.skills.upserted += 1;
+  }
+
+  // ---- ③ 知识库 → knowledge_bases + knowledge_docs（条目级联替换）----
+  const kbs = (Array.isArray(content.knowledgeBases) ? content.knowledgeBases : []).filter((k) => k && k.id);
+  const keepKb = new Set(kbs.map((k) => String(k.id)));
+  for (const k of db.listKnowledgeBases()) {
+    // ⚠️ 同上：列表行可能不带 terminal_hash → 回查原始行
+    if (db.findKnowledgeBase(k.id)?.terminal_hash && !keepKb.has(String(k.id))) { db.deleteKnowledgeBase(k.id); out.knowledge.removed += 1; }
+  }
+  for (const k of kbs) {
+    const row = db.findKnowledgeBase(k.id);
+    const hash = k.hash || null;
+    if (row && row.terminal_hash && row.terminal_hash === hash) continue;
+    db.upsertTerminalKb({ id: k.id, name: k.name, description: k.description || '', enabled: k.enabled !== 0 });
+    db.setKbTerminalHash(k.id, hash);
+    for (const d of db.listKnowledgeDocs(k.id)) db.deleteKnowledgeDoc(d.id);
+    (Array.isArray(k.docs) ? k.docs : []).forEach((d, i) => {
+      db.saveKnowledgeDoc({ id: `tdoc_${k.id}_${i + 1}`, kb_id: String(k.id), title: d.title || '', content: d.content || '', sort_order: i + 1 });
+    });
+    out.knowledge.upserted += 1;
+  }
+  return out;
+}
+
 async function applyMailConfig(cfg) {
   // 已播种过 → 不再跟随终端（口径：邮件配置**只在新建实例时带过去**，后续任意修改都不影响已有实例）
   if (db.kvGet(K_MAIL_SEEDED)) return false;
@@ -298,6 +378,35 @@ async function uploadContent(payload) {
   return { ok: true, ids: j.ids || null, summary: j.summary || null, bytes: j.bytes || 0 };
 }
 
+/**
+ * 工作流市场 · 货架列表（出站 GET 到终端）。
+ * GET 无请求体 → 签名对象为空字符串的 sha256（与终端 `/api/agent/release/:file` 同约定）。
+ * @returns {{ ok:boolean, items?:Array, error?:string }}
+ */
+async function marketWorkflows() {
+  const r = await call('/api/agent/market/workflows', null, { signed: true, method: 'GET' });
+  if (!r.status) return { ok: false, error: r.error || '终端不可达' };
+  const j = r.json || {};
+  if (r.status < 200 || r.status >= 300) return { ok: false, error: j.error || `终端返回 HTTP ${r.status}` };
+  return { ok: true, items: j.items || [] };
+}
+
+/**
+ * 工作流市场 · 下载一份工作流到本实例（出站 POST 到终端）。
+ * 终端侧写 assignment + 记 `download` 动作日志；落地由心跳对账完成（≤60s）。
+ * @param {string} contentId 终端内容库中的工作流 id
+ * @returns {{ ok:boolean, already?:boolean, error?:string }}
+ */
+async function downloadMarketWorkflow(contentId) {
+  const id = String(contentId || '').trim();
+  if (!id) return { ok: false, error: '缺少工作流 id' };
+  const r = await call(`/api/agent/market/workflows/${encodeURIComponent(id)}/download`, {}, { signed: true });
+  if (!r.status) return { ok: false, error: r.error || '终端不可达' };
+  const j = r.json || {};
+  if (r.status < 200 || r.status >= 300) return { ok: false, error: j.error || `终端返回 HTTP ${r.status}` };
+  return { ok: true, already: !!j.already, downloadId: j.downloadId || id };
+}
+
 function appUrl() {
   return String(db.kvGet(K_APP_URL) || '');
 }
@@ -345,13 +454,15 @@ function applyConfig(payload, version) {
     if (items.length) db.saveMenuSettings(items);
   }
 
-  // ①d 终端分发内容（V2.2 · 2026-10-17）：工作流 / Skill / 知识库的**完整本体**
-  //     → 落 terminal_content 表；replace 语义（终端撤了 → 对应行删掉）；
-  //     实例侧改过的条目不被覆盖（SQL 内 local_edited=0 条件），但撤回仍然生效。
+  // ①d 终端分发内容（V2.2 · 2026-10-17）：工作流 / Skill / 知识库**全部落成与自建无差别的数据**
+  //     （工作流→tasks；Skill→skills；知识库→knowledge_bases+knowledge_docs）。
+  //     replace 语义（终端撤了 → 删行）；hash 相同则跳过，保住实例侧改动。
   if (payload.content && typeof payload.content === 'object' && !Array.isArray(payload.content)) {
     try {
-      const r = db.applyTerminalContent(payload.content);
-      if (r && r.kept) logger.info('[agent] 终端分发内容已落地', { kept: r.kept });
+      const r = applyTerminalContent(payload.content);
+      if (r.workflows.upserted || r.workflows.removed || r.skills.upserted || r.skills.removed || r.knowledge.upserted || r.knowledge.removed) {
+        logger.info('[agent] 终端分发内容已落地', { ...r });
+      }
     } catch (e) {
       logger.warn('[agent] 终端分发内容落地失败（不影响运行）', { err: String((e && e.message) || e) });
     }
@@ -618,5 +729,7 @@ module.exports = {
   start, syncNow, status, appUrl,
   effectiveMenuKeys, configSource,
   uploadContent,   // V2.2 · 内容上传到终端（工作流 + 引用的 Skill / 知识库）
-  __internals: { signBase, applyConfig, applyMailConfig, applyAppUrl, applyPackageName, applyAdminReset, identity, collectReport },
+  marketWorkflows,        // 工作流市场 · 货架列表（出站 GET）
+  downloadMarketWorkflow, // 工作流市场 · 下载到本实例
+  __internals: { signBase, applyConfig, applyMailConfig, applyAppUrl, applyPackageName, applyAdminReset, identity, collectReport, applyTerminalContent },
 };

@@ -11,7 +11,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Dialog, DialogTitle, DialogContent, DialogActions, Button, Alert, Typography, Box,
-  Stack, Chip, Divider, IconButton, Tooltip, CircularProgress,
+  Stack, Chip, Divider, IconButton, Tooltip, CircularProgress, Select, MenuItem,
 } from '@mui/material';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
@@ -51,15 +51,55 @@ export default function DeliveryDialog({ open, instance, onClose }) {
   const [issued, setIssued] = useState(null);   // { token, expiresAt, installCommand, publicKeyFingerprint }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // V2.2 · 升级令牌（2026-10-18）：签发时锁定版本，外部运维机用它触发升级
+  const [upgStatus, setUpgStatus] = useState(null);
+  const [upgVersions, setUpgVersions] = useState([]);
+  const [upgVer, setUpgVer] = useState('');
+  const [upgIssued, setUpgIssued] = useState(null);
+  const [upgBusy, setUpgBusy] = useState(false);
+  const [upgErr, setUpgErr] = useState('');
 
   useEffect(() => {
     if (!open || !instance) return;
     setIssued(null);
     setError('');
+    setUpgIssued(null);
+    setUpgErr('');
+    setUpgVer('');
     api.bootstrapStatus(instance.id)
       .then(setStatus)
       .catch((e) => setError(e.message));
+    api.upgradeTokenStatus(instance.id).then(setUpgStatus).catch(() => setUpgStatus(null));
+    api.upgradeVersions().then((r) => setUpgVersions((r && r.versions) || [])).catch(() => setUpgVersions([]));
   }, [open, instance]);
+
+  const issueUpg = async () => {
+    setUpgBusy(true);
+    setUpgErr('');
+    try {
+      const r = await api.issueUpgradeToken(instance.id, upgVer);
+      setUpgIssued(r);
+      setUpgStatus(await api.upgradeTokenStatus(instance.id));
+    } catch (e) {
+      setUpgErr(e.message);
+    } finally {
+      setUpgBusy(false);
+    }
+  };
+
+  const revokeUpg = async () => {
+    setUpgBusy(true);
+    setUpgErr('');
+    try {
+      await api.revokeUpgradeToken(instance.id);
+      setUpgIssued(null);
+      setUpgStatus(await api.upgradeTokenStatus(instance.id));
+    } catch (e) {
+      setUpgErr(e.message);
+    } finally {
+      setUpgBusy(false);
+    }
+  };
 
   const issue = async () => {
     setBusy(true);
@@ -148,6 +188,49 @@ export default function DeliveryDialog({ open, instance, onClose }) {
               </Typography>
             )}
           </>
+        )}
+
+        {/* ---- V2.2 · 升级令牌（2026-10-18）：只授权升到**签发时锁定的版本**，TTL 48h，可重复使用 ---- */}
+        <Divider sx={{ my: 3 }} />
+        <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 0.5 }}>{t('upgtok_title')}</Typography>
+        <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1.5 }}>
+          {t('upgtok_intro')}
+        </Typography>
+
+        {upgErr && <Alert severity="error" sx={{ mb: 1.5 }}>{upgErr}</Alert>}
+
+        <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.5 }}>
+          <Typography variant="body2" color="text.secondary">{t('upgtok_status')}</Typography>
+          {!upgStatus || !upgStatus.hasToken
+            ? <Chip size="small" label={t('dlv_token_none')} />
+            : upgStatus.expired
+              ? <Chip size="small" color="error" label={t('dlv_token_expired')} />
+              : <Chip size="small" color="warning" label={t('upgtok_usable', { v: upgStatus.version, h: upgStatus.hoursLeft })} />}
+          {upgStatus && upgStatus.hasToken && (
+            <Button size="small" color="inherit" onClick={revokeUpg} disabled={upgBusy}>{t('dlv_btn_revoke')}</Button>
+          )}
+        </Stack>
+
+        {upgIssued ? (
+          <>
+            <Alert severity="warning" sx={{ mb: 1 }}>{t('upgtok_once')}</Alert>
+            <CommandBlock command={`curl -s -X POST ${window.location.origin}/api/agent/upgrade -H 'Content-Type: application/json' -d '{"token":"${upgIssued.token}","version":"${upgIssued.version}"}'`} t={t} />
+            <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>
+              {t('upgtok_expires', { at: String(upgIssued.expiresAt).slice(0, 16).replace('T', ' '), h: upgIssued.ttlHours })}
+            </Typography>
+          </>
+        ) : (
+          <Stack direction="row" spacing={1} alignItems="center">
+            <Select size="small" value={upgVer} onChange={(e) => setUpgVer(e.target.value)} displayEmpty sx={{ minWidth: 160, fontSize: 13 }}>
+              <MenuItem value="" disabled>{t('upgtok_pick')}</MenuItem>
+              {upgVersions.map((v) => (
+                <MenuItem key={v.version} value={v.version} sx={{ fontSize: 13 }}>{v.version}</MenuItem>
+              ))}
+            </Select>
+            <Button variant="outlined" onClick={issueUpg} disabled={upgBusy || !upgVer}>
+              {upgBusy ? <CircularProgress size={18} color="inherit" /> : (upgStatus && upgStatus.hasToken ? t('dlv_btn_reissue') : t('upgtok_btn'))}
+            </Button>
+          </Stack>
         )}
       </DialogContent>
 

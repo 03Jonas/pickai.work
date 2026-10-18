@@ -16,6 +16,7 @@ import {
 } from '@mui/material';
 import ShieldOutlinedIcon from '@mui/icons-material/ShieldOutlined';
 import DnsOutlinedIcon from '@mui/icons-material/DnsOutlined';
+import SystemUpdateAltOutlinedIcon from '@mui/icons-material/SystemUpdateAltOutlined';
 import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined';
 import MailOutlineIcon from '@mui/icons-material/MailOutline';
 import PublicOutlinedIcon from '@mui/icons-material/PublicOutlined';
@@ -35,6 +36,7 @@ import { useT, getLang, setLang } from './i18n';
 import { makeTheme, getInitialMode, storeMode } from './theme';
 import LoginPage from './pages/LoginPage';
 import InstancesPage from './pages/InstancesPage';
+import ReleasesPage from './pages/ReleasesPage';
 import BrandPage from './pages/BrandPage';
 import MailPage from './pages/MailPage';
 import AccountsPage from './pages/AccountsPage';
@@ -45,6 +47,7 @@ import FormShell from './components/FormShell';
 
 const MENUS = [
   { key: 'instances', titleKey: 'menu_instances', icon: <DnsOutlinedIcon fontSize="small" /> },
+  { key: 'releases', titleKey: 'menu_releases', icon: <SystemUpdateAltOutlinedIcon fontSize="small" /> },
   { key: 'packages', titleKey: 'menu_packages', icon: <CardGiftcardOutlinedIcon fontSize="small" /> },
   { key: 'content', titleKey: 'menu_content', icon: <AutoAwesomeMotionOutlinedIcon fontSize="small" /> },
   { key: 'accounts', titleKey: 'menu_accounts', icon: <ManageAccountsOutlinedIcon fontSize="small" /> },
@@ -159,6 +162,7 @@ export default function App() {
         >
           <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
             {page === 'instances' && <InstancesPage />}
+            {page === 'releases' && <ReleasesPage />}
             {page === 'content' && <ContentPage />}
             {page === 'packages' && <PackagesPage />}
             {page === 'accounts' && <AccountsPage />}

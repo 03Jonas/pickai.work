@@ -8,10 +8,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Box, Stack, Button, Typography, IconButton, Tooltip, Table, TableHead, TableBody,
-  TableRow, TableCell, Chip, TextField, MenuItem, Checkbox,
+  TableRow, TableCell, Chip, TextField, MenuItem, Checkbox, Select,
   Divider, Alert, CircularProgress, Dialog, DialogTitle, DialogContent, DialogActions,
+  InputAdornment,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
+import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import RestoreFromTrashOutlinedIcon from '@mui/icons-material/RestoreFromTrashOutlined';
@@ -27,6 +29,8 @@ import DashboardOutlinedIcon from '@mui/icons-material/DashboardOutlined';
 import MonitorHeartOutlinedIcon from '@mui/icons-material/MonitorHeartOutlined';
 import LockResetOutlinedIcon from '@mui/icons-material/LockResetOutlined';
 import SendOutlinedIcon from '@mui/icons-material/SendOutlined';
+import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
+import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
 import { useCrudList } from '@shared/hooks/useCrudList';
 import { useConfirm } from '@shared/components/ConfirmDialog';
 import FilterChips from '@shared/components/FilterChips';
@@ -75,6 +79,7 @@ export default function InstancesPage() {
 
   const [dialog, setDialog] = useState(null);   // { mode: 'create'|'edit', inst? }
   const [form, setForm] = useState(emptyForm());
+  const [showAdminPwd, setShowAdminPwd] = useState(false); // 新建实例：初始密码明文开关（关闭弹窗时复位）
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState('');
   const [notice, setNotice] = useState('');
@@ -212,6 +217,33 @@ export default function InstancesPage() {
   };
 
   // ---- M3 · 心跳健康看板 ----
+  // V2.1 · 升级按钮（2026-10-17 补齐）：选可用版本 → 写 target_version → agent 心跳自动拉包执行
+  const [upgDlg, setUpgDlg] = useState(false);
+  const [upgVersions, setUpgVersions] = useState([]);
+  const [upgVersion, setUpgVersion] = useState('');
+  const [upgBusy, setUpgBusy] = useState(false);
+  const [upgError, setUpgError] = useState('');
+
+  const openUpgradeDlg = async () => {
+    setUpgError('');
+    setUpgDlg(true);
+    setUpgBusy(true);
+    try {
+      const r = await api.upgradeVersions();
+      setUpgVersions(r.versions || []);
+    } catch (e) { setUpgError(e.message || String(e)); } finally { setUpgBusy(false); }
+  };
+
+  const submitUpgrade = async () => {
+    if (!hbDlg || !upgVersion) return;
+    setUpgBusy(true); setUpgError('');
+    try {
+      await api.requestUpgrade(hbDlg.inst.id, upgVersion);
+      setUpgDlg(false);
+      await openHealth(hbDlg.inst);   // 刷新：版本列显示 `当前 → 目标`，升级记录出现 pending job
+    } catch (e) { setUpgError(e.message || String(e)); } finally { setUpgBusy(false); }
+  };
+
   const openHealth = async (inst) => {
     setHbDlg({ inst, data: null, lic: null, upgrades: null, loading: true, resetBusy: false, resetPw: '', error: '', renewDate: '', renewBusy: false, purgeBusy: false });
     try {
@@ -282,6 +314,7 @@ export default function InstancesPage() {
   const openCreate = () => {
     setForm({ ...emptyForm(), groupId: curGroup === 'all' || curGroup === UNGROUPED ? '' : curGroup });
     setFormError('');
+    setShowAdminPwd(false);
     setDialog({ mode: 'create' });
   };
   const openEdit = (inst) => {
@@ -638,17 +671,17 @@ export default function InstancesPage() {
                     <TableCell sx={{ fontWeight: 600 }}>
                       {row.name}
                       {/* V2.1 · 版本：`当前 → 目标`（有升级任务时）；无目标版本只显示当前版本 */}
-                      {(row.applied_version || row.version || row.target_version) && (
+                      {(row.applied_pkg_version || row.version || row.target_version) && (
                         <Typography variant="caption" display="block" color="text.secondary"
                           sx={{ fontWeight: 400, fontFamily: 'monospace', fontSize: 11 }}>
-                          {row.applied_version || row.version || '—'}
-                          {row.target_version && row.target_version !== (row.applied_version || row.version)
+                          {row.applied_pkg_version || row.version || '—'}
+                          {row.target_version && row.target_version !== (row.applied_pkg_version || row.version)
                             ? ` → ${row.target_version}` : ''}
                         </Typography>
                       )}
                     </TableCell>
-                    {/* 部署方式：本机部署 = 实例与终端同机（终端直接管容器）；
-                        远程部署 = 目标机持引导令牌接入（终端不持有目标机凭据） */}
+                    {/* 部署方式：云托管 = 实例跑在我们服务器上（由我们代管）；
+                        私有化部署 = 装到客户自己的机器（目标机持引导令牌接入，终端不持有其凭据） */}
                     <TableCell sx={{ whiteSpace: 'nowrap' }}>
                       <Chip size="small" variant="outlined"
                         color={row.deploy_mode === 'remote' ? 'info' : 'default'}
@@ -696,7 +729,7 @@ export default function InstancesPage() {
       {/* 实例弹窗 */}
       <FormShell
         open={!!dialog}
-        onClose={() => setDialog(null)}
+        onClose={() => { setDialog(null); setShowAdminPwd(false); }}
         title={dialog && dialog.mode === 'create' ? t('inst_new') : t('inst_edit')}
         busy={busy}
         error={formError}
@@ -718,9 +751,22 @@ export default function InstancesPage() {
                 onChange={(e) => setForm({ ...form, adminUsername: e.target.value })}
                 name="jai_inst_admin_user" autoComplete="off" fullWidth />
               <TextField label={t('inst_admin_password')} helperText={t('inst_admin_password_hint')}
-                type="password" value={form.adminPassword}
+                type={showAdminPwd ? 'text' : 'password'} value={form.adminPassword}
                 onChange={(e) => setForm({ ...form, adminPassword: e.target.value })}
-                name="jai_inst_admin_pwd" autoComplete="new-password" fullWidth />
+                name="jai_inst_admin_pwd" autoComplete="new-password" fullWidth
+                InputProps={{
+                  endAdornment: (
+                    <InputAdornment position="end">
+                      <IconButton size="small" edge="end" tabIndex={-1}
+                        aria-label={showAdminPwd ? t('pwd_hide') : t('pwd_show')}
+                        onClick={() => setShowAdminPwd((v) => !v)}>
+                        {showAdminPwd
+                          ? <VisibilityOffOutlinedIcon fontSize="small" />
+                          : <VisibilityOutlinedIcon fontSize="small" />}
+                      </IconButton>
+                    </InputAdornment>
+                  ),
+                }} />
             </Stack>
           )}
           <TextField label={t('inst_admin_email')} helperText={t('inst_admin_email_hint')}
@@ -870,13 +916,36 @@ export default function InstancesPage() {
               {/* V2.1 · 升级记录：当前版本 / 目标版本 / 最近若干次结果（含回滚） */}
               {hbDlg.upgrades && (
                 <Box>
-                  <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 600 }}>
-                    {t('upg_title')}：<Box component="span" sx={{ fontFamily: 'monospace' }}>
-                      {hbDlg.upgrades.currentVersion || '—'}
-                      {hbDlg.upgrades.targetVersion && hbDlg.upgrades.targetVersion !== hbDlg.upgrades.currentVersion
-                        ? ` → ${hbDlg.upgrades.targetVersion}` : ''}
-                    </Box>
-                  </Typography>
+                  <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 0.5 }}>
+                    <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 600 }}>
+                      {t('upg_title')}：<Box component="span" sx={{ fontFamily: 'monospace' }}>
+                        {hbDlg.upgrades.currentVersion || '—'}
+                        {hbDlg.upgrades.targetVersion && hbDlg.upgrades.targetVersion !== hbDlg.upgrades.currentVersion
+                          ? ` → ${hbDlg.upgrades.targetVersion}` : ''}
+                      </Box>
+                    </Typography>
+                    {/* 升级按钮：选可用版本 → 写 target_version，agent 下次心跳自动拉包执行 */}
+                    <Button size="small" variant="outlined" startIcon={<ArrowUpwardIcon />}
+                      onClick={openUpgradeDlg} disabled={upgBusy}>{t('upg_btn')}</Button>
+                  </Stack>
+                  {upgDlg && (
+                    <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
+                      <Select size="small" value={upgVersion} onChange={(e) => setUpgVersion(e.target.value)}
+                        displayEmpty sx={{ minWidth: 140, fontSize: 13 }}>
+                        <MenuItem value="" disabled>{t('upg_pick_version')}</MenuItem>
+                        {(upgVersions || []).map((v) => (
+                          <MenuItem key={v.version} value={v.version} sx={{ fontSize: 13 }}>
+                            {v.version}（{v.size ? `${(v.size / 1024).toFixed(0)}KB` : '—'}）
+                          </MenuItem>
+                        ))}
+                      </Select>
+                      <Button size="small" variant="contained" disabled={upgBusy || !upgVersion} onClick={submitUpgrade}>
+                        {t('upg_confirm')}
+                      </Button>
+                      <Button size="small" onClick={() => setUpgDlg(false)}>{t('btn_cancel')}</Button>
+                    </Stack>
+                  )}
+                  {upgError && <Alert severity="error" sx={{ mb: 1 }}>{upgError}</Alert>}
                   <Box sx={{ mt: 0.5, maxHeight: 180, overflow: 'auto', border: 1, borderColor: 'divider', borderRadius: 2 }}>
                     {(hbDlg.upgrades.jobs || []).length === 0
                       ? <Typography variant="body2" sx={{ p: 2, color: 'text.disabled' }}>{t('upg_empty')}</Typography>

@@ -8,7 +8,7 @@
 
 ---
 
-## v2.2.0 · 开发中（未打 tag）
+## v2.3.0 · 开发中（未打 tag）
 
 **对外地址方案落地：中台/用户端路径改造、平台官网、内容分发。**
 
@@ -36,6 +36,24 @@
 - **「分发记录」**：只增不改的操作流水（什么内容 · 何时 · 给了哪个目标 · 实际落到哪些实例 · 操作人），名称冗余存快照
 - 中台 **Skill 分组**（`skill_groups` 表 + 分组侧栏）
 
+### 新增 · 工作流市场（V22）
+
+- **货架 = 终端内容库里已「上架」（`market_visible = 1`）的工作流**；实例用户可浏览市场、查找并下载所需工作流到自己的实例中使用，**下载后可本地全量修改**。设计文档 `docs/03-功能设计/18-工作流市场功能设计.md`。
+- **上架 / 下架 = 内容页显式开关**：中台「上传到终端」入库后**默认隐藏**（`market_visible = 0`），须在终端内容页显式「上架」才进市场；下架（`market_visible → 0`）从货架消失、**行保留库中**、不碰任何 assignment、已下载实例不受影响——获得「停新客但不动老客」能力，而不必用破坏性删除。
+- **入口**：实例中台「新建工作流」菜单第三项「工作流市场」→ 弹窗浏览（黄色文件夹 icon + 名称 + 描述 + 形态 + 更新时间 + 搜索）→ 点「下载」。
+- **下载 = 写一条 `content_assignments`（与管理员分发同一条链路）** → 心跳对账送达；落地即一条普通工作流（全量可改、与终端再无关系）。不新增内容表、不新增下发机制、不做使用期限制。
+- **分发记录动作新增 `download`**（与 `assign` 区分、可被撤回）：市场下载记「下载」而非「分发」，审计语义清晰；`content_dispatch_logs.action` 表结构不动，仅开始接受 `download` 值。
+- **一处结构变更**：`content_workflows` 新增 `market_visible INTEGER NOT NULL DEFAULT 0`（上传默认隐藏），含 **4 处 SQL 同步**（CREATE / MIGRATIONS / `insCWf` upsert / `pubWorkflow`）+ `saveContentWorkflow` 未传时保留原值（防改名冲掉上架态）。
+- **接口**：终端 `GET/POST /api/term/content/:type/:id/market`、批量 `batch-market`（非 workflow 类型 400）；实例侧 `server/agent.cjs` 出站 `marketWorkflows()`（GET 空体 HMAC 签名）/ `downloadMarketWorkflow()` + 中台代理 `GET/POST /api/admin/workflow-market(/:id/download)`（GET 405 守卫写在前）；实例中台 `WorkflowMarketDialog` + `WorkflowFolderIcon`（复用用户端双色文件夹 SVG，两端同步）。
+- **回归**：`QA/terminal/tests/market-verify.cjs` **23/23**、`QA/tests/workflow-market-verify.cjs` **18/18**、`content-verify.cjs` **80/80**，三查（check-i18n / scan-i18n-keys / scan-undefined-refs）全绿。
+
+### 新增 · 升级令牌与发布包管理（V22）
+
+- **升级令牌**（`term-server/upgrade-token.cjs`，2026-10-18 定稿）：与引导令牌分工——引导令牌是**首次接入换完整身份**（一次性 / 7 天 / 高危）；升级令牌是**已运行实例只授权升到签发时锁定的那个版本**（可重复 / 默认 48h / 低危）。明文令牌仅生成时返回一次、**库只存 `sha256`**（`instances.upgrade_token_hash` / `_expires_at` / `_issued_at` / `_version`）；**版本锁定**（泄露也不能升到别的版本）；TTL 内可重试；所有失败原因返回同一文案、按哈希反查实例（防枚举）。
+- **路由**：终端 `POST /api/term/instances/:id/upgrade-token`（签发）、`/upgrade-token/revoke`（吊销）、`GET .../upgrade-token`（状态，不回显明文）；**免登录** `POST /api/agent/upgrade`（令牌即凭证，写 `target_version`，宿主 agent 下次心跳执行升级）。
+- **发布包管理页**（`terminal/src/pages/ReleasesPage.jsx` + 菜单「版本管理」）：交付现场直接上传 / 删除 `code` / `deps` 发布包到 `releases` 表（替代本机跑 `make-release.cjs` + 手工写表）；被某实例 `target_version` 指向的版本**后端拦截删除**。`term-api.cjs` 加 `listReleasePackages` / `deleteReleasePackage` / `saveReleaseFile` + 路由 `GET/POST /api/term/releases`、`/releases/:id/delete`。
+- **本地联调引导**（`term-server/local-bootstrap.cjs`，被 `start-all.cjs` 在 term 组启动时调用）：注入 `local-dev` 实例 + 通道密钥、上架 `wf-demo-market` 示例工作流、写 `.local-agent.env`（已被 .gitignore 忽略），使全家桶起完「工作流市场」直接可见可用；幂等（复用既有密钥，避免 server 持旧 key 失配）。
+
 ### 修复
 
 - 用户端「重新连接 AI」按钮在 AI 失败时**永不出现**（按钮条件叠了 `!pending`，而失败时题目被还原）；`shared/api` 请求支持**可选超时**（默认不超时，用户端 `/chat` 传 90s）
@@ -53,6 +71,7 @@
 - **分发记录标识「目标已删除」**：目标被删后，记录里显示「xxx（已删除）」，同时去掉该记录的撤回按钮（撤了也没对象）。
 - **中台菜单顺序改为终端统一配置**：终端「套餐管理」页「新增套餐」旁新增「调整中台菜单」——上移/下移调整中台侧边栏菜单顺序，**全局一套、所有实例共用、与套餐无关**；保存后随配置下发到所有实例（实例中台原入口保持只读）。
 - **修复邮件配置的「迟到播种」**：邮件服务配置本就只在实例首次接入时继承一次（之后不跟随终端）；修复了「新建实例时终端尚未配置邮件 → 之后被心跳补带上」的边界，现在首次交互即固化，后续修改不影响已有实例。
+- **内容分发落地改为「与自建无差别」**：终端推送的工作流 / Skill / 知识库，实例侧**直接写入本地 `tasks` / `skills` / `knowledge_bases` + `knowledge_docs` 表**，不留来源标识、不做读取时合并；hash 相同的重复推送会跳过（不覆盖实例侧改动），撤回则删除对应数据。
 - **分发记录新增「对外地址码」列**：目标列后显示实例的 slug（分组目标与已删目标显示 —）。
 - **修复远程部署实例的对外地址**：此前远程实例被推导成 `<slug>.<域名>`（该域名的 DNS 与 nginx 都在终端机器上，指的是终端而不是目标机 → 永远打不开）。现按部署方式分流：**远程实例用目标机上报的 IP + 端口**（`http://<目标机IP>:<appPort>/u`、`http://<目标机IP>:<consolePort>/admin`）。收成唯一入口 `cfg.instanceUrlsOf(row)`，终端列表、「打开用户端/中台」、实例中台的「打开用户端」全部统一走它。
 

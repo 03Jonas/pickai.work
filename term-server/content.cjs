@@ -465,6 +465,35 @@ function batchAssign(type, ids, targets, opts = {}) {
 }
 
 // ---------------------------------------------------------------------------
+// 工作流市场 · 上架 / 下架（2026-10-17 定盘：**上传入库默认隐藏**，须显式上架才在市场展示）
+//
+// 语义：market_visible 只管「市场页面是否列出、能否被实例下载」，
+// 与 `content_assignments`（是否下发给某实例）**完全正交** —— 上/下架不动任何分发关系。
+// ⚠️ 仅工作流参与市场（首版）；skill / knowledge 仍走管理员分发。
+// ---------------------------------------------------------------------------
+
+/** 单条上架 / 下架 */
+function setContentMarketVisible(type, id, visible) {
+  if (type !== 'workflow') return fail(400, '首版市场仅支持工作流');
+  const cur = db.findContentWorkflow(id);
+  if (!cur) return fail(404, '内容不存在');
+  return { ok: true, item: db.setContentWorkflowMarketVisible(id, !!visible) };
+}
+
+/** 批量上架 / 下架（沿用批量操作口径：逐条执行、允许部分成功、收集 failed 明细） */
+function batchSetContentMarketVisible(type, ids, visible) {
+  if (type !== 'workflow') return fail(400, '首版市场仅支持工作流');
+  const list = normIds(ids);
+  if (!list.length) return fail(400, `请选择要${visible ? '上架' : '下架'}的工作流`);
+  const done = []; const failed = [];
+  for (const id of list) {
+    const r = setContentMarketVisible(type, id, visible);
+    if (r && r.ok) done.push(id); else failed.push({ id, error: (r && r.error) || '操作失败' });
+  }
+  return { ok: true, changed: done.length, ids: done, failed };
+}
+
+// ---------------------------------------------------------------------------
 // 分配（写 content_assignments；**推送**由 C5 展开到 instance_configs）
 // ---------------------------------------------------------------------------
 
@@ -588,7 +617,10 @@ function revokeAll(type, id, opts = {}) {
 function revokeDispatchLog(logId, opts = {}) {
   const log = db.findContentDispatchLog(logId);
   if (!log) return fail(404, '分发记录不存在');
-  if (log.action !== 'assign') return fail(400, '只能撤回「分发」记录（撤回产生的记录不可再撤）');
+  // 2026-10-17 · 市场下载写的是 `download` 动作 —— 与 `assign` 同属「一次分发」（用户定盘取 A），同样可撤
+  if (log.action !== 'assign' && log.action !== 'download') {
+    return fail(400, '只能撤回「分发」或「下载」记录（撤回产生的记录不可再撤）');
+  }
   const type = log.contentType;
   const id = log.contentId;
   if (!CONTENT_TYPES.includes(type)) return fail(400, '未知内容类型');
@@ -644,6 +676,19 @@ function targetInstanceIds(targetType, targetId) {
   return [];
 }
 
+/**
+ * 终端统一下发用的 session_id：`zhong_YYYYMMDD_<工作流编码>`（2026-10-17 用户定稿）。
+ *
+ * 用途：终端把工作流推送到实例时，实例侧把它落成**一条普通 task**（与用户自建无差别），
+ * session_id 即用它做归属标识。⚠️ **中台侧禁止生成该格式的工作流 id**（见 build-orchestrator 的校验），
+ * 否则会与终端推送来的撞车。
+ */
+function terminalSessionId(contentId) {
+  const d = new Date();
+  const ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+  return `zhong_${ymd}_${String(contentId || '')}`;
+}
+
 /** 某条内容的**受影响实例**（把它全部分配目标展开去重）—— 分配/撤回后要重算这些实例的期望态 */
 function affectedInstances(contentType, contentId) {
   const rows = db.listContentAssignments(String(contentType), String(contentId));
@@ -679,7 +724,13 @@ function contentOfInstance(instanceId) {
       seen.add(key);
       if (a.contentType === 'workflow') {
         const w = db.findContentWorkflow(a.contentId);
-        if (w) out.workflows.push({ id: w.id, name: w.name, mode: w.mode, data: w.data, hash: w.contentHash, from });
+        // ⚠️ 2026-10-17 · 下架**不影响已下载客户**：期望态只按 assignment 展开，**不按 market_visible 过滤**
+        //    → 下架的语义是「市场不再列出、不可再下载」，已下发的实例本地那份**保留**（与删除内容一致，见设计 §3.2）
+        //    → 要摘除某实例本地那份，走「撤回分发」（管理员显式动作）或「删除内容行」
+        if (w) {
+          // sessionId：终端统一格式 zhong_年月日_编码 —— 实例侧据此落成一条普通 task（与自建无差别）
+          out.workflows.push({ id: w.id, name: w.name, mode: w.mode, data: w.data, hash: w.contentHash, from, sessionId: terminalSessionId(w.id) });
+        }
       } else if (a.contentType === 'skill') {
         const s = db.findContentSkill(a.contentId);
         if (s) out.skills.push({ id: s.id, name: s.name, description: s.description, content: s.content, enabled: s.enabled, hash: s.contentHash, from });
@@ -692,6 +743,83 @@ function contentOfInstance(instanceId) {
   return out;
 }
 
+// ---------------------------------------------------------------------------
+// 工作流市场 · 浏览 / 下载（2026-10-17）
+//
+// 链路：实例中台「工作流市场」→ 实例 server 代理 → 终端这两个接口（实例 Agent 鉴权）。
+// 货架 = 终端内容库里 **market_visible = 1** 的工作流（上传默认隐藏，须管理员上架）。
+// 下载 = 写一条 content_assignments（与管理员分发**同一条链路**）+ 记 `download` 动作日志，
+//        送达由既有心跳对账完成（≤60s）。落地后即实例自建的普通工作流，**全量可改**。
+// ---------------------------------------------------------------------------
+
+/** 市场列表上限（内容量可控；超出截断，防接口被拖爆） */
+const MARKET_LIMIT = 200;
+
+/** 取工作流描述：与用户端卡片同源（中台保存时写入 cfg.meta.desc，随上传闭包抵达终端） */
+function workflowDesc(wf) {
+  return String((wf && wf.data && wf.data.meta && wf.data.meta.desc) || '').trim();
+}
+
+/**
+ * 市场货架列表：已上架的全部工作流（id / name / desc）+ **本实例已下载的 id 集**。
+ * ⚠️ 不返回 `data` 本体（列表不需要）与 icon（icon 是固定画法，前端本地渲染）。
+ * @param {string} instanceId 发起请求的实例（用于算「已下载」标记）
+ */
+function listMarketWorkflows(instanceId) {
+  const rows = db.listMarketContentWorkflows().slice(0, MARKET_LIMIT);
+  const iid = instanceId ? String(instanceId) : '';
+  // 已下载 = 该实例上的**有效**分发记录（目标为实例本身或它所属分组）
+  const mine = new Set();
+  if (iid) {
+    const inst = db.findInstance(iid);
+    const targets = [{ targetType: 'instance', targetId: iid }];
+    if (inst && inst.group_id) targets.push({ targetType: 'group', targetId: String(inst.group_id) });
+    for (const t of targets) {
+      for (const a of db.listAssignmentsForTarget(t.targetType, t.targetId)) {
+        if (a.contentType === 'workflow') mine.add(String(a.contentId));
+      }
+    }
+  }
+  return {
+    ok: true,
+    items: rows.map((w) => ({
+      id: w.id,
+      name: w.name,
+      desc: workflowDesc(w),
+      flow: (w.data && w.data.flow) || 'full',
+      updatedAt: w.updatedAt,
+      downloaded: mine.has(String(w.id)),
+    })),
+  };
+}
+
+/**
+ * 从市场下载一份工作流到实例。
+ * · 内容必须**仍在货架上**（已下架 / 已删 → 400）→ 这是「下架即时生效」的落点
+ * · 幂等：`content_assignments` 有 UNIQUE 约束，重复下载不报错、不重复下发
+ * · 记 `download` 动作日志（operator = 实例名）—— 与管理员 `assign` 在记录页可辨
+ * @returns {{ok:boolean, downloadId?:string, already?:boolean, affected?:string[], error?:string, status?:number}}
+ */
+function downloadFromMarket(instanceId, contentId) {
+  const iid = instanceId ? String(instanceId) : '';
+  if (!iid) return fail(401, '缺少实例身份');
+  const inst = db.findInstance(iid);
+  if (!inst || inst.status === 'deleted') return fail(404, '实例不存在或已删除');
+  const wf = db.findContentWorkflow(contentId);
+  // ⚠️ 两种失败要分开：不存在 = 404（调用方 id 有误）；存在但未上架 = 400（业务态拒绝）
+  if (!wf) return fail(404, '工作流不存在');
+  if (!wf.marketVisible) return fail(400, '该工作流已下架，无法下载');
+
+  const key = (x) => `${x.targetType}:${x.targetId}`;
+  const want = { targetType: 'instance', targetId: iid };
+  const already = db.listContentAssignments('workflow', wf.id).some((x) => key(x) === key(want));
+  if (!already) {
+    db.addContentAssignment('workflow', wf.id, 'instance', iid);
+    logDispatch('download', 'workflow', wf.id, want, inst.name || iid);
+  }
+  return { ok: true, already, downloadId: wf.id, affected: affectedInstances('workflow', wf.id) };
+}
+
 module.exports = {
   LIMITS, CONTENT_TYPES, TYPE_LABEL,
   stableStringify, hashOf, byteLen,
@@ -699,8 +827,13 @@ module.exports = {
   listContent, getContent, updateContent, deleteContent,
   listGroups, saveGroup, deleteGroup, moveToGroup,
   assign, revokeDispatchLog, assignmentsOfTarget, listContentAssignments,
+  // ⚠️ 2026-10-17：UI 入口已移除（只能按分发记录逐条撤），此函数仅供 QA 回归 / 内部调用
+  revokeAll,
   // 批量操作（删除 / 移动分组 / 分发）—— 对齐中台批量交互
   batchDelete, batchMoveToGroup, batchAssign,
+  // 工作流市场（上架 / 下架 / 浏览 / 下载）
+  setContentMarketVisible, batchSetContentMarketVisible,
+  listMarketWorkflows, downloadFromMarket, workflowDesc,
   // 分发操作日志（只增不改的流水）
   listDispatchLogs,
   // C5 · 推送（期望态展开）

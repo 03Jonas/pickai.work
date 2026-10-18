@@ -26,6 +26,8 @@ import DeleteSweepOutlinedIcon from '@mui/icons-material/DeleteSweepOutlined';
 import SendOutlinedIcon from '@mui/icons-material/SendOutlined';
 import UndoOutlinedIcon from '@mui/icons-material/UndoOutlined';
 import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
+import StorefrontIcon from '@mui/icons-material/Storefront';
+import StorefrontOutlinedIcon from '@mui/icons-material/StorefrontOutlined';
 import AddIcon from '@mui/icons-material/Add';
 import GroupSidebar from '../components/GroupSidebar';
 import FormShell from '../components/FormShell';
@@ -40,8 +42,8 @@ import { useT } from '../i18n';
 const TYPES = ['workflow', 'skill', 'knowledge', 'logs'];
 const UNGROUPED = '__ungrouped__';
 const ellipsis = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
-/** 分发日志的动作 → Chip 色（分发=主色 / 撤回=警示） */
-const LOG_ACTION_COLOR = { assign: 'primary', revoke: 'warning' };
+/** 分发日志的动作 → Chip 色（分发=主色 / 下载=信息蓝 / 撤回=警示） */
+const LOG_ACTION_COLOR = { assign: 'primary', download: 'info', revoke: 'warning' };
 
 const fmtTime = (s) => {
   if (!s) return '—';
@@ -140,11 +142,11 @@ export default function ContentPage() {
     ];
   }, [list.rows, groups, t]);
 
-  // 空态 colSpan：内容列表 = 操作 / # / 名称 / 更新时间（4）+ 形态（工作流）/ 条目（知识库）+ 分组（工作流 / Skill / 知识库）
+  // 空态 colSpan：内容列表 = 操作 / # / 名称 / 更新时间（4）+ 形态（工作流）+ 市场（工作流）+ 条目（知识库）+ 分组（工作流 / Skill / 知识库）
   //            分发记录 = # / 时间 / 动作 / 内容 / 目标 / 送达实例 / 操作人（7）
   const colCount = isLogs
     ? 9 // 分发记录：操作 / # / 时间 / 动作 / 内容 / 目标 / 对外地址码 / 实例 / 操作人
-    : 4 + (type === 'workflow' ? 1 : 0) + (type === 'knowledge' ? 1 : 0) + (hasGroups ? 1 : 0);
+    : 4 + (type === 'workflow' ? 2 : 0) + (type === 'knowledge' ? 1 : 0) + (hasGroups ? 1 : 0);
 
   // ---- 批量：勾选范围为**当前页**（与中台工作流「调整分组」一致，避免跨页盲选）----
   const pageIds = list.pagedRows.map((r) => r.id);
@@ -200,6 +202,31 @@ export default function ContentPage() {
       notify(t('content_batch_moved', { n: r.moved }));
       load();
     } catch (e) { setMoveErr(String((e && e.message) || e)); } finally { setBatchBusy(false); }
+  };
+
+  // ---- 工作流市场：上架 / 下架（**与分发正交** —— 只改市场可见性，不影响已下载实例）----
+  /** 单条上架 / 下架 */
+  const toggleMarket = async (row, visible) => {
+    setBusy(true);
+    try {
+      await api.contentSetMarket(type, row.id, visible);
+      notify(t(visible ? 'content_market_published_1' : 'content_market_unpublished_1', { name: row.name }));
+      load();
+    } catch (e) { setErr(String((e && e.message) || e)); } finally { setBusy(false); }
+  };
+
+  /** 批量上架 / 下架（允许部分成功） */
+  const doBatchMarket = async (visible) => {
+    setBatchBusy(true);
+    setErr('');
+    try {
+      const r = await api.contentBatchMarket(type, [...sel], visible);
+      if (!r || !r.ok) throw new Error((r && r.error) || t('content_market_fail'));
+      notePartial(r.failed);
+      notify(t(visible ? 'content_market_published' : 'content_market_unpublished', { n: r.changed }));
+      exitBatch();
+      load();
+    } catch (e) { setErr(String((e && e.message) || e)); } finally { setBatchBusy(false); }
   };
 
   // ---- 打开编辑（拉详情，knowledge 需要 docs）----
@@ -352,6 +379,19 @@ export default function ContentPage() {
                       {t('content_move_group')}（{sel.size}）
                     </Button>
                   )}
+                  {/* 工作流专有：批量上架 / 批量下架（市场可见性） */}
+                  {type === 'workflow' && (
+                    <>
+                      <Button variant="outlined" disabled={batchBusy || sel.size === 0}
+                        startIcon={<StorefrontIcon />} onClick={() => doBatchMarket(true)}>
+                        {t('content_market_publish')}（{sel.size}）
+                      </Button>
+                      <Button variant="outlined" disabled={batchBusy || sel.size === 0}
+                        startIcon={<StorefrontOutlinedIcon />} onClick={() => doBatchMarket(false)}>
+                        {t('content_market_unpublish')}（{sel.size}）
+                      </Button>
+                    </>
+                  )}
                   <Button variant="contained" color="error" disabled={batchBusy || sel.size === 0}
                     startIcon={<DeleteOutlineIcon />} onClick={doBatchDelete}>
                     {t('content_batch_delete')}（{sel.size}）
@@ -415,11 +455,11 @@ export default function ContentPage() {
                   {/* ⚠️ 行变量必须叫 row —— 叫 t 会遮蔽 i18n 的 t 函数（白屏根因） */}
                   {list.pagedRows.map((row, idx) => (
                     <TableRow key={row.id} hover>
-                      {/* 撤回：只有「分发」记录可撤 —— 四元组最新动作仍是 assign，且**目标仍存在** */}
+                      {/* 撤回：只有「分发」/「下载」记录可撤 —— 四元组最新动作仍是 assign|download，且**目标仍存在** */}
                       <TableCell sx={{ whiteSpace: 'nowrap' }}>
                         <RowActions actions={[
-                          (row.action === 'assign' && row.targetExists !== false
-                            && revokeState.get(`${row.contentType}:${row.contentId}:${row.targetType}:${row.targetId}`) === 'assign')
+                          ((row.action === 'assign' || row.action === 'download') && row.targetExists !== false
+                            && revokeState.get(`${row.contentType}:${row.contentId}:${row.targetType}:${row.targetId}`) === row.action)
                             ? {
                                 icon: <UndoOutlinedIcon fontSize="small" />, title: t('content_revoke'),
                                 color: 'warning', disabled: busy, onClick: () => revokeLog(row),
@@ -477,6 +517,7 @@ export default function ContentPage() {
                   <TableCell sx={{ width: 56 }}>#</TableCell>
                   <TableCell sx={{ minWidth: 200 }}>{t('content_col_name')}</TableCell>
                   {type === 'workflow' && <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('content_col_flow')}</TableCell>}
+                  {type === 'workflow' && <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('content_col_market')}</TableCell>}
                   {type === 'knowledge' && <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('content_col_docs')}</TableCell>}
                   {hasGroups && <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('content_col_group')}</TableCell>}
                   <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('content_col_updated')}</TableCell>
@@ -501,6 +542,16 @@ export default function ContentPage() {
                       ) : (
                         <RowActions actions={[
                           { icon: <EditOutlinedIcon fontSize="small" />, title: t('content_edit'), disabled: busy, onClick: () => openEdit(row) },
+                          // 工作流专有：上架 / 下架（市场可见性）—— 已上架用高亮图标，未上架用普通图标
+                          ...(type === 'workflow' ? [{
+                            icon: row.marketVisible
+                              ? <StorefrontIcon fontSize="small" />
+                              : <StorefrontOutlinedIcon fontSize="small" />,
+                            title: t(row.marketVisible ? 'content_market_unpublish' : 'content_market_publish'),
+                            color: row.marketVisible ? 'primary' : 'default',
+                            disabled: busy,
+                            onClick: () => toggleMarket(row, !row.marketVisible),
+                          }] : []),
                           { icon: <SendOutlinedIcon fontSize="small" />, title: t('content_assign'), color: 'primary', disabled: busy, onClick: () => openAssign(row) },
                           { icon: <DeleteOutlineIcon fontSize="small" />, title: t('btn_delete'), danger: true, disabled: busy, onClick: () => remove(row) },
                         ]} />
@@ -526,6 +577,17 @@ export default function ContentPage() {
                     {type === 'workflow' && (
                       <TableCell>
                         <Chip size="small" variant="outlined" label={t(`content_flow_${row.flow || 'full'}`)} />
+                      </TableCell>
+                    )}
+                    {/* 市场（上架状态）：已上架=主色 / 未上架=默认；点击列内文字也可直接切换 */}
+                    {type === 'workflow' && (
+                      <TableCell>
+                        <Chip size="small" variant="outlined"
+                          color={row.marketVisible ? 'primary' : 'default'}
+                          label={t(row.marketVisible ? 'content_market_on' : 'content_market_off')}
+                          onClick={busy ? undefined : () => toggleMarket(row, !row.marketVisible)}
+                          sx={{ cursor: busy ? 'default' : 'pointer' }}
+                        />
                       </TableCell>
                     )}
                     {type === 'knowledge' && (

@@ -108,7 +108,7 @@ db.exec(`
     instance_id     TEXT PRIMARY KEY,
     config_version  INTEGER NOT NULL DEFAULT 1,   -- 每次改动 +1
     payload_json    TEXT NOT NULL,                -- { menus, brand, adminTemplate }
-    applied_version INTEGER,                      -- 实例已应用到的版本（回执）
+    applied_config_version INTEGER,               -- 实例已应用到的配置版本（回执；⚠️ 与 instances.applied_pkg_version 包版本是两回事）
     updated_at      TEXT NOT NULL
   );
 
@@ -252,6 +252,7 @@ db.exec(`
     mode               TEXT,                 -- 工作流 key（中台 modes 的 key）
     data_json          TEXT NOT NULL,        -- 工作流配置本体（含 nodeSkills / nodeKnowledge 引用）
     group_id           TEXT,                 -- 终端内容分组（仅整理用）
+    market_visible     INTEGER NOT NULL DEFAULT 0,  -- 是否在市场展示（0=隐藏[默认] / 1=已上架）
     source_instance_id TEXT,                 -- 来源实例（溯源）
     source_ref_id      TEXT,                 -- 来源实例内的原始 id
     content_hash       TEXT NOT NULL,
@@ -259,6 +260,7 @@ db.exec(`
     updated_at         TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_content_wf_hash ON content_workflows(content_hash);
+  -- idx_content_wf_market 不在此处建：引用迁移新增列 market_visible，见 MIGRATIONS 之后
   CREATE TABLE IF NOT EXISTS content_skills (
     id                 TEXT PRIMARY KEY,
     name               TEXT NOT NULL,
@@ -410,13 +412,30 @@ const MIGRATIONS = [
   // 2026-10-15 · V2.1 升级通道：终端指定目标版本 + 目标机实际上报版本
   'ALTER TABLE instances ADD COLUMN target_version TEXT',
   'ALTER TABLE instances ADD COLUMN applied_version TEXT',
+  // 2026-10-17 · 字段正名：applied_version 同名不同义曾引起混淆 ——
+  //   instances 上的存的是**包版本**（2.1.0），instance_configs 上的存的是**配置版本号**（整数计数）。
+  'ALTER TABLE instances RENAME COLUMN applied_version TO applied_pkg_version',
+  'ALTER TABLE instance_configs RENAME COLUMN applied_version TO applied_config_version',
+  // V2.2（2026-10-18）· 升级令牌：类似引导令牌，但**只授权把该实例升到签发时锁定的版本**
+  //   （用途单一、TTL 48h、可重复使用；泄露最坏后果是"能升级"，不泄露通道密钥）
+  'ALTER TABLE instances ADD COLUMN upgrade_token_hash TEXT',
+  'ALTER TABLE instances ADD COLUMN upgrade_token_expires_at TEXT',
+  'ALTER TABLE instances ADD COLUMN upgrade_token_issued_at TEXT',
+  'ALTER TABLE instances ADD COLUMN upgrade_token_version TEXT',
   // 2026-10-17 · 内容库「知识库」分组：与工作流 / Skill 一致的组织维度（终端内整理用，不参与推送）
   'ALTER TABLE content_knowledge_bases ADD COLUMN group_id TEXT',
+  // 2026-10-17 · 工作流市场：内容库中的工作流默认**不上架**（隐藏），需管理员显式上架后才在市场展示
+  //   ⚠️ 存量数据一律落 DEFAULT 0（隐藏）——符合「上传在终端默认状态是隐藏」的定盘
+  'ALTER TABLE content_workflows ADD COLUMN market_visible INTEGER NOT NULL DEFAULT 0',
 ];
 
 for (const sql of MIGRATIONS) {
   try { db.exec(sql); } catch { /* 已存在（duplicate column）等，跳过即可 */ }
 }
+
+// 工作流市场索引：引用 MIGRATIONS 新增的 market_visible 列，必须放在迁移之后建
+// （放在上方建表块里，旧库表已存在不加列 → CREATE INDEX 会报 no such column 直接崩进程）
+db.exec('CREATE INDEX IF NOT EXISTS idx_content_wf_market ON content_workflows(market_visible)');
 
 // ---------------------------------------------------------------------------
 // 通用键值
@@ -533,7 +552,9 @@ const INSTANCE_COLUMNS = [
   'created_at', 'deployed_at', 'deleted_at', 'prev_status',
   // V2.1 · 远程部署与升级通道（⚠️ 新列必须同步到这里，否则 saveInstance 整行 upsert 会把它写丢）
   'deploy_mode', 'bootstrap_hash', 'bootstrap_expires_at', 'bootstrap_used_at', 'host_info_json',
-  'target_version', 'applied_version',
+  'target_version', 'applied_pkg_version',
+  // V2.2 · 升级令牌（2026-10-18）
+  'upgrade_token_hash', 'upgrade_token_expires_at', 'upgrade_token_issued_at', 'upgrade_token_version',
 ];
 
 const instanceAllStmt = db.prepare('SELECT * FROM instances WHERE status != ? ORDER BY created_at DESC');
@@ -581,6 +602,11 @@ function findInstanceByBootstrapHash(hash) {
   return db.prepare('SELECT * FROM instances WHERE bootstrap_hash = ?').get(String(hash || '')) || null;
 }
 
+/** 按升级令牌哈希反查实例（升级令牌校验用；与引导令牌同口径：不可枚举） */
+function findInstanceByUpgradeTokenHash(hash) {
+  return db.prepare('SELECT * FROM instances WHERE upgrade_token_hash = ?').get(String(hash || '')) || null;
+}
+
 /** 全量 upsert（列白名单固定，缺省补 null） */
 function saveInstance(inst) {
   const cols = INSTANCE_COLUMNS;
@@ -615,7 +641,7 @@ function saveInstance(inst) {
 // ---------------------------------------------------------------------------
 const cfgGetStmt = db.prepare('SELECT * FROM instance_configs WHERE instance_id = ?');
 const cfgUpsertStmt = db.prepare(`
-  INSERT INTO instance_configs (instance_id, config_version, payload_json, applied_version, updated_at)
+  INSERT INTO instance_configs (instance_id, config_version, payload_json, applied_config_version, updated_at)
   VALUES (?, ?, ?, ?, ?)
   ON CONFLICT(instance_id) DO UPDATE SET
     config_version = excluded.config_version,
@@ -630,7 +656,7 @@ function saveInstanceConfig(instanceId, payload, { bump = true } = {}) {
   const version = bump ? (cur ? cur.config_version + 1 : 1) : (cur ? cur.config_version : 1);
   cfgUpsertStmt.run(
     String(instanceId), version, JSON.stringify(payload || {}),
-    cur ? cur.applied_version : null, new Date().toISOString(),
+    cur ? cur.applied_config_version : null, new Date().toISOString(),
   );
   return getInstanceConfig(instanceId);
 }
@@ -1026,23 +1052,28 @@ const cid = (p) => `${p}_${Date.now().toString(36)}${Math.random().toString(36).
 const UNGROUPED_CONTENT_GROUP_ID = '__ungrouped__';
 
 // ---- 内容 · 工作流 ----
+// ⚠️ 列清单必须与 `content_workflows` 全部列一一对应 —— 缺一列 → 整行 upsert 会把该列写丢
 const insCWf = db.prepare(`INSERT INTO content_workflows
-  (id, name, mode, data_json, group_id, source_instance_id, source_ref_id, content_hash, created_at, updated_at)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  (id, name, mode, data_json, group_id, market_visible, source_instance_id, source_ref_id, content_hash, created_at, updated_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT(id) DO UPDATE SET name = excluded.name, mode = excluded.mode, data_json = excluded.data_json,
-    group_id = excluded.group_id, source_instance_id = excluded.source_instance_id,
+    group_id = excluded.group_id, market_visible = excluded.market_visible,
+    source_instance_id = excluded.source_instance_id,
     source_ref_id = excluded.source_ref_id, content_hash = excluded.content_hash, updated_at = excluded.updated_at`);
 const getCWf = db.prepare('SELECT * FROM content_workflows WHERE id = ?');
 const cWfByHash = db.prepare('SELECT * FROM content_workflows WHERE content_hash = ?');
 const allCWf = db.prepare('SELECT * FROM content_workflows ORDER BY created_at DESC, rowid DESC');
+const allCWfMarket = db.prepare('SELECT * FROM content_workflows WHERE market_visible = 1 ORDER BY created_at DESC, rowid DESC');
 const delCWf = db.prepare('DELETE FROM content_workflows WHERE id = ?');
 const updCWfGroup = db.prepare('UPDATE content_workflows SET group_id = ?, updated_at = ? WHERE id = ?');
+const updCWfMarket = db.prepare('UPDATE content_workflows SET market_visible = ?, updated_at = ? WHERE id = ?');
 
 function pubWorkflow(r) {
   if (!r) return null;
   return {
     id: r.id, name: r.name, mode: r.mode || '', data: jparse(r.data_json),
     groupId: r.group_id || null,
+    marketVisible: !!r.market_visible,
     sourceInstanceId: r.source_instance_id || null, sourceRefId: r.source_ref_id || null,
     contentHash: r.content_hash, createdAt: r.created_at, updatedAt: r.updated_at,
   };
@@ -1050,13 +1081,19 @@ function pubWorkflow(r) {
 function findContentWorkflow(id) { return pubWorkflow(getCWf.get(String(id)) || null); }
 function findContentWorkflowByHash(h) { return pubWorkflow(cWfByHash.get(String(h)) || null); }
 function listContentWorkflows() { return allCWf.all().map(pubWorkflow); }
+/** 市场货架：只取**已上架**（market_visible = 1）的工作流 */
+function listMarketContentWorkflows() { return allCWfMarket.all().map(pubWorkflow); }
 function saveContentWorkflow(o) {
   const id = String(o.id || '').trim() || cid('cw');
   const cur = getCWf.get(id);
   const ts = new Date().toISOString();
+  // ⚠️ market_visible 未显式传入时保留**库中原值**（新建默认 0=隐藏）—— 上传/改名不能把上架状态冲掉
+  const mv = o.marketVisible === undefined
+    ? (cur ? (cur.market_visible ? 1 : 0) : 0)
+    : (o.marketVisible ? 1 : 0);
   insCWf.run(
     id, String(o.name || '').trim(), String(o.mode || ''), JSON.stringify(o.data == null ? {} : o.data),
-    o.groupId ? String(o.groupId) : null,
+    o.groupId ? String(o.groupId) : null, mv,
     o.sourceInstanceId ? String(o.sourceInstanceId) : null, o.sourceRefId ? String(o.sourceRefId) : null,
     String(o.contentHash || ''), cur ? cur.created_at : ts, ts,
   );
@@ -1066,6 +1103,11 @@ function deleteContentWorkflow(id) { delCWf.run(String(id)); return { ok: true }
 function setContentWorkflowGroup(id, groupId) {
   const gid = (groupId && groupId !== UNGROUPED_CONTENT_GROUP_ID) ? String(groupId) : null;
   updCWfGroup.run(gid, new Date().toISOString(), String(id));
+  return findContentWorkflow(id);
+}
+/** 上架 / 下架（市场可见性） */
+function setContentWorkflowMarketVisible(id, visible) {
+  updCWfMarket.run(visible ? 1 : 0, new Date().toISOString(), String(id));
   return findContentWorkflow(id);
 }
 
@@ -1269,6 +1311,8 @@ const insCDL = db.prepare(`INSERT INTO content_dispatch_logs
 const allCDL = db.prepare('SELECT * FROM content_dispatch_logs ORDER BY created_at DESC LIMIT ?');
 
 function pubDispatchLog(r) {
+  // ⚠️ 2026-10-17：调用方可能传 null（查不到记录）→ 必须先守卫，否则下面读 r.instances 会崩
+  if (!r) return null;
   let instances = [];
   try { instances = JSON.parse(r.instances || '[]'); } catch { instances = []; }
   // 目标是否仍存在（2026-10-17：分发记录要标出「已删除」目标，并去掉撤回按钮）
@@ -1489,6 +1533,7 @@ module.exports = {
   // V2.2 · 内容库（工作流 / Skill / 知识库）
   UNGROUPED_CONTENT_GROUP_ID,
   findContentWorkflow, findContentWorkflowByHash, listContentWorkflows, saveContentWorkflow,
+  listMarketContentWorkflows, setContentWorkflowMarketVisible,
   deleteContentWorkflow, setContentWorkflowGroup,
   findContentSkill, findContentSkillByHash, listContentSkills, saveContentSkill,
   deleteContentSkill, setContentSkillGroup, setContentKbGroup,
@@ -1517,6 +1562,7 @@ module.exports = {
   findInstanceBySlug,
   findInstancesByName,
   findInstanceByBootstrapHash,
+  findInstanceByUpgradeTokenHash,
   saveInstance,
   usedPorts,
   getInstanceConfig,
