@@ -40,11 +40,11 @@
 
 - **货架 = 终端内容库里已「上架」（`market_visible = 1`）的工作流**；实例用户可浏览市场、查找并下载所需工作流到自己的实例中使用，**下载后可本地全量修改**。设计文档 `docs/03-功能设计/18-工作流市场功能设计.md`。
 - **上架 / 下架 = 内容页显式开关**：中台「上传到终端」入库后**默认隐藏**（`market_visible = 0`），须在终端内容页显式「上架」才进市场；下架（`market_visible → 0`）从货架消失、**行保留库中**、不碰任何 assignment、已下载实例不受影响——获得「停新客但不动老客」能力，而不必用破坏性删除。
-- **入口**：实例中台「新建工作流」菜单第三项「工作流市场」→ 弹窗浏览（黄色文件夹 icon + 名称 + 描述 + 形态 + 更新时间 + 搜索）→ 点「下载」。
+- **入口**：实例中台「新建工作流」菜单第三项「工作流市场」→ **二级页**浏览（黄色文件夹 icon + 名称 + 描述 + 形态 + 更新时间 + 搜索；**卡片网格 / 一行一个列表双视图**，结构对齐用户端「新建任务」选工作流列表）→ 点「下载」。
 - **下载 = 写一条 `content_assignments`（与管理员分发同一条链路）** → 心跳对账送达；落地即一条普通工作流（全量可改、与终端再无关系）。不新增内容表、不新增下发机制、不做使用期限制。
 - **分发记录动作新增 `download`**（与 `assign` 区分、可被撤回）：市场下载记「下载」而非「分发」，审计语义清晰；`content_dispatch_logs.action` 表结构不动，仅开始接受 `download` 值。
 - **一处结构变更**：`content_workflows` 新增 `market_visible INTEGER NOT NULL DEFAULT 0`（上传默认隐藏），含 **4 处 SQL 同步**（CREATE / MIGRATIONS / `insCWf` upsert / `pubWorkflow`）+ `saveContentWorkflow` 未传时保留原值（防改名冲掉上架态）。
-- **接口**：终端 `GET/POST /api/term/content/:type/:id/market`、批量 `batch-market`（非 workflow 类型 400）；实例侧 `server/agent.cjs` 出站 `marketWorkflows()`（GET 空体 HMAC 签名）/ `downloadMarketWorkflow()` + 中台代理 `GET/POST /api/admin/workflow-market(/:id/download)`（GET 405 守卫写在前）；实例中台 `WorkflowMarketDialog` + `WorkflowFolderIcon`（复用用户端双色文件夹 SVG，两端同步）。
+- **接口**：终端 `GET/POST /api/term/content/:type/:id/market`、批量 `batch-market`（非 workflow 类型 400）；实例侧 `server/agent.cjs` 出站 `marketWorkflows()`（GET 空体 HMAC 签名）/ `downloadMarketWorkflow()` + 中台代理 `GET/POST /api/admin/workflow-market(/:id/download)`（GET 405 守卫写在前）；实例中台 `WorkflowMarketPage`（二级页，2026-10-25 由弹窗改页）+ `WorkflowFolderIcon`（复用用户端双色文件夹 SVG，两端同步）。
 - **回归**：`QA/terminal/tests/market-verify.cjs` **23/23**、`QA/tests/workflow-market-verify.cjs` **18/18**、`content-verify.cjs` **80/80**，三查（check-i18n / scan-i18n-keys / scan-undefined-refs）全绿。
 
 ### 新增 · 升级令牌与发布包管理（V22）
@@ -54,8 +54,22 @@
 - **发布包管理页**（`terminal/src/pages/ReleasesPage.jsx` + 菜单「版本管理」）：交付现场直接上传 / 删除 `code` / `deps` 发布包到 `releases` 表（替代本机跑 `make-release.cjs` + 手工写表）；被某实例 `target_version` 指向的版本**后端拦截删除**。`term-api.cjs` 加 `listReleasePackages` / `deleteReleasePackage` / `saveReleaseFile` + 路由 `GET/POST /api/term/releases`、`/releases/:id/delete`。
 - **本地联调引导**（`term-server/local-bootstrap.cjs`，被 `start-all.cjs` 在 term 组启动时调用）：注入 `local-dev` 实例 + 通道密钥、上架 `wf-demo-market` 示例工作流、写 `.local-agent.env`（已被 .gitignore 忽略），使全家桶起完「工作流市场」直接可见可用；幂等（复用既有密钥，避免 server 持旧 key 失配）。
 
+### 新增 · 用户端项目仓库化（2026-10-25）
+
+- **一个项目 = 一个仓库，多版本 = 多 tag**：新增 `projects` 表（`(owner, name)` 唯一）→ 稳定 `projectId` 跨版本复用（此前每版新生成 `p_<taskId>`，各版本互不相干）；每个项目在磁盘上有一个 git 仓库（`<GEN_ROOT>/repos/<projectId>/`），每次构建成功 = 一个 commit + 一个 tag（版本号沿用**十进制计数**：v1.0.0 / v1.1.0 / v1.2.0 …）。
+- **纯 JS git**（`isomorphic-git`，`server/project-repo.cjs`）：容器基镜像（`node:22-alpine`）不带 git 二进制，外部 git 命令在生产直接 ENOENT → 不引外部命令依赖，Windows / Linux / macOS / 容器同一条路径。
+- **继续迭代改为真增量**：此前「迭代」是照 PRD 摘要**重新生成一遍**（全量重写，版本间无真实差异）；现在把**上一版的真实代码树**喂给模型（`c5.generateIncrement`），模型在原代码上只改用户指定的部分，未要求改动的文件**逐字不变**。
+- **交付包改为仓库多版本形态**：zip 内为 `<项目名>/` 顶层目录 + `src/`（当前版）+ `RELEASES.md`（版本清单：版本号 / 时间 / commit / 变更摘要）+ `versions/<版本号>/`（各历史版本的完整源码快照）；**不带 `.git`**（交付物是给非技术用户直接部署用的干净源码；完整 git 历史留在服务器端）。
+- **用户端版本记录面板**：项目详情新增「版本记录」区块，逐版展示 tag / commit 短哈希 / 与上一版相比改动的文件（新增 / 修改 / 删除分色）；新接口 `GET /api/build/:id/repo`（需登录 + 归属校验，越权 403）。
+- 回归：`QA/tests/project-repo-verify.cjs` 16 项、`QA/tests/project-repo-e2e-verify.cjs` 19 项（mock LLM 跑完整建项目 → 迭代 → 交付链路）、`QA/tests/project-repo-http-verify.cjs` 9 项（真实 HTTP + 鉴权）。
+
 ### 修复
 
+- **多文件交付 zip 永不被 GC 回收**：zip 落在 `GEN_ROOT`（GC 只扫 `<deliverRoot>/<taskId>/` 目录）→ 磁盘只涨不落；现统一落 `DELIVER_ROOT/<taskId>/`，删除项目时连目录一起清。
+- **多实例部署时产物目录不隔离**：`build-orchestrator.cjs` 三处硬编码 `os.tmpdir()` 绕过 `paths.cjs` → 同一台机两套实例的同名任务互相覆盖产物；现统一走 `GEN_ROOT` / `DELIVER_ROOT`（由 `JAI_GEN_ROOT` / `JAI_DELIVER_ROOT` 注入）。
+- **同项目防互踩检查误伤正常迭代**：仓库化后 `projectId` 跨版本恒定，原检查把「上一版待验收（READY_FOR_REVIEW）」也算作活跃 → 任何项目都无法迭代/重试；现只拦「同时在跑」的构建（`BUILDING` / `TESTING` / `PACKAGING`）。
+- **GC 可能误删全部项目仓库**：`<GEN_ROOT>/repos/` 是所有项目共用的父目录，原按 `GEN_ROOT` 顶层目录清理会一次清空所有项目的版本历史；现改为逐个项目目录清理。
+- 中台全站被「空菜单清单」锁死（2026-10-25）：实例未挂套餐且 `menu_keys` 为空时，终端 `buildConfigPayload` 下发 `menus: []`，实例侧把它当「终端接管且启用 0 个菜单」写进 `terminal:menu_keys` → `effectiveConsoleMenus()` 返回空 → 中台**所有** `requireMenu` 403（界面报「该功能未在终端平台启用（workflows）」、工作流列表空白 —— 连「从市场下载的工作流」也就看不到）。改为：终端对「无套餐 + 无 `menu_keys`」下发 `null`（= 不接管），实例侧把空清单/`null` 一律按「未接管」处理（清标记、回落全量白名单）；同时 `terminal:config_source` 只由「菜单接管 / 菜单顺序下发」设置，未接管时中台「菜单配置」保持可编辑。回归：`QA/tests/menu-empty-guard-verify.cjs` 11 项、`QA/terminal/tests/menu-empty-payload-verify.cjs` 6 项。
 - 用户端「重新连接 AI」按钮在 AI 失败时**永不出现**（按钮条件叠了 `!pending`，而失败时题目被还原）；`shared/api` 请求支持**可选超时**（默认不超时，用户端 `/chat` 传 90s）
 - 项目型工作流**不按输入语言**提问/输出：语言行补进 C1 出题、追问、需求摘要、需求书正文、C5 产物（共 9 处）
 - 中台 Skill 页**双分页器**（`CrudPage` 内部已有 `PagedList`，children 又包一层）+ **「未分组」计数恒 0**（应按 `group_id IS NULL` 统计）
