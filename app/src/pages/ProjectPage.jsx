@@ -21,7 +21,7 @@
  *   ② 中栏版本行显示**该版本占用**（交付 zip + 源码目录；口径与头像菜单「空间使用」一致，服务端算好下发）；
  *   ③ 中栏版本行 hover 出删除 → 二次确认弹窗 → 删该版本（走 DELETE /api/my/tasks/:taskId）。
  */
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Box, Paper, Typography, Chip, Stack, Button, TextField, IconButton, Tooltip,
   Dialog, DialogTitle, DialogContent, DialogActions, Divider, CircularProgress, Alert, useMediaQuery,
@@ -40,6 +40,7 @@ import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
 import PushPinOutlinedIcon from '@mui/icons-material/PushPinOutlined';
 import ReplayRoundedIcon from '@mui/icons-material/ReplayRounded';
+import AccountTreeRoundedIcon from '@mui/icons-material/AccountTreeRounded';
 import { statusKey, statusColor, ACTIVE } from '@shared/constants/taskStatus';
 import { CARD_SX, CARD_SHADOW } from '@shared/theme/styles';
 import { MONO_FAMILY } from '@shared/theme';
@@ -49,7 +50,8 @@ import QaPanel from '../components/QaPanel';
 import WorkflowCards from '../components/WorkflowCards';
 import { api } from '../api';
 import { useT } from '../i18n';
-import { ErrorAlert, PROJECT_DESC_MAX } from '../components/ui';
+import { ErrorAlert, PageLoading, PROJECT_DESC_MAX } from '../components/ui';
+import ConfirmDialog from '@shared/components/ConfirmDialog';
 import { fmtDateTime, fmtMsgTime, fmtSize } from '@shared/utils/format';
 
 /** 构建进行中的状态：这些版本不允许被删除（须先停止，服务端同样拦截） */
@@ -156,7 +158,6 @@ export default function ProjectPage({
   const [cmDraft, setCmDraft] = useState('');
   // ---- 删除项目 ----
   const [delTarget, setDelTarget] = useState(null); // 待确认删除的项目分组
-  const [delName, setDelName] = useState('');       // 手动输入项目名（一致才能删）
   const [deleting, setDeleting] = useState(false);
   // ---- 删除单个版本 ----
   const [delVerTarget, setDelVerTarget] = useState(null); // 待确认删除的版本
@@ -165,6 +166,9 @@ export default function ProjectPage({
   const [pinned, setPinned] = useState(() => new Set());
   // ---- 失败重试（重新发起：用原始需求重跑，非继续迭代）----
   const [retrying, setRetrying] = useState(false);
+  // ---- 仓库版本线（2026-10-25 仓库化）：一项目 = 一仓库，多版本 = 多 tag ----
+  const [repoInfo, setRepoInfo] = useState(null); // { projectId, projectName, versions:[{tag,commit,message,diff}] }
+  const [repoLoading, setRepoLoading] = useState(false);
 
   // 版本/状态数据（可重入：点版本或点项目时重拉，保证看到最新状态）
   const loadTasks = () => {
@@ -245,6 +249,21 @@ export default function ProjectPage({
 
   // 单次任务型（flow=result）：增加版本走「单次任务型」流程（直接出结果），弹窗文案与项目型区分
   const isResult = ver?.flow === 'result';
+
+  // ---- 仓库版本线（2026-10-25 仓库化）----
+  // 选中版本所属项目的全部 tag（版本号 / commit / 与上一版的差异文件）。
+  // 切版本或构建完成时重拉 —— 仓库是跨版本共享的，同项目各版本的版本线是一样的。
+  const loadRepo = useCallback((taskId) => {
+    if (!taskId) return;
+    setRepoLoading(true);
+    api.buildRepo(taskId)
+      .then((d) => setRepoInfo(d))
+      .catch(() => setRepoInfo(null)) // 仓库不可用（老任务 / 未入库）时静默隐藏该区块
+      .finally(() => setRepoLoading(false));
+  }, []);
+  useEffect(() => {
+    loadRepo(ver?.taskId);
+  }, [loadRepo, ver?.taskId, ver?.status]);
 
   // 选中项目失效（删除/首次加载）→ 落到第一个项目
   useEffect(() => {
@@ -653,7 +672,7 @@ export default function ProjectPage({
 
           <Box sx={{ flex: 1, overflowY: 'auto' }}>
             {loading ? (
-              <Box sx={{ py: 4, display: 'flex', justifyContent: 'center' }}><CircularProgress size={20} /></Box>
+              <PageLoading size={20} py={4} />
             ) : shown.length === 0 ? (
               <Box sx={{ px: 2, py: 3 }}>
                 <Typography variant="body2" color="text.secondary">
@@ -794,7 +813,7 @@ export default function ProjectPage({
 
             <Box sx={{ flex: 1, overflowY: 'auto' }}>
               {loading ? (
-                <Box sx={{ py: 4, display: 'flex', justifyContent: 'center' }}><CircularProgress size={20} /></Box>
+                <PageLoading size={20} py={4} />
               ) : !proj || proj.versions.length === 0 ? (
                 <Box sx={{ px: 2, py: 3 }}>
                   <Typography variant="body2" color="text.secondary">{t('proj_no_ver')}</Typography>
@@ -977,6 +996,101 @@ export default function ProjectPage({
                     {t('proj_retry')}
                   </Button>
                 </Alert>
+              )}
+
+              <Divider sx={{ my: 2 }} />
+
+              {/* 仓库版本线（2026-10-25 仓库化）：一项目 = 一仓库，多版本 = 多 tag。
+                  展示每个版本相对上一版改了哪些文件 —— 这是「真增量」的可视化证据。 */}
+              {(repoLoading || (repoInfo?.versions || []).length > 0) && (
+                <Box sx={{ mb: 2 }}>
+                  <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1 }}>
+                    <AccountTreeRoundedIcon sx={{ fontSize: 16, color: 'text.disabled' }} />
+                    <Typography variant="subtitle2" color="primary">{t('proj_repo_title')}</Typography>
+                    <Box sx={{ flex: 1 }} />
+                    {repoInfo?.versions?.length > 0 && (
+                      <Typography variant="caption" color="text.disabled">
+                        {t('proj_repo_count', { n: repoInfo.versions.length })}
+                      </Typography>
+                    )}
+                  </Stack>
+                  {repoLoading && !repoInfo ? (
+                    <Typography variant="caption" color="text.disabled">{t('proj_repo_loading')}</Typography>
+                  ) : (
+                    <Stack spacing={0.75}>
+                      {[...(repoInfo?.versions || [])].reverse().map((v) => {
+                        const isCur = v.tag === ver?.version;
+                        const d = v.diff || { added: [], modified: [], removed: [], changed: 0 };
+                        const files = [
+                          ...d.modified.map((f) => ({ f, kind: 'M' })),
+                          ...d.added.map((f) => ({ f, kind: 'A' })),
+                          ...d.removed.map((f) => ({ f, kind: 'D' })),
+                        ];
+                        return (
+                          <Box
+                            key={v.tag}
+                            sx={{
+                              p: 1.25,
+                              borderRadius: '8px',
+                              border: '1px solid',
+                              borderColor: isCur ? 'primary.main' : 'divider',
+                              bgcolor: isCur ? (th) => alpha(th.palette.primary.main, 0.05) : 'transparent',
+                            }}
+                          >
+                            <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: files.length ? 0.75 : 0 }}>
+                              <Typography variant="body2" sx={{ fontFamily: MONO_FAMILY, fontWeight: isCur ? 700 : 400 }}>
+                                {v.tag}
+                              </Typography>
+                              {v.commit && (
+                                <Tooltip title={t('proj_repo_commit')}>
+                                  <Typography variant="caption" color="text.disabled" sx={{ fontFamily: MONO_FAMILY }}>
+                                    {String(v.commit).slice(0, 8)}
+                                  </Typography>
+                                </Tooltip>
+                              )}
+                              {isCur && (
+                                <Chip size="small" label={t('proj_repo_current')} sx={{ height: 18, fontSize: 11 }} />
+                              )}
+                              <Box sx={{ flex: 1 }} />
+                              {d.changed > 0 ? (
+                                <Typography variant="caption" color="text.disabled">
+                                  {t('proj_repo_changed', { n: d.changed })}
+                                </Typography>
+                              ) : (
+                                <Typography variant="caption" color="text.disabled">{t('proj_repo_first')}</Typography>
+                              )}
+                            </Stack>
+                            {files.length > 0 && (
+                              <Stack spacing={0.25}>
+                                {files.slice(0, 6).map(({ f, kind }) => (
+                                  <Stack key={`${kind}:${f}`} direction="row" alignItems="center" spacing={0.75}>
+                                    <Typography
+                                      variant="caption"
+                                      sx={{
+                                        fontFamily: MONO_FAMILY, fontWeight: 700, width: 10,
+                                        color: kind === 'A' ? 'success.main' : (kind === 'D' ? 'error.main' : 'warning.main'),
+                                      }}
+                                    >
+                                      {kind}
+                                    </Typography>
+                                    <Typography variant="caption" color="text.secondary" noWrap sx={{ fontFamily: MONO_FAMILY }}>
+                                      {f.replace(/^src\/pages\//, '')}
+                                    </Typography>
+                                  </Stack>
+                                ))}
+                                {files.length > 6 && (
+                                  <Typography variant="caption" color="text.disabled">
+                                    {t('proj_repo_more', { n: files.length - 6 })}
+                                  </Typography>
+                                )}
+                              </Stack>
+                            )}
+                          </Box>
+                        );
+                      })}
+                    </Stack>
+                  )}
+                </Box>
               )}
 
               <Divider sx={{ my: 2 }} />
@@ -1170,52 +1284,35 @@ export default function ProjectPage({
         </DialogActions>
       </Dialog>
 
-      {/* 删除项目确认：物理删除风险提示（会话/PRD/构建记录/交付文件一并删除，不可恢复） */}
-      <Dialog open={!!delTarget} onClose={() => { if (!deleting) setDelTarget(null); }} maxWidth="xs" fullWidth>
-        <DialogTitle sx={{ fontWeight: 700 }}>
-          {t('proj_delete_title', { name: delTarget?.name || '' })}
-        </DialogTitle>
-        <DialogContent>
-          <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', lineHeight: 1.8 }}>
-            {t('proj_delete_risk')}
-          </Typography>
-          {/* 防误操作：手动输入项目名称，完全一致才能确认删除 */}
-          <TextField
-            size="small" fullWidth sx={{ mt: 2 }}
-            label={t('proj_delete_input')}
-            placeholder={t('proj_delete_input_ph', { name: delTarget?.name || '' })}
-            value={delName}
-            onChange={(e) => setDelName(e.target.value)}
-          />
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2.5 }}>
-          <Button onClick={() => setDelTarget(null)} disabled={deleting}>{t('proj_cancel')}</Button>
-          <Button onClick={doDelete} color="error" variant="contained"
-            disabled={deleting || delName.trim() !== (delTarget?.name || '')}
-            startIcon={deleting ? <CircularProgress size={16} color="inherit" /> : null}>
-            {t('proj_delete_confirm')}
-          </Button>
-        </DialogActions>
-      </Dialog>
+      {/* 删除项目确认：物理删除风险提示（2026-10-25 收编为公共 ConfirmDialog：
+          requireText 输入名称防误操作 / busy 删除中禁交互） */}
+      <ConfirmDialog
+        open={!!delTarget}
+        onClose={() => { if (!deleting) setDelTarget(null); }}
+        title={t('proj_delete_title', { name: delTarget?.name || '' })}
+        message={t('proj_delete_risk')}
+        danger
+        busy={deleting}
+        confirmLabel={t('proj_delete_confirm')}
+        cancelLabel={t('proj_cancel')}
+        requireText={delTarget?.name || ''}
+        requireLabel={t('proj_delete_input')}
+        requirePlaceholder={t('proj_delete_input_ph', { name: delTarget?.name || '' })}
+        onConfirm={doDelete}
+      />
 
-      {/* 删除单个版本确认：物理删除风险提示（该版本的需求会话 / PRD / 构建记录 / 交付文件一并删除，不可恢复） */}
-      <Dialog open={!!delVerTarget} onClose={() => { if (!delVerBusy) setDelVerTarget(null); }} maxWidth="xs" fullWidth>
-        <DialogTitle sx={{ fontWeight: 700 }}>
-          {t('proj_ver_delete_title', { version: delVerTarget?.version || '' })}
-        </DialogTitle>
-        <DialogContent>
-          <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', lineHeight: 1.8 }}>
-            {t('proj_ver_delete_risk')}
-          </Typography>
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2.5 }}>
-          <Button onClick={() => setDelVerTarget(null)} disabled={delVerBusy}>{t('proj_cancel')}</Button>
-          <Button onClick={doDeleteVersion} color="error" variant="contained" disabled={delVerBusy}
-            startIcon={delVerBusy ? <CircularProgress size={16} color="inherit" /> : null}>
-            {t('proj_delete_confirm')}
-          </Button>
-        </DialogActions>
-      </Dialog>
+      {/* 删除单个版本确认：物理删除风险提示（2026-10-25 收编为公共 ConfirmDialog） */}
+      <ConfirmDialog
+        open={!!delVerTarget}
+        onClose={() => { if (!delVerBusy) setDelVerTarget(null); }}
+        title={t('proj_ver_delete_title', { version: delVerTarget?.version || '' })}
+        message={t('proj_ver_delete_risk')}
+        danger
+        busy={delVerBusy}
+        confirmLabel={t('proj_delete_confirm')}
+        cancelLabel={t('proj_cancel')}
+        onConfirm={doDeleteVersion}
+      />
     </Box>
   );
 }

@@ -31,6 +31,7 @@ const { createSession, handleAnswer, nextStep, undo, buildAnswerJson, clarifySlo
 const llm = require('./llm.cjs');
 const docParse = require('./doc-parse.cjs');
 const build = require('./build-orchestrator.cjs');
+const projectRepo = require('./project-repo.cjs'); // 项目仓库层（2026-10-25 仓库化）：版本线 / diff 摘要
 const agent = require('./agent.cjs'); // V2.0 M3：实例侧 Agent（出站心跳；未配置 JAI_TERMINAL_URL 时不启动）
 const byok = require('./byok.cjs');
 const emailCode = require('./email-code.cjs');
@@ -959,6 +960,48 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, { error: '无权查看该任务' }, 403);
       }
       return sendJson(res, { ok: true, task: taskView(task, a.user) });
+    }
+
+    // GET /api/build/:id/repo（项目的仓库版本线：2026-10-25 仓库化）
+    // 返回该版本所属项目的全部版本（tag / commit / 提交说明 / 与上一版的差异文件）。
+    // 归属校验同 download：仅本人或管理员可见（仓库里是完整源码历史）。
+    const buildRepoMatch = /^\/build\/([^/]+)\/repo$/.exec(p);
+    if (buildRepoMatch && req.method === 'GET') {
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
+      const task = build.getTask(buildRepoMatch[1]);
+      if (!task) return sendJson(res, { error: '任务不存在' }, 404);
+      if (!ownsTask(task, a.user) && !isAdminUser(a.user)) {
+        return sendJson(res, { error: '无权查看该项目的版本记录' }, 403);
+      }
+      try {
+        const versions = await projectRepo.listVersions(task.projectId);
+        // 逐版算「与上一版相比改了哪些文件」——版本线按十进制计数排序，故上一版即前一个 tag
+        const withDiff = [];
+        for (let i = 0; i < versions.length; i++) {
+          const prev = versions[i - 1];
+          let diff = { added: [], modified: [], removed: [], changed: 0 };
+          if (prev) {
+            try { diff = await projectRepo.diffTags(task.projectId, prev.tag, versions[i].tag); } catch { /* 忽略 */ }
+          }
+          withDiff.push({
+            tag: versions[i].tag,
+            commit: versions[i].oid,
+            message: versions[i].message,
+            committedAt: versions[i].timestamp ? new Date(versions[i].timestamp).toISOString() : null,
+            diff,
+          });
+        }
+        return sendJson(res, {
+          ok: true,
+          projectId: task.projectId,
+          projectName: task.projectName,
+          currentVersion: task.version || null,
+          versions: withDiff,
+        });
+      } catch (e) {
+        return sendJson(res, { error: `读取仓库版本失败：${e.message}` }, 500);
+      }
     }
 
     // GET /api/build/:id/download（下载「项目文件」压缩包；需登录 + 归属校验）

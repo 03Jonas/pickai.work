@@ -49,6 +49,8 @@ const { notifyTask } = require('./notify.cjs'); // A15 任务完成/失败通知
 const { formatVersion } = require('./version.cjs'); // 交付版本号唯一口径（与中台任务列表共用）
 const { ITERATE_MODE } = require('./question-bank.cjs'); // 迭代模式标识（中台「继续迭代」工作流）
 const CHAT_MODE = 'chat'; // 「随便聊聊」模式标识（用户端头脑风暴入口；系统内置不可删）
+const projectRepo = require('./project-repo.cjs'); // 项目仓库层（2026-10-25 仓库化）：一项目 = 一仓库，多版本 = 多 tag
+const { GEN_ROOT, DELIVER_ROOT } = require('./paths.cjs'); // 产物路径统一入口（多实例隔离靠 JAI_GEN_ROOT / JAI_DELIVER_ROOT）
 const artifacts = require('../engines/artifacts/index'); // 产出物注册表（v3 可配置工作流框架）
 // 需求澄清槽位全集（C2 必填字段的并集）：中台配置 `clarify.skip` 时的**合法值白名单**（2026-10-10 A 方案）
 const { REQUIRED_FIELDS: C2_REQUIRED_FIELDS } = require('../engines/c2-prd/src/rules');
@@ -597,6 +599,35 @@ function createQaTask({ user, mode, projectName, description, iterateOf, typeNam
   return { ok: true, task };
 }
 
+/**
+ * 解析稳定的 projectId（2026-10-25 仓库化改造）
+ *
+ * 「一个仓库多个版本」的落点：projectId 必须**跨版本恒定**。
+ * 改造前 projectId = `p_${taskId}`，每版都不同 → 各版本互不相干。
+ *
+ * 优先级：
+ *   ① PRD 显式携带的 projectId（历史任务 / 中台直传，保持原行为）
+ *   ② 继续迭代的原任务 projectId —— 「继续迭代」天然属于原项目，必须落回同一仓库
+ *   ③ projects 表按 (owner, name) 取或建 —— 首次构建时定下，之后所有同名同用户版本复用
+ *
+ * @param {object} o
+ * @param {object} [o.prd]
+ * @param {string} o.projectName
+ * @param {string} [o.owner] 归属用户名
+ * @param {string} [o.iterateOf] 原任务 id（继续迭代）
+ * @returns {string}
+ */
+function resolveProjectId({ prd, projectName, owner, iterateOf }) {
+  const explicit = prd?.meta?.from?.projectId;
+  if (explicit) return String(explicit);
+  if (iterateOf) {
+    const orig = getTaskRaw(iterateOf);
+    if (orig && orig.projectId) return String(orig.projectId);
+  }
+  const project = db.ensureProject(projectName, owner || '');
+  return project.id;
+}
+
 function getTaskRaw(taskId) {
   if (tasks.has(taskId)) return tasks.get(taskId);
   const t = db.loadTask(taskId);
@@ -624,6 +655,7 @@ async function startBuild({ sessionId, prd, answerJson, getSession, sessionUsern
   let sessionInheritRuntime = null; // 继续迭代：继承原项目运行时（static / node）
   let sessionMaterial = null; // v3：用户上传的素材（输入方式 = 上传素材时）
   let sessionFlow = null; // 工作形态快照（full / result / answer）——写入任务，供列表按形态分流
+  let sessionIterateOf = null; // 继续迭代：原任务 id → 用于把本版落回原项目的同一个仓库
   if (!prd && getSession) {
     const session = getSession(sessionId);
     if (!session) return { ok: false, error: '会话不存在' };
@@ -645,33 +677,48 @@ async function startBuild({ sessionId, prd, answerJson, getSession, sessionUsern
       ? { text: session.meta.doc_text, name: session.meta.doc_name || '' }
       : null;
     sessionFlow = session.meta?.flow || null;
+    sessionIterateOf = session.meta?.iterateOf || null; // 继续迭代 → 复用原项目仓库
   }
   if (!prd && flowOf(answerJson?.meta?.type || '') !== 'result') return { ok: false, error: '缺少 prd' };
 
   // 工作模式 = 用户端向导选的入口 key（回答字典保留原值）；无则回退产品类型
   const mode = answerJson?.meta?.type || prd?.project?.type || 'site';
 
+  // 创建任务
+  // C-2（安全 P0）：随机位从 4 位（36⁴≈168 万，可枚举）提到 12 位 hex（16¹²），
+  // 与「加鉴权 + 归属校验」构成纵深防御，不替代鉴权。
+  const taskId = `t_${Date.now().toString(36)}${crypto.randomBytes(6).toString('hex')}`;
+  const projectName = prd?.project?.name || answerJson?.meta?.project_name || '未命名';
+
+  // 稳定 projectId（2026-10-25 仓库化改造）——
+  // 改造前这里写死 `p_${taskId}`：每版一个全新 id → 同一项目的各版本互不相干，
+  //   既无法共享源码树（真增量无从谈起），也无法在磁盘上形成「一个仓库」。
+  // 现在 projectId 由 projects 表决定，(归属用户 + 项目名) 唯一 → 跨版本恒定。
+  // 优先级：① PRD 显式带的 projectId（历史兼容）→ ② 继续迭代的原任务 projectId
+  //        → ③ 按 (owner, name) 取或建项目。
+  const projectId = resolveProjectId({ prd, projectName, owner: sessionUsername, iterateOf: sessionIterateOf });
+
   // 同项目防互踩（B-112）：workdir 按 projectId 命名且 build 前会 rmSync 重建，
   // 同 projectId 重复构建会踩掉活跃任务的预览目录 → 有进行中/待验收任务时拒绝
-  const projId = prd?.meta?.from?.projectId;
+  //
+  // ⚠️ 仓库化后 projectId 跨版本恒定 → 这个检查必须**排除本任务自己**与「上一版已交付」的情况，
+  // 否则「继续迭代」会被上一版的 READY_FOR_REVIEW 状态挡住（同项目的上一版永远处于待验收态）。
+  // 真正要防的是「同一项目同时有两个构建在跑」——那才会互踩 workdir。
+  const projId = projectId;
   if (projId) {
-    const ACTIVE_STATUSES = [STATUS.BUILDING, STATUS.TESTING, STATUS.PACKAGING, STATUS.READY_FOR_REVIEW];
+    const ACTIVE_STATUSES = [STATUS.BUILDING, STATUS.TESTING, STATUS.PACKAGING];
     for (const t of tasks.values()) {
+      if (t.taskId === taskId) continue;
       if (t.projectId === projId && ACTIVE_STATUSES.includes(t.status)) {
         return { ok: false, error: `项目「${t.projectName}」已有进行中的构建（任务 ${t.taskId}，状态 ${t.status}），请先停止或验收后再构建` };
       }
     }
   }
 
-  // 创建任务
-  // C-2（安全 P0）：随机位从 4 位（36⁴≈168 万，可枚举）提到 12 位 hex（16¹²），
-  // 与「加鉴权 + 归属校验」构成纵深防御，不替代鉴权。
-  const taskId = `t_${Date.now().toString(36)}${crypto.randomBytes(6).toString('hex')}`;
-  const projectName = prd?.project?.name || answerJson?.meta?.project_name || '未命名';
   const task = {
     taskId,
     sessionId,
-    projectId: prd?.meta?.from?.projectId || `p_${taskId}`,
+    projectId,
     projectName,
     // 交付版本号：同一 idea 名字的首版 v1.0.0，之后每版 +0.1（用于压缩包命名）
     version: computeVersion(projectName, sessionUsername),
@@ -774,9 +821,11 @@ async function restartTask(taskId) {
   if (!task.answerJson && !task.prd) return { ok: false, error: '任务缺少需求数据（prd/answerJson），无法重试' };
   if (!task.prd && !isResult) return { ok: false, error: '任务缺少需求书（prd），无法重试' };
   // 同项目防互踩（与 startBuild 同口径 B-112）：workdir 按 projectId 共享，别的版本正在构建时不得重跑
+  // ⚠️ 仓库化后 projectId 跨版本恒定 → 只拦「同时在跑」的构建（BUILDING/TESTING/PACKAGING），
+  //    不再把「上一版待验收（READY_FOR_REVIEW）」算进来 —— 否则任何项目都无法重试自己的上一版。
   const projId = task.projectId;
   if (projId) {
-    const ACTIVE_STATUSES = [STATUS.BUILDING, STATUS.TESTING, STATUS.PACKAGING, STATUS.READY_FOR_REVIEW];
+    const ACTIVE_STATUSES = [STATUS.BUILDING, STATUS.TESTING, STATUS.PACKAGING];
     for (const t of tasks.values()) {
       if (t.taskId !== id && t.projectId === projId && ACTIVE_STATUSES.includes(t.status)) {
         return { ok: false, error: `项目「${t.projectName}」已有进行中的构建（任务 ${t.taskId}，状态 ${t.status}），请先停止或验收后再重试` };
@@ -935,7 +984,7 @@ async function deliverStage(task) {
       file: files[0], projectName: task.projectName, version: task.version, taskId: task.taskId,
     });
   }
-  // 多文件产出物：打包（拷贝产物 + 写部署说明 + 纯 JS 生成真 zip）
+  // 多文件产出物：打包（拷贝产物 + 写部署说明 + 提交仓库 + 纯 JS 生成真 zip）
   return runPackage({
     c3Result: task.c3Result,
     projectName: task.projectName,
@@ -943,6 +992,7 @@ async function deliverStage(task) {
     testReport: task.testReport,
     taskId: task.taskId,
     credentials: task.credentials,
+    projectId: task.projectId, // 仓库化：提交到项目仓库，交付包附历史版本快照
   });
 }
 
@@ -951,7 +1001,7 @@ async function deliverStage(task) {
  * T2 起使用（md / json / csv / xlsx / docx / pptx 等单文件产出物）。
  */
 async function singleFileDeliver({ file, projectName, version = null, taskId }) {
-  const outDir = path.join(os.tmpdir(), 'jai-work-deliver', String(taskId));
+  const outDir = path.join(DELIVER_ROOT, String(taskId));
   if (fs.existsSync(outDir)) fs.rmSync(outDir, { recursive: true, force: true });
   fs.mkdirSync(outDir, { recursive: true });
 
@@ -983,7 +1033,7 @@ async function singleFileDeliver({ file, projectName, version = null, taskId }) 
  */
 function materializeFiles(task, files) {
   const t0 = Date.now();
-  const wdRoot = path.join(os.tmpdir(), 'jai-gen');
+  const wdRoot = GEN_ROOT;
   if (!fs.existsSync(wdRoot)) fs.mkdirSync(wdRoot, { recursive: true });
   const workdir = path.join(wdRoot, task.projectId);
   if (fs.existsSync(workdir)) fs.rmSync(workdir, { recursive: true, force: true });
@@ -1056,6 +1106,61 @@ async function buildFileStage(task, art, { caller, wf, max, iterateCtx = '' }) {
   throw err;
 }
 
+/**
+ * 取增量生成的基线文件树（2026-10-25 仓库化改造）
+ *
+ * 真增量的前提是「模型看得到上一版的真实代码」。
+ * 基线来源：
+ *   ① 项目仓库的最新一版（跨版本共享的源码树 → 上一版的完整文件）
+ *   ② 本任务的上一轮产物（修复循环内，attempt>1 时用）
+ *
+ * 只在「继续迭代」时启用 —— 首次构建没有上一版，走标准生成路径。
+ *
+ * @param {object} task
+ * @returns {Promise<Array<{path:string, content:string}>>}
+ */
+async function loadIncrementBase(task) {
+  const isIterate = (task.mode || task.answerJson?.meta?.type) === ITERATE_MODE;
+  if (!isIterate) return [];
+  // 修复轮优先用本任务上一轮的结果（更贴近当前上下文）
+  if (task.attempt > 1 && Array.isArray(task.prevFiles) && task.prevFiles.length) {
+    return task.prevFiles;
+  }
+  if (!task.projectId) return [];
+  try {
+    const files = await projectRepo.latestFiles(task.projectId);
+    if (!files.length) return [];
+    // 仓库里存的是完整工程树（含 src/pages/** 布局），转成生成引擎认的相对路径
+    return files
+      .filter((f) => f.path.startsWith('src/pages/'))
+      .map((f) => ({
+        path: f.path.slice('src/pages/'.length),
+        content: f.content.toString('utf8'),
+      }));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * 取本轮改动说明（用户原话）
+ *
+ * I2「具体怎么改」是自由文本，被 c1-mock 合并进 answerJson.func.F2.raw（带「（本轮迭代 — …）」前缀）。
+ * 这里优先取该前缀里的原始描述；取不到就退回整个 F2.raw。
+ *
+ * @param {object} task
+ * @returns {string}
+ */
+function iterateChangeNote(task) {
+  const aj = task.answerJson || {};
+  const f2 = aj.func && aj.func.F2;
+  const raw = String((f2 && f2.raw) || '').trim();
+  if (!raw) return '';
+  const m = raw.match(/（本轮迭代\s*—\s*([^）]*)）/);
+  if (m && m[1]) return m[1].trim();
+  return raw;
+}
+
 async function buildStage(task) {
   const mode = task.mode || task.answerJson?.meta?.type || task.prd?.project?.type || 'site';
   // 产出物（v3）：任务创建时按工作流 outputs 快照；缺省 html（保持改造前行为不变）
@@ -1080,6 +1185,14 @@ async function buildStage(task) {
     throw err;
   }
 
+  // ---- 真增量基线（2026-10-25 仓库化改造）----
+  // 改造前「继续迭代」是照 PRD 摘要**重新生成一遍** → 每版都是全量重写，版本之间没有真实差异。
+  // 现在从项目仓库取**上一版的完整文件树**作为基线，让模型在原代码上做增量修改。
+  // 基线来源优先级：① 仓库最新一版（跨版本共享的源码树）→ ② 本任务上一轮产物（修复循环内）。
+  const baseFiles = await loadIncrementBase(task);
+  const changeNote = iterateChangeNote(task);
+  const incremental = baseFiles.length > 0;
+
   // ---- v3 产出物分流：非 html 的产出物走注册表生成器（文件类，不起沙箱）----
   const art = artifacts.get(task.artifact);
   if (art.generator !== 'site') {
@@ -1094,6 +1207,49 @@ async function buildStage(task) {
   // 同一任务全程复用一份（修复轮不换密码，避免产物里新旧密码并存）；密码由平台生成后下发，不让 LLM 自己编。
   if (!task.draftCredentials) task.draftCredentials = c5.makeCredentials();
   const cred = task.draftCredentials;
+
+  // ---- 真增量分支（2026-10-25 仓库化改造）----
+  // 有基线（上版真实代码）→ 走增量生成：模型在原代码上改，而不是照 PRD 重写一遍。
+  if (incremental) {
+    log(task, `增量生成（模式 ${mode}，第 ${task.attempt}/${max} 轮，基线 ${baseFiles.length} 个文件 / ${baseFiles.reduce((n, f) => n + f.content.length, 0)} 字符）`);
+    const inc = await c5.generateIncrement({
+      prd: task.flow === 'result' ? null : task.prd,
+      answerJson: task.answerJson,
+      caller,
+      mode,
+      baseFiles,
+      changeNote,
+      pages,
+      attempt: task.attempt,
+      errors: task.lastErrors || [],
+      prompts: { generate: genX.override, fix: fixX.override },
+      skillTexts: { generate: genX.skillText, fix: fixX.skillText },
+      knowledgeTexts: { generate: genX.knowledgeText, fix: fixX.knowledgeText },
+      credentials: cred,
+      runtime: task.runtime || 'static',
+      langLine: langLineOf(task.answerJson),
+    });
+    if (inc.ok) {
+      const c3Result = await materializeLlmFiles(task, inc.files);
+      task.prevFiles = inc.files; // 留给下一轮修复合并
+      task.lastErrors = null;
+      if (c5.detectCredentialUse(inc.files, cred)) {
+        task.credentials = { username: cred.username, password: cred.password };
+      }
+      log(task, `   增量完成: ${inc.files.length} 个文件${inc.summary ? `（${inc.summary}）` : ''}`);
+      return { source: 'llm-increment', c3Result };
+    }
+    task.lastErrors = inc.errors || null;
+    log(task, `   增量生成未通过（${inc.stage}）：${inc.error}`);
+    if (inc.stage === 'validate' && task.attempt < max) {
+      task.attempt += 1;
+      return buildStage(task);
+    }
+    const err = new Error(`AI 增量生成失败（${inc.stage}）：${inc.error}`);
+    err.code = 'GEN_FAILED';
+    throw err;
+  }
+
   log(task, `LLM 生成（模式 ${mode}，第 ${task.attempt}/${max} 轮，目标 ${pages.length} 页，Key 来源 ${caller.config?.source || '?'}${genX.override ? '，已用自定义提示词' : ''}${genX.skillText ? '，已挂载领域知识包' : ''}）`);
   const gen = await c5.generate({
     prd: task.flow === 'result' ? null : task.prd,
@@ -1178,7 +1334,7 @@ async function materializeLlmFiles(task, files) {
     throw new Error(`生成内容未通过合规检查：出现违规词「${hit.word}」（${hit.category || '未分类'}）`);
   }
 
-  const wdRoot = path.join(os.tmpdir(), 'jai-gen');
+  const wdRoot = GEN_ROOT;
   if (!fs.existsSync(wdRoot)) fs.mkdirSync(wdRoot, { recursive: true });
   const workdir = path.join(wdRoot, task.projectId);
   if (fs.existsSync(workdir)) fs.rmSync(workdir, { recursive: true, force: true });
@@ -1312,6 +1468,18 @@ function sanitizeFileName(name) {
 
 /**
  * 打包：拷贝 workdir 产物到 pkgDir + 写 DEPLOY.md + 纯 JS（jszip）生成 zip
+ *
+ * 仓库化改造（2026-10-25）：交付包结构从「扁平的一版源码」升级为**仓库多版本形态**：
+ *   <项目名>/
+ *     ├── src/            ← 当前版本（工作区）
+ *     ├── DEPLOY.md       ← 当前版本部署说明
+ *     ├── RELEASES.md     ← 版本清单（版本号 / 时间 / commit / 变更摘要）
+ *     ├── README.md
+ *     └── versions/       ← 历史版本快照（每版一个目录，不含 .git）
+ *         ├── v1.0.0/
+ *         └── v1.1.0/
+ * 服务器端仍保留完整 git 历史（可 diff / 可回滚），但**交付包不带 .git**（用户要的是干净源码）。
+ *
  * @param {Object} args
  * @param {Object} args.c3Result - C3 build 返回值（含 workdir/previewUrl/buildMs）
  * @param {string} args.projectName - 项目名（用于 DEPLOY.md 标题 + zip 命名）
@@ -1319,9 +1487,10 @@ function sanitizeFileName(name) {
  * @param {Array}  args.testReport - 测试报告（嵌入 DEPLOY.md）
  * @param {string} args.taskId - 任务 ID（用于内部工作目录命名）
  * @param {{username:string, password:string}} [args.credentials] - 产物演示账号（含账号体系时才有）
+ * @param {string} [args.projectId] - 项目 ID（仓库化：有则提交到仓库并附历史版本快照）
  * @returns {Promise<{path: string, fileName: string, sizeKB: number, fileCount: number, pkgDir: string}>}
  */
-async function runPackage({ c3Result, projectName, version = null, testReport, taskId, credentials = null }) {
+async function runPackage({ c3Result, projectName, version = null, testReport, taskId, credentials = null, projectId = null }) {
   const workdir = c3Result.workdir;
   const previewUrl = c3Result.previewUrl;
   const buildMs = c3Result.buildMs;
@@ -1332,8 +1501,17 @@ async function runPackage({ c3Result, projectName, version = null, testReport, t
     ? `${sanitizeFileName(projectName)} ${version}.zip`
     : `${taskId}_package.zip`;
 
+  // 0) 仓库化：先把本版产物提交进项目仓库（commit + tag）——
+  //    交付包里的「历史版本快照」与 RELEASES.md 都从这里取，git 历史是唯一真源。
+  let repoInfo = null;
+  if (projectId && version) {
+    repoInfo = await commitToRepo({ projectId, workdir, version, projectName });
+  }
+
   // 1) 准备解压目录（内部用 taskId 命名，与对外的 zip 文件名解耦）
-  const pkgDir = path.join(workdir, '..', `${taskId}_package`);
+  //    ⚠️ 必须落在 DELIVER_ROOT 下 —— GC 只扫 <deliverRoot>/<taskId>/，
+  //    放别处（如 GEN_ROOT）就永远不会被回收，磁盘只涨不落。
+  const pkgDir = path.join(DELIVER_ROOT, String(taskId), '_package');
   // 旧的可能残留先清掉
   if (fs.existsSync(pkgDir)) fs.rmSync(pkgDir, { recursive: true, force: true });
   fs.mkdirSync(pkgDir, { recursive: true });
@@ -1347,6 +1525,12 @@ async function runPackage({ c3Result, projectName, version = null, testReport, t
     if (fs.existsSync(src)) fs.copyFileSync(src, path.join(pkgDir, f));
   }
 
+  // 3.5) 仓库化：历史版本快照（versions/<tag>/）+ 版本清单（RELEASES.md）
+  if (repoInfo) {
+    await writeVersionSnapshots(pkgDir, projectId, version);
+    fs.writeFileSync(path.join(pkgDir, 'RELEASES.md'), buildReleasesMd(projectName, repoInfo), 'utf8');
+  }
+
   // 4) 写 DEPLOY.md
   const tests = (testReport || []).map((t) => `- ${t.ok ? '✅' : '❌'} ${t.name}：${t.detail}`).join('\n');
   const deployDoc = `# ${projectName} · 交付说明
@@ -1356,9 +1540,10 @@ async function runPackage({ c3Result, projectName, version = null, testReport, t
 - 构建耗时: ${buildMs}ms
 
 ## 产物
-- 工作目录: ${workdir}
 - 入口: src/pages/home.html
 - 资源: src/pages/assets/
+${repoInfo ? `- 版本: ${version}（commit ${String(repoInfo.oid || '').slice(0, 8)}）
+- 历史版本: versions/ 目录下每版一个目录（不含 .git，服务器端保留完整 git 历史）` : ''}
 ${credentials ? `
 ## 演示账号（本项目含登录/账号体系）
 - 用户名：\`${credentials.username}\`
@@ -1370,6 +1555,7 @@ ${credentials ? `
 2. 把 \`src/pages\` 目录部署到任意静态服务器（Nginx / Apache / CDN / 对象存储 / 宝塔均可）
 3. 默认首页设为 \`home.html\`
 4. 详情见 README.md
+${repoInfo ? '5. 需要回退到历史版本时，把 \`versions/<版本号>\` 目录下的内容覆盖到 \`src/\` 即可' : ''}
 
 ## 测试报告
 ${tests || '- 未运行测试'}
@@ -1396,7 +1582,7 @@ ${tests || '- 未运行测试'}
   //    jszip 是 pptxgenjs 的传递依赖（随 server 依赖一起装好），解析口径与
   //    engines/artifacts/validators/pptx.js 的 loadDep 一致 —— 不新增依赖、不改安装步骤。
   //    ⚠️ 别再退回外部命令（含 Compress-Archive）——「产物交付」是最不该依赖宿主环境的环节。
-  const zipPath = path.join(path.dirname(pkgDir), fileName);
+  const zipPath = path.join(DELIVER_ROOT, String(taskId), fileName);
   if (fs.existsSync(zipPath)) fs.unlinkSync(zipPath);
   const entryCount = await writeZipFromDir(pkgDir, zipPath);
   if (entryCount !== fileCount) {
@@ -1410,7 +1596,119 @@ ${tests || '- 未运行测试'}
   fs.rmSync(pkgDir, { recursive: true, force: true });
 
   const zipSizeKB = Math.round(fs.statSync(zipPath).size / 1024 * 100) / 100;
-  return { path: zipPath, fileName, sizeKB: zipSizeKB, fileCount, pkgDir };
+  return { path: zipPath, fileName, sizeKB: zipSizeKB, fileCount, pkgDir, repo: repoInfo };
+}
+
+/**
+ * 把本版产物提交进项目仓库（commit + tag）
+ *
+ * 仓库工作区 = 本版的完整产物（src/ + package.json + README.md）。
+ * 与 GitHub 上的「一仓库多 tag」同构 —— 每个版本一个 commit + 一个 tag。
+ *
+ * @param {object} o
+ * @param {string} o.projectId
+ * @param {string} o.workdir 产物工作目录
+ * @param {string} o.version 版本号（tag 名）
+ * @param {string} o.projectName
+ * @returns {Promise<{oid:string, tag:string, versions:Array}|null>}
+ */
+async function commitToRepo({ projectId, workdir, version, projectName }) {
+  try {
+    // 收集产物文件（相对仓库根：src/** 与根级配置）
+    const files = [];
+    for (const rel of ['src', 'package.json', 'README.md']) {
+      const abs = path.join(workdir, rel);
+      if (!fs.existsSync(abs)) continue;
+      const st = fs.statSync(abs);
+      if (st.isDirectory()) {
+        for (const fp of walkAllFiles(abs)) {
+          files.push({
+            path: path.relative(workdir, fp).split(path.sep).join('/'),
+            content: fs.readFileSync(fp),
+          });
+        }
+      } else {
+        files.push({ path: rel, content: fs.readFileSync(abs) });
+      }
+    }
+    if (!files.length) return null;
+
+    // 清掉上一版遗留的、不在本版产物里的文件（避免仓库里堆积已删文件）
+    const repoDir = projectRepo.repoDirOf(projectId);
+    await projectRepo.ensureRepo(projectId);
+    pruneRepoWorktree(repoDir, files);
+
+    await projectRepo.writeFiles(projectId, files);
+    const c = await projectRepo.commitVersion(projectId, {
+      version,
+      message: `发布 ${version} · ${projectName}`,
+    });
+    const versions = await projectRepo.listVersions(projectId);
+    return { oid: c.oid, tag: c.tag, versions };
+  } catch (e) {
+    // 仓库提交失败不应阻断交付（用户仍要拿到 zip）——如实记日志，不吞错
+    console.warn(`[build] 仓库提交失败（${projectId} / ${version}）：${e.message}`);
+    return null;
+  }
+}
+
+/** 清掉仓库工作区里本版已不存在的文件（git add 前的必要清理） */
+function pruneRepoWorktree(repoDir, files) {
+  try {
+    const keep = new Set(files.map((f) => f.path));
+    const srcDir = path.join(repoDir, 'src');
+    if (!fs.existsSync(srcDir)) return;
+    for (const fp of walkAllFiles(srcDir)) {
+      const rel = path.relative(repoDir, fp).split(path.sep).join('/');
+      if (!keep.has(rel)) {
+        try { fs.unlinkSync(fp); } catch { /* 忽略 */ }
+      }
+    }
+  } catch { /* 清理失败不阻断 */ }
+}
+
+/**
+ * 写历史版本快照到交付包（versions/<tag>/）
+ * 不含 .git —— 用户拿到的应该是可直接部署的源码，不是仓库内部结构。
+ */
+async function writeVersionSnapshots(pkgDir, projectId, currentVersion) {
+  const versionsDir = path.join(pkgDir, 'versions');
+  let versions = [];
+  try { versions = await projectRepo.listVersions(projectId); } catch { versions = []; }
+  // 当前版本不在快照里（它就是工作区）——其余版本各存一份
+  for (const v of versions) {
+    if (v.tag === currentVersion) continue;
+    let files = [];
+    try { files = await projectRepo.filesAtTag(projectId, v.tag); } catch { continue; }
+    if (!files.length) continue;
+    const dst = path.join(versionsDir, v.tag);
+    for (const f of files) {
+      // 只快照源码（跳过 .gitignore 等辅助文件）
+      if (!f.path.startsWith('src/') && f.path !== 'package.json' && f.path !== 'README.md') continue;
+      const out = path.join(dst, ...f.path.split('/'));
+      fs.mkdirSync(path.dirname(out), { recursive: true });
+      fs.writeFileSync(out, f.content);
+    }
+  }
+}
+
+/** 版本清单（RELEASES.md）—— 与服务器端 git tag 一一对应 */
+function buildReleasesMd(projectName, repoInfo) {
+  const lines = [
+    `# ${projectName} · 版本清单`,
+    '',
+    '本目录的 `src/` 是当前版本；`versions/<版本号>/` 是各历史版本的完整源码快照。',
+    '',
+    '| 版本 | 提交时间 | commit | 说明 |',
+    '|---|---|---|---|',
+  ];
+  for (const v of repoInfo.versions || []) {
+    const when = v.timestamp ? new Date(v.timestamp).toISOString().replace('T', ' ').slice(0, 19) : '—';
+    const msg = String(v.message || '').replace(/\|/g, '\\|');
+    lines.push(`| ${v.tag} | ${when} | \`${String(v.oid || '').slice(0, 8)}\` | ${msg} |`);
+  }
+  lines.push('', '---', `由 pickai.work 自动生成 · ${new Date().toISOString()}`, '');
+  return lines.join('\n');
 }
 
 /** 递归拷贝目录（与 c3 引擎同款，但放在这里给 runPackage 用） */
@@ -1592,9 +1890,17 @@ function deleteProject(taskId) {
     return { ok: false, status: 400, error: '项目正在构建中，请先停止后再删除' };
   }
   // 交付包文件：删除失败不阻断（文件可能已被清理），仅提示
+  // 仓库化：交付包落在 <DELIVER_ROOT>/<taskId>/ 下 → 删文件后连目录一起清掉（否则空目录堆积）
   let pkgWarn = false;
   if (task.packagePath) {
     try { if (fs.existsSync(task.packagePath)) fs.unlinkSync(task.packagePath); } catch { pkgWarn = true; }
+    try {
+      const pkgDir = path.dirname(task.packagePath);
+      // 只清交付根下的本任务目录（防误删其他路径）
+      if (path.dirname(pkgDir) === DELIVER_ROOT && fs.existsSync(pkgDir)) {
+        fs.rmSync(pkgDir, { recursive: true, force: true });
+      }
+    } catch { pkgWarn = true; }
   }
   tasks.delete(String(taskId));
   db.deleteTask(taskId);
@@ -1603,6 +1909,18 @@ function deleteProject(taskId) {
   if (task.sessionId && db.loadTasksBySession(task.sessionId).length === 0) {
     db.deleteSession(task.sessionId);
     sessionDeleted = true;
+  }
+  // 仓库化（2026-10-25）：删掉的是**一个版本**，不是整个项目 ——
+  //   同项目还有别的版本时，仓库与 projects 行都要留着（版本历史不能被误删）；
+  //   只有当这个项目已无任何版本时，才物理清掉仓库目录 + projects 行。
+  if (task.projectId) {
+    try {
+      const siblings = db.loadTasks().filter((t) => t.projectId === task.projectId && t.taskId !== task.taskId);
+      if (!siblings.length) {
+        projectRepo.removeRepo(task.projectId);
+        db.deleteProjectRow(task.projectId);
+      }
+    } catch { /* 清理失败不阻断删除 */ }
   }
   return { ok: true, sessionDeleted, pkgWarn };
 }

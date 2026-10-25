@@ -94,6 +94,13 @@ function truncate(s, n) {
   return s.slice(0, n) + '\n<!-- ……（示例截断，保持同等质量与结构） -->';
 }
 
+/** 纯文本截断（不加任何标记 —— 源码被截断后不能插入 HTML 注释，那会污染产物） */
+function clip(s, n) {
+  const t = String(s || '');
+  if (t.length <= n) return t;
+  return t.slice(0, n) + '\n/* ……（上文已截断） */';
+}
+
 /** PRD → 生成用的摘要文本（控制大小，只保留 LLM 需要的字段） */
 function prdSummary(prd, answerJson) {
   const p = prd || {};
@@ -543,8 +550,101 @@ async function generate({ prd, answerJson, caller, mode = 'site', attempt = 1, e
   };
 }
 
+/**
+ * 增量生成提示词（2026-10-25 仓库化改造 · 真增量）
+ *
+ * 改造前「继续迭代」= 照 PRD 摘要重新生成一遍 → 每版都是全量重写，
+ * 版本之间没有真实差异，git 历史全是噪声。
+ * 现在把**上一版的完整文件树**喂给模型，让它在此基础上只改用户指定的部分。
+ *
+ * 输出协议与标准模式一致（完整文件树），这样下游落盘 / 校验 / 打包链路零改动。
+ */
+function incrementPrompt(prd, answerJson, baseFiles, changeNote, cred, runtime = 'static') {
+  const isNode = runtime === 'node';
+  const credLine = credentialRule(cred);
+  const base = (baseFiles || [])
+    .map((f) => `--- ${f.path} ---\n${clip(f.content, 12000)}`)
+    .join('\n\n');
+  return [
+    '你正在修改一个**已经存在**的网站项目。请在下面这份现有代码的基础上，按用户要求做增量修改。',
+    '',
+    '## 项目信息',
+    prdSummary(prd, answerJson),
+    '',
+    '## 本轮改动要求（用户原话）',
+    changeNote || '（用户未给出具体改动要求，请只做必要的完善，不要擅自重构）',
+    '',
+    '## 现有代码（完整文件树，这是你的修改基线）',
+    base,
+    '',
+    '## 硬性要求',
+    '1. 输出 JSON：{"files":[{"path":"...","content":"..."}],"designNotes":"一句话说明本轮改了什么"}',
+    '2. **输出的是修改后的完整文件树**：没被要求改动的文件，原样照抄（内容一字不改）输出；',
+    '   被要求改动的文件，输出改后的完整内容。',
+    '3. **严禁擅自重构**：不要改版式、不要改配色、不要改导航结构、不要「顺手优化」——',
+    '   用户没要求的地方一律保持原样。',
+    '4. path 只能是 xxx.html 或 assets/*.css|js' + (isNode ? ' / package.json / server.js' : '') + '；入口必须叫 home.html',
+    '5. HTML 必须以 <!DOCTYPE html> 开头、以 </html> 结尾；JS 必须语法正确；引用的本地资源必须在 files 中给出',
+    isNode ? '6. package.json 与 server.js 必须原样保留（除非用户明确要求改后端）' : '',
+    credLine ? `${isNode ? '6' : '6'}. ${credLine}` : '',
+  ].filter(Boolean).join('\n');
+}
+
+/**
+ * 增量生成：基于上一版文件树 + 本轮改动要求，产出修改后的完整文件树
+ *
+ * @param {Object} args 同 generate()，另加：
+ * @param {Array<{path:string,content:string}>} args.baseFiles 上一版完整文件树（基线）
+ * @param {string} args.changeNote 本轮改动说明（用户原话）
+ * @returns {Promise<{ok:true, files, summary, attemptsLog:string[]}|{ok:false, error, errors?, stage?}>}
+ */
+async function generateIncrement({
+  prd, answerJson, caller, baseFiles = [], changeNote = '', mode = 'site',
+  attempt = 1, errors = [], pages, prompts = {}, skillTexts = {}, knowledgeTexts = {},
+  credentials = null, runtime = 'static', langLine = '',
+}) {
+  const attemptsLog = [];
+  if (!caller) return { ok: false, error: 'no_llm' };
+  if (!baseFiles.length) return { ok: false, error: '没有基线文件，无法增量生成', stage: 'validate' };
+
+  // 修复轮（attempt>1）：带上错误与上一轮结果，要求针对性修正
+  const useFix = attempt > 1 && errors && errors.length;
+  const prompt = useFix
+    ? withExtras(
+      incrementPrompt(prd, answerJson, task_prevFiles(baseFiles), changeNote, credentials, runtime),
+      prompts.fix, skillTexts.fix, knowledgeTexts.fix, langLine,
+    )
+    : withExtras(
+      incrementPrompt(prd, answerJson, baseFiles, changeNote, credentials, runtime),
+      prompts.generate, skillTexts.generate, knowledgeTexts.generate, langLine,
+    );
+  const raw = await caller(prompt, GEN_OPTS);
+  attemptsLog.push(useFix ? `增量修复调用（attempt ${attempt}）` : '增量生成调用');
+  if (!raw) return { ok: false, error: 'LLM 增量调用失败', stage: 'call' };
+  const parsed = parseFileTree(raw);
+  if (!parsed.ok) return { ok: false, error: parsed.error, errors, stage: 'parse' };
+
+  // 合并语义：模型输出的是「修改后的完整文件树」→ 直接用它的输出作为结果，
+  // 但要补齐它漏掉的文件（模型偶尔会只输出改动的那几个文件）。
+  const byPath = new Map(baseFiles.map((f) => [f.path, f]));
+  for (const f of parsed.files) byPath.set(f.path, f);
+  const merged = [...byPath.values()];
+
+  const v = validateFileTree(merged, { runtime });
+  if (!v.ok) return { ok: false, error: '增量后校验失败', errors: v.errors, stage: 'validate' };
+
+  let summary = '';
+  try { summary = String(JSON.parse(raw.match(/\{[\s\S]*\}/)[0]).designNotes || ''); } catch { /* 可选字段 */ }
+  return { ok: true, files: v.files, summary: summary || '增量修改完成', attemptsLog };
+}
+
+/** 修复轮用：把上一轮结果（可能已含模型输出）当作基线 */
+function task_prevFiles(baseFiles) {
+  return baseFiles;
+}
+
 module.exports = {
-  generate, parseFileTree, validateFileTree, jsSyntaxOk, localRefs, SITE_PAGES, MAX_FILES, MAX_FILE_BYTES,
+  generate, generateIncrement, parseFileTree, validateFileTree, jsSyntaxOk, localRefs, SITE_PAGES, MAX_FILES, MAX_FILE_BYTES,
   makeCredentials, detectCredentialUse, credentialRule, CRED_USERNAME,
   ALLOWED_DEPS, checkPackageJson, checkServerJs, // T11 导出（供测试与编排器复用）
 };

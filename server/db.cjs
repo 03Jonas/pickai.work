@@ -14,6 +14,7 @@
 const { DatabaseSync } = require('node:sqlite');
 const path = require('node:path');
 const fs = require('node:fs');
+const crypto = require('node:crypto');
 const { BUILTIN_SKILLS } = require('./builtin-skills.cjs');
 const keyvault = require('./keyvault.cjs');
 
@@ -43,6 +44,20 @@ db.exec(`
     ignored    INTEGER NOT NULL DEFAULT 0   -- 1=中台已忽略（任务总览隐藏；不改任务状态，2026-10-09）
   );
   CREATE INDEX IF NOT EXISTS idx_tasks_session ON tasks(session_id);
+  -- 项目表（2026-10-25 · 仓库化改造）：一个「项目名 + 归属用户」= 一个项目 = 一个仓库。
+  -- 改造前项目只是前端按 projectName 聚合出来的虚拟概念，DB 里没有实体 →
+  --   ① projectId 每版都新生成（p_<taskId>）→ 同一项目的各版本互不相干，无法形成「一个仓库」；
+  --   ② 项目改名会分裂成两个项目；同名不同用户会互相干扰。
+  -- 本表把项目升为一等实体：(owner, name) 唯一 → 稳定 projectId → 版本共享同一棵源码树。
+  CREATE TABLE IF NOT EXISTS projects (
+    id          TEXT PRIMARY KEY,
+    name        TEXT NOT NULL,
+    owner       TEXT NOT NULL,          -- 归属用户名（与 task.sessionUsername 同口径）
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL,
+    data        TEXT NOT NULL           -- JSON：{ repoPath, currentVersion, tags:[...] }
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_projects_owner_name ON projects(owner, name);
   -- AI 测试通道（2026-10-09）：中台下发指令 → 以「AI 测试组」里的真实账号身份跑一遍用户端完整流程。
   -- 产物天然落在该账号名下（项目名以 AI+ 开头），人工登录该账号查看即可，不做独立报告页。
   CREATE TABLE IF NOT EXISTS ai_runs (
@@ -661,6 +676,85 @@ function countTasksByName(projectName, username) {
       String(t.sessionUsername || '') === String(username || '')
     ).length;
   }
+}
+
+// ---- 项目（projects 表，2026-10-25 仓库化改造）----
+// 一个项目 = 一个仓库 = 一棵跨版本共享的源码树。projectId 在项目首次创建时定下，
+// 后续所有版本（继续迭代）都复用它 —— 这是「一个仓库多个版本」的落点。
+const insProject = db.prepare(`
+  INSERT INTO projects (id, name, owner, created_at, updated_at, data)
+  VALUES (?, ?, ?, ?, ?, ?)
+  ON CONFLICT(id) DO UPDATE SET
+    name = excluded.name,
+    owner = excluded.owner,
+    updated_at = excluded.updated_at,
+    data = excluded.data
+`);
+const getProjectStmt = db.prepare('SELECT * FROM projects WHERE id = ?');
+const getProjectByNameStmt = db.prepare('SELECT * FROM projects WHERE owner = ? AND name = ?');
+const allProjectsByOwnerStmt = db.prepare('SELECT * FROM projects WHERE owner = ? ORDER BY updated_at DESC');
+const delProjectStmt = db.prepare('DELETE FROM projects WHERE id = ?');
+
+function rowToProject(row) {
+  if (!row) return null;
+  let data = {};
+  try { data = JSON.parse(row.data || '{}'); } catch { data = {}; }
+  return {
+    id: row.id,
+    name: row.name,
+    owner: row.owner,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    ...data,
+  };
+}
+
+function saveProject(project) {
+  if (!project || !project.id) return;
+  const { id, name, owner, createdAt, updatedAt, ...rest } = project;
+  insProject.run(
+    String(id),
+    String(name || ''),
+    String(owner || ''),
+    String(createdAt || now()),
+    String(updatedAt || now()),
+    JSON.stringify(rest),
+  );
+}
+
+function loadProject(id) {
+  return rowToProject(getProjectStmt.get(String(id || '')));
+}
+
+/** 按「归属用户名 + 项目名」查项目 —— 项目身份的唯一口径 */
+function findProjectByName(name, owner) {
+  return rowToProject(getProjectByNameStmt.get(String(owner || ''), String(name || '')));
+}
+
+function listProjectsByOwner(owner) {
+  return allProjectsByOwnerStmt.all(String(owner || '')).map(rowToProject);
+}
+
+function deleteProjectRow(id) {
+  delProjectStmt.run(String(id || ''));
+}
+
+/**
+ * 取（或建）项目 —— 稳定 projectId 的唯一入口。
+ * 命中 (owner, name) 则复用既有 projectId（跨版本共享同一仓库）；否则新建。
+ * @param {string} name 项目名
+ * @param {string} owner 归属用户名
+ * @param {string} [id] 指定的 id（仅首次创建时用；后续调用一律按 (owner,name) 命中复用）
+ */
+function ensureProject(name, owner, id = null) {
+  const n = String(name || '').trim();
+  const o = String(owner || '');
+  const found = findProjectByName(n, o);
+  if (found) return found;
+  const pid = String(id || `p_${Date.now().toString(36)}${crypto.randomBytes(4).toString('hex')}`);
+  const project = { id: pid, name: n, owner: o, createdAt: now(), updatedAt: now() };
+  saveProject(project);
+  return project;
 }
 
 // ---- 用户（users 表）----
@@ -2220,6 +2314,7 @@ module.exports = {
   loadTasksByOwner, loadSessionsByIds,
   deleteTask, deleteSession,
   countTasksByName,
+  saveProject, loadProject, findProjectByName, listProjectsByOwner, deleteProjectRow, ensureProject,
   saveUser, findUserByUsername, findUserByEmail, findUserById, listUsers, publicUser,
   findConsoleAccountByUsername, findConsoleAccountByEmail,
   saveTicket, getTicket, listTickets, listTicketsByUser, listPendingTickets, countTicketsByUserSince,

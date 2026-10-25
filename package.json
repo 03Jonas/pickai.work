@@ -1,6 +1,6 @@
 {
   "name": "jai-work",
-  "version": "2.3.0",
+  "version": "2.3.4",
   "private": true,
   "description": "pickai.work 单仓库 · npm workspaces：业务后端 / 用户端 / 业务中台 / 终端平台共享依赖。终端平台为唯一实例（不做独立交付）；中台 + 用户端为多套实例、支持独立部署",
   "workspaces": [

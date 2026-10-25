@@ -249,6 +249,18 @@ export const api = {
     setTimeout(() => URL.revokeObjectURL(url), 2000);
   },
 
+  // GET /api/build/:id/repo：项目的仓库版本线（2026-10-25 仓库化）
+  // 返回该版本所属项目的全部版本：tag / commit / 提交说明 / 与上一版的差异文件。
+  async buildRepo(taskId) {
+    const token = getToken();
+    const res = await fetch(`/api/build/${taskId}/repo`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `读取版本记录失败（${res.status}）`);
+    return data;
+  },
+
   // ---- 工单（tickets）----
   // POST /api/tickets 提交工单 { type, title, content }
   // 问答型（flow=answer）：直接提问 → 依据该工作流挂载的知识库作答（不走构建链路）

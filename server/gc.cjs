@@ -136,10 +136,27 @@ function runGc({ isActive = () => false, deliverRoot = DELIVER_ROOT, genRoot = G
 
   // 2) 源码目录：<genRoot>/<projectId>/
   //    （构建中的 workdir mtime 是新的，天然不会被清；无需 taskId 映射）
+  // ⚠️ 仓库化后 <genRoot>/repos/ 是**所有项目共用的父目录**（每个项目一个 <repos>/<projectId>/），
+  //    不能整目录删 —— 否则一次 GC 把所有项目的版本历史清空。只清它下面的单个项目目录。
   for (const name of safeList(genRoot)) {
     const dir = path.join(genRoot, name);
     try {
       if (!fs.statSync(dir).isDirectory()) continue;
+      if (name === 'repos') {
+        // 仓库根：逐个项目目录清（mtime 过期才清）
+        for (const pid of safeList(dir)) {
+          const pdir = path.join(dir, pid);
+          try {
+            if (!fs.statSync(pdir).isDirectory()) continue;
+            if (!isExpired(pdir, now, ttlMs)) continue;
+            const size = dirSize(pdir);
+            fs.rmSync(pdir, { recursive: true, force: true });
+            freedBytes += size;
+            removedWorkdirs += 1;
+          } catch { /* 忽略 */ }
+        }
+        continue;
+      }
       if (!isExpired(dir, now, ttlMs)) continue;
       const size = dirSize(dir);
       fs.rmSync(dir, { recursive: true, force: true });
