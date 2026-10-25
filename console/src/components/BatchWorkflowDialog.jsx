@@ -21,6 +21,8 @@ import RefreshIcon from '@mui/icons-material/Refresh';
 import BusyButton from '@shared/components/BusyButton';
 import ErrorAlert from '@shared/components/ErrorAlert';
 import { api } from '../api';
+import { flattenGroups, toSidebarItems } from '@shared/utils/groupTree';
+import GroupCheckList from '@shared/components/GroupCheckList';
 import { useT } from '../i18n';
 
 // 「未分组」系统组 id（与 UsersPage / WorkflowEditor 同口径）
@@ -73,18 +75,8 @@ export default function BatchWorkflowDialog({ open, onClose, onDone }) {
     api.listUserGroups().then((d) => setGroups(d.groups || [])).catch(() => {});
   }, [open]);
 
-  // 平铺分组行 → 按层级排序（父在前、子缩进；与 WorkflowEditor 同构）
-  const sortedGroups = useMemo(() => {
-    const childrenOf = (pid) => groups
-      .filter((g) => (g.parent_id || null) === pid)
-      .sort((a, b) => (a.sort - b.sort) || String(a.created_at).localeCompare(String(b.created_at)));
-    const out = [];
-    const walk = (pid, depth) => {
-      for (const g of childrenOf(pid)) { out.push({ ...g, depth }); walk(g.id, depth + 1); }
-    };
-    walk(null, 0);
-    return out;
-  }, [groups]);
+  // 平铺分组行 → 按层级排序（父在前、子缩进；公共工具）
+  const sortedGroups = useMemo(() => flattenGroups(groups), [groups]);
 
   const missingForm = !form.goal.trim() || !form.duty.trim() || !form.requirement.trim();
   // 期望数量（可选）：留空 = 交给 AI 判断；填了必须是 1~BATCH_WF_MAX 的整数
@@ -304,33 +296,18 @@ export default function BatchWorkflowDialog({ open, onClose, onDone }) {
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1, lineHeight: 1.5 }}>
                 {t('wf_batch_audience_hint')}
               </Typography>
-              <Box sx={{
-                border: '1px solid', borderColor: noGroup ? 'error.main' : 'divider',
-                borderRadius: '14px', p: 1, maxHeight: 200, overflowY: 'auto',
-              }}>
-                {sortedGroups.length === 0 && (
-                  <Typography variant="caption" color="text.secondary">{t('ugroup_none')}</Typography>
-                )}
-                {sortedGroups.map((g) => (
-                  <FormControlLabel
-                    key={g.id}
-                    sx={{ display: 'flex', ml: (g.depth || 0) * 3, py: 0 }}
-                    control={(
-                      <Checkbox size="small" sx={{ py: 0.25 }} disabled={stage === 'creating'}
-                        checked={groupIds.includes(g.id)}
-                        onChange={() => toggleGroup(g.id)} />
-                    )}
-                    label={(
-                      <Typography sx={{ fontSize: 13 }}>
-                        {g.id === GROUP_NONE ? t('ugroup_none') : g.name}
-                        <Typography component="span" sx={{ fontSize: 11, color: 'text.secondary', ml: 1 }}>
-                          {t('ugroup_count', { n: g.count || 0 })}
-                        </Typography>
-                      </Typography>
-                    )}
-                  />
-                ))}
-              </Box>
+              <GroupCheckList
+                groups={sortedGroups}
+                value={groupIds}
+                onToggle={toggleGroup}
+                disabled={stage === 'creating'}
+                error={noGroup}
+                noneId={GROUP_NONE}
+                noneLabel={t('ugroup_none')}
+                renderCount={(g) => t('ugroup_count', { n: g.count || 0 })}
+                maxHeight={200}
+                sx={{ mt: 0 }}
+              />
               {noGroup && (
                 <Typography variant="caption" color="error" sx={{ display: 'block', mt: 0.5 }}>
                   {t('wf_batch_need_group')}

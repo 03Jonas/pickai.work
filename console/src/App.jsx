@@ -194,8 +194,12 @@ export default function App({ mode = 'light', onToggleMode }) {
       //    侧栏永远全量菜单（与后端按套餐拦截不一致，表现为「菜单看得见、点进去 403」）。
       //    未挂套餐（managed=false）→ null = 全量，界面与独立部署完全一致。
       setEnabledMenus(p && p.managed && Array.isArray(p.menus) ? p.menus : null);
-    }).catch(() => {});
-  }, []);
+    }).catch((e) => {
+      // ⚠️ 2026-10-18：原来静默吞掉 → 若首次请求撞在登录态就绪前（401），agentAppUrl 永远是空，
+      //    表现为「点用户端弹『终端未下发地址』」，但后端其实有值。现在依赖 authed 重发。
+      console.warn('[console] 读取 agent 状态失败（用户端地址可能为空）', e && e.message);
+    });
+  }, [authed]);
 
   useEffect(() => {
     if (!getStoredUser()) { setChecking(false); return; }    let finished = false;
@@ -363,10 +367,19 @@ export default function App({ mode = 'light', onToggleMode }) {
             <SidebarItem
               icon={<RocketLaunchOutlinedIcon />}
               label={t('console_entry')}
-              onClick={() => {
+              onClick={async () => {
                 // ⚠️ 拿不到下发地址时**不猜** —— 远程部署的用户端在另一个端口（:`<appPort>`），
                 //    凭 origin 推必然是错的（2026-10-17 实测踩到）→ 明确告知而不是跳一个打不开的地址。
-                const url = agentAppUrl || FALLBACK_APP_URL;
+                let url = agentAppUrl || FALLBACK_APP_URL;
+                if (!url) {
+                  // 2026-10-18：启动时的 agentStatus 可能撞在登录态就绪前（401 被静默吞掉）→
+                  // 这里**现场补一次**（此刻必然已登录），拿到就顺手写回 state，之后不再重复请求。
+                  try {
+                    const d = await api.agentStatus();
+                    url = (d && d.agent && d.agent.appUrl) || '';
+                    if (url) setAgentAppUrl(url);
+                  } catch { /* 仍取不到 → 走下面的提示 */ }
+                }
                 if (!url) { window.alert(t('console_entry_no_url')); return; }
                 window.open(url, '_blank');
               }}

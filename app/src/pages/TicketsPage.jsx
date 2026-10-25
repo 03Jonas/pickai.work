@@ -22,6 +22,8 @@ import {
 } from '@mui/material';
 import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded';
 import AddRoundedIcon from '@mui/icons-material/AddRounded';
+import useEnterSend from '@shared/hooks/useEnterSend';
+import PageLoading from '@shared/components/PageLoading';
 import UserAvatar from '@shared/components/UserAvatar';
 import { alpha } from '@mui/material/styles';
 import { useT } from '../i18n';
@@ -88,14 +90,8 @@ export default function TicketsPage({ onBack, onFeedback, brand, user, onPrefs }
     if (enterTouchedRef.current) return;
     if (typeof user?.prefs?.enterSend === 'boolean') setEnterSend(user.prefs.enterSend);
   }, [user?.prefs?.enterSend]); // eslint-disable-line react-hooks/exhaustive-deps
-  /** 回车发送（Shift+Enter 换行；输入法组合中不触发） */
-  const onReplyKeyDown = (e) => {
-    if (!enterSend) return;
-    if (e.key !== 'Enter' || e.shiftKey) return;
-    if (e.nativeEvent && e.nativeEvent.isComposing) return;
-    e.preventDefault();
-    send();
-  };
+  /** 回车发送（Shift+Enter 换行；输入法组合中不触发）—— 公共 hook */
+  const onReplyKeyDown = useEnterSend(enterSend, send);
   const [sending, setSending] = useState(false);
   const [err, setErr] = useState('');
 
@@ -173,6 +169,7 @@ export default function TicketsPage({ onBack, onFeedback, brand, user, onPrefs }
     setActiveId((cur) => (cur && shown.some((x) => x.id === cur) ? cur : (shown[0] ? shown[0].id : null)));
   }, [shownKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const active = (list || []).find((x) => x.id === activeId) || null;
+  const activeStatus = ticketStatusOf(active);
 
   return (
     <Box sx={{ maxWidth: 1100, mx: 'auto' }}>
@@ -227,7 +224,7 @@ export default function TicketsPage({ onBack, onFeedback, brand, user, onPrefs }
 
       {err && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setErr('')}>{err}</Alert>}
 
-      {loading && <Box sx={{ textAlign: 'center', py: 6 }}><CircularProgress size={24} /></Box>}
+      {loading && <PageLoading size={24} py={6} />}
 
       {!loading && (!list || list.length === 0) && (
         <Typography variant="body2" color="text.disabled" sx={{ py: 6, textAlign: 'center' }}>
@@ -352,8 +349,8 @@ export default function TicketsPage({ onBack, onFeedback, brand, user, onPrefs }
                   <TypeTag label={t(`fb_type_${active.type}`)} />
                   <Chip
                     size="small" variant="outlined"
-                    color={active.status === 'closed' ? 'default' : (active.unread ? 'warning' : 'info')}
-                    label={t(active.status === 'closed' ? 'fb_status_closed' : (active.unread ? 'fb_status_unread' : 'fb_status_read'))}
+                    color={activeStatus.color}
+                    label={t(`fb_status_${activeStatus.key}`)}
                   />
                   {/* 本次跟进客服（提交时选定 / 服务端自动分配；未分配则不显示） */}
                   {active.supportName && (

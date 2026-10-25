@@ -21,6 +21,7 @@ import SupportAgentOutlinedIcon from '@mui/icons-material/SupportAgentOutlined';
 import SmartToyOutlinedIcon from '@mui/icons-material/SmartToyOutlined';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import { api } from '../api';
+import useEnterSend from '@shared/hooks/useEnterSend';
 import { useT } from '../i18n';
 import ChatBubble from '@shared/components/ChatBubble';
 import { MONO_FAMILY } from '@shared/theme';
@@ -92,9 +93,8 @@ export default function QaPanel({
     }
   };
 
-  const onKeyDown = (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask(); }
-  };
+  // 回车发送（Shift+Enter 换行；输入法组合中不触发）—— 公共 hook
+  const onKeyDown = useEnterSend(true, ask);
 
   const lastIsAssistant = msgs.length > 0 && msgs[msgs.length - 1].role === 'assistant';
 

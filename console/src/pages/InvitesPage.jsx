@@ -20,6 +20,8 @@ import FormDialog from '../components/FormDialog';
 import { useCrudList } from '@shared/hooks/useCrudList';
 import { useT } from '../i18n';
 import { fmtDateTime } from '@shared/utils/format';
+import useCopy from '@shared/hooks/useCopy';
+import { flattenGroups, toSidebarItems } from '@shared/utils/groupTree';
 import EmptyState from '@shared/components/EmptyState';
 import { useConfirm } from '@shared/components/ConfirmDialog';
 
@@ -49,21 +51,8 @@ export default function InvitesPage() {
   useEffect(() => {
     api.listUserGroups().then((d) => setGroups(d.groups || [])).catch(() => { /* 静默 */ });
   }, []);
-  // 平铺成带层级缩进的下拉项（父在前、子缩进）
-  const groupOptions = useMemo(() => {
-    const byParent = new Map();
-    for (const g of groups) {
-      const k = g.parent_id || '';
-      if (!byParent.has(k)) byParent.set(k, []);
-      byParent.get(k).push(g);
-    }
-    const out = [];
-    const walk = (pid, depth) => {
-      for (const g of (byParent.get(pid) || [])) { out.push({ id: g.id, depth, name: g.name }); walk(g.id, depth + 1); }
-    };
-    walk('', 0);
-    return out;
-  }, [groups]);
+  // 平铺成带层级缩进的下拉项（父在前、子缩进；公共工具）
+  const groupOptions = useMemo(() => flattenGroups(groups), [groups]);
 
   // 列表状态（拉取 / 状态筛选 / 搜索 / 分页）统一交给公共 hook
   const list = useCrudList({
@@ -72,13 +61,11 @@ export default function InvitesPage() {
     searchFn: (kw) => (i) => [i.code, i.note, i.used_by].some((s) => String(s || '').toLowerCase().includes(kw)),
   });
 
+  const [, copy] = useCopy();   // 复制到剪贴板（公共 hook：非安全上下文自动降级）
   const copyCode = async (code) => {
-    try {
-      await navigator.clipboard.writeText(code);
-      setNotice(t('invites_copied', { code }));
-    } catch {
-      list.setError(t('invites_err_copy'));
-    }
+    const ok = await copy(code);
+    if (ok) setNotice(t('invites_copied', { code }));
+    else list.setError(t('invites_err_copy'));
   };
 
   const gen = async () => {

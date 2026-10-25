@@ -26,6 +26,8 @@ import PagedList from '../components/PagedList';
 import FilterChips from '@shared/components/FilterChips';
 import StatusChip from '@shared/components/StatusChip';
 import RowActions from '@shared/components/RowActions';
+import useBatchSelect from '@shared/hooks/useBatchSelect';
+import { flattenGroups, toSidebarItems } from '@shared/utils/groupTree';
 import EmptyState from '@shared/components/EmptyState';
 import GroupSidebar from '../components/GroupSidebar';
 import FormDialog from '../components/FormDialog';
@@ -39,22 +41,6 @@ const GROUP_ALL = 'all';
 const GROUP_NONE = 'ug_uncategorized';
 // 「AI 测试组」（与 server/db.cjs AI_TEST_GROUP_ID 对应）：加入该组需双重安全验证（图形 + 邮箱验证码）
 const AI_TEST_GROUP_ID = 'ug_ai_test';
-
-/** 平铺分组行 → 按层级排序（父在前子缩进，同层按 sort）；几十行，内存递归足够 */
-function sortGroupsTree(groups) {
-  const childrenOf = (pid) => groups
-    .filter((g) => (g.parent_id || null) === pid)
-    .sort((a, b) => (a.sort - b.sort) || String(a.created_at).localeCompare(String(b.created_at)));
-  const out = [];
-  const walk = (pid, depth) => {
-    for (const g of childrenOf(pid)) {
-      out.push({ ...g, depth });
-      walk(g.id, depth + 1);
-    }
-  };
-  walk(null, 0);
-  return out;
-}
 
 /**
  * 空间余量单元格：小进度条（**已用**比例，越满越该注意）+ 剩余百分比文字。
@@ -304,23 +290,17 @@ export default function UsersPage() {
 
   // ---- 批量调整分组（多选模式：工具栏进按钮 → 列表勾选 → 弹窗选目标组，一次批量移动）----
   const [moveMode, setMoveMode] = useState(false);
-  const [selected, setSelected] = useState(() => new Map());
+  // 批量多选（公共 hook：勾选 / 全选 / 退出多选）
+  const { sel: selected, toggleRow, toggleAll, allChecked, someChecked, clear, selectedRows } = useBatchSelect();
   const [moveOpen, setMoveOpen] = useState(false);
   const [moveGroupId, setMoveGroupId] = useState(GROUP_NONE);
   const [moveError, setMoveError] = useState('');
   const [moving, setMoving] = useState(false);
 
   // selected 存 Map(id → 用户对象)：加入 AI 测试组时要按账号展示邮箱验证码输入，需 username/email
-  const toggleRow = (u) => setSelected((m) => {
-    const n = new Map(m);
-    if (n.has(u.id)) n.delete(u.id); else n.set(u.id, u);
-    return n;
-  });
-  const allChecked = list.rows.length > 0 && list.rows.every((u) => selected.has(u.id));
-  const toggleAll = () => setSelected(allChecked ? new Map() : new Map(list.rows.map((u) => [u.id, u])));
-  const exitMoveMode = () => { setMoveMode(false); setSelected(new Map()); };
+  const exitMoveMode = () => { setMoveMode(false); clear(); };
   // 批量移动的验证目标：每个被选账号（key = 用户 id）
-  const moveTargets = [...selected.values()].map((u) => ({
+  const moveTargets = selectedRows(list.rows).map((u) => ({
     key: u.id, id: u.id, email: u.email || '', label: u.username, kind: 'user',
   }));
   const doMove = async () => {
@@ -329,7 +309,7 @@ export default function UsersPage() {
     if (joinAiGroup) { const miss = aiGroupMissing(moveTargets); if (miss) { setMoveError(miss); return; } }
     setMoving(true);
     try {
-      const r = await api.batchSetUserGroup([...selected.keys()], moveGroupId === GROUP_NONE ? '' : moveGroupId,
+      const r = await api.batchSetUserGroup([...selected], moveGroupId === GROUP_NONE ? '' : moveGroupId,
         joinAiGroup ? aiCodesExtra(moveTargets) : {});
       if (!r.ok) throw new Error(r.error || t('ugroup_save_fail'));
       setMoveOpen(false);
@@ -363,10 +343,12 @@ export default function UsersPage() {
   };
 
   // 左栏分组项：全部用户（虚拟）→ 组树（未分组系统组排最前）
-  const groupItems = [
-    { id: GROUP_ALL, name: t('ugroup_all'), virtual: true, count: list.rows.length, depth: 0 },
-    ...sortGroupsTree(groups),
-  ];
+  const groupItems = toSidebarItems({
+    allId: GROUP_ALL,
+    allName: t('ugroup_all'),
+    allCount: list.rows.length,
+    groups: flattenGroups(groups),
+  });
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
@@ -461,8 +443,8 @@ export default function UsersPage() {
                   <TableCell sx={{ whiteSpace: 'nowrap' }}>
                     {moveMode ? (
                       <Checkbox size="small" sx={{ p: 0.5 }} checked={allChecked}
-                        indeterminate={!allChecked && list.rows.some((u) => selected.has(u.id))}
-                        onChange={toggleAll} />
+                        indeterminate={!allChecked(list.rows) && someChecked(list.rows)}
+                        onChange={() => toggleAll(list.rows)} />
                     ) : t('col_op')}
                   </TableCell>
                   <TableCell sx={{ width: 56 }}>#</TableCell>

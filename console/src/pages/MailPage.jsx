@@ -9,6 +9,7 @@ import {
   MenuItem, FormControlLabel, Switch, Chip, Radio,
   ToggleButton, ToggleButtonGroup,
 } from '@mui/material';
+import PageLoading from '@shared/components/PageLoading';
 import ErrorAlert from '@shared/components/ErrorAlert';
 import SendOutlinedIcon from '@mui/icons-material/SendOutlined';
 import UploadOutlinedIcon from '@mui/icons-material/UploadOutlined';
@@ -186,7 +187,7 @@ export default function MailPage() {
   useEffect(() => { load(); loadMailTemplates(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!form) {
-    return <Box sx={{ textAlign: 'center', py: 6 }}><CircularProgress size={22} /></Box>;
+    return <PageLoading size={22} py={6} />;
   }
 
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));

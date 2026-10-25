@@ -9,6 +9,12 @@
  * 设计见 docs/03-功能设计/。
  */
 import React, { useState, useRef, useMemo } from 'react';
+import CodeBlock from '@shared/components/CodeBlock';
+import useCopy from '@shared/hooks/useCopy';
+import useBatchSelect from '@shared/hooks/useBatchSelect';
+import useGroupCrud from '@shared/hooks/useGroupCrud';
+import { flattenGroups, toSidebarItems } from '@shared/utils/groupTree';
+import EmptyState from '@shared/components/EmptyState';
 import RowActions from '@shared/components/RowActions';
 import {
   Table, TableHead, TableBody, TableRow, TableCell, Button, IconButton, Typography,
@@ -39,6 +45,7 @@ import FormDialog from '../components/FormDialog';
 import { useCrudList } from '@shared/hooks/useCrudList';
 import { useFilePicker } from '@shared/hooks/useFilePicker';
 import { useConfirm } from '@shared/components/ConfirmDialog';
+import ConfirmDialog from '@shared/components/ConfirmDialog';
 
 const EMPTY_KB = { id: '', name: '', description: '', enabled: true };
 const EMPTY_DOC = { id: '', kb_id: '', title: '', content: '' };
@@ -105,14 +112,19 @@ function KnowledgeList({ onOpen }) {
   const [specOpen, setSpecOpen] = useState(false);
 
   // 分组管理弹窗（新建 / 改名 / 删除）
-  const [groupDialog, setGroupDialog] = useState(null); // { id?, name }
-  const [groupError, setGroupError] = useState('');
-  const [groupSaving, setGroupSaving] = useState(false);
+  // 分组新建 / 改名（公共 hook：弹窗态 + 校验 + 保存流程）
+  const { groupDialog, setGroupDialog, groupError, setGroupError, groupSaving,
+    openGroupAdd, openGroupRename, saveGroup } = useGroupCrud({
+    saveGroup: (p) => api.saveKnowledgeGroup(p),
+    nameRequiredMsg: t('kb_group_name_required'),
+    onSaved: () => crud.load(),
+  });
   const [delGroupTarget, setDelGroupTarget] = useState(null);
 
   // 批量调整分组
   const [moveMode, setMoveMode] = useState(false);
-  const [sel, setSel] = useState(() => new Map());   // id → row
+  // 批量多选（公共 hook：勾选 / 全选 / 退出多选）
+  const { sel, toggleRow, toggleAll, allChecked, someChecked, clear } = useBatchSelect();
   const [moveOpen, setMoveOpen] = useState(false);
   const [moveToId, setMoveToId] = useState('');      // '' = 未分组
   const [moveError, setMoveError] = useState('');
@@ -160,24 +172,14 @@ function KnowledgeList({ onOpen }) {
   };
 
   /** 左栏数据源（含各组计数；「未分组」用后端兜底组的 count） */
-  const groupItems = useMemo(() => ([
-    { id: 'all', name: t('kb_group_all'), count: crud.total, virtual: true, depth: 0 },
-    ...groupList.map((g) => ({ id: g.id, name: g.name, count: g.count || 0, system: !!g.system, depth: 0 })),
-  ]), [groupList, crud.total, t]);
+  const groupItems = useMemo(() => toSidebarItems({
+    allId: 'all',
+    allName: t('kb_group_all'),
+    allCount: crud.total,
+    groups: groupList,
+  }), [groupList, crud.total, t]);
 
-  const openGroupAdd = () => { setGroupDialog({ id: null, name: '' }); setGroupError(''); };
-  const openGroupRename = (g) => { setGroupDialog({ id: g.id, name: g.name }); setGroupError(''); };
 
-  const saveGroup = async () => {
-    const nm = String(groupDialog?.name || '').trim();
-    if (!nm) { setGroupError(t('kb_group_name_required')); return; }
-    setGroupSaving(true);
-    try {
-      await api.saveKnowledgeGroup({ id: groupDialog?.id || undefined, name: nm });
-      setGroupDialog(null);
-      crud.load();
-    } catch (e) { setGroupError(e.message); } finally { setGroupSaving(false); }
-  };
 
   const doDelGroup = async () => {
     const g = delGroupTarget;
@@ -193,20 +195,13 @@ function KnowledgeList({ onOpen }) {
   };
 
   // ---- 批量调整分组 ----
-  const toggleRow = (row) => setSel((n) => {
-    const m = new Map(n);
-    if (m.has(row.id)) m.delete(row.id); else m.set(row.id, row);
-    return m;
-  });
-  const allChecked = crud.pagedRows.length > 0 && crud.pagedRows.every((r) => sel.has(r.id));
-  const toggleAll = () => setSel(allChecked ? new Map() : new Map(crud.pagedRows.map((r) => [r.id, r])));
-  const exitMoveMode = () => { setMoveMode(false); setSel(new Map()); };
+  const exitMoveMode = () => { setMoveMode(false); clear(); };
 
   const doBatchMove = async () => {
     setMoveError('');
     setMoving(true);
     try {
-      const r = await api.batchMoveKnowledgeToGroup([...sel.keys()], moveToId);
+      const r = await api.batchMoveKnowledgeToGroup([...sel], moveToId);
       if (!r || !r.ok) throw new Error((r && r.error) || t('kb_group_move_fail'));
       setMoveOpen(false);
       exitMoveMode();
@@ -298,24 +293,18 @@ function KnowledgeList({ onOpen }) {
             </Stack>
           </FormDialog>
 
-          {/* 删除确认 */}
-          <Dialog open={!!confirmDel} onClose={() => setConfirmDel(null)} maxWidth="xs">
-            <DialogTitle sx={{ fontWeight: 700 }}>{t('kb_del_title')}</DialogTitle>
-            <DialogContent>
-              <Typography variant="body2">
-                {t('kb_del_confirm', { name: confirmDel?.name || '', n: confirmDel?.docCount || 0 })}
-              </Typography>
-              {confirmDel?.usage?.length > 0 && (
-                <Alert severity="warning" sx={{ mt: 2 }}>
-                  {t('kb_del_in_use', { n: confirmDel.usage.length })}
-                </Alert>
-              )}
-            </DialogContent>
-            <DialogActions>
-              <Button onClick={() => setConfirmDel(null)}>{t('btn_cancel')}</Button>
-              <Button color="error" variant="contained" onClick={doDelete}>{t('delete')}</Button>
-            </DialogActions>
-          </Dialog>
+          {/* 删除确认（2026-10-25 收编公共 ConfirmDialog） */}
+          <ConfirmDialog
+            open={!!confirmDel} onClose={() => setConfirmDel(null)}
+            title={t('kb_del_title')}
+            message={t('kb_del_confirm', { name: confirmDel?.name || '', n: confirmDel?.docCount || 0 })}
+            danger confirmLabel={t('delete')} onConfirm={doDelete}
+            warning={confirmDel?.usage?.length > 0 ? (
+              <Alert severity="warning" sx={{ mt: 2 }}>
+                {t('kb_del_in_use', { n: confirmDel.usage.length })}
+              </Alert>
+            ) : null}
+          />
 
           {/* 批量调整分组：确认目标分组（与 Skill / 工作流同款交互） */}
           <Dialog open={moveOpen} onClose={() => setMoveOpen(false)} maxWidth="xs" fullWidth>
@@ -352,17 +341,13 @@ function KnowledgeList({ onOpen }) {
             </DialogActions>
           </Dialog>
 
-          {/* 删除分组确认（组内知识库回「未分组」，不会被删除） */}
-          <Dialog open={!!delGroupTarget} onClose={() => setDelGroupTarget(null)} maxWidth="xs">
-            <DialogTitle sx={{ fontWeight: 700 }}>{t('kb_group_del')}</DialogTitle>
-            <DialogContent>
-              <Typography>{t('kb_group_del_confirm', { name: delGroupTarget?.name || '', n: delGroupTarget?.count || 0 })}</Typography>
-            </DialogContent>
-            <DialogActions>
-              <Button onClick={() => setDelGroupTarget(null)}>{t('btn_cancel')}</Button>
-              <Button color="error" variant="contained" onClick={doDelGroup}>{t('delete')}</Button>
-            </DialogActions>
-          </Dialog>
+          {/* 删除分组确认（组内知识库回「未分组」，不会被删除；2026-10-25 收编公共件） */}
+          <ConfirmDialog
+            open={!!delGroupTarget} onClose={() => setDelGroupTarget(null)}
+            title={t('kb_group_del')}
+            message={t('kb_group_del_confirm', { name: delGroupTarget?.name || '', n: delGroupTarget?.count || 0 })}
+            danger confirmLabel={t('delete')} onConfirm={doDelGroup}
+          />
 
           {/* md 制作规范 */}
           <MdSpecDialog open={specOpen} onClose={() => setSpecOpen(false)} />
@@ -376,7 +361,7 @@ function KnowledgeList({ onOpen }) {
               <TableCell sx={{ width: 44, pr: 0 }}>
                 <Checkbox size="small" checked={allChecked}
                   indeterminate={!allChecked && crud.pagedRows.some((r) => sel.has(r.id))}
-                  onChange={toggleAll} />
+                  onChange={() => toggleAll(crud.pagedRows)} />
               </TableCell>
             )}
             <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('col_op')}</TableCell>
@@ -392,9 +377,7 @@ function KnowledgeList({ onOpen }) {
         </TableHead>
         <TableBody>
           {crud.total === 0 && !crud.loading && (
-            <TableRow><TableCell colSpan={moveMode ? 10 : 9} align="center" sx={{ py: 5, color: 'text.secondary' }}>
-              {t('kb_empty_hint')}
-            </TableCell></TableRow>
+            <EmptyState variant="row" colSpan={moveMode ? 10 : 9} title={t('kb_empty_hint')} />
           )}
           {crud.pagedRows.map((row, idx) => (
             <TableRow key={row.id} hover selected={moveMode && sel.has(row.id)} sx={{ opacity: row.enabled ? 1 : 0.5 }}>
@@ -462,25 +445,13 @@ function KnowledgeDetail({ kb, onBack }) {
 
   // ---- 批量删除（UsersPage 范式：工具行进按钮 → 列表勾选 → 确认弹窗一次删）----
   const [batchMode, setBatchMode] = useState(false);
-  const [selected, setSelected] = useState(() => new Set());
+  // 批量多选（公共 hook：勾选 / 全选 / 退出多选）
+  const { sel: selected, toggleRow, toggleAll, allChecked, someChecked, clear } = useBatchSelect();
   const [confirmBatch, setConfirmBatch] = useState(false);
   const [batchBusy, setBatchBusy] = useState(false);
   const [confirmDialog, confirm] = useConfirm();
 
-  const toggleRow = (id) => setSelected((s) => {
-    const n = new Set(s);
-    if (n.has(id)) n.delete(id); else n.add(id);
-    return n;
-  });
-  const allChecked = crud.rows.length > 0 && crud.rows.every((d) => selected.has(d.id));
-  const someChecked = crud.rows.some((d) => selected.has(d.id));
-  const toggleAll = () => setSelected((s) => {
-    const n = new Set(s);
-    if (allChecked) crud.rows.forEach((d) => n.delete(d.id));
-    else crud.rows.forEach((d) => n.add(d.id));
-    return n;
-  });
-  const exitBatch = () => { setBatchMode(false); setSelected(new Set()); };
+  const exitBatch = () => { setBatchMode(false); clear(); };
 
   const doBatchDelete = async () => {
     setBatchBusy(true);
@@ -603,16 +574,12 @@ function KnowledgeDetail({ kb, onBack }) {
 
           <MdSpecDialog open={specOpen} onClose={() => setSpecOpen(false)} />
 
-          <Dialog open={!!confirmDel} onClose={() => setConfirmDel(null)} maxWidth="xs">
-            <DialogTitle sx={{ fontWeight: 700 }}>{t('kb_doc_del_title')}</DialogTitle>
-            <DialogContent>
-              <Typography variant="body2">{t('kb_doc_del_confirm', { name: confirmDel?.title || '' })}</Typography>
-            </DialogContent>
-            <DialogActions>
-              <Button onClick={() => setConfirmDel(null)}>{t('btn_cancel')}</Button>
-              <Button color="error" variant="contained" onClick={doDelete}>{t('delete')}</Button>
-            </DialogActions>
-          </Dialog>
+          <ConfirmDialog
+            open={!!confirmDel} onClose={() => setConfirmDel(null)}
+            title={t('kb_doc_del_title')}
+            message={t('kb_doc_del_confirm', { name: confirmDel?.title || '' })}
+            danger confirmLabel={t('delete')} onConfirm={doDelete}
+          />
         </>
       )}
     >
@@ -625,7 +592,7 @@ function KnowledgeDetail({ kb, onBack }) {
                   size="small" sx={{ p: 0 }}
                   checked={allChecked}
                   indeterminate={!allChecked && someChecked}
-                  onChange={toggleAll}
+                  onChange={() => toggleAll(crud.rows)}
                 />
               ) : t('col_op')}
             </TableCell>
@@ -637,9 +604,7 @@ function KnowledgeDetail({ kb, onBack }) {
         </TableHead>
         <TableBody>
           {crud.total === 0 && !crud.loading && (
-            <TableRow><TableCell colSpan={5} align="center" sx={{ py: 5, color: 'text.secondary' }}>
-              {t('kb_doc_empty')}
-            </TableCell></TableRow>
+            <EmptyState variant="row" colSpan={5} title={t('kb_doc_empty')} />
           )}
           {crud.pagedRows.map((row, idx) => (
             <TableRow key={row.id} hover>
@@ -792,7 +757,7 @@ const KB_AI_PROMPT = [
 
 function MdSpecDialog({ open, onClose }) {
   const t = useT();
-  const [copied, setCopied] = useState(false);
+  const [copied, copy] = useCopy();   // 复制到剪贴板（公共 hook：非安全上下文自动降级）
   const download = () => {
     const blob = new Blob([MD_SPEC_SAMPLE], { type: 'text/markdown;charset=utf-8' });
     const a = document.createElement('a');
@@ -801,13 +766,7 @@ function MdSpecDialog({ open, onClose }) {
     a.click();
     URL.revokeObjectURL(a.href);
   };
-  const copyPrompt = async () => {
-    try {
-      await navigator.clipboard.writeText(KB_AI_PROMPT);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch { /* 剪贴板不可用（http 环境等）时静默 */ }
-  };
+  const copyPrompt = async () => { await copy(KB_AI_PROMPT); };
   return (
     <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
       <DialogTitle sx={{ fontWeight: 700 }}>{t('kb_spec_btn')}</DialogTitle>
@@ -819,23 +778,13 @@ function MdSpecDialog({ open, onClose }) {
             <li>{t('kb_spec_r2')}</li>
             <li>{t('kb_spec_r3')}</li>
           </Box>
-          <Box component="pre" sx={{
-            m: 0, p: 1.5, bgcolor: 'action.hover', borderRadius: '8px',
-            fontSize: 12, lineHeight: 1.7, overflowX: 'auto', whiteSpace: 'pre-wrap',
-          }}>
-            {MD_SPEC_SAMPLE}
-          </Box>
+          <CodeBlock>{MD_SPEC_SAMPLE}</CodeBlock>
           {/* AI 整理提示词：复制到任意 AI 工具，把原始资料整理成可导入的 md */}
           <Typography variant="body2" sx={{ fontWeight: 600, mt: 1 }}>{t('kb_spec_ai_title')}</Typography>
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
             {t('kb_spec_ai_hint')}
           </Typography>
-          <Box component="pre" sx={{
-            m: 0, p: 1.5, bgcolor: 'action.hover', borderRadius: '8px',
-            fontSize: 12, lineHeight: 1.7, overflowX: 'auto', whiteSpace: 'pre-wrap',
-          }}>
-            {KB_AI_PROMPT}
-          </Box>
+          <CodeBlock copyable text={KB_AI_PROMPT}>{KB_AI_PROMPT}</CodeBlock>
           <Typography variant="caption" color="text.secondary">{t('kb_spec_fallback')}</Typography>
         </Stack>
       </DialogContent>

@@ -17,6 +17,9 @@ import {
   Dialog, DialogTitle, DialogContent, DialogActions,
 } from '@mui/material';
 import ErrorAlert from '@shared/components/ErrorAlert';
+import GroupCheckList from '@shared/components/GroupCheckList';
+import { flattenGroups, toSidebarItems } from '@shared/utils/groupTree';
+import CodeBlock from '@shared/components/CodeBlock';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import SaveOutlinedIcon from '@mui/icons-material/SaveOutlined';
 import PlayArrowOutlinedIcon from '@mui/icons-material/PlayArrowOutlined';
@@ -161,18 +164,8 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
   useEffect(() => {
     api.listUserGroups().then((d) => setUserGroups(d.groups || [])).catch(() => {});
   }, []);
-  // 平铺分组行 → 按层级排序（父在前子缩进；与 UsersPage 同构，几十行内存排序足够）
-  const sortedUserGroups = useMemo(() => {
-    const childrenOf = (pid) => userGroups
-      .filter((g) => (g.parent_id || null) === pid)
-      .sort((a, b) => (a.sort - b.sort) || String(a.created_at).localeCompare(String(b.created_at)));
-    const out = [];
-    const walk = (pid, depth) => {
-      for (const g of childrenOf(pid)) { out.push({ ...g, depth }); walk(g.id, depth + 1); }
-    };
-    walk(null, 0);
-    return out;
-  }, [userGroups]);
+  // 平铺分组行 → 按层级排序（父在前、子缩进；公共工具，与各端同一套）
+  const sortedUserGroups = useMemo(() => flattenGroups(userGroups), [userGroups]);
   const toggleAudienceGroup = (id) => {
     const cur = config.audience?.groupIds || [];
     patchAudience({ groupIds: cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id] });
@@ -947,33 +940,15 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
                 ))}
               </Stack>
               {config.audience?.scope === 'group' && (
-                <Box sx={{ mt: 1.5, border: '1px solid', borderColor: 'divider', borderRadius: '14px', p: 1, maxHeight: 220, overflowY: 'auto' }}>
-                  {sortedUserGroups.length === 0 && (
-                    <Typography variant="caption" color="text.secondary">{t('ugroup_none')}</Typography>
-                  )}
-                  {sortedUserGroups.map((g) => (
-                    <FormControlLabel
-                      key={g.id}
-                      sx={{ display: 'flex', ml: (g.depth || 0) * 3, py: 0 }}
-                      control={(
-                        <Checkbox size="small" sx={{ py: 0.25 }}
-                          checked={(config.audience?.groupIds || []).includes(g.id)}
-                          onChange={() => toggleAudienceGroup(g.id)} />
-                      )}
-                      label={(
-                        <Typography sx={{ fontSize: 13 }}>
-                          {g.id === GROUP_NONE ? t('ugroup_none') : g.name}
-                          <Typography component="span" sx={{ fontSize: 11, color: 'text.secondary', ml: 1 }}>
-                            {t('ugroup_count', { n: g.count || 0 })}
-                          </Typography>
-                        </Typography>
-                      )}
-                    />
-                  ))}
-                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
-                    {t('wf_aud_groups_hint')}
-                  </Typography>
-                </Box>
+                <GroupCheckList
+                  groups={sortedUserGroups}
+                  value={config.audience?.groupIds || []}
+                  onToggle={toggleAudienceGroup}
+                  noneId={GROUP_NONE}
+                  noneLabel={t('ugroup_none')}
+                  renderCount={(g) => t('ugroup_count', { n: g.count || 0 })}
+                  hint={t('wf_aud_groups_hint')}
+                />
               )}
               {config.audience?.scope === 'user' && (
                 <TextField sx={{ mt: 1.5 }} size="small" fullWidth label={t('wf_aud_users')}
@@ -1054,12 +1029,7 @@ export default function WorkflowEditor({ mode, meta, initialConfig, onBack, onSa
                   return (
                     <Box key={n.key} sx={{ mb: 1.5 }}>
                       <Typography sx={{ fontSize: 12, color: 'text.secondary', mb: 0.5 }}>{t(n.labelKey)}</Typography>
-                      <Box component="pre" sx={{
-                        m: 0, p: 1.25, maxHeight: 220, overflow: 'auto', whiteSpace: 'pre-wrap', fontSize: 12,
-                        lineHeight: 1.7, bgcolor: 'action.hover', borderRadius: '8px', fontFamily: MONO,
-                      }}>
-                        {v}
-                      </Box>
+                      <CodeBlock maxHeight={220} pad={1.25}>{v}</CodeBlock>
                     </Box>
                   );
                 })}

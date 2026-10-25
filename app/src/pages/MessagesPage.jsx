@@ -16,9 +16,10 @@
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Box, Stack, Typography, Button, Paper, IconButton, Tooltip, CircularProgress, Divider,
+  Box, Stack, Typography, Button, Paper, IconButton, Tooltip, Divider,
 } from '@mui/material';
 import { alpha } from '@mui/material/styles';
+import { PageLoading } from '../components/ui';
 import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded';
 import CampaignOutlinedIcon from '@mui/icons-material/CampaignOutlined';
 import ForumOutlinedIcon from '@mui/icons-material/ForumOutlined';
@@ -165,7 +166,7 @@ export default function MessagesPage({ onBack, onGoTickets }) {
       {!!err && <ErrorAlert error={err} />}
 
       {loading ? (
-        <Box sx={{ textAlign: 'center', py: 6 }}><CircularProgress size={24} /></Box>
+        <PageLoading size={24} py={6} />
       ) : feed.length === 0 ? (
         <EmptyState title={t('msg_empty')} />
       ) : (

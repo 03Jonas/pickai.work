@@ -27,6 +27,7 @@ import TicketSettingsDialog from '../components/TicketSettingsDialog';
 import StorageSettingsDialog from '../components/StorageSettingsDialog';
 import ChangeEmailDialog from '../components/ChangeEmailDialog';
 import MenuConfigDialog from '../components/MenuConfigDialog';
+import EmptyState from '@shared/components/EmptyState';
 import { useCrudList } from '@shared/hooks/useCrudList';
 import { useImagePicker } from '@shared/hooks/useImagePicker';
 import { useT } from '../i18n';
@@ -379,9 +380,7 @@ export default function AccountsPage({ user, menus: menuDefs, menuSettings, menu
         </TableHead>
         <TableBody>
           {crud.rows.length === 0 && !crud.loading && (
-            <TableRow><TableCell colSpan={9} align="center" sx={{ py: 5, color: 'text.secondary' }}>
-              {t('accounts_empty')}
-            </TableCell></TableRow>
+            <EmptyState variant="row" colSpan={9} title={t('accounts_empty')} />
           )}
           {crud.pagedRows.map((a, idx) => (
             <TableRow key={a.id} hover>

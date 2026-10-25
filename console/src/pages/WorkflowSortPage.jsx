@@ -23,6 +23,7 @@ import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import VerticalAlignTopIcon from '@mui/icons-material/VerticalAlignTop';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import RefreshIcon from '@mui/icons-material/Refresh';
+import EmptyState from '@shared/components/EmptyState';
 import { fmtDateTime } from '@shared/utils/format';
 import { workflowStatusColor, workflowFlowColor } from '../constants';
 import { api } from '../api';
@@ -152,9 +153,7 @@ export default function WorkflowSortPage({ onBack }) {
         </TableHead>
         <TableBody>
           {crud.total === 0 && !crud.loading && (
-            <TableRow><TableCell colSpan={8} align="center" sx={{ py: 4, color: 'text.secondary' }}>
-              {hasFilter ? t('wf_sort_empty') : t('wf_empty')}
-            </TableCell></TableRow>
+            <EmptyState variant="row" colSpan={8} title={hasFilter ? t('wf_sort_empty') : t('wf_empty')} />
           )}
           {/* 行变量必须叫 row（叫 t 会遮蔽 i18n 的 t） */}
           {crud.pagedRows.map((row) => {

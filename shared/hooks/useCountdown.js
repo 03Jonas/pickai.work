@@ -6,11 +6,12 @@
  * 所以光收编按钮不收编它，倒计时仍会两端各写一遍。
  *
  * @param {number} [defaultSeconds=60] 默认倒计时秒数
- * @returns {[number, (seconds?: number) => void]} [剩余秒数, 启动倒计时]
+ * @returns {[number, (seconds?: number) => void, () => void]} [剩余秒数, 启动倒计时, 立即清零]
  *
  * 用法：
- *   const [cooldown, startCooldown] = useCountdown();
+ *   const [cooldown, startCooldown, resetCooldown] = useCountdown();
  *   ...发送成功后 startCooldown(60);
+ *   ...弹窗关闭/重新打开时 resetCooldown();（2026-10-25 补：此前调用方各自 setCooldown(0)）
  */
 import { useCallback, useEffect, useState } from 'react';
 
@@ -28,5 +29,7 @@ export default function useCountdown(defaultSeconds = 60) {
     setN(s > 0 ? s : defaultSeconds);
   }, [defaultSeconds]);
 
-  return [n, start];
+  const reset = useCallback(() => setN(0), []);
+
+  return [n, start, reset];
 }

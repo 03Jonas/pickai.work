@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import {
-  Box, Paper, Typography, Grid, CircularProgress,
+  Box, Paper, Typography, Grid,
   LinearProgress, Stack, Tooltip, useTheme,
 } from '@mui/material';
+import PageLoading from '@shared/components/PageLoading';
 import ErrorAlert from '@shared/components/ErrorAlert';
 import { api } from '../api';
 import { useT } from '../i18n';
@@ -84,7 +85,7 @@ export default function StatsPage() {
   }, []);
 
   if (!s && !error) {
-    return <Box sx={{ textAlign: 'center', py: 6 }}><CircularProgress size={26} /></Box>;
+    return <PageLoading size={26} py={6} />;
   }
   if (error) return <ErrorAlert error={error} sx={{ mb: 0 }} />;
 

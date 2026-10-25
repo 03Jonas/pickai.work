@@ -17,7 +17,9 @@ import { useT } from '../i18n';
 import { statusKey, statusColor, RUNNING } from '@shared/constants/taskStatus';
 import StatusChip from '@shared/components/StatusChip';
 import { workflowFlowColor } from '../constants';
+import CodeBlock from '@shared/components/CodeBlock';
 import { fmtDateTime } from '@shared/utils/format';
+import { InfoRow } from '@shared/components/InfoList';
 import EmptyState from '@shared/components/EmptyState';
 
 // 项目类型 → i18n key（后端存的是 site/portal/tool/doc/chat，原来是直接渲染英文 key）。
@@ -298,29 +300,26 @@ export default function TasksPage({ initialFilterReq }) {
           {detailData?.error && <ErrorAlert error={detailData.error} sx={{ mb: 0 }} />}
           {detailData && !detailData.error && (
             <Stack spacing={1.5} divider={<Divider />}>
-              <DetailRow k={t('tasks_k_task_id')} v={detailData.taskId} mono />
-              <DetailRow k={t('tasks_k_project')} v={`${detailData.projectName}（${detailData.projectType ? typeText(detailData.projectType) : t('tasks_unknown_type')}）`} />
-              <DetailRow k={t('tasks_k_version')} v={detailData.version || '—'} mono />
-              <DetailRow k={t('tasks_k_user')} v={detailData.username || detailData.nickname || '-'} />
-              <DetailRow k={t('col_status')} v={<StatusChip status={detailData.status} />} />
-              <DetailRow k={t('tasks_k_pages')} v={detailData.prdSummary ? `${t('tasks_pages_n', { n: detailData.prdSummary.pages })} / ${t('tasks_func_n', { n: detailData.prdSummary.features })}` : '-'} />
-              <DetailRow k={t('tasks_k_created')} v={detailData.createdAt ? fmtDateTime(detailData.createdAt) : '-'} />
-              <DetailRow k={t('tasks_k_finished')} v={detailData.finishedAt ? fmtDateTime(detailData.finishedAt) : t('tasks_not_finished')} />
+              <InfoRow label={t('tasks_k_task_id')} value={detailData.taskId} mono />
+              <InfoRow label={t('tasks_k_project')} value={`${detailData.projectName}（${detailData.projectType ? typeText(detailData.projectType) : t('tasks_unknown_type')}）`} />
+              <InfoRow label={t('tasks_k_version')} value={detailData.version || '—'} mono />
+              <InfoRow label={t('tasks_k_user')} value={detailData.username || detailData.nickname || '-'} />
+              <InfoRow label={t('col_status')} value={<StatusChip status={detailData.status} />} />
+              <InfoRow label={t('tasks_k_pages')} value={detailData.prdSummary ? `${t('tasks_pages_n', { n: detailData.prdSummary.pages })} / ${t('tasks_func_n', { n: detailData.prdSummary.features })}` : '-'} />
+              <InfoRow label={t('tasks_k_created')} value={detailData.createdAt ? fmtDateTime(detailData.createdAt) : '-'} />
+              <InfoRow label={t('tasks_k_finished')} value={detailData.finishedAt ? fmtDateTime(detailData.finishedAt) : t('tasks_not_finished')} />
               {detailData.previewUrl && (
-                <DetailRow k={t('tasks_k_preview')} v={<Button size="small" href={detailData.previewUrl} target="_blank" variant="outlined">{t('tasks_open_preview')}</Button>} />
+                <InfoRow label={t('tasks_k_preview')} value={<Button size="small" href={detailData.previewUrl} target="_blank" variant="outlined">{t('tasks_open_preview')}</Button>} />
               )}
-              <DetailRow k={t('tasks_k_package')} v={detailData.packagePath ? <span style={{ wordBreak: 'break-all', fontSize: 12 }}>{detailData.packagePath}</span> : t('tasks_pkg_none')} mono />
+              <InfoRow label={t('tasks_k_package')} value={detailData.packagePath ? <span style={{ wordBreak: 'break-all', fontSize: 12 }}>{detailData.packagePath}</span> : t('tasks_pkg_none')} mono />
               {detailData.credentials && (
-                <DetailRow k={t('tasks_k_cred')} v={<span style={{ fontFamily: 'monospace', fontWeight: 600 }}>{detailData.credentials.username} / {detailData.credentials.password}</span>} />
+                <InfoRow label={t('tasks_k_cred')} value={<span style={{ fontFamily: 'monospace', fontWeight: 600 }}>{detailData.credentials.username} / {detailData.credentials.password}</span>} />
               )}
-              {detailData.error && <DetailRow k={t('tasks_k_error')} v={detailData.error} />}
+              {detailData.error && <InfoRow label={t('tasks_k_error')} value={detailData.error} />}
               <Typography variant="subtitle2" sx={{ pt: 1 }}>{t('tasks_recent_logs')}</Typography>
-              <Box sx={(t) => ({
-                bgcolor: t.palette.mode === 'dark' ? '#26231E' : '#F6F7FA',
-                borderRadius: '8px', p: 1.5, maxHeight: 180, overflow: 'auto', fontSize: 12, fontFamily: 'monospace',
-              })}>
+              <CodeBlock maxHeight={180}>
                 {(detailData.logs || []).map((l, i) => <Box key={i}>{l}</Box>)}
-              </Box>
+              </CodeBlock>
               <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
                 <Button onClick={() => setDetail(null)}>{t('btn_close')}</Button>
               </Box>
@@ -347,9 +346,7 @@ export default function TasksPage({ initialFilterReq }) {
               <Typography variant="caption" color="text.secondary">
                 {f.username || f.nickname || t('never_logged')}{f.finishedAt ? ` · ${fmtDateTime(f.finishedAt)}` : ''}
               </Typography>
-              <Box sx={{ mt: 0.5, fontSize: 12, color: 'error.main', bgcolor: 'background.paper', borderRadius: '8px', p: 1, fontFamily: 'monospace', wordBreak: 'break-all' }}>
-                {f.error}
-              </Box>
+              <CodeBlock tone="error" pad={1} sx={{ mt: 0.5 }}>{f.error}</CodeBlock>
             </Paper>
           ))}
           {monitor?.failedRecent.length === 0 && (
@@ -361,11 +358,3 @@ export default function TasksPage({ initialFilterReq }) {
   );
 }
 
-function DetailRow({ k, v, mono }) {
-  return (
-    <Box sx={{ display: 'flex', alignItems: 'flex-start' }}>
-      <Typography variant="body2" color="text.secondary" sx={{ width: 76, flexShrink: 0 }}>{k}</Typography>
-      <Box sx={{ flexGrow: 1, fontSize: mono ? 12 : 14, fontFamily: mono ? 'monospace' : 'inherit' }}>{v}</Box>
-    </Box>
-  );
-}

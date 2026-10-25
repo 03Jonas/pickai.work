@@ -19,6 +19,7 @@ import VersionComments from '../components/VersionComments';
 import DeliveryHeader from '../components/DeliveryHeader';
 import { api } from '../api';
 import { useT } from '../i18n';
+import CodeBlock from '@shared/components/CodeBlock';
 import { ErrorAlert } from '../components/ui';
 import { fmtDateTime } from '@shared/utils/format';
 import { MONO_FAMILY } from '@shared/theme';
@@ -411,9 +412,12 @@ export default function BuildPage({ taskId, user, onRestart, onBindKey, onBack, 
               ) : pvData.kind === 'text' && /\.md$/i.test(pvData.path || '') ? (
                 <MdView text={pvData.content} />
               ) : pvData.kind === 'text' ? (
-                <Box component="pre" sx={{ height: 260, overflow: 'auto', m: 0, p: 1.5, fontSize: 12, lineHeight: 1.7, whiteSpace: 'pre-wrap', wordBreak: 'break-word', border: '1px solid rgba(128,128,128,0.35)', borderRadius: '16px', bgcolor: 'background.paper' }}>
+                <CodeBlock tone="paper" sx={{
+                  height: 260, wordBreak: 'break-word',
+                  border: '1px solid rgba(128,128,128,0.35)', borderRadius: '16px',
+                }}>
                   {pvData.content}
-                </Box>
+                </CodeBlock>
               ) : pvData.kind === 'pdf' ? (
                 <iframe
                   src={`data:application/pdf;base64,${pvData.base64}`}

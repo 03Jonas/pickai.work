@@ -22,8 +22,11 @@ import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded';
 import ViewListRoundedIcon from '@mui/icons-material/ViewListRounded';
 import GridViewRoundedIcon from '@mui/icons-material/GridViewRounded';
 import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded';
+import useCardListView from '@shared/hooks/useCardListView';
+import CardListView from '@shared/components/CardListView';
 import { useT } from '../i18n';
 import { ellipsisSx } from './ui';
+import { FLOW_COLOR as FLOW_COLOR_ALL } from '@shared/constants/workflowFlow';
 
 /**
  * 工作形态 → i18n 键（静态映射表，勿写 `t('flow_' + k)` 这类拼接）。
@@ -31,8 +34,8 @@ import { ellipsisSx } from './ui';
  * 形态由服务端 `appTypes[].flow` 下发（build.flowOf(mode)），用户端不自行推断。
  */
 const FLOW_KEY = { full: 'flow_full', result: 'flow_result', answer: 'flow_answer' };
-/** 标签配色与各形态外壳的主色一致：项目型=品牌橙 / 单次任务=信息蓝 / 问答=青绿 */
-const FLOW_COLOR = { full: 'primary', result: 'info', answer: 'secondary' };
+/** 标签配色：项目型=品牌橙 / 单次任务=信息蓝 / 问答=青绿（公共常量，与中台同源） */
+const FLOW_COLOR = FLOW_COLOR_ALL;
 
 const VIEW_KEY = 'jai_wf_view'; // 视图偏好（card | list）
 
@@ -40,15 +43,8 @@ export default function WorkflowCards({ types = [], onPick, onBack = null }) {
   const dark = useTheme().palette.mode === 'dark';
   const t = useT();
 
-  // 视图模式：记忆用户选择（localStorage 不可用时回退卡片，不影响功能）
-  const [view, setView] = React.useState(() => {
-    try { return localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'card'; } catch { return 'card'; }
-  });
-  const toggleView = () => {
-    const v = view === 'card' ? 'list' : 'card';
-    setView(v);
-    try { localStorage.setItem(VIEW_KEY, v); } catch { /* 隐私模式：静默 */ }
-  };
+  // 视图模式：记忆用户选择（localStorage 不可用时回退卡片，不影响功能）—— 公共 hook（两端同一套）
+  const { view, toggle: toggleView } = useCardListView(VIEW_KEY);
 
   // ---- 分组标签（2026-10-12）----
   // 分组由中台维护、随卡片下发（wfGroupId / wfGroupName）；用户端只做**展示与筛选**，不改可见性：
@@ -185,10 +181,14 @@ export default function WorkflowCards({ types = [], onPick, onBack = null }) {
         </Stack>
       )}
 
-      {/* 列表视图：一行一个（紧凑，工作流多时快速找） */}
-      {view === 'list' ? (
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75 }}>
-          {shownTypes.map((tp) => (
+      {/* 卡片网格 / 一行一个列表（公共件：结构与间距统一，内容由本文件提供） */}
+      <CardListView
+        items={shownTypes}
+        view={view}
+        gap={2}
+        rowGap={0.75}
+        columns={{ xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(3, minmax(0, 1fr))', md: 'repeat(4, minmax(0, 1fr))' }}
+        renderRow={(tp) => (
             <Box
               key={tp.key}
               onClick={() => onPick && onPick(tp)}
@@ -221,12 +221,8 @@ export default function WorkflowCards({ types = [], onPick, onBack = null }) {
               </Box>
               <ChevronRightRoundedIcon fontSize="small" sx={{ color: 'text.disabled', flexShrink: 0 }} />
             </Box>
-          ))}
-        </Box>
-      ) : (
-        /* 卡片视图（默认）：网格 */
-        <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(3, 1fr)', md: 'repeat(4, 1fr)' } }}>
-          {shownTypes.map((tp) => {
+        )}
+        renderCard={(tp) => {
             const card = (
               <Box
                 onClick={() => onPick && onPick(tp)}
@@ -274,9 +270,8 @@ export default function WorkflowCards({ types = [], onPick, onBack = null }) {
                 {tp.desc ? <Tooltip title={tp.desc} {...tipProps}>{card}</Tooltip> : card}
               </React.Fragment>
             );
-          })}
-        </Box>
-      )}
+        }}
+      />
     </Box>
   );
 }

@@ -1013,8 +1013,11 @@ function listHeartbeats(instanceId, limit = 20) {
 
 // ---------------------------------------------------------------------------
 // M4-10 · 物理删除（不可恢复）：清掉该实例在终端库里的**全部痕迹**
-// 关联表：instance_configs / licenses / notify_logs / deploy_jobs / heartbeat_logs / instances
+// 关联表：instance_configs / licenses / notify_logs / deploy_jobs / heartbeat_logs
+//        + V2.2 补：upgrade_jobs（升级台账）/ content_uploads（上传记录）/ content_assignments（内容分配）
 // 说明：文件系统部分（实例目录 / 库 / uploads）由 term-api.purgeInstance 负责。
+// ⚠️ 2026-10-18 实测踩到：漏了 upgrade_jobs —— 物理删除后重建同名实例（inst-0002），
+//    旧升级记录（含「待执行」）会挂到新实例上，看起来"没删干净"。新增按实例关联的表务必同步到此。
 // ---------------------------------------------------------------------------
 const PURGE_TABLES = [
   ['instance_configs', 'instance_id'],
@@ -1022,7 +1025,14 @@ const PURGE_TABLES = [
   ['notify_logs', 'instance_id'],
   ['deploy_jobs', 'instance_id'],
   ['heartbeat_logs', 'instance_id'],
+  ['upgrade_jobs', 'instance_id'],
+  ['content_uploads', 'instance_id'],
   ['instances', 'id'],
+];
+
+// 需要额外条件的关联表（内容分配是按 target_type + target_id 关联，不叫 instance_id）
+const PURGE_CONDITIONAL = [
+  ['content_assignments', "target_type = 'instance' AND target_id = ?"],
 ];
 
 function purgeInstance(instanceId) {
@@ -1031,6 +1041,12 @@ function purgeInstance(instanceId) {
   for (const [table, col] of PURGE_TABLES) {
     try {
       const r = db.prepare(`DELETE FROM ${table} WHERE ${col} = ?`).run(id);
+      done[table] = Number(r.changes) || 0;
+    } catch { done[table] = -1; }
+  }
+  for (const [table, where] of PURGE_CONDITIONAL) {
+    try {
+      const r = db.prepare(`DELETE FROM ${table} WHERE ${where}`).run(id);
       done[table] = Number(r.changes) || 0;
     } catch { done[table] = -1; }
   }

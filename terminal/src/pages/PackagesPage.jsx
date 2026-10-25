@@ -12,7 +12,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Box, Stack, Button, Typography, IconButton, Tooltip, Table, TableHead, TableBody,
-  TableRow, TableCell, Chip, TextField, Divider, Alert, CircularProgress, Checkbox,
+  TableRow, TableCell, Chip, TextField, Divider, Alert, Checkbox,
   FormControlLabel, Paper, Drawer, ButtonBase, Dialog, DialogTitle, DialogContent, DialogActions,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
@@ -23,6 +23,9 @@ import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import BlockOutlinedIcon from '@mui/icons-material/BlockOutlined';
 import PlayCircleOutlineIcon from '@mui/icons-material/PlayCircleOutline';
 import CloseIcon from '@mui/icons-material/Close';
+import { fmtDateTime } from '@shared/utils/format';
+import PageLoading from '@shared/components/PageLoading';
+import EmptyState from '@shared/components/EmptyState';
 import { useCrudList } from '@shared/hooks/useCrudList';
 import { useConfirm } from '@shared/components/ConfirmDialog';
 import FilterChips from '@shared/components/FilterChips';
@@ -34,7 +37,8 @@ import { api } from '../api';
 import { useT } from '../i18n';
 
 const QUOTA_MAX = 100000;
-const fn = (iso) => (iso ? String(iso).replace('T', ' ').slice(0, 16) : '-');
+// ⚠️ 原实现切 ISO 字符串（= UTC）→ 与全站「本地时区」口径不一致，统一走公共层
+const fn = (iso) => fmtDateTime(iso) || '-';
 const quotaText = (n, t) => (Number(n) > 0 ? String(n) : t('pkg_unlimited'));
 
 export default function PackagesPage() {
@@ -357,9 +361,7 @@ export default function PackagesPage() {
               </TableRow>
             ))}
             {!list.loading && list.pagedRows.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={12} sx={{ py: 5, textAlign: 'center', color: 'text.secondary' }}>{t('pkg_empty')}</TableCell>
-              </TableRow>
+              <EmptyState variant="row" colSpan={12} title={t('pkg_empty')} />
             )}
           </TableBody>
         </Table>
@@ -413,7 +415,7 @@ export default function PackagesPage() {
             </Stack>
             <Divider sx={{ my: 1 }} />
             {catalog.length === 0 ? (
-              <Box sx={{ py: 3, textAlign: 'center' }}><CircularProgress size={22} /></Box>
+              <PageLoading size={22} py={3} />
             ) : groups.map((g) => (
               <Box key={g.name} sx={{ mb: 1.5 }}>
                 <Typography variant="caption" color="text.disabled" sx={{ fontWeight: 700 }}>{g.name}</Typography>
@@ -471,7 +473,7 @@ export default function PackagesPage() {
           <Divider sx={{ my: 1.5 }} />
 
           {instDlg?.loading && (
-            <Box sx={{ py: 6, textAlign: 'center' }}><CircularProgress size={22} /></Box>
+            <PageLoading size={22} py={6} />
           )}
           {instDlg?.error && <Alert severity="error" sx={{ mt: 1 }}>{instDlg.error}</Alert>}
 
@@ -518,7 +520,7 @@ export default function PackagesPage() {
           </Typography>
           {menuError && <Alert severity="error" sx={{ mb: 1.5 }}>{menuError}</Alert>}
           {menuBusy && !menuDlg ? (
-            <Box sx={{ py: 4, textAlign: 'center' }}><CircularProgress size={20} /></Box>
+            <PageLoading size={20} py={4} />
           ) : (
             <Stack spacing={0.5}>
               {(menuDlg || []).map((m, i) => (

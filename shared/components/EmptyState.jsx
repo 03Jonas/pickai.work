@@ -13,7 +13,7 @@
  *
  * @param {node}   [icon]           图标（建议自带 fontSize/color，如 <Icon sx={{ fontSize: 44, color: 'text.disabled', mb: 1 }} />）
  * @param {node}   title            主文案
- * @param {node}   [desc]           副文案
+ * @param {node}   [desc]           副文案（row 变体：主文案下方的小字说明，2026-10-25 补）
  * @param {node}   [action]         操作区（可选）
  * @param {'block'|'row'} [variant='block']
  * @param {number} [colSpan]        variant='row' 时的列跨度
@@ -40,6 +40,11 @@ export default function EmptyState({
           sx={{ py: 5, color: 'text.secondary', borderBottom: 'none', ...sx }}
         >
           {title}
+          {desc && (
+            <Typography variant="caption" color="text.disabled" sx={{ display: 'block', mt: 0.75 }}>
+              {desc}
+            </Typography>
+          )}
         </TableCell>
       </TableRow>
     );

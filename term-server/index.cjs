@@ -56,7 +56,7 @@ const PORT = Number(process.env.JAI_TERM_PORT) || 3200;
 // 仅在「容器内运行、需被容器外访问」等场景显式设 JAI_TERM_HOST=0.0.0.0。
 const HOST = String(process.env.JAI_TERM_HOST || '').trim() || '127.0.0.1';
 const SERVICE = 'jai-term';
-const VERSION = '2.3.0';
+const VERSION = '2.3.4';
 const STARTED_AT = Date.now();
 
 /**

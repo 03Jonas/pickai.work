@@ -11,12 +11,17 @@ import AutoFixHighOutlinedIcon from '@mui/icons-material/AutoFixHighOutlined';
 import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
+import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import StopCircleOutlinedIcon from '@mui/icons-material/StopCircleOutlined';
 import ArticleOutlinedIcon from '@mui/icons-material/ArticleOutlined';
 import CloseIcon from '@mui/icons-material/Close';
 import { api } from '../api';
 import CrudPage from '../components/CrudPage';
 import FormDialog from '../components/FormDialog';
+import CodeBlock from '@shared/components/CodeBlock';
+import useCopy from '@shared/hooks/useCopy';
+import useBatchSelect from '@shared/hooks/useBatchSelect';
+import EmptyState from '@shared/components/EmptyState';
 import FilterChips from '@shared/components/FilterChips';
 import { useConfirm } from '@shared/components/ConfirmDialog';
 import { useCrudList } from '@shared/hooks/useCrudList';
@@ -66,9 +71,11 @@ export default function AiTestPage() {
   const [detail, setDetail] = useState(null);
   // 批量删除（对齐知识库范式：工具行进批量模式 → 首列变勾选 → 确认弹窗一次删）
   const [batchMode, setBatchMode] = useState(false);
-  const [selected, setSelected] = useState(() => new Set());
+  // 批量多选（公共 hook：勾选 / 全选 / 退出多选）
+  const { sel: selected, toggleRow, toggleAll, allChecked, someChecked, clear } = useBatchSelect();
   const [batchBusy, setBatchBusy] = useState(false);
   const [instrView, setInstrView] = useState(null); // 指令全文弹窗（列表里是截断的，点击看全并可复制）
+  const [copiedInstr, copy] = useCopy();   // 复制回显（公共 hook）
   const [confirmDialog, confirm] = useConfirm();
   // 重试设置（用户端 AI 断线重试次数）
   const [retryOpen, setRetryOpen] = useState(false);
@@ -135,23 +142,10 @@ export default function AiTestPage() {
     } finally { setOptimizing(false); }
   };
 
-  /** 复制完整指令到剪贴板 */
-  const copyInstr = async () => {
-    try {
-      await navigator.clipboard.writeText(String(instrView || ''));
-      alert(t('ai_copy_ok'));
-    } catch { /* 剪贴板权限被拒 → 用户可在弹窗里手动选中复制 */ }
-  };
+  /** 复制完整指令到剪贴板（公共 hook：按钮图标回显，不再弹原生 alert） */
+  const copyInstr = async () => { await copy(String(instrView || '')); };
 
-  const allChecked = list.rows.length > 0 && list.rows.every((r) => selected.has(r.id));
-  const someChecked = list.rows.some((r) => selected.has(r.id));
-  const toggleAll = () => setSelected((s) => {
-    const n = new Set(s);
-    if (allChecked) list.rows.forEach((r) => n.delete(r.id));
-    else list.rows.forEach((r) => n.add(r.id));
-    return n;
-  });
-  const exitBatch = () => { setBatchMode(false); setSelected(new Set()); };
+  const exitBatch = () => { setBatchMode(false); clear(); };
 
   /** 批量删除测试记录：只删中台的操作记录，用户端已生成的项目不受影响（后端也只删 ai_runs） */
   const doBatchDelete = async () => {
@@ -299,7 +293,7 @@ export default function AiTestPage() {
             <TableCell sx={{ whiteSpace: 'nowrap' }}>
               {batchMode ? (
                 <Checkbox size="small" sx={{ p: 0 }} checked={allChecked}
-                  indeterminate={!allChecked && someChecked} onChange={toggleAll} />
+                  indeterminate={!allChecked(list.rows) && someChecked(list.rows)} onChange={() => toggleAll(list.rows)} />
               ) : t('col_op')}
             </TableCell>
             <TableCell sx={{ width: 56 }}>#</TableCell>
@@ -314,9 +308,7 @@ export default function AiTestPage() {
           </TableHead>
           <TableBody>
             {list.rows.length === 0 && !list.loading && (
-              <TableRow><TableCell colSpan={9} align="center" sx={{ py: 4, color: 'text.secondary' }}>
-                {t('ai_empty')}
-              </TableCell></TableRow>
+              <EmptyState variant="row" colSpan={9} title={t('ai_empty')} />
             )}
             {list.pagedRows.map((row, idx) => (
               <TableRow key={row.id} hover>
@@ -390,7 +382,11 @@ export default function AiTestPage() {
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
           <Button onClick={() => setInstrView(null)}>{t('ai_btn_close')}</Button>
-          <Button variant="contained" startIcon={<ContentCopyIcon />} onClick={copyInstr}>{t('ai_btn_copy')}</Button>
+          <Button variant="contained"
+            startIcon={copiedInstr ? <CheckCircleOutlineIcon /> : <ContentCopyIcon />}
+            onClick={copyInstr}>
+            {copiedInstr ? t('btn_copied') : t('ai_btn_copy')}
+          </Button>
         </DialogActions>
       </Dialog>
 
@@ -411,9 +407,7 @@ export default function AiTestPage() {
             </Box>
             {detail.error && <Alert severity="error" sx={{ mt: 1.5 }}>{detail.error}</Alert>}
             <Divider sx={{ my: 1.5 }} />
-            <Box sx={{ fontFamily: 'monospace', fontSize: 12, lineHeight: 1.8, whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
-              {(detail.log || []).join('\n') || '—'}
-            </Box>
+            <CodeBlock sx={{ lineHeight: 1.8 }}>{(detail.log || []).join('\n') || '—'}</CodeBlock>
           </>
         )}
       </Drawer>

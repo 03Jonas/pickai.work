@@ -13,10 +13,11 @@
 import React, { useState, useEffect } from 'react';
 import {
   Dialog, DialogTitle, DialogContent, DialogActions, Button, Stack, TextField,
-  Typography, Alert, CircularProgress, Chip, Box, Avatar,
+  Typography, Alert, CircularProgress, Chip, Box,
 } from '@mui/material';
 import AutoFixHighRoundedIcon from '@mui/icons-material/AutoFixHighRounded';
 import AttachmentPicker from '@shared/components/AttachmentPicker';
+import UserAvatar from '@shared/components/UserAvatar';
 import { useT } from '../i18n';
 import { api } from '../api';
 import {
@@ -144,9 +145,7 @@ export default function FeedbackDialog({ open, onClose, onSubmitted }) {
                       '&:hover': { borderColor: 'primary.light' },
                     }}
                   >
-                    <Avatar src={ag.avatarUrl || undefined} sx={{ width: 32, height: 32, fontSize: 14 }}>
-                      {(ag.username || '?').slice(0, 1)}
-                    </Avatar>
+                    <UserAvatar user={ag} name={ag.username || '?'} size={32} fontSize={14} />
                     <Typography sx={{ fontSize: 14, fontWeight: on ? 700 : 500 }}>{ag.username}</Typography>
                   </Stack>
                 );

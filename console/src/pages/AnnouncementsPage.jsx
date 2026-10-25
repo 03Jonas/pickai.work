@@ -25,6 +25,7 @@ import UndoOutlinedIcon from '@mui/icons-material/UndoOutlined';
 import { api } from '../api';
 import { useT } from '../i18n';
 import { fmtDateTime } from '@shared/utils/format';
+import GroupCheckList from '@shared/components/GroupCheckList';
 import EmptyState from '@shared/components/EmptyState';
 import CrudPage from '../components/CrudPage';
 import FilterChips from '@shared/components/FilterChips';
@@ -192,17 +193,13 @@ export default function AnnouncementsPage() {
                     </RadioGroup>
 
                     {dlg.form.scope === 'group' && (
-                      <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap sx={{ mt: 0.5 }}>
-                        {groups.map((g) => (
-                          <Chip
-                            key={g.id} size="small" label={g.name}
-                            color={dlg.form.groupIds.includes(g.id) ? 'primary' : 'default'}
-                            variant={dlg.form.groupIds.includes(g.id) ? 'filled' : 'outlined'}
-                            onClick={() => toggleIn('groupIds', g.id)}
-                          />
-                        ))}
-                        {groups.length === 0 && <Typography variant="caption" color="text.disabled">{t('an_no_group')}</Typography>}
-                      </Stack>
+                      <GroupCheckList
+                        variant="chip"
+                        groups={groups}
+                        value={dlg.form.groupIds}
+                        onToggle={(id) => toggleIn('groupIds', id)}
+                        noneLabel={t('an_no_group')}
+                      />
                     )}
 
                     {dlg.form.scope === 'user' && (

@@ -255,6 +255,19 @@ async function ensureBrandImagesLocal() {
  * ⚠️ mail_pass 由 db 层自动经 keyvault 加密落库（见 db.cjs 的 MAIL_SECRET_KEYS）。
  */
 /**
+ * 终端下发工作流的**默认可见范围**（2026-10-18 用户定稿：与中台「新建工作流」一致 = 内测组）。
+ * 找不到「内测组」→ 回落到第一个非系统分组；一个用户分组都没有 → public（宁可可见，不让它变孤儿）。
+ */
+function defAudience() {
+  let groups = [];
+  try { groups = db.listUserGroups() || []; } catch { groups = []; }
+  const internal = groups.find((g) => /内测/.test(String(g.name || '')));
+  const pick = internal || groups.find((g) => !g.system);
+  if (pick) return { scope: 'group', groupIds: [String(pick.id)], userIds: [] };
+  return { scope: 'public', groupIds: [], userIds: [] };
+}
+
+/**
  * 把终端分发的内容落成**与实例自建无差别**的数据（2026-10-17 用户定稿）。
  *
  * · **工作流 → `tasks` 表**：`taskId` = 终端内容 id，`session_id` = `zhong_年月日_编码`
@@ -268,25 +281,37 @@ function applyTerminalContent(content) {
   const now = new Date().toISOString();
   const out = { workflows: { upserted: 0, removed: 0 }, skills: { upserted: 0, removed: 0 }, knowledge: { upserted: 0, removed: 0 } };
 
-  // ---- ① 工作流 → tasks ----
-  const wfs = (Array.isArray(content.workflows) ? content.workflows : []).filter((w) => w && w.id && w.sessionId);
-  const keepWf = new Set(wfs.map((w) => String(w.sessionId)));
-  for (const t of db.loadTasks()) {
-    const sid = String((t && t.sessionId) || '');
-    if (sid.startsWith('zhong_') && !keepWf.has(sid)) { db.deleteTask(t.id || t.taskId); out.workflows.removed += 1; }
-  }
+  // ---- ① 工作流 → `workflows` 表（**新建一份**，与中台「新建工作流」等价）----
+  //  2026-10-18 用户定稿：市场下载是「复制一份下来、走新建流程」——
+  //    · 落 `workflows` 表 → 中台工作流列表可见、可编辑、用户端按可见范围可见
+  //    · 默认可见范围 = 「内测组」（与中台新建工作流一致）
+  //    · **一次性**：终端只留下载记录、不可撤回；实例侧这份与终端脱钩（不再同步）
+  //    · type 冲突（终端 id 撞上本地已有工作流）→ 追加 -2/-3 保证唯一
+  const wfs = (Array.isArray(content.workflows) ? content.workflows : []).filter((w) => w && w.id);
+  const aud = defAudience();
   for (const w of wfs) {
-    const row = db.getTaskRow(w.id);
-    const hash = w.hash || null;
-    if (row && row.terminal_hash && row.terminal_hash === hash) continue;
-    db.saveTask({
-      taskId: String(w.id), sessionId: String(w.sessionId),
-      name: w.name || '', mode: w.mode || undefined,
-      ...(w.data || {}),
-      __terminal: { hash, from: w.from || null, at: now },
-    }, { internal: true });
-    db.setTaskTerminalHash(w.id, hash);
+    const data = { ...(w.data || {}) };
+    const name = String(w.name || w.id);
+    // 已下载过（终端记录与实例日志都可能丢）→ 按「来源标记」判重，避免重复建
+    // ⚠️ `db.listWorkflows()` 的 `config` 已是**对象**，不是 JSON 字符串 —— 两种都兼容
+    const dup = db.listWorkflows().find((x) => {
+      try {
+        const c = typeof x.config === 'string' ? JSON.parse(x.config || '{}') : (x.config || {});
+        return c && c.__fromTerminal === String(w.id);
+      } catch { return false; }
+    });
+    if (dup) continue;
+    let type = String(w.id);
+    for (let n = 2; db.loadWorkflow(type); n += 1) type = `${w.id}-${n}`;
+    const cfg = {
+      ...data,
+      meta: { ...(data.meta || {}), name },
+      audience: data.audience || aud,
+      __fromTerminal: String(w.id),   // 溯源标记（不影响编辑；仅用于判重与展示）
+    };
+    db.saveWorkflow(type, cfg);
     out.workflows.upserted += 1;
+    logger.info('[agent] 已把终端工作流复制为本地工作流', { type, name, from: w.id });
   }
 
   // ---- ② Skill → skills 表 ----
@@ -440,9 +465,24 @@ function applyConfig(payload, version) {
   if (!payload || typeof payload !== 'object') return false;
 
   // ① 菜单：以终端为准（只读同步）。写本地清单 + 来源标记（中台侧据此渲染「由终端管理」）
+  //   ⚠️ 2026-10-25 修：**空清单 = 未接管**（清标记 + 回落全量白名单），不能当成「启用 0 个菜单」。
+  //      原实现把 `[]` 原样写库 → `effectiveConsoleMenus()` 返回空 → 中台所有 requireMenu 403，
+  //      表现就是「该功能未在终端平台启用（workflows）」、工作流列表空白、市场下载的内容看不到。
+  //      终端侧已同步改为「无套餐 → 下发 null」（term-server/term-api.cjs buildConfigPayload）。
   if (Array.isArray(payload.menus)) {
-    db.kvSet(K_MENU_KEYS, JSON.stringify(payload.menus.map(String)));
-    db.kvSet(K_SOURCE, 'terminal');
+    const keys = payload.menus.map(String).filter(Boolean);
+    if (keys.length) {
+      db.kvSet(K_MENU_KEYS, JSON.stringify(keys));
+      db.kvSet(K_SOURCE, 'terminal');
+    } else {
+      db.kvDel(K_MENU_KEYS);
+      db.kvDel(K_SOURCE);
+      logger.warn('[agent] 终端下发的是空菜单清单 → 按「未接管」处理（否则中台全部菜单会被锁死）');
+    }
+  } else if (payload.menus === null) {
+    // 显式 null = 终端明确不管菜单（未挂套餐 / 未配 menu_keys）→ 清掉旧的接管标记
+    db.kvDel(K_MENU_KEYS);
+    db.kvDel(K_SOURCE);
   }
 
   // ①c 中台菜单**顺序 / 自定义名**（2026-10-17；终端全局配置，随配置下发，与套餐无关）
@@ -451,7 +491,11 @@ function applyConfig(payload, version) {
     const items = Object.entries(payload.menuSettings)
       .map(([key, v]) => ({ key, label: v && v.label, sort: v && v.sort }))
       .filter((x) => x.key);
-    if (items.length) db.saveMenuSettings(items);
+    if (items.length) {
+      db.saveMenuSettings(items);
+      // 菜单顺序/名称由终端下发 → 中台「菜单配置」按只读展示（与菜单接管的来源标记同一个键）
+      db.kvSet(K_SOURCE, 'terminal');
+    }
   }
 
   // ①d 终端分发内容（V2.2 · 2026-10-17）：工作流 / Skill / 知识库**全部落成与自建无差别的数据**
@@ -520,7 +564,9 @@ function applyConfig(payload, version) {
   }
 
   db.kvSet(K_APPLIED, String(Number(version) || 0));
-  db.kvSet(K_SOURCE, 'terminal');
+  // ⚠️ 2026-10-25：这里原先是**无条件** `kvSet(K_SOURCE, 'terminal')` —— 只要收到期望配置就标记
+  //    「菜单由终端管理」，导致「终端没管菜单（空清单）」时中台「菜单配置」仍被锁成只读。
+  //    现在来源标记只由「菜单接管」/「菜单顺序名称下发」两处设置（见 ①、①c）。
   return true;
 }
 

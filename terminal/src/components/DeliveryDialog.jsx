@@ -13,37 +13,11 @@ import {
   Dialog, DialogTitle, DialogContent, DialogActions, Button, Alert, Typography, Box,
   Stack, Chip, Divider, IconButton, Tooltip, CircularProgress, Select, MenuItem,
 } from '@mui/material';
-import ContentCopyIcon from '@mui/icons-material/ContentCopy';
-import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import KeyOutlinedIcon from '@mui/icons-material/KeyOutlined';
 import { api } from '../api';
 import { useT } from '../i18n';
-
-/** 安装命令块：等宽字体 + 可滚动 + 复制按钮 */
-function CommandBlock({ command, t }) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(command);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch { /* 剪贴板不可用时用户可手动选中 */ }
-  };
-  return (
-    <Box sx={{
-      position: 'relative', bgcolor: 'grey.100', border: '1px solid', borderColor: 'divider',
-      borderRadius: 1, p: 1.5, pr: 5, fontFamily: 'monospace', fontSize: 12.5,
-      whiteSpace: 'pre-wrap', wordBreak: 'break-all', lineHeight: 1.7,
-    }}>
-      {command}
-      <Tooltip title={copied ? t('dlv_copied') : t('dlv_copy')}>
-        <IconButton size="small" onClick={copy} sx={{ position: 'absolute', top: 6, right: 6 }}>
-          {copied ? <CheckCircleOutlineIcon fontSize="small" color="success" /> : <ContentCopyIcon fontSize="small" />}
-        </IconButton>
-      </Tooltip>
-    </Box>
-  );
-}
+import CodeBlock from '@shared/components/CodeBlock';
+import { fmtDateTime } from '@shared/utils/format';
 
 export default function DeliveryDialog({ open, instance, onClose }) {
   const t = useT();
@@ -134,7 +108,7 @@ export default function DeliveryDialog({ open, instance, onClose }) {
   const tokenLine = () => {
     if (!status) return null;
     if (!status.hasToken) return <Chip size="small" label={t('dlv_token_none')} />;
-    if (status.usedAt) return <Chip size="small" color="success" label={t('dlv_token_used', { at: String(status.usedAt).slice(0, 16).replace('T', ' ') })} />;
+    if (status.usedAt) return <Chip size="small" color="success" label={t('dlv_token_used', { at: fmtDateTime(status.usedAt) })} />;
     if (status.expired) return <Chip size="small" color="error" label={t('dlv_token_expired')} />;
     return <Chip size="small" color="warning" label={t('dlv_token_usable', { d: status.daysLeft })} />;
   };
@@ -162,10 +136,10 @@ export default function DeliveryDialog({ open, instance, onClose }) {
         {issued ? (
           <>
             <Alert severity="warning" sx={{ mb: 1 }}>{t('dlv_cmd_once')}</Alert>
-            <CommandBlock command={issued.installCommand} t={t} />
+            <CodeBlock text={issued.installCommand} copyable bordered />
             <Stack direction="row" spacing={2} sx={{ mt: 1.5, flexWrap: 'wrap' }}>
               <Typography variant="caption" color="text.secondary">
-                {t('dlv_expires', { at: String(issued.expiresAt).slice(0, 16).replace('T', ' '), d: issued.ttlDays })}
+                {t('dlv_expires', { at: fmtDateTime(issued.expiresAt), d: issued.ttlDays })}
               </Typography>
               <Typography variant="caption" color="text.secondary">
                 {t('dlv_pubkey')}：{issued.publicKeyFingerprint}
@@ -214,9 +188,9 @@ export default function DeliveryDialog({ open, instance, onClose }) {
         {upgIssued ? (
           <>
             <Alert severity="warning" sx={{ mb: 1 }}>{t('upgtok_once')}</Alert>
-            <CommandBlock command={`curl -s -X POST ${window.location.origin}/api/agent/upgrade -H 'Content-Type: application/json' -d '{"token":"${upgIssued.token}","version":"${upgIssued.version}"}'`} t={t} />
+            <CodeBlock text={`curl -s -X POST ${window.location.origin}/api/agent/upgrade -H 'Content-Type: application/json' -d '{"token":"${upgIssued.token}","version":"${upgIssued.version}"}'`} copyable bordered />
             <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>
-              {t('upgtok_expires', { at: String(upgIssued.expiresAt).slice(0, 16).replace('T', ' '), h: upgIssued.ttlHours })}
+              {t('upgtok_expires', { at: fmtDateTime(upgIssued.expiresAt), h: upgIssued.ttlHours })}
             </Typography>
           </>
         ) : (

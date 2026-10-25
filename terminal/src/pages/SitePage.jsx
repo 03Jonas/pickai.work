@@ -22,6 +22,8 @@ import HomeOutlinedIcon from '@mui/icons-material/HomeOutlined';
 import OpenInNewOutlinedIcon from '@mui/icons-material/OpenInNewOutlined';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
+import EmptyState from '@shared/components/EmptyState';
+import { fmtDateTime } from '@shared/utils/format';
 import { useConfirm } from '@shared/components/ConfirmDialog';
 import RowActions from '@shared/components/RowActions';
 import FilterChips from '@shared/components/FilterChips';
@@ -35,13 +37,8 @@ import { useT } from '../i18n';
 /** 官网地址（构建期注入；未配置则「打开官网」按钮提示） */
 const SITE_URL = String(import.meta.env.VITE_SITE_URL || '').trim();
 
-const fmtTime = (s) => {
-  if (!s) return '';
-  const d = new Date(s);
-  if (Number.isNaN(d.getTime())) return s;
-  const p = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
-};
+/** 时间展示统一走公共层（本地时区） */
+const fmtTime = (s) => fmtDateTime(s);
 
 export default function SitePage({ brand }) {
   const t = useT();
@@ -228,11 +225,7 @@ export default function SitePage({ brand }) {
             </TableHead>
             <TableBody>
               {list.rows.length === 0 && !list.loading && (
-                <TableRow>
-                  <TableCell colSpan={7} align="center" sx={{ py: 4, color: 'text.secondary' }}>
-                    {t('site_empty')}
-                  </TableCell>
-                </TableRow>
+                <EmptyState variant="row" colSpan={7} title={t('site_empty')} />
               )}
               {/* ⚠️ 行变量必须叫 row —— 叫 t 会遮蔽 i18n 的 t 函数（09-30 白屏根因） */}
               {list.pagedRows.map((row, idx) => (

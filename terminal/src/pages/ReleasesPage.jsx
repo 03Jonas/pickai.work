@@ -17,6 +17,8 @@ import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import { api } from '../api';
 import { useT } from '../i18n';
+import EmptyState from '@shared/components/EmptyState';
+import { fmtDateTime } from '@shared/utils/format';
 import { useConfirm } from '@shared/components/ConfirmDialog';
 
 function fmtSize(n) {
@@ -26,13 +28,8 @@ function fmtSize(n) {
   return `${v} B`;
 }
 
-function fmtTime(iso) {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (!Number.isFinite(d.getTime())) return '—';
-  const p = (x) => String(x).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
-}
+/** 时间展示统一走公共层（本地时区；空/非法值回落 '—'） */
+const fmtTime = (iso) => fmtDateTime(iso) || '—';
 
 export default function ReleasesPage() {
   const t = useT();
@@ -127,11 +124,15 @@ export default function ReleasesPage() {
           </TableHead>
           <TableBody>
             {rows.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={showVersion ? 7 : 6} sx={{ py: 4, textAlign: 'center', color: 'text.disabled' }}>
-                  {loading ? <CircularProgress size={18} /> : t('rel_empty')}
-                </TableCell>
-              </TableRow>
+              loading ? (
+                <TableRow>
+                  <TableCell colSpan={showVersion ? 7 : 6} align="center" sx={{ py: 4 }}>
+                    <CircularProgress size={18} />
+                  </TableCell>
+                </TableRow>
+              ) : (
+                <EmptyState variant="row" colSpan={showVersion ? 7 : 6} title={t('rel_empty')} sx={{ py: 4, color: 'text.disabled' }} />
+              )
             ) : rows.map((r, i) => (
               <TableRow key={r.id} hover>
                 <TableCell>

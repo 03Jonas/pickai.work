@@ -5,9 +5,10 @@
  */
 import React, { useState } from 'react';
 import {
-  Box, Typography, Avatar, Stack, Chip, Divider, List, ListItem, ListItemAvatar,
+  Box, Typography, Stack, Chip, Divider, List, ListItem, ListItemAvatar,
   ListItemText, IconButton, CircularProgress, Tooltip, Menu, MenuItem, ListItemIcon,
 } from '@mui/material';
+import UserAvatar from '@shared/components/UserAvatar';
 import LogoutIcon from '@mui/icons-material/Logout';
 import LanguageOutlinedIcon from '@mui/icons-material/LanguageOutlined';
 import { api } from '../api';
@@ -74,13 +75,11 @@ export default function SidePanel({ user, packageName, onNavigate, tasks, onLogo
               size="small"
               sx={{ p: 0, borderRadius: '50%', '&:hover': { opacity: 0.85 } }}
             >
-              <Avatar
-                sx={{ bgcolor: '#F97316', width: 42, height: 42, fontSize: 16, fontWeight: 700 }}
-                src={user?.avatarUrl || undefined}
+              <UserAvatar
+                user={user} size={42} fontSize={16} color="#F97316"
+                name={user?.nickname || user?.username || '管'}
                 imgProps={{ referrerpolicy: 'no-referrer' }}
-              >
-                {(user?.nickname || user?.username || '管').slice(0, 1)}
-              </Avatar>
+              />
             </IconButton>
           </Tooltip>
           <Box sx={{ flex: 1, minWidth: 0 }}>

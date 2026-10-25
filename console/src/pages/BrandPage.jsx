@@ -7,7 +7,8 @@
  * 见 shared/components/BrandForm.jsx —— 本页只声明「配置键名 keys + 默认值 defaults」。
  */
 import React, { useState } from 'react';
-import { Box, Alert, CircularProgress } from '@mui/material';
+import { Box, Alert } from '@mui/material';
+import PageLoading from '@shared/components/PageLoading';
 import ErrorAlert from '@shared/components/ErrorAlert';
 import { BrandSection, LegalSection, DEF_COPYRIGHT, DEF_ICP } from '@shared/components/BrandForm';
 import { PermFeature } from '../perm';
@@ -41,7 +42,7 @@ export default function BrandPage({ onSaved }) {
   }, []);
 
   if (loading) {
-    return <Box sx={{ py: 6, textAlign: 'center' }}><CircularProgress size={26} /></Box>;
+    return <PageLoading size={26} py={6} />;
   }
 
   return (

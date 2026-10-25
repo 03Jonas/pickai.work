@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import EmptyState from '@shared/components/EmptyState';
 import RowActions from '@shared/components/RowActions';
 import {
   Table, TableHead, TableBody, TableRow, TableCell,
@@ -193,9 +194,7 @@ export default function ModelsPage() {
         </TableHead>
         <TableBody>
           {list.rows.length === 0 && !list.loading && (
-            <TableRow><TableCell colSpan={9} align="center" sx={{ py: 4, color: 'text.secondary' }}>
-              {t('models_empty')}
-            </TableCell></TableRow>
+            <EmptyState variant="row" colSpan={9} title={t('models_empty')} />
           )}
           {list.pagedRows.map((m, idx) => (
             <TableRow key={m.id} hover>

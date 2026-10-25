@@ -378,8 +378,24 @@ function buildConfigPayload(inst) {
   // 套餐决定菜单；无套餐时回落到实例自身 menu_keys（兼容 M3 之前的直勾菜单）
   const menus = pkg ? catalog.normalizeMenus(safeJsonArray(pkg.menus_json)) : [];
 
+  /**
+   * 下发的菜单清单：**空清单必须表达为 null（= 终端不接管菜单）**，不能是 `[]`。
+   *
+   * ⚠️ 2026-10-25 修：无套餐 + `inst.menu_keys` 为空/NULL 的实例（本地开发实例就是这个形态）
+   *   原来下发 `menus: []` → 实例侧 `applyConfig` 把空数组当「终端接管且启用 0 个菜单」→
+   *   `effectiveConsoleMenus()` = 白名单 ∩ ∅ = ∅ → 中台**所有** `requireMenu` 全部 403，
+   *   表现为「该功能未在终端平台启用（workflows）」、工作流列表空白 —— 连带「市场下载的工作流
+   *   在工作流里看不到」。空清单在业务上也不成立（中台会整站不可用），故统一按「未接管」处理。
+   */
+  const menuKeysOf = () => {
+    if (pkg) return menus.map((m) => m.key);
+    if (!inst.menu_keys) return null;
+    const arr = safeJsonArray(inst.menu_keys);
+    return arr.length ? arr : null;
+  };
+
   const payload = {
-    menus: pkg ? menus.map((m) => m.key) : safeJsonArray(inst.menu_keys),
+    menus: menuKeysOf(),
     // 中台菜单顺序 / 自定义名（2026-10-17；**全局一套**，所有实例共用，与套餐无关）
     // 实例侧写入本地 menu_settings → 中台侧栏与页面标题据此排序/改名
     menuSettings: db.listConsoleMenuSettings(),

@@ -7,6 +7,8 @@ export default {
   app_sub: 'Manage every console + app instance',
 
   // common
+  btn_copy: 'Copy',
+  btn_copied: 'Copied',
   btn_cancel: 'Cancel',
   btn_confirm: 'OK',
   btn_save: 'Save',
@@ -511,6 +513,7 @@ export default {
   upg_st_done: 'Upgraded',
   upg_st_failed: 'Failed',
   upg_st_rolled_back: 'Rolled back',
+  upg_st_cancelled: 'Cancelled',
 
   // ---- V2.2 · Website config (platform front page · terminal only) ----
   site_title: 'Website',

@@ -7,6 +7,7 @@ import {
   Dialog, DialogTitle, DialogContent, DialogActions,
   TextField, Button, Alert, Typography, Stack,
 } from '@mui/material';
+import useCountdown from '@shared/hooks/useCountdown';
 import ErrorAlert from '@shared/components/ErrorAlert';
 import SendCodeButton from '@shared/components/SendCodeButton';
 import BusyButton from '@shared/components/BusyButton';
@@ -23,17 +24,11 @@ export default function ChangeEmailDialog({ open, account, onClose, onChanged })
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);
-  const [cooldown, setCooldown] = useState(0);
+  const [cooldown, startCooldown, resetCooldown] = useCountdown(RESEND_SECONDS);
 
   useEffect(() => {
-    if (open) { setEmail(account?.email || ''); setCode(''); setInfo(''); setError(''); setCooldown(0); }
+    if (open) { setEmail(account?.email || ''); setCode(''); setInfo(''); setError(''); resetCooldown(); }
   }, [open, account]);
-
-  useEffect(() => {
-    if (cooldown <= 0) return undefined;
-    const timer = setInterval(() => setCooldown((s) => s - 1), 1000);
-    return () => clearInterval(timer);
-  }, [cooldown]);
 
   const sendCode = async () => {
     setInfo(''); setError('');
@@ -43,7 +38,7 @@ export default function ChangeEmailDialog({ open, account, onClose, onChanged })
     try {
       const r = await api.sendEmailChangeCode(account.id, mail);
       if (!r.ok) { setError(r.error || t('unlock_send_fail')); return; }
-      setCooldown(RESEND_SECONDS);
+      startCooldown();
       setInfo(r.dev ? t('unlock_dev_code', { code: r.devCode }) : t('email_code_sent_new', { email: mail }));
     } catch (err) {
       setError(err.message);

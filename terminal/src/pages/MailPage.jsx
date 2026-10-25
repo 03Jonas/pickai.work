@@ -13,6 +13,7 @@ import {
 } from '@mui/material';
 import SendOutlinedIcon from '@mui/icons-material/SendOutlined';
 import UploadOutlinedIcon from '@mui/icons-material/UploadOutlined';
+import PageLoading from '@shared/components/PageLoading';
 import { useConfirm } from '@shared/components/ConfirmDialog';
 import FormShell from '../components/FormShell';
 import MailStyleSection from '@shared/components/MailStyleSection';
@@ -193,7 +194,7 @@ export default function MailPage() {
     } catch (err) { setError(err.message || String(err)); }
   };
 
-  if (loading) return <Box sx={{ py: 6, textAlign: 'center' }}><CircularProgress size={26} /></Box>;
+  if (loading) return <PageLoading size={26} py={6} />;
 
   return (
     <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>

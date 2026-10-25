@@ -18,7 +18,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Box, Stack, Tabs, Tab, Button, IconButton, Chip, Typography, Table, TableHead,
   TableBody, TableRow, TableCell, TextField, FormControlLabel, Checkbox, Divider, Alert,
-  CircularProgress, Snackbar, Dialog, DialogTitle, DialogContent, DialogActions, MenuItem,
+  Snackbar, Dialog, DialogTitle, DialogContent, DialogActions, MenuItem,
 } from '@mui/material';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
@@ -32,6 +32,11 @@ import AddIcon from '@mui/icons-material/Add';
 import GroupSidebar from '../components/GroupSidebar';
 import FormShell from '../components/FormShell';
 import ListShell from '../components/ListShell';
+import EmptyState from '@shared/components/EmptyState';
+import { flattenGroups, toSidebarItems } from '@shared/utils/groupTree';
+import useBatchSelect from '@shared/hooks/useBatchSelect';
+import { fmtDateTime } from '@shared/utils/format';
+import PageLoading from '@shared/components/PageLoading';
 import RowActions from '@shared/components/RowActions';
 import FilterChips from '@shared/components/FilterChips';
 import { useCrudList } from '@shared/hooks/useCrudList';
@@ -45,13 +50,8 @@ const ellipsis = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'no
 /** 分发日志的动作 → Chip 色（分发=主色 / 下载=信息蓝 / 撤回=警示） */
 const LOG_ACTION_COLOR = { assign: 'primary', download: 'info', revoke: 'warning' };
 
-const fmtTime = (s) => {
-  if (!s) return '—';
-  const d = new Date(s);
-  if (Number.isNaN(d.getTime())) return s;
-  const p = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
-};
+/** 时间展示统一走公共层（本地时区；空/非法值回落 '—'） */
+const fmtTime = (s) => fmtDateTime(s) || '—';
 
 export default function ContentPage() {
   const t = useT();
@@ -70,7 +70,8 @@ export default function ContentPage() {
   // ---- 批量操作（对齐中台：工具行进按钮 → 列表勾选 → 弹窗确认）----
   // 一个统一的批量模式覆盖三种动作（分发 / 调整分组 / 删除）—— 勾选一次即可做任一操作
   const [batchMode, setBatchMode] = useState(false);
-  const [sel, setSel] = useState(() => new Set());   // 选中的内容 id
+  // 批量多选（公共 hook：勾选 / 全选 / 退出多选）
+  const { sel, toggleRow, toggleAll, allChecked, someChecked, clear } = useBatchSelect();
   const [batchBusy, setBatchBusy] = useState(false);
   const [moveDlg, setMoveDlg] = useState(false);     // 调整分组弹窗
   const [moveToId, setMoveToId] = useState(UNGROUPED);
@@ -127,20 +128,19 @@ export default function ContentPage() {
     setSel(new Set());
   }, [type]);   // 依赖只放 type：list 的 setFilter / setQ / load 都是 useCallback([]) 的稳定引用
 
-  const groupItems = useMemo(() => {
+  const groupItems = useMemo(() => toSidebarItems({
+    allId: 'all',
+    allName: t('content_group_all'),
+    allCount: list.rows.length,
+    groups,
     // ⚠️ 虚拟项（全部 / 未分组）必须带 `virtual: true` —— 否则会显示编辑/删除按钮（它们不可改不可删）
-    return [
-      { id: 'all', name: t('content_group_all'), count: list.rows.length, virtual: true, depth: 0 },
-      ...groups.map((g) => ({ id: g.id, name: g.name, count: g.count || 0, depth: 0 })),
-      {
-        id: UNGROUPED,
-        name: t('content_group_ungrouped'),
-        count: list.rows.filter((r) => !r.groupId).length,
-        virtual: true,
-        depth: 0,
-      },
-    ];
-  }, [list.rows, groups, t]);
+    extra: [{
+      id: UNGROUPED,
+      name: t('content_group_ungrouped'),
+      count: list.rows.filter((r) => !r.groupId).length,
+      virtual: true,
+    }],
+  }), [list.rows, groups, t]);
 
   // 空态 colSpan：内容列表 = 操作 / # / 名称 / 更新时间（4）+ 形态（工作流）+ 市场（工作流）+ 条目（知识库）+ 分组（工作流 / Skill / 知识库）
   //            分发记录 = # / 时间 / 动作 / 内容 / 目标 / 送达实例 / 操作人（7）
@@ -150,21 +150,8 @@ export default function ContentPage() {
 
   // ---- 批量：勾选范围为**当前页**（与中台工作流「调整分组」一致，避免跨页盲选）----
   const pageIds = list.pagedRows.map((r) => r.id);
-  const allChecked = pageIds.length > 0 && pageIds.every((id) => sel.has(id));
-  const someChecked = pageIds.some((id) => sel.has(id));
-  const toggleRow = (id) => setSel((s) => {
-    const n = new Set(s);
-    if (n.has(id)) n.delete(id); else n.add(id);
-    return n;
-  });
-  const toggleAll = () => setSel((s) => {
-    const n = new Set(s);
-    if (allChecked) pageIds.forEach((id) => n.delete(id));
-    else pageIds.forEach((id) => n.add(id));
-    return n;
-  });
-  const enterBatch = () => { setSel(new Set()); setBatchMode(true); };
-  const exitBatch = () => { setBatchMode(false); setSel(new Set()); };
+  const enterBatch = () => { clear(); setBatchMode(true); };
+  const exitBatch = () => { setBatchMode(false); clear(); };
 
   /** 批量允许部分成功 → 把失败条数回显成错误条 */
   const notePartial = (failed) => {
@@ -445,12 +432,7 @@ export default function ContentPage() {
                 </TableHead>
                 <TableBody>
                   {!list.loading && list.pagedRows.length === 0 && (
-                    <TableRow>
-                      <TableCell colSpan={colCount} align="center" sx={{ py: 5, color: 'text.secondary' }}>
-                        <Typography sx={{ fontSize: 13.5 }}>{t('content_log_empty')}</Typography>
-                        <Typography sx={{ fontSize: 12, mt: 0.75, color: 'text.disabled' }}>{t('content_log_empty_hint')}</Typography>
-                      </TableCell>
-                    </TableRow>
+                    <EmptyState variant="row" colSpan={colCount} title={t('content_log_empty')} desc={t('content_log_empty_hint')} />
                   )}
                   {/* ⚠️ 行变量必须叫 row —— 叫 t 会遮蔽 i18n 的 t 函数（白屏根因） */}
                   {list.pagedRows.map((row, idx) => (
@@ -511,7 +493,7 @@ export default function ContentPage() {
                   <TableCell sx={{ whiteSpace: 'nowrap' }}>
                     {batchMode ? (
                       <Checkbox size="small" sx={{ p: 0 }} checked={allChecked}
-                        indeterminate={!allChecked && someChecked} onChange={toggleAll} />
+                        indeterminate={!allChecked(pageIds) && someChecked(pageIds)} onChange={() => toggleAll(pageIds)} />
                     ) : t('col_op')}
                   </TableCell>
                   <TableCell sx={{ width: 56 }}>#</TableCell>
@@ -525,12 +507,7 @@ export default function ContentPage() {
               </TableHead>
               <TableBody>
                 {!list.loading && list.pagedRows.length === 0 && (
-                  <TableRow>
-                    <TableCell colSpan={colCount} align="center" sx={{ py: 5, color: 'text.secondary' }}>
-                      <Typography sx={{ fontSize: 13.5 }}>{t('content_empty')}</Typography>
-                      <Typography sx={{ fontSize: 12, mt: 0.75, color: 'text.disabled' }}>{t('content_empty_hint')}</Typography>
-                    </TableCell>
-                  </TableRow>
+                  <EmptyState variant="row" colSpan={colCount} title={t('content_empty')} desc={t('content_empty_hint')} />
                 )}
                 {/* ⚠️ 行变量必须叫 row —— 叫 t 会遮蔽 i18n 的 t 函数（白屏根因） */}
                 {list.pagedRows.map((row, idx) => (
@@ -790,7 +767,7 @@ function AssignDialog({ open, onClose, item, ids, type, t, onDone, setErr }) {
         {/* 批量 = replace 语义 → 必须显式告知会覆盖原有目标 */}
         {isBatch && <Alert severity="warning" sx={{ py: 0.5 }}>{t('content_batch_assign_hint', { n: count })}</Alert>}
         {loading ? (
-          <Box sx={{ py: 5, textAlign: 'center' }}><CircularProgress size={20} /></Box>
+          <PageLoading size={20} py={5} />
         ) : (
           <>
             <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: 'text.secondary' }}>{t('content_assign_groups')}</Typography>

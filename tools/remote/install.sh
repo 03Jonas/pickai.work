@@ -259,6 +259,9 @@ server {
 
     location = / { return 302 /u/; }
     location /u/ { try_files \$uri \$uri/ /u/index.html; }
+    # 2026-10-18：index.html 禁缓存 —— 否则发版后浏览器仍用旧 JS（旧版「用户端」跳转会把
+    # 中台端口当成用户端端口）。带 hash 的 assets 可以长缓存，只有入口 HTML 必须每次校验。
+    location = /u/index.html { add_header Cache-Control "no-cache, must-revalidate"; }
     location /api/ {
         proxy_pass http://api:$SERVER_PORT;
         proxy_http_version 1.1;
@@ -274,6 +277,7 @@ server {
 
     location = / { return 302 /admin/; }
     location /admin/ { try_files \$uri \$uri/ /admin/index.html; }
+    location = /admin/index.html { add_header Cache-Control "no-cache, must-revalidate"; }
     location /api/ {
         proxy_pass http://api:$SERVER_PORT;
         proxy_http_version 1.1;

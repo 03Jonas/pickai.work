@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   Drawer, Box, Typography, List, ListItem, ListItemText, Chip,
-  Button, CircularProgress, Alert, IconButton, Stack,
+  Button, Alert, IconButton, Stack,
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import DownloadRounded from '@mui/icons-material/DownloadRounded';
+import { PageLoading } from './ui';
 import { api } from '../api';
 import { useT } from '../i18n';
 import { statusKey } from '@shared/constants/taskStatus';
@@ -49,7 +50,7 @@ export default function MyAppsDrawer({ open, onClose }) {
           {t('apps_hint')}
         </Typography>
         {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
-        {!rows && !error && <Box sx={{ textAlign: 'center', py: 4 }}><CircularProgress size={22} /></Box>}
+        {!rows && !error && <PageLoading size={22} py={4} />}
         {rows && rows.length === 0 && (
           <Typography color="text.secondary" sx={{ py: 4, textAlign: 'center' }}>
             {t('apps_empty')}

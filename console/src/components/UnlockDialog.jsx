@@ -11,6 +11,7 @@ import {
 } from '@mui/material';
 import Visibility from '@mui/icons-material/Visibility';
 import VisibilityOff from '@mui/icons-material/VisibilityOff';
+import useCountdown from '@shared/hooks/useCountdown';
 import ErrorAlert from '@shared/components/ErrorAlert';
 import SendCodeButton from '@shared/components/SendCodeButton';
 import BusyButton from '@shared/components/BusyButton';
@@ -28,17 +29,11 @@ export default function UnlockDialog({ open, target, onClose, onUnlocked, unlock
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);   // 提交中
   const [sending, setSending] = useState(false);
-  const [cooldown, setCooldown] = useState(0);
+  const [cooldown, startCooldown, resetCooldown] = useCountdown(RESEND_SECONDS);
 
   useEffect(() => {
-    if (!open) { setPassword(''); setCode(''); setInfo(''); setError(''); setCooldown(0); setShowPwd(false); }
+    if (!open) { setPassword(''); setCode(''); setInfo(''); setError(''); resetCooldown(); setShowPwd(false); }
   }, [open]);
-
-  useEffect(() => {
-    if (cooldown <= 0) return undefined;
-    const timer = setInterval(() => setCooldown((s) => s - 1), 1000);
-    return () => clearInterval(timer);
-  }, [cooldown]);
 
   const sendCode = async () => {
     setInfo(''); setError('');
@@ -46,7 +41,7 @@ export default function UnlockDialog({ open, target, onClose, onUnlocked, unlock
     try {
       const r = await api.sendUnlockCode();
       if (!r.ok) { setError(r.error || t('unlock_send_fail')); return; }
-      setCooldown(RESEND_SECONDS);
+      startCooldown();
       setInfo(r.dev ? t('unlock_dev_code', { code: r.devCode }) : t('unlock_code_sent'));
     } catch (err) {
       setError(err.message);

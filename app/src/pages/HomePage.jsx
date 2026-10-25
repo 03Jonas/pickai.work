@@ -17,6 +17,8 @@ import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
 import { api } from '../api';
 import { useT } from '../i18n';
 import EmptyState from '@shared/components/EmptyState';
+import ConfirmDialog from '@shared/components/ConfirmDialog';
+import { statusKey, statusColor, statusFilled } from '@shared/constants/taskStatus';
 import { ErrorAlert, PageLoading, ellipsisSx } from '../components/ui';
 
 // 构建进行中的状态：不提供删除入口（须先停止，服务端同样拦截）
@@ -52,7 +54,6 @@ export default function HomePage({ onOpenProject }) {
   const [rows, setRows] = useState(null);   // null=加载中
   const [error, setError] = useState(null);
   const [delTarget, setDelTarget] = useState(null); // 待确认删除的项目行
-  const [delConfirmName, setDelConfirmName] = useState(''); // 手动输入项目名（一致才能删，防误操作）
   const [deleting, setDeleting] = useState(false);
 
   // 项目列表加载（可重入：中台改工作流后自动重拉，类型标签实时）
@@ -124,14 +125,7 @@ export default function HomePage({ onOpenProject }) {
     );
   }
 
-  // 项目状态 → i18n key / Chip 颜色（与项目页同一套 key；就绪类青色、失败红、进行中描边）
-  const ST_KEY = {
-    ACTIVE: 'st_active',
-    DRAFTING: 'st_drafting', PRD_READY: 'st_prd_ready', BUILDING: 'st_building',
-    TESTING: 'st_testing', PACKAGING: 'st_packaging', READY_FOR_REVIEW: 'st_review',
-    DELIVERED: 'st_delivered', FAILED: 'st_failed', STOPPED: 'st_stopped',
-  };
-  const stFilled = (st) => st === 'READY_FOR_REVIEW' || st === 'DELIVERED' || st === 'FAILED';
+  // 项目状态 → i18n key / Chip 颜色 / 实心变体（公共常量，与项目页、任务总览同一套口径）
 
   const cardSx = {
     cursor: 'pointer',
@@ -226,12 +220,12 @@ export default function HomePage({ onOpenProject }) {
                     sx={{ height: 20, fontSize: 11, fontWeight: 700 }}
                   />
                 )}
-                {ST_KEY[p.status] && (
+                {statusKey(p.status) && (
                   <Chip
                     size="small"
-                    label={t(ST_KEY[p.status])}
-                    variant={stFilled(p.status) ? 'filled' : 'outlined'}
-                    color={p.status === 'FAILED' || p.status === 'STOPPED' ? 'error' : p.status === 'READY_FOR_REVIEW' || p.status === 'DELIVERED' ? 'success' : 'default'}
+                    label={t(statusKey(p.status))}
+                    variant={statusFilled(p.status) ? 'filled' : 'outlined'}
+                    color={statusColor(p.status)}
                     sx={{ height: 20, fontSize: 11 }}
                   />
                 )}
@@ -246,32 +240,22 @@ export default function HomePage({ onOpenProject }) {
         </Box>
       )}
 
-      {/* 删除确认弹窗：物理删除风险提示（会话/PRD/构建记录/交付文件一并删除，不可恢复） */}
-      <Dialog open={!!delTarget} onClose={() => { if (!deleting) setDelTarget(null); }} maxWidth="xs" fullWidth>
-        <DialogTitle sx={{ fontWeight: 700 }}>
-          {t('proj_delete_title', { name: delTarget?.projectName || '' })}
-        </DialogTitle>
-        <DialogContent>
-          <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', lineHeight: 1.8 }}>
-            {t('proj_delete_risk')}
-          </Typography>
-          {/* 防误操作：手动输入项目名称，完全一致才能确认删除 */}
-          <TextField
-            size="small" fullWidth sx={{ mt: 2 }}
-            label={t('proj_delete_input')}
-            placeholder={t('proj_delete_input_ph', { name: delTarget?.projectName || '' })}
-            value={delConfirmName}
-            onChange={(e) => setDelConfirmName(e.target.value)}
-          />
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2.5 }}>
-          <Button onClick={() => setDelTarget(null)} disabled={deleting}>{t('proj_cancel')}</Button>
-          <Button onClick={doDelete} color="error" variant="contained" disabled={deleting || delConfirmName.trim() !== (delTarget?.projectName || '')}
-            startIcon={deleting ? <CircularProgress size={16} color="inherit" /> : null}>
-            {t('proj_delete_confirm')}
-          </Button>
-        </DialogActions>
-      </Dialog>
+      {/* 删除确认弹窗：物理删除风险提示（会话/PRD/构建记录/交付文件一并删除，不可恢复）。
+          2026-10-25 收编为公共 ConfirmDialog（requireText 输入名称防误操作 / busy 删除中禁交互） */}
+      <ConfirmDialog
+        open={!!delTarget}
+        onClose={() => { if (!deleting) setDelTarget(null); }}
+        title={t('proj_delete_title', { name: delTarget?.projectName || '' })}
+        message={t('proj_delete_risk')}
+        danger
+        busy={deleting}
+        confirmLabel={t('proj_delete_confirm')}
+        cancelLabel={t('proj_cancel')}
+        requireText={delTarget?.projectName || ''}
+        requireLabel={t('proj_delete_input')}
+        requirePlaceholder={t('proj_delete_input_ph', { name: delTarget?.projectName || '' })}
+        onConfirm={doDelete}
+      />
     </Box>
   );
 }

@@ -26,3 +26,19 @@ export const TICKET_ATT_MAX_COUNT = 3;
 
 /** 单个附件大小上限（MB，与 server/ticket.cjs 的 ATT_MAX_BYTES 一致） */
 export const TICKET_ATT_MAX_MB = 3;
+
+/** 工单状态 → Chip 颜色（两端一致：已关闭=灰 / 未读=琥珀 / 已读=蓝） */
+export const TICKET_STATUS_COLOR = { closed: 'default', unread: 'warning', read: 'info' };
+
+/**
+ * 取工单的状态元信息（两端通用）。
+ * 判定顺序：**已关闭 > 未读 > 已读**（与两端原有三元表一致）。
+ * i18n 键各端前缀不同（用户端 fb_ / 中台 tk_）→ 这里只给 key 后缀，文案由调用方拼前缀。
+ *
+ * @param {{status?:string, unread?:boolean}} ticket
+ * @returns {{key:'closed'|'unread'|'read', color:string}}
+ */
+export function ticketStatusOf(ticket) {
+  const key = ticket && ticket.status === 'closed' ? 'closed' : (ticket && ticket.unread ? 'unread' : 'read');
+  return { key, color: TICKET_STATUS_COLOR[key] };
+}

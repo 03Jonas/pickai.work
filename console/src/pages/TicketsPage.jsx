@@ -9,6 +9,10 @@
  * 详情底部操作：保存备注（不动状态）｜关闭工单 / 重新打开。
  */
 import { fmtDateTime } from '@shared/utils/format';
+import PageLoading from '@shared/components/PageLoading';
+import useEnterSend from '@shared/hooks/useEnterSend';
+import UserAvatar from '@shared/components/UserAvatar';
+import ConfirmDialog from '@shared/components/ConfirmDialog';
 import EmptyState from '@shared/components/EmptyState';
 import ChatBubble from '@shared/components/ChatBubble';
 import React, { useEffect, useRef, useState } from 'react';
@@ -92,14 +96,8 @@ export default function TicketsPage({ user, onPrefs }) {
     if (enterTouchedRef.current) return;
     if (typeof user?.prefs?.enterSend === 'boolean') setEnterSend(user.prefs.enterSend);
   }, [user?.prefs?.enterSend]); // eslint-disable-line react-hooks/exhaustive-deps
-  /** 回车发送（Shift+Enter 换行；输入法组合中不触发） */
-  const onReplyKeyDown = (e) => {
-    if (!enterSend) return;
-    if (e.key !== 'Enter' || e.shiftKey) return;
-    if (e.nativeEvent && e.nativeEvent.isComposing) return;
-    e.preventDefault();
-    sendReply();
-  };
+  /** 回车发送（Shift+Enter 换行；输入法组合中不触发）—— 公共 hook */
+  const onReplyKeyDown = useEnterSend(enterSend, sendReply);
   const [confirmClose, setConfirmClose] = useState(false); // 关闭工单二次确认
   const [arOpen, setArOpen] = useState(false); // 自动回复配置弹窗（当前登录账号）
   const [busy, setBusy] = useState(false);
@@ -129,6 +127,7 @@ export default function TicketsPage({ user, onPrefs }) {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const active = rows.find((x) => x.id === activeId) || null;
+  const activeStatus = ticketStatusOf(active);
   useEffect(() => {
     if (active) setReplyDraft('');
   }, [activeId]);
@@ -254,7 +253,7 @@ export default function TicketsPage({ user, onPrefs }) {
       {notice && <Alert severity="success" sx={{ mb: 2, flexShrink: 0 }} onClose={() => setNotice('')}>{notice}</Alert>}
       {err && <ErrorAlert error={err} sx={{ flexShrink: 0 }} onClose={() => setErr('')} />}
 
-      {loading && <Box sx={{ textAlign: 'center', py: 6 }}><CircularProgress size={26} /></Box>}
+      {loading && <PageLoading size={26} py={6} />}
 
       {!loading && (
         <Box sx={{ display: 'flex', gap: 2, flex: 1, minHeight: 0 }}>
@@ -384,9 +383,7 @@ export default function TicketsPage({ user, onPrefs }) {
                   )}
                   {active.supportName && (
                     <Stack direction="row" spacing={0.5} alignItems="center">
-                      <Avatar src={active.supportAvatarUrl || undefined} sx={{ width: 20, height: 20, fontSize: 11 }}>
-                        {active.supportName.slice(0, 1)}
-                      </Avatar>
+                      <UserAvatar src={active.supportAvatarUrl} name={active.supportName} size={20} fontSize={11} />
                       <Typography sx={{ fontSize: 12.5, color: 'text.secondary' }}>
                         {t('tk_agent')}：{active.supportName}
                       </Typography>
@@ -394,8 +391,8 @@ export default function TicketsPage({ user, onPrefs }) {
                   )}
                   <Chip
                     size="small" variant="outlined"
-                    color={active.status === 'closed' ? 'default' : (active.unread ? 'warning' : 'info')}
-                    label={t(active.status === 'closed' ? 'tk_status_closed' : (active.unread ? 'tk_status_unread' : 'tk_status_read'))}
+                    color={activeStatus.color}
+                    label={t(`tk_status_${activeStatus.key}`)}
                   />
                   <Typography variant="caption" color="text.disabled" sx={{ ml: 'auto' }}>
                     {active.username || '-'} · {fmtDateTime(active.created_at)}
@@ -511,22 +508,14 @@ export default function TicketsPage({ user, onPrefs }) {
         </Box>
       )}
 
-      {/* 关闭工单二次确认（关闭后用户端不能再发消息，属不可逆操作） */}
-      <Dialog open={confirmClose} onClose={() => setConfirmClose(false)} maxWidth="xs" fullWidth>
-        <DialogTitle sx={{ fontWeight: 700 }}>{t('tk_close_confirm_t')}</DialogTitle>
-        <DialogContent dividers>
-          <Typography variant="body2">{t('tk_close_confirm_body')}</Typography>
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={() => setConfirmClose(false)}>{t('btn_cancel')}</Button>
-          <Button
-            variant="contained" color="error" disabled={busy}
-            onClick={async () => { setConfirmClose(false); await save('closed'); }}
-          >
-            {t('tk_close_confirm_ok')}
-          </Button>
-        </DialogActions>
-      </Dialog>
+      {/* 关闭工单二次确认（关闭后用户端不能再发消息，属不可逆操作；2026-10-25 收编公共件） */}
+      <ConfirmDialog
+        open={confirmClose} onClose={() => setConfirmClose(false)}
+        title={t('tk_close_confirm_t')}
+        message={t('tk_close_confirm_body')}
+        danger busy={busy} confirmLabel={t('tk_close_confirm_ok')}
+        onConfirm={async () => { setConfirmClose(false); await save('closed'); }}
+      />
       <AutoReplyDialog open={arOpen} onClose={() => setArOpen(false)} username={user?.username} />
     </Box>
   );

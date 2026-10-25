@@ -5,6 +5,11 @@
  * 列表形态与「模型管理」一致：工具行 + 分页表格（CrudPage / useCrudList）。
  */
 import React, { useState, useRef, useMemo, useEffect } from 'react';
+import useBatchSelect from '@shared/hooks/useBatchSelect';
+import useGroupCrud from '@shared/hooks/useGroupCrud';
+import { flattenGroups, toSidebarItems } from '@shared/utils/groupTree';
+import EmptyState from '@shared/components/EmptyState';
+import ConfirmDialog from '@shared/components/ConfirmDialog';
 import RowActions from '@shared/components/RowActions';
 import GroupSidebar from '@shared/components/GroupSidebar';
 import {
@@ -45,9 +50,13 @@ export default function SkillsPage() {
   const curGroupRef = useRef('all');
   const [groupList, setGroupList] = useState([]);
   const [allTotal, setAllTotal] = useState(0);
-  const [groupDialog, setGroupDialog] = useState(null); // { id?, name }
-  const [groupError, setGroupError] = useState('');
-  const [groupSaving, setGroupSaving] = useState(false);
+  // 分组新建 / 改名（公共 hook：弹窗态 + 校验 + 保存流程）
+  const { groupDialog, setGroupDialog, groupError, setGroupError, groupSaving,
+    openGroupAdd, openGroupRename, saveGroup } = useGroupCrud({
+    saveGroup: (p) => api.saveSkillGroup(p),
+    nameRequiredMsg: t('sk_group_name_required'),
+    onSaved: () => loadGroups(),
+  });
   const [delGroupTarget, setDelGroupTarget] = useState(null);
 
   // 列表状态（拉取 / 分页）统一交给公共 hook；分组筛选在 fetcher 内做（数据一次全拉）
@@ -78,10 +87,12 @@ export default function SkillsPage() {
   useEffect(() => { loadGroups(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** 左栏项：虚拟「全部」+ 各分组（含系统兜底组） */
-  const groupSidebarItems = useMemo(() => ([
-    { id: 'all', name: t('sk_group_all'), count: allTotal, virtual: true },
-    ...groupList.map((g) => ({ id: g.id, name: g.name, count: g.count, system: !!g.system })),
-  ]), [groupList, allTotal, t]);
+  const groupSidebarItems = useMemo(() => toSidebarItems({
+    allId: 'all',
+    allName: t('sk_group_all'),
+    allCount: allTotal,
+    groups: groupList,
+  }), [groupList, allTotal, t]);
 
   const changeGroup = (gid) => {
     curGroupRef.current = gid;
@@ -90,18 +101,7 @@ export default function SkillsPage() {
     crud.load();
   };
 
-  const openGroupAdd = () => { setGroupDialog({ id: null, name: '' }); setGroupError(''); };
-  const openGroupRename = (g) => { setGroupDialog({ id: g.id, name: g.name }); setGroupError(''); };
-  const saveGroup = async () => {
-    const nm = String(groupDialog?.name || '').trim();
-    if (!nm) { setGroupError(t('sk_group_name_required')); return; }
-    setGroupSaving(true);
-    try {
-      await api.saveSkillGroup({ id: groupDialog.id || undefined, name: nm });
-      setGroupDialog(null);
-      await loadGroups();
-    } catch (e) { setGroupError(e.message); } finally { setGroupSaving(false); }
-  };
+
 
   const doDelGroup = async () => {
     const g = delGroupTarget;
@@ -187,7 +187,8 @@ export default function SkillsPage() {
   // ---- 批量调整分组（对齐工作流 / 用户管理：工具栏进按钮 → 列表勾选 → 弹窗选目标组）----
   // ⚠️ 分组只在**列表上**调整，新建 / 编辑弹窗**不再出现分组字段**（用户 2026-10-17 定）
   const [moveMode, setMoveMode] = useState(false);
-  const [sel, setSel] = useState(() => new Map()); // id → row
+  // 批量多选（公共 hook：勾选 / 全选 / 退出多选）
+  const { sel, toggleRow, toggleAll, allChecked, someChecked, clear } = useBatchSelect();
   const [moveOpen, setMoveOpen] = useState(false);
   const [moveToId, setMoveToId] = useState('');    // '' = 未分组（Skill 的 groupId 为空即未分组）
   const [moveError, setMoveError] = useState('');
@@ -205,20 +206,13 @@ export default function SkillsPage() {
   };
 
   // ---- 批量调整分组（与工作流同款交互）----
-  const toggleRow = (row) => setSel((n) => {
-    const m = new Map(n);
-    if (m.has(row.id)) m.delete(row.id); else m.set(row.id, row);
-    return m;
-  });
-  const allChecked = crud.pagedRows.length > 0 && crud.pagedRows.every((r) => sel.has(r.id));
-  const toggleAll = () => setSel(allChecked ? new Map() : new Map(crud.pagedRows.map((r) => [r.id, r])));
-  const exitMoveMode = () => { setMoveMode(false); setSel(new Map()); };
+  const exitMoveMode = () => { setMoveMode(false); clear(); };
 
   const doBatchMove = async () => {
     setMoveError('');
     setMoving(true);
     try {
-      const r = await api.batchMoveSkillsToGroup([...sel.keys()], moveToId);
+      const r = await api.batchMoveSkillsToGroup([...sel], moveToId);
       if (!r || !r.ok) throw new Error((r && r.error) || t('sk_group_move_fail'));
       setMoveOpen(false);
       exitMoveMode();
@@ -284,7 +278,7 @@ export default function SkillsPage() {
             </>
           ) : (
             <Button variant="outlined" startIcon={<FolderOutlinedIcon />}
-              onClick={() => { setSel(new Map()); setMoveMode(true); }}>
+              onClick={() => { clear(); setMoveMode(true); }}>
               {t('sk_group_move')}
             </Button>
           )}
@@ -361,17 +355,13 @@ export default function SkillsPage() {
             </DialogActions>
           </Dialog>
 
-          {/* 删除确认 */}
-          <Dialog open={!!confirmDel} onClose={() => setConfirmDel(null)}>
-            <DialogTitle sx={{ fontWeight: 700 }}>{t('sk_del_title')}</DialogTitle>
-            <DialogContent>
-              <Typography>{t('sk_del_msg', { name: confirmDel?.name || '' })}</Typography>
-            </DialogContent>
-            <DialogActions>
-              <Button onClick={() => setConfirmDel(null)}>{t('btn_cancel')}</Button>
-              <Button color="error" variant="contained" onClick={() => remove(confirmDel.id)}>{t('delete')}</Button>
-            </DialogActions>
-          </Dialog>
+          {/* 删除确认（2026-10-25 收编公共 ConfirmDialog） */}
+          <ConfirmDialog
+            open={!!confirmDel} onClose={() => setConfirmDel(null)}
+            title={t('sk_del_title')}
+            message={t('sk_del_msg', { name: confirmDel?.name || '' })}
+            danger confirmLabel={t('delete')} onConfirm={() => remove(confirmDel.id)}
+          />
 
           {/* 分组：新建 / 重命名 */}
           <Dialog open={!!groupDialog} onClose={() => setGroupDialog(null)} maxWidth="xs" fullWidth>
@@ -388,17 +378,13 @@ export default function SkillsPage() {
             </DialogActions>
           </Dialog>
 
-          {/* 分组：删除确认（组内 Skill 回「未分组」，不删 Skill） */}
-          <Dialog open={!!delGroupTarget} onClose={() => setDelGroupTarget(null)}>
-            <DialogTitle sx={{ fontWeight: 700 }}>{t('sk_group_del')}</DialogTitle>
-            <DialogContent>
-              <Typography>{t('sk_group_del_confirm', { name: delGroupTarget?.name || '', n: delGroupTarget?.count || 0 })}</Typography>
-            </DialogContent>
-            <DialogActions>
-              <Button onClick={() => setDelGroupTarget(null)}>{t('btn_cancel')}</Button>
-              <Button color="error" variant="contained" onClick={doDelGroup}>{t('delete')}</Button>
-            </DialogActions>
-          </Dialog>
+          {/* 分组：删除确认（组内 Skill 回「未分组」，不删 Skill；2026-10-25 收编公共件） */}
+          <ConfirmDialog
+            open={!!delGroupTarget} onClose={() => setDelGroupTarget(null)}
+            title={t('sk_group_del')}
+            message={t('sk_group_del_confirm', { name: delGroupTarget?.name || '', n: delGroupTarget?.count || 0 })}
+            danger confirmLabel={t('delete')} onConfirm={doDelGroup}
+          />
 
           {/* 批量调整分组：确认目标分组（与工作流 / 用户管理同款交互） */}
           <Dialog open={moveOpen} onClose={() => setMoveOpen(false)} maxWidth="xs" fullWidth>
@@ -436,8 +422,8 @@ export default function SkillsPage() {
             {moveMode && (
               <TableCell sx={{ width: 44, pr: 0 }}>
                 <Checkbox size="small" checked={allChecked}
-                  indeterminate={!allChecked && crud.pagedRows.some((r) => sel.has(r.id))}
-                  onChange={toggleAll} />
+                  indeterminate={!allChecked(crud.pagedRows) && someChecked(crud.pagedRows)}
+                  onChange={() => toggleAll(crud.pagedRows)} />
               </TableCell>
             )}
             <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('col_op')}</TableCell>
@@ -453,9 +439,7 @@ export default function SkillsPage() {
         </TableHead>
         <TableBody>
           {crud.rows.length === 0 && !crud.loading && (
-            <TableRow><TableCell colSpan={moveMode ? 10 : 9} align="center" sx={{ py: 4, color: 'text.secondary' }}>
-              {t('sk_empty')}
-            </TableCell></TableRow>
+            <EmptyState variant="row" colSpan={moveMode ? 10 : 9} title={t('sk_empty')} />
           )}
           {/* 注意：行变量必须叫 row —— 叫 t 会遮蔽 i18n 的 t 函数（09-30 白屏根因） */}
           {crud.pagedRows.map((row, idx) => {

@@ -50,6 +50,10 @@ export const STATUS_COLOR = {
 export const statusKey = (s) => STATUS_I18N[s] || `st_${String(s || 'unknown').toLowerCase()}`;
 export const statusColor = (s) => STATUS_COLOR[s] || 'default';
 
+// 状态是否用 filled 实心 Chip 变体（就绪 / 失败类用实心，其余描边）
+export const STATUS_FILLED = new Set(['READY_FOR_REVIEW', 'DELIVERED', 'FAILED']);
+export const statusFilled = (s) => STATUS_FILLED.has(String(s || ''));
+
 // 状态集合
 export const TERMINAL = new Set(['DELIVERED', 'FAILED', 'STOPPED']);   // 终态（不再变化）
 export const RUNNING = new Set(['BUILDING', 'TESTING', 'PACKAGING']);  // 构建管线运行态

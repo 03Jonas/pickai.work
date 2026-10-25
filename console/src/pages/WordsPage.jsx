@@ -4,6 +4,8 @@
  * 原「分类」自由文本升级为分组实体（word_groups 表），历史分类由 server 启动时自动迁移。
  */
 import React, { useEffect, useState } from 'react';
+import { flattenGroups, toSidebarItems } from '@shared/utils/groupTree';
+import EmptyState from '@shared/components/EmptyState';
 import RowActions from '@shared/components/RowActions';
 import {
   Table, TableHead, TableBody, TableRow, TableCell,
@@ -205,10 +207,12 @@ export default function WordsPage() {
   });
 
   // 左栏分组项：全部词条（虚拟）→ 系统组 → 自定义组
-  const groupItems = [
-    { id: GROUP_ALL, name: t('words_group_all'), virtual: true, count: crud.rows.length },
-    ...groups,
-  ];
+  const groupItems = toSidebarItems({
+    allId: GROUP_ALL,
+    allName: t('words_group_all'),
+    allCount: crud.rows.length,
+    groups,
+  });
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
@@ -294,9 +298,7 @@ export default function WordsPage() {
               </TableHead>
               <TableBody>
                 {crud.total === 0 && !crud.loading && (
-                  <TableRow><TableCell colSpan={7} align="center" sx={{ py: 4, color: 'text.secondary' }}>
-                    {t('words_empty')}
-                  </TableCell></TableRow>
+                  <EmptyState variant="row" colSpan={7} title={t('words_empty')} />
                 )}
                 {crud.pagedRows.map((row, idx) => {
                   const meta = LEVEL_META[row.level] || LEVEL_META.warn;

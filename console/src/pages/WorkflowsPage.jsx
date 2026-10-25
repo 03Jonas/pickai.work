@@ -7,7 +7,12 @@
  *   支持按分组 / 按人员（用户端用户）两种检索维度，排序操作作用于全量顺序
  */
 import React, { useState, useRef, useMemo, useEffect } from 'react';
+import EmptyState from '@shared/components/EmptyState';
+import useBatchSelect from '@shared/hooks/useBatchSelect';
+import useGroupCrud from '@shared/hooks/useGroupCrud';
+import { flattenGroups, toSidebarItems } from '@shared/utils/groupTree';
 import RowActions from '@shared/components/RowActions';
+import ConfirmDialog from '@shared/components/ConfirmDialog';
 import {
   Typography, Table, TableHead, TableBody, TableRow, TableCell,
   Button, Stack, Chip, Alert, Tooltip, IconButton, Snackbar,
@@ -46,11 +51,11 @@ import ErrorAlert from '@shared/components/ErrorAlert';
 import FilterChips from '@shared/components/FilterChips';
 import UnlockDialog from '../components/UnlockDialog';
 import BatchWorkflowDialog from '../components/BatchWorkflowDialog';
-import WorkflowMarketDialog from '../components/WorkflowMarketDialog';
-import WorkflowFolderIcon, { WorkflowMarketIcon } from '../components/WorkflowFolderIcon';
+import { WorkflowMarketIcon } from '../components/WorkflowFolderIcon';
 import { useCrudList } from '@shared/hooks/useCrudList';
 import WorkflowEditor from './WorkflowEditor';
 import WorkflowSortPage from './WorkflowSortPage';
+import WorkflowMarketPage from './WorkflowMarketPage';
 
 const ellipsis = { maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
 // 新建模式不再让管理员选「派生自」：主流程固定，统一以官网（site）为基础，
@@ -102,13 +107,18 @@ export default function WorkflowsPage() {
   const curGroupRef = useRef('all');
   const [groupList, setGroupList] = useState([]);
   const [allTotal, setAllTotal] = useState(0);
-  const [groupDialog, setGroupDialog] = useState(null); // { id?, name }
-  const [groupError, setGroupError] = useState('');
-  const [groupSaving, setGroupSaving] = useState(false);
+  // 分组新建 / 改名（公共 hook：弹窗态 + 校验 + 保存流程）
+  const { groupDialog, setGroupDialog, groupError, setGroupError, groupSaving,
+    openGroupAdd, openGroupRename, saveGroup } = useGroupCrud({
+    saveGroup: (p) => api.saveWorkflowGroup(p),
+    nameRequiredMsg: t('wf_group_name_required'),
+    onSaved: () => loadGroups(),
+  });
   // 批量移动到分组（对齐用户管理「批量调整分组」：工具栏进按钮 → 列表勾选 → 弹窗选目标组）
   const [newMenuEl, setNewMenuEl] = useState(null); // 「新建工作流」下拉菜单锚点
   const [moveMode, setMoveMode] = useState(false);
-  const [sel, setSel] = useState(() => new Map()); // mode → row
+  // 批量多选（公共 hook：勾选 / 全选 / 退出多选）
+  const { sel, toggleRow, toggleAll, allChecked, someChecked, clear } = useBatchSelect({ getId: (r) => r.mode });
   const [moveOpen, setMoveOpen] = useState(false);
   const [moveToId, setMoveToId] = useState(WF_UNGROUPED);
   const [moveError, setMoveError] = useState('');
@@ -142,10 +152,12 @@ export default function WorkflowsPage() {
   useEffect(() => { loadGroups(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** 左栏项：虚拟「全部」+ 各分组（含系统兜底组） */
-  const groupSidebarItems = useMemo(() => ([
-    { id: 'all', name: t('wf_group_all'), count: allTotal, virtual: true },
-    ...groupList.map((g) => ({ id: g.id, name: g.name, count: g.count, system: !!g.system })),
-  ]), [groupList, allTotal, t]);
+  const groupSidebarItems = useMemo(() => toSidebarItems({
+    allId: 'all',
+    allName: t('wf_group_all'),
+    allCount: allTotal,
+    groups: groupList,
+  }), [groupList, allTotal, t]);
 
   const changeGroup = (gid) => {
     curGroupRef.current = gid;
@@ -154,18 +166,7 @@ export default function WorkflowsPage() {
     crud.load();
   };
 
-  const openGroupAdd = () => { setGroupDialog({ id: null, name: '' }); setGroupError(''); };
-  const openGroupRename = (g) => { setGroupDialog({ id: g.id, name: g.name }); setGroupError(''); };
-  const saveGroup = async () => {
-    const nm = String(groupDialog?.name || '').trim();
-    if (!nm) { setGroupError(t('wf_group_name_required')); return; }
-    setGroupSaving(true);
-    try {
-      await api.saveWorkflowGroup({ id: groupDialog.id || undefined, name: nm });
-      setGroupDialog(null);
-      await loadGroups();
-    } catch (e) { setGroupError(e.message); } finally { setGroupSaving(false); }
-  };
+
 
   const doDelGroup = async () => {
     const g = delGroupTarget;
@@ -179,20 +180,13 @@ export default function WorkflowsPage() {
   };
 
   // ---- 批量移动到分组 ----
-  const toggleRow = (row) => setSel((m) => {
-    const n = new Map(m);
-    if (n.has(row.mode)) n.delete(row.mode); else n.set(row.mode, row);
-    return n;
-  });
-  const allChecked = crud.pagedRows.length > 0 && crud.pagedRows.every((r) => sel.has(r.mode));
-  const toggleAll = () => setSel(allChecked ? new Map() : new Map(crud.pagedRows.map((r) => [r.mode, r])));
-  const exitMoveMode = () => { setMoveMode(false); setSel(new Map()); };
+  const exitMoveMode = () => { setMoveMode(false); clear(); };
 
   const doBatchMove = async () => {
     setMoveError('');
     setMoving(true);
     try {
-      const r = await api.batchMoveWorkflowsToGroup([...sel.keys()], moveToId === WF_UNGROUPED ? '' : moveToId);
+      const r = await api.batchMoveWorkflowsToGroup([...sel], moveToId === WF_UNGROUPED ? '' : moveToId);
       if (!r || !r.ok) throw new Error((r && r.error) || t('wf_group_move_fail'));
       setMoveOpen(false);
       exitMoveMode();
@@ -206,7 +200,7 @@ export default function WorkflowsPage() {
   const [saving, setSaving] = useState(false);
   const [createOpen, setCreateOpen] = useState(false); // 新建弹窗
   const [batchOpen, setBatchOpen] = useState(false);   // 批量建工作流弹窗
-  const [marketOpen, setMarketOpen] = useState(false); // V2.2 · 工作流市场弹窗
+  const [marketView, setMarketView] = useState(false); // V2.2 · 工作流市场（二级页，2026-10-25 由弹窗改页）
   const [draft, setDraft] = useState(EMPTY_DRAFT);
   // v3：AI 生成草稿（scene = 场景描述；pendingDraft = AI 返回的完整配置，创建时一并提交）
   const [scene, setScene] = useState('');
@@ -455,6 +449,16 @@ export default function WorkflowsPage() {
     return <WorkflowSortPage onBack={() => { setSortView(false); crud.load(); }} />;
   }
 
+  // 工作流市场二级页（由「新建工作流」下拉进入；货架数据每次进页现拉，不缓存）
+  if (marketView) {
+    return (
+      <WorkflowMarketPage
+        onBack={() => { setMarketView(false); crud.load(); }}
+        onDownloaded={() => { setCreateMsg(null); }}
+      />
+    );
+  }
+
   // 编辑器视图
   if (editing) {
     const cur = crud.rows.find((m) => m.mode === editing);
@@ -493,7 +497,7 @@ export default function WorkflowsPage() {
             </>
           ) : (
             <Button variant="outlined" startIcon={<FolderOutlinedIcon />}
-              onClick={() => { setSel(new Map()); setMoveMode(true); }}>
+              onClick={() => { clear(); setMoveMode(true); }}>
               {t('wf_group_move')}
             </Button>
           )}
@@ -604,7 +608,7 @@ export default function WorkflowsPage() {
                   '&:hover .wf-new-title': { color: '#FF6633' },
               }} onClick={() => {
                 setNewMenuEl(null);
-                setMarketOpen(true);
+                setMarketView(true);
               }}>
                 <Box className="wf-new-ico" sx={{
   width: 32, height: 32, borderRadius: '9px', flexShrink: 0,
@@ -640,17 +644,13 @@ export default function WorkflowsPage() {
             </DialogActions>
           </Dialog>
 
-          {/* 分组：删除确认（组内工作流自动回到「未分组」） */}
-          <Dialog open={!!delGroupTarget} onClose={() => setDelGroupTarget(null)} maxWidth="xs" fullWidth>
-            <DialogTitle sx={{ fontWeight: 700 }}>{t('wf_group_del')}</DialogTitle>
-            <DialogContent>
-              <Typography variant="body2">{t('wf_group_del_confirm', { name: delGroupTarget?.name || '', n: delGroupTarget?.count || 0 })}</Typography>
-            </DialogContent>
-            <DialogActions>
-              <Button onClick={() => setDelGroupTarget(null)}>{t('btn_cancel')}</Button>
-              <Button color="error" variant="contained" onClick={doDelGroup}>{t('delete')}</Button>
-            </DialogActions>
-          </Dialog>
+          {/* 分组：删除确认（组内工作流自动回到「未分组」；2026-10-25 收编公共件） */}
+          <ConfirmDialog
+            open={!!delGroupTarget} onClose={() => setDelGroupTarget(null)}
+            title={t('wf_group_del')}
+            message={t('wf_group_del_confirm', { name: delGroupTarget?.name || '', n: delGroupTarget?.count || 0 })}
+            danger confirmLabel={t('delete')} onConfirm={doDelGroup}
+          />
 
           {/* 批量移动到分组：确认目标分组（对齐用户管理交互） */}
           <Dialog open={moveOpen} onClose={() => setMoveOpen(false)} maxWidth="xs" fullWidth>
@@ -741,30 +741,23 @@ export default function WorkflowsPage() {
             onDone={onBatchDone}
           />
 
-          {/* V2.2 · 工作流市场（2026-10-17）：浏览终端已上架的货架 → 下载到本实例（落地后全量可改） */}
-          <WorkflowMarketDialog
-            open={marketOpen}
-            onClose={() => setMarketOpen(false)}
-            onDownloaded={() => { setCreateMsg(null); }}
+          {/* 删除确认（除「继续迭代」外均可删；锁定的行按钮已禁用；2026-10-25 收编公共件） */}
+          <ConfirmDialog
+            open={!!delTarget} onClose={() => setDelTarget(null)}
+            title={t('wf_delete')}
+            message={t('wf_delete_confirm')}
+            danger busy={saving} confirmLabel={t('btn_delete')} onConfirm={doDelete}
+            warning={(
+              <Box sx={{ mt: 1.5 }}>
+                <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                  {delTarget?.meta?.name || delTarget?.name || delTarget?.mode}
+                </Typography>
+                <Typography variant="caption" sx={{ fontFamily: 'monospace', color: 'text.secondary' }}>
+                  {delTarget?.mode}
+                </Typography>
+              </Box>
+            )}
           />
-
-          {/* 删除确认（除「继续迭代」外均可删；锁定的行按钮已禁用） */}
-          <Dialog open={!!delTarget} onClose={() => setDelTarget(null)} maxWidth="xs" fullWidth>
-            <DialogTitle sx={{ fontWeight: 700 }}>{t('wf_delete')}</DialogTitle>
-            <DialogContent>
-              <Typography variant="body2">{t('wf_delete_confirm')}</Typography>
-              <Typography variant="body2" sx={{ mt: 1, fontWeight: 700 }}>
-                {delTarget?.meta?.name || delTarget?.name || delTarget?.mode}
-              </Typography>
-              <Typography variant="caption" sx={{ fontFamily: 'monospace', color: 'text.secondary' }}>
-                {delTarget?.mode}
-              </Typography>
-            </DialogContent>
-            <DialogActions>
-              <Button onClick={() => setDelTarget(null)}>{t('btn_cancel')}</Button>
-              <Button color="error" variant="contained" disabled={saving} onClick={doDelete}>{t('btn_delete')}</Button>
-            </DialogActions>
-          </Dialog>
 
           {/* 解锁双重验证（工作流被锁定后删除/需先解锁） */}
           <UnlockDialog
@@ -869,8 +862,8 @@ export default function WorkflowsPage() {
             {moveMode && (
               <TableCell sx={{ width: 44, pr: 0 }}>
                 <Checkbox size="small" checked={allChecked}
-                  indeterminate={!allChecked && crud.pagedRows.some((r) => sel.has(r.mode))}
-                  onChange={toggleAll} />
+                  indeterminate={!allChecked(crud.pagedRows) && someChecked(crud.pagedRows)}
+                  onChange={() => toggleAll(crud.pagedRows)} />
               </TableCell>
             )}
             <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('col_op')}</TableCell>
@@ -887,9 +880,7 @@ export default function WorkflowsPage() {
         </TableHead>
         <TableBody>
           {crud.rows.length === 0 && !crud.loading && (
-            <TableRow><TableCell colSpan={moveMode ? 11 : 10} align="center" sx={{ py: 4, color: 'text.secondary' }}>
-              {t('wf_empty')}
-            </TableCell></TableRow>
+            <EmptyState variant="row" colSpan={moveMode ? 11 : 10} title={t('wf_empty')} />
           )}
           {/* 注意：行变量必须叫 row —— 叫 t 会遮蔽 i18n 的 t 函数（09-30 白屏根因） */}
           {crud.pagedRows.map((row, idx) => {

@@ -31,6 +31,11 @@ import LockResetOutlinedIcon from '@mui/icons-material/LockResetOutlined';
 import SendOutlinedIcon from '@mui/icons-material/SendOutlined';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
+import CodeBlock from '@shared/components/CodeBlock';
+import useBatchSelect from '@shared/hooks/useBatchSelect';
+import { fmtDateTime, fmtDate } from '@shared/utils/format';
+import { InfoRow } from '@shared/components/InfoList';
+import PageLoading from '@shared/components/PageLoading';
 import { useCrudList } from '@shared/hooks/useCrudList';
 import { useConfirm } from '@shared/components/ConfirmDialog';
 import FilterChips from '@shared/components/FilterChips';
@@ -65,8 +70,10 @@ const UPG_ST_KEY = {
   done: 'upg_st_done',
   failed: 'upg_st_failed',
   rolled_back: 'upg_st_rolled_back',
+  // 2026-10-18：之前漏了这个状态 → 回落到「待执行」，把已取消的旧任务显示成"排队中"
+  cancelled: 'upg_st_cancelled',
 };
-const UPG_ST_COLOR = { done: 'success', rolled_back: 'warning', failed: 'error', running: 'info', pending: 'default' };
+const UPG_ST_COLOR = { done: 'success', rolled_back: 'warning', failed: 'error', running: 'info', pending: 'default', cancelled: 'default' };
 
 export default function InstancesPage() {
   const t = useT();
@@ -426,26 +433,20 @@ export default function InstancesPage() {
 
   // ---- 批量调整分组（多选模式：工具栏进按钮 → 列表勾选 → 弹窗选目标组，一次批量移动）----
   const [moveMode, setMoveMode] = useState(false);
-  const [selected, setSelected] = useState(() => new Map());
+  // 批量多选（公共 hook：勾选 / 全选 / 退出多选）
+  const { sel: selected, toggleRow, toggleAll, allChecked, someChecked, clear } = useBatchSelect();
   const [moveOpen, setMoveOpen] = useState(false);
   const [moveGroupId, setMoveGroupId] = useState('');
   const [moveError, setMoveError] = useState('');
   const [moving, setMoving] = useState(false);
 
-  const toggleRow = (row) => setSelected((m) => {
-    const n = new Map(m);
-    if (n.has(row.id)) n.delete(row.id); else n.set(row.id, row);
-    return n;
-  });
-  const allChecked = list.rows.length > 0 && list.rows.every((r) => selected.has(r.id));
-  const toggleAll = () => setSelected(allChecked ? new Map() : new Map(list.rows.map((r) => [r.id, r])));
-  const exitMoveMode = () => { setMoveMode(false); setSelected(new Map()); };
+  const exitMoveMode = () => { setMoveMode(false); clear(); };
 
   const doMove = async () => {
     setMoveError('');
     setMoving(true);
     try {
-      const r = await api.batchSetInstanceGroup([...selected.keys()], moveGroupId);
+      const r = await api.batchSetInstanceGroup([...selected], moveGroupId);
       if (!r.ok) throw new Error(r.error || t('act_failed'));
       flash(t('inst_move_ok', { n: r.moved }));
       setMoveOpen(false);
@@ -593,7 +594,7 @@ export default function InstancesPage() {
                   {moveMode ? (
                     <Checkbox size="small" sx={{ p: 0.5 }} checked={allChecked}
                       indeterminate={!allChecked && list.rows.some((r) => selected.has(r.id))}
-                      onChange={toggleAll} />
+                      onChange={() => toggleAll(list.rows)} />
                   ) : t('col_op')}
                 </TableCell>
                 <TableCell sx={{ width: 56 }}>#</TableCell>
@@ -717,9 +718,7 @@ export default function InstancesPage() {
                 );
               })}
               {!list.loading && list.pagedRows.length === 0 && (
-                <TableRow>
-                  <TableCell colSpan={11} sx={{ py: 5, textAlign: 'center', color: 'text.secondary' }}>{t('inst_empty')}</TableCell>
-                </TableRow>
+                <EmptyState variant="row" colSpan={11} title={t('inst_empty')} />
               )}
             </TableBody>
           </Table>
@@ -873,7 +872,7 @@ export default function InstancesPage() {
           {t('hb_title')} · {(hbDlg && hbDlg.inst && hbDlg.inst.name) || ''}
         </DialogTitle>
         <DialogContent>
-          {hbDlg && hbDlg.loading && <Box sx={{ py: 4, textAlign: 'center' }}><CircularProgress size={22} /></Box>}
+          {hbDlg && hbDlg.loading && <PageLoading size={22} py={4} />}
           {hbDlg && hbDlg.error && <Alert severity="error" sx={{ mb: 2 }}>{hbDlg.error}</Alert>}
           {hbDlg && !hbDlg.loading && hbDlg.data && (
             <Stack spacing={1.5} sx={{ mt: 0.5 }}>
@@ -884,11 +883,11 @@ export default function InstancesPage() {
                 {hbDlg.data.pendingAdminReset && <Chip size="small" variant="outlined" color="warning" label={t('hb_pending_reset')} />}
               </Stack>
               <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1 }}>
-                <InfoLine label={t('hb_last')} value={hbDlg.data.lastHeartbeatAt ? new Date(hbDlg.data.lastHeartbeatAt).toLocaleString() : '—'} />
-                <InfoLine label={t('hb_registered')} value={hbDlg.data.registeredAt ? new Date(hbDlg.data.registeredAt).toLocaleString() : '—'} />
-                <InfoLine label={t('hb_version')} value={(hbDlg.data.lastReport && hbDlg.data.lastReport.version) || '—'} />
-                <InfoLine label={t('hb_applied')} value={String(hbDlg.data.appliedVersion || 0)} />
-                <InfoLine label={t('hb_admin_email')} value={hbDlg.data.reportedAdminEmail || '—'} />
+                <InfoRow layout="stack" label={t('hb_last')} value={fmtDateTime(hbDlg.data.lastHeartbeatAt) || '—'} />
+                <InfoRow layout="stack" label={t('hb_registered')} value={fmtDateTime(hbDlg.data.registeredAt) || '—'} />
+                <InfoRow layout="stack" label={t('hb_version')} value={(hbDlg.data.lastReport && hbDlg.data.lastReport.version) || '—'} />
+                <InfoRow layout="stack" label={t('hb_applied')} value={String(hbDlg.data.appliedVersion || 0)} />
+                <InfoRow layout="stack" label={t('hb_admin_email')} value={hbDlg.data.reportedAdminEmail || '—'} />
               </Box>
               {hbDlg.resetPw && (
                 <Alert severity="success">
@@ -904,7 +903,7 @@ export default function InstancesPage() {
                     : (hbDlg.data.heartbeats || []).map((h, i) => (
                       <Stack key={`${h.reportedAt}-${i}`} direction="row" justifyContent="space-between"
                         sx={{ px: 1.5, py: 0.75, borderBottom: i === hbDlg.data.heartbeats.length - 1 ? 0 : 1, borderColor: 'divider' }}>
-                        <Typography variant="body2" sx={{ fontSize: 12 }}>{new Date(h.reportedAt).toLocaleString()}</Typography>
+                        <Typography variant="body2" sx={{ fontSize: 12 }}>{fmtDateTime(h.reportedAt)}</Typography>
                         <Typography variant="body2" sx={{ fontSize: 12, color: 'text.secondary', fontFamily: 'monospace' }}>
                           v{h.version || '—'} / cfg#{h.menus ? h.menus.length : 0}
                         </Typography>
@@ -959,7 +958,7 @@ export default function InstancesPage() {
                             <Chip size="small" variant="outlined" color={UPG_ST_COLOR[j.status] || 'default'}
                               label={t(UPG_ST_KEY[j.status] || 'upg_st_pending')} />
                             <Typography variant="caption" color="text.secondary">
-                              {j.finished_at ? new Date(j.finished_at).toLocaleString() : ''}
+                              {fmtDateTime(j.finished_at)}
                             </Typography>
                           </Stack>
                         </Stack>
@@ -978,10 +977,10 @@ export default function InstancesPage() {
                       label={t(`lic_st_${hbDlg.lic.overview.status}`)} />
                   </Stack>
                   <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1 }}>
-                    <InfoLine label={t('lic_expires')} value={hbDlg.lic.overview.expiresAt ? new Date(hbDlg.lic.overview.expiresAt).toLocaleDateString() : '—'} />
-                    <InfoLine label={t('lic_days_left')} value={hbDlg.lic.overview.daysLeft == null ? '—' : String(hbDlg.lic.overview.daysLeft)} />
-                    <InfoLine label={t('lic_grace_days')} value={String(hbDlg.lic.overview.graceDays || 0)} />
-                    <InfoLine label={t('lic_key_fp')} value={(hbDlg.lic.keyFingerprint || '—')} />
+                    <InfoRow layout="stack" label={t('lic_expires')} value={fmtDate(hbDlg.lic.overview.expiresAt) || '—'} />
+                    <InfoRow layout="stack" label={t('lic_days_left')} value={hbDlg.lic.overview.daysLeft == null ? '—' : String(hbDlg.lic.overview.daysLeft)} />
+                    <InfoRow layout="stack" label={t('lic_grace_days')} value={String(hbDlg.lic.overview.graceDays || 0)} />
+                    <InfoRow layout="stack" label={t('lic_key_fp')} value={(hbDlg.lic.keyFingerprint || '—')} />
                   </Box>
                   <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 1.5 }}>
                     <TextField size="small" type="date" label={t('lic_renew_date')}
@@ -1020,7 +1019,7 @@ export default function InstancesPage() {
       <Dialog open={!!trash} onClose={() => setTrash(null)} maxWidth="sm" fullWidth>
         <DialogTitle sx={{ fontWeight: 700, pb: 1 }}>{t('trash_title')}</DialogTitle>
         <DialogContent>
-          {trash && trash.loading && <Box sx={{ py: 4, textAlign: 'center' }}><CircularProgress size={22} /></Box>}
+          {trash && trash.loading && <PageLoading size={22} py={4} />}
           {trash && trash.error && <Alert severity="error" sx={{ mb: 1 }}>{trash.error}</Alert>}
           {trash && !trash.loading && trash.rows.length === 0 && (
             <Typography variant="body2" sx={{ py: 3, color: 'text.disabled' }}>{t('trash_empty')}</Typography>
@@ -1043,7 +1042,7 @@ export default function InstancesPage() {
                       <StatusChip status={r.prev_status || 'stopped'} colorMap={STATUS_COLOR} />
                     </TableCell>
                     <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
-                      {r.deleted_at ? new Date(r.deleted_at).toLocaleString() : '—'}
+                      {fmtDateTime(r.deleted_at) || '—'}
                     </TableCell>
                     <TableCell sx={{ whiteSpace: 'nowrap' }}>
                       <Button size="small" onClick={() => doRestore(r)}>{t('trash_restore')}</Button>
@@ -1076,14 +1075,11 @@ export default function InstancesPage() {
               onClick={() => logDlg && openLog(logDlg.inst, 'web')}>web</Button>
             <Button size="small" onClick={() => logDlg && openLog(logDlg.inst, logDlg.which)}>{t('inst_log_refresh')}</Button>
           </Stack>
-          <Box sx={{
-            fontFamily: 'monospace', fontSize: 12, lineHeight: 1.7, whiteSpace: 'pre-wrap',
-            bgcolor: 'action.hover', borderRadius: 2, p: 1.5, maxHeight: 420, overflow: 'auto',
-          }}>
+          <CodeBlock maxHeight={420} radius={2}>
             {logDlg && logDlg.loading
               ? <CircularProgress size={18} />
               : ((logDlg && logDlg.text) || t('inst_log_empty'))}
-          </Box>
+          </CodeBlock>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
           <Button onClick={() => setLogDlg(null)}>{t('btn_close')}</Button>
@@ -1143,14 +1139,6 @@ function relTime(iso, t) {
   return t('hb_day_ago', { n: Math.round(s / 86400) });
 }
 
-function InfoLine({ label, value }) {
-  return (
-    <Box>
-      <Typography variant="caption" sx={{ color: 'text.secondary' }}>{label}</Typography>
-      <Typography variant="body2" sx={{ fontWeight: 600, wordBreak: 'break-all' }}>{value}</Typography>
-    </Box>
-  );
-}
 
 function totalCount(groups) {
   const n = (groups.tree || []).reduce((s, g) => s + (g.count || 0) + (g.children || []).reduce((x, c) => x + (c.count || 0), 0), 0);

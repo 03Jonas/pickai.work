@@ -8,8 +8,10 @@
  */
 import React, { useState } from 'react';
 import {
-  Box, Paper, Typography, Button, Alert, Stack, CircularProgress,
+  Box, Paper, Typography, Button, Alert, Stack,
 } from '@mui/material';
+import { fmtDateTime } from '@shared/utils/format';
+import PageLoading from '@shared/components/PageLoading';
 import ErrorAlert from '@shared/components/ErrorAlert';
 import BookmarkAddedOutlinedIcon from '@mui/icons-material/BookmarkAddedOutlined';
 import { useConfirm } from '@shared/components/ConfirmDialog';
@@ -70,7 +72,7 @@ export default function BrandPage({ onSaved }) {
   };
 
   if (loading) {
-    return <Box sx={{ py: 6, textAlign: 'center' }}><CircularProgress size={26} /></Box>;
+    return <PageLoading size={26} py={6} />;
   }
 
   return (
@@ -85,7 +87,7 @@ export default function BrandPage({ onSaved }) {
           <Typography sx={{ fontWeight: 700, fontSize: 14 }}>{t('brand_default_title')}</Typography>
           <Typography variant="caption" color="text.secondary">
             {meta && meta.frozen
-              ? t('brand_default_frozen_state', { date: meta.frozenAt ? new Date(meta.frozenAt).toLocaleString() : '—', n: meta.frozenCount || 0 })
+              ? t('brand_default_frozen_state', { date: fmtDateTime(meta.frozenAt) || '—', n: meta.frozenCount || 0 })
               : t('brand_default_factory_state')}
           </Typography>
         </Box>

@@ -17,6 +17,7 @@ import LockResetOutlinedIcon from '@mui/icons-material/LockResetOutlined';
 import BlockOutlinedIcon from '@mui/icons-material/BlockOutlined';
 import PlayCircleOutlineIcon from '@mui/icons-material/PlayCircleOutline';
 import KeyOutlinedIcon from '@mui/icons-material/KeyOutlined';
+import { fmtDateTime } from '@shared/utils/format';
 import { useCrudList } from '@shared/hooks/useCrudList';
 import { useConfirm } from '@shared/components/ConfirmDialog';
 import FilterChips from '@shared/components/FilterChips';
@@ -28,13 +29,7 @@ import { useT } from '../i18n';
 const emptyForm = () => ({ username: '', password: '', nickname: '', email: '' });
 const USERNAME_RE = /^[A-Za-z0-9_-]{3,32}$/;
 
-function fmtDateTime(iso) {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (!Number.isFinite(d.getTime())) return String(iso);
-  const p = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
-}
+// 时间格式化统一走公共层（原先此处自建 fmtDateTime，与 shared/utils/format 逐字相同）
 
 export default function AccountsPage() {
   const t = useT();

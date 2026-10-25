@@ -9,6 +9,8 @@ export default {
   app_sub: '管理各套中台与用户端实例',
 
   // 通用
+  btn_copy: '复制',
+  btn_copied: '已复制',
   btn_cancel: '取消',
   btn_confirm: '确定',
   btn_save: '保存',
@@ -514,6 +516,7 @@ export default {
   upg_st_done: '已升级',
   upg_st_failed: '升级失败',
   upg_st_rolled_back: '已回滚',
+  upg_st_cancelled: '已取消',
 
   // ---- V2.2 · 官网配置（平台门面 · 终端独占）----
   site_title: '官网配置',
