@@ -63,8 +63,26 @@
 - **用户端版本记录面板**：项目详情新增「版本记录」区块，逐版展示 tag / commit 短哈希 / 与上一版相比改动的文件（新增 / 修改 / 删除分色）；新接口 `GET /api/build/:id/repo`（需登录 + 归属校验，越权 403）。
 - 回归：`QA/tests/project-repo-verify.cjs` 16 项、`QA/tests/project-repo-e2e-verify.cjs` 19 项（mock LLM 跑完整建项目 → 迭代 → 交付链路）、`QA/tests/project-repo-http-verify.cjs` 9 项（真实 HTTP + 鉴权）。
 
+### 新增 · 交付物先运行、再打包下载（2026-10-27）
+
+- **交付物区默认入口不再是 zip**：版本详情「交付物」改为两层 —— ①「运行预览」（主按钮，浏览器里直接跑起来）②「打包下载」（满意后再点）。构建流水线不变（仍会自动打 zip），变的是**用户看到的顺序**。
+- **产物在线运行 `server/preview.cjs`**：独立端口（`JAI_PREVIEW_PORT`，默认 3103）只读托管；数据源是**项目仓库的 tag**（`filesAtTag`，纯 JS 读 blob）——交付 zip 有 72h TTL、磁盘工作目录每版被覆盖，只有仓库标签长期可靠；材料化到 `<DATA_DIR>/preview-cache/<projectId>/<version>/`（30 分钟 TTL + 每小时清理）。
+- **安全边界靠端口，不靠 iframe 属性**：端口不同即 origin 不同 → AI 生成的 JS 读不到主站的 localStorage / token；弹窗 iframe 再加 `sandbox`（不给 top-navigation）兜一层。响应头 `connect-src 'self'` 禁外带、`object-src 'none'`、`base-uri 'self'`，路径穿越拦截，只允许 GET/HEAD。
+- **票据鉴权**：主站签 6h HMAC 票据（`GET /api/build/:id/preview`，需登录 + 归属校验，支持 `?version=` 回看历史版本），预览进程只验签读文件、不吃主站 Cookie。`runtime=node` 的项目直接拒绝（静态托管跑不了 `server.js`）。
+- **「打包」在下载那一刻保证**：`/api/build/:id/download` 发现 zip 已被 GC 清理时，从项目仓库的 tag **现场重建**（`build.rebuildPackage`，补写 `DEPLOY.md` + `RELEASES.md`）→ 不再出现「三天后点下载 404」。
+- **顺带解决部署手册 §14 已知限制 #1**：旧「沙箱预览链接固定 `http://localhost:<port>`、远程用户打不开」不再适用于在线运行 —— 新接口按请求头主机名拼地址，生产 https 用 `JAI_PREVIEW_PUBLIC_URL` 指向反代地址。
+- 回归：`QA/tests/preview-verify.cjs` 13 项（材料化白名单 / 缓存幂等 / 票据篡改被拒 / 默认首页 / MIME / 404 / 403 / POST 405 / 路径穿越）。
+
+### 变更 · 用户端首页右栏（2026-10-27）
+
+- **「版本记录」面板移除**（用户要求）：右栏回到「版本标识 → 项目描述 → 交付物 → 版本评论」四段，版本切换交给中栏列表。`GET /api/build/:id/repo` 接口保留（中台 / QA 可用），只是用户端不再请求 —— 上文 A30 提到的「版本记录面板」自本条起不再存在。
+- **栏位不透明度支持第三栏**：`users.detail_opacity`（0-100，空 = 100）→「界面背景」弹窗的「栏位不透明度」从两行变三行（我的项目栏 / 版本栏 / 版本详情栏）；右栏不再自铺实色，问答面板 `bare` 模式也改为透明，避免调低后「这块透、那块实」。
+- **工作流卡片标题自动换行**：长名字（如「示例: 客户 Onboarding 自动提醒」）由单行截断改为最多两行（`-webkit-line-clamp: 2`）+ 固定两行高度，卡片网格内标题 / 形态标签 / 描述的起点仍对齐。
+
+
 ### 修复
 
+- **首页右栏顶部出现两条平行分隔线**：版本标识后与「项目描述」前各有一条 `Divider`，中间夹着「仓库版本线」区块；该版本没有仓库信息时区块整块不渲染 → 两条线挨在一起。上一条改为跟随区块条件渲染（2026-10-27）。
 - **多文件交付 zip 永不被 GC 回收**：zip 落在 `GEN_ROOT`（GC 只扫 `<deliverRoot>/<taskId>/` 目录）→ 磁盘只涨不落；现统一落 `DELIVER_ROOT/<taskId>/`，删除项目时连目录一起清。
 - **多实例部署时产物目录不隔离**：`build-orchestrator.cjs` 三处硬编码 `os.tmpdir()` 绕过 `paths.cjs` → 同一台机两套实例的同名任务互相覆盖产物；现统一走 `GEN_ROOT` / `DELIVER_ROOT`（由 `JAI_GEN_ROOT` / `JAI_DELIVER_ROOT` 注入）。
 - **同项目防互踩检查误伤正常迭代**：仓库化后 `projectId` 跨版本恒定，原检查把「上一版待验收（READY_FOR_REVIEW）」也算作活跃 → 任何项目都无法迭代/重试；现只拦「同时在跑」的构建（`BUILDING` / `TESTING` / `PACKAGING`）。
