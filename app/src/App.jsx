@@ -433,9 +433,10 @@ export default function App({ mode = 'light', onToggleMode }) {
     return Number.isFinite(n) ? Math.min(1, Math.max(0, n / 100)) : def;
   };
 
-  // 首页两栏底色的不透明度：用户在「界面背景」里自调，空 = 1（不透明，默认）
+  // 首页三栏底色的不透明度：用户在「界面背景」里自调，空 = 1（不透明，默认）
   const barAlpha = toAlpha(user?.barOpacity, 1);   // 左栏「我的项目」
   const versAlpha = toAlpha(user?.versOpacity, 1); // 中栏「版本」
+  const detailAlpha = toAlpha(user?.detailOpacity, 1); // 右栏「版本详情 / 新建表单」
 
   // 开始新一轮（新建项目 / 继续迭代 / 开启新一轮问答）：先清上一轮产物，再带上本轮向导数据进对应外壳
   const startChat = (w) => {
@@ -779,6 +780,7 @@ export default function App({ mode = 'light', onToggleMode }) {
             brand={brand}
             barOpacity={barAlpha}
             versOpacity={versAlpha}
+            detailOpacity={detailAlpha}
             onIterate={startIterate}
             onOpenQa={openQa}
             onOpenBuild={openProjectBuild}

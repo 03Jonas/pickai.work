@@ -101,7 +101,9 @@ export default function QaPanel({
   return (
     <Box
       sx={(th) => ({
-        bgcolor: 'background.paper',
+        // bare（嵌在首页右栏卡片内）时不另铺白底：底色与透明度统一由外层右栏一处承担，
+        // 否则调低右栏不透明度时这里会留一块实色、显出「这块透那块实」的割裂
+        bgcolor: bare ? 'transparent' : 'background.paper',
         border: bare ? 'none' : '1px solid',
         borderColor: th.palette.mode === 'dark' ? '#343A45' : '#EDF0F5',
         borderRadius: bare ? 0 : '16px', overflow: 'hidden',
@@ -230,7 +232,7 @@ export default function QaPanel({
       </Box>
 
       {/* 输入区 */}
-      <Box sx={{ p: 1.5, borderTop: bare ? 'none' : '1px solid', borderColor: 'divider', bgcolor: 'background.paper', flexShrink: 0 }}>
+      <Box sx={{ p: 1.5, borderTop: bare ? 'none' : '1px solid', borderColor: 'divider', bgcolor: bare ? 'transparent' : 'background.paper', flexShrink: 0 }}>
         {lastIsAssistant && !busy && (
           <Alert severity="info" icon={<SupportAgentOutlinedIcon fontSize="inherit" />}
             sx={{ mb: 1.25, py: 0.25 }}

@@ -96,6 +96,7 @@ db.exec(`
     bg_opacity TEXT,
     bar_opacity TEXT,  -- 首页「我的项目」栏底色不透明度（0-100；空 = 100 不透明）
     vers_opacity TEXT, -- 首页「版本」栏底色不透明度（0-100；空 = 100 不透明）
+    detail_opacity TEXT, -- 首页右栏「版本详情」底色不透明度（0-100；空 = 100 不透明）
     is_support INTEGER NOT NULL DEFAULT 0, -- 是否为客服（可被用户端选择为客户支持人员）
     support_types TEXT                       -- 客服负责的工单类型（JSON 数组；NULL/空 = 全类型）
   );
@@ -328,6 +329,8 @@ for (const migration of [
   // 首页左/中两栏的底色不透明度（0-100，空 = 100 不透明；2026-10-06 由用户在「界面背景」里自调）
   'ALTER TABLE users ADD COLUMN bar_opacity TEXT',
   'ALTER TABLE users ADD COLUMN vers_opacity TEXT',
+  // 首页右栏（版本详情 / 新建表单）底色不透明度（同 0-100 口径，2026-10-26 用户要求与前两栏一致）
+  'ALTER TABLE users ADD COLUMN detail_opacity TEXT',
   'ALTER TABLE skills ADD COLUMN builtin INTEGER NOT NULL DEFAULT 0',
   'ALTER TABLE skills ADD COLUMN locked INTEGER NOT NULL DEFAULT 0',
   'ALTER TABLE skills ADD COLUMN group_id TEXT', // Skill 分组（2026-10-15；空 = 未分组）
@@ -810,8 +813,8 @@ try {
 const upsertUser = db.prepare(`
   INSERT INTO users (id, username, password_hash, role, status, created_at,
                      byok_required, api_key, api_key_meta, menu_permissions, last_login_at, email, avatar, background, bg_opacity, group_id,
-                     is_support, support_types, bar_opacity, vers_opacity)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     is_support, support_types, bar_opacity, vers_opacity, detail_opacity)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT(id) DO UPDATE SET username = excluded.username, -- 修复（2026-10-15）：用户端更新列表漏了 username，导致「个人中心改用户名」返回成功但永不落库（中台 upsertConsoleRow 早有同款修复）
                                 password_hash = excluded.password_hash,
                                 role = excluded.role,
@@ -829,7 +832,8 @@ const upsertUser = db.prepare(`
                                 is_support = excluded.is_support,
                                 support_types = excluded.support_types,
                                 bar_opacity = excluded.bar_opacity,
-                                vers_opacity = excluded.vers_opacity
+                                vers_opacity = excluded.vers_opacity,
+                                detail_opacity = excluded.detail_opacity
 `);
 // 中台账号（console_accounts）
 const upsertConsoleRow = db.prepare(`
@@ -893,7 +897,7 @@ function saveUser(user) {
     user.byok_required ? 1 : 0, user.api_key ? keyvault.encrypt(user.api_key) : null, meta, perms, user.last_login_at || null,
     user.email || null, user.avatar || null, user.background || null, user.bg_opacity || null,
     user.group_id || null, user.is_support ? 1 : 0, supportTypes,
-    user.bar_opacity || null, user.vers_opacity || null);
+    user.bar_opacity || null, user.vers_opacity || null, user.detail_opacity || null);
 }
 
 /** 中台账号语义写入（与 listConsoleAccounts/findConsoleAccount 对称）：不做 role 判断，直接 upsert console_accounts */
@@ -1039,6 +1043,7 @@ function publicUser(row) {
     bgOpacity: row.bg_opacity || null,
     barOpacity: row.bar_opacity || null,   // 首页「我的项目」栏底色不透明度（0-100；空 = 100 不透明）
     versOpacity: row.vers_opacity || null, // 首页「版本」栏底色不透明度（0-100；空 = 100 不透明）
+    detailOpacity: row.detail_opacity || null, // 首页右栏「版本详情」底色不透明度（0-100；空 = 100 不透明）
     byokRequired: !!row.byok_required,
     apiKeyMasked: row.api_key ? maskKey(row.api_key) : null,
     apiKeyVerified: !!(row.api_key && meta && meta.verifiedAt),

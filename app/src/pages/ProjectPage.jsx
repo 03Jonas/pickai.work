@@ -21,7 +21,7 @@
  *   ② 中栏版本行显示**该版本占用**（交付 zip + 源码目录；口径与头像菜单「空间使用」一致，服务端算好下发）；
  *   ③ 中栏版本行 hover 出删除 → 二次确认弹窗 → 删该版本（走 DELETE /api/my/tasks/:taskId）。
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Box, Paper, Typography, Chip, Stack, Button, TextField, IconButton, Tooltip,
   Dialog, DialogTitle, DialogContent, DialogActions, Divider, CircularProgress, Alert, useMediaQuery,
@@ -40,11 +40,12 @@ import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
 import PushPinOutlinedIcon from '@mui/icons-material/PushPinOutlined';
 import ReplayRoundedIcon from '@mui/icons-material/ReplayRounded';
-import AccountTreeRoundedIcon from '@mui/icons-material/AccountTreeRounded';
+import PlayCircleOutlineRoundedIcon from '@mui/icons-material/PlayCircleOutlineRounded';
 import { statusKey, statusColor, ACTIVE } from '@shared/constants/taskStatus';
 import { CARD_SX, CARD_SHADOW } from '@shared/theme/styles';
 import { MONO_FAMILY } from '@shared/theme';
 import ArtifactRow from '../components/ArtifactRow';
+import PreviewDialog from '../components/PreviewDialog';
 import VersionComments from '../components/VersionComments';
 import QaPanel from '../components/QaPanel';
 import WorkflowCards from '../components/WorkflowCards';
@@ -129,13 +130,14 @@ const selBg = (p) => (th) => (
 const byNewest = (a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
 
 export default function ProjectPage({
-  user, brand, barOpacity, versOpacity, onIterate, onOpenBuild, onOpenQa, onPickType, onFeedback,
+  user, brand, barOpacity, versOpacity, detailOpacity, onIterate, onOpenBuild, onOpenQa, onPickType, onFeedback,
 }) {
   const t = useT();
   const dark = useTheme().palette.mode === 'dark';
-  // 两栏底色的透明度（0-1，由 App 从 user.barOpacity / user.versOpacity 换算后传入；缺省 1 = 不透明）
+  // 三栏底色的透明度（0-1，由 App 从 user.barOpacity / user.versOpacity / user.detailOpacity 换算后传入；缺省 1 = 不透明）
   const barP = Number.isFinite(barOpacity) ? barOpacity : 1;
   const versP = Number.isFinite(versOpacity) ? versOpacity : 1;
+  const detP = Number.isFinite(detailOpacity) ? detailOpacity : 1;
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
 
@@ -166,9 +168,7 @@ export default function ProjectPage({
   const [pinned, setPinned] = useState(() => new Set());
   // ---- 失败重试（重新发起：用原始需求重跑，非继续迭代）----
   const [retrying, setRetrying] = useState(false);
-  // ---- 仓库版本线（2026-10-25 仓库化）：一项目 = 一仓库，多版本 = 多 tag ----
-  const [repoInfo, setRepoInfo] = useState(null); // { projectId, projectName, versions:[{tag,commit,message,diff}] }
-  const [repoLoading, setRepoLoading] = useState(false);
+  // ---- 仓库版本线展示已移除（2026-10-27）：右栏不再拉取 /api/build/:id/repo ----
 
   // 版本/状态数据（可重入：点版本或点项目时重拉，保证看到最新状态）
   const loadTasks = () => {
@@ -250,20 +250,9 @@ export default function ProjectPage({
   // 单次任务型（flow=result）：增加版本走「单次任务型」流程（直接出结果），弹窗文案与项目型区分
   const isResult = ver?.flow === 'result';
 
-  // ---- 仓库版本线（2026-10-25 仓库化）----
-  // 选中版本所属项目的全部 tag（版本号 / commit / 与上一版的差异文件）。
-  // 切版本或构建完成时重拉 —— 仓库是跨版本共享的，同项目各版本的版本线是一样的。
-  const loadRepo = useCallback((taskId) => {
-    if (!taskId) return;
-    setRepoLoading(true);
-    api.buildRepo(taskId)
-      .then((d) => setRepoInfo(d))
-      .catch(() => setRepoInfo(null)) // 仓库不可用（老任务 / 未入库）时静默隐藏该区块
-      .finally(() => setRepoLoading(false));
-  }, []);
-  useEffect(() => {
-    loadRepo(ver?.taskId);
-  }, [loadRepo, ver?.taskId, ver?.status]);
+  // 仓库版本线（选中所属项目的全部 tag / 每版改了哪些文件）**已移除**（2026-10-27 用户要求）：
+  // 右栏只保留「版本标识 → 项目描述 → 交付物 → 版本评论」四段，版本切换交给中栏列表。
+  // 后端 GET /api/build/:id/repo 仍在（中台/QA 可用），只是用户端不再展示。
 
   // 选中项目失效（删除/首次加载）→ 落到第一个项目
   useEffect(() => {
@@ -419,6 +408,49 @@ export default function ProjectPage({
     catch (e) { setError(e?.message || String(e)); }
   };
 
+  // ---- 交付物在线运行（2026-10-27）----
+  // 交付流程改为「先跑起来看 → 满意再打包下载」，所以「运行」是交付区的主按钮，
+  // 「下载」退到第二步。预览跑在独立端口的服务上（跨源），弹窗里 iframe 承载。
+  const [prevOpen, setPrevOpen] = useState(false);
+  const [prevUrl, setPrevUrl] = useState(null);
+  const [prevErr, setPrevErr] = useState(null);
+  const [prevLoading, setPrevLoading] = useState(false);
+  const [prevVer, setPrevVer] = useState(null);   // 当前预览的版本（弹窗标题用）
+  const [pkgBusy, setPkgBusy] = useState(false);  // 打包下载中（后端可能现场重建 zip）
+
+  const openPreview = async (h) => {
+    setPrevOpen(true);
+    setPrevUrl(null);
+    setPrevErr(null);
+    setPrevLoading(true);
+    setPrevVer(h);
+    try {
+      const d = await api.buildPreviewUrl(h.taskId, h.version);
+      if (!d?.url) throw new Error(t('proj_preview_retry'));
+      setPrevUrl(d.url);
+    } catch (e) {
+      setPrevErr(e?.message || String(e));
+    } finally {
+      setPrevLoading(false);
+    }
+  };
+  const closePreview = () => {
+    setPrevOpen(false);
+    setPrevUrl(null);
+    setPrevErr(null);
+    setPrevVer(null);
+  };
+  // 打包下载：后端发现 zip 已被 GC 清理会从项目仓库的 tag 现场重建（见 build.rebuildPackage）
+  const packageDownload = async () => {
+    const h = prevVer || ver;
+    if (!h) return;
+    setPkgBusy(true);
+    setError(null);
+    try { await api.downloadBuild(h.taskId, h.packageName || undefined); }
+    catch (e) { setError(e?.message || String(e)); }
+    finally { setPkgBusy(false); }
+  };
+
   // ---- 增加版本（中栏加号）：项目型 → 弹窗写本轮需求；问答型 → 直接开新一轮（新版本）----
   const [iterOpen, setIterOpen] = useState(false);
   const [iterText, setIterText] = useState('');
@@ -530,20 +562,6 @@ export default function ProjectPage({
       : '';
     onIterate(ver, text, attachText);
   };
-
-  /** 交付物动作（跟随选中版本）：问答型进问答，其余在流转中可看开发进度 */
-  const artifactActions = (h) => (<>
-    <Button size="small" startIcon={<DownloadRoundedIcon />} onClick={() => download(h.taskId, h.packageName)}>
-      {t('proj_download')}
-    </Button>
-    {h.flow === 'answer' ? (
-      <Button size="small" variant="contained" onClick={() => onOpenQa(h)}>{t('qa_enter')}</Button>
-    ) : ACTIVE.has(h.status) ? (
-      <Button size="small" startIcon={<TimelineRoundedIcon />} onClick={() => onOpenBuild(h.taskId)}>
-        {t('proj_open_build')}
-      </Button>
-    ) : null}
-  </>);
 
   // ---- 三栏可拖拽调宽（2026-10-12）----
   // 左栏 w1 / 中栏 w2 受控；右栏 flex:1 自动补偿 → 拖任一手柄时相邻栏联动、总宽不变。宽度持久化。
@@ -737,7 +755,7 @@ export default function ProjectPage({
                         className="proj-del"
                         size="small"
                         aria-label={t('proj_delete')}
-                        onClick={(e) => { e.stopPropagation(); setDelName(''); setDelTarget(g); }}
+                        onClick={(e) => { e.stopPropagation(); setDelTarget(g); }}
                         sx={{
                           alignSelf: 'center', flexShrink: 0,
                           opacity: 0, transition: 'opacity 0.15s ease',
@@ -892,7 +910,7 @@ export default function ProjectPage({
         <Paper
           elevation={0}
           sx={{
-            ...CARD_SX, flex: 1, minWidth: 0,
+            ...CARD_SX, bgcolor: barBg(detP), flex: 1, minWidth: 0,
             boxShadow: { xs: CARD_SHADOW, md: 'none' },
             borderColor: (th) => (th.palette.mode === 'dark' ? th.palette.divider : 'transparent'),
             borderTopLeftRadius: { xs: '16px', md: 0 }, borderBottomLeftRadius: { xs: '16px', md: 0 },
@@ -1000,101 +1018,6 @@ export default function ProjectPage({
 
               <Divider sx={{ my: 2 }} />
 
-              {/* 仓库版本线（2026-10-25 仓库化）：一项目 = 一仓库，多版本 = 多 tag。
-                  展示每个版本相对上一版改了哪些文件 —— 这是「真增量」的可视化证据。 */}
-              {(repoLoading || (repoInfo?.versions || []).length > 0) && (
-                <Box sx={{ mb: 2 }}>
-                  <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1 }}>
-                    <AccountTreeRoundedIcon sx={{ fontSize: 16, color: 'text.disabled' }} />
-                    <Typography variant="subtitle2" color="primary">{t('proj_repo_title')}</Typography>
-                    <Box sx={{ flex: 1 }} />
-                    {repoInfo?.versions?.length > 0 && (
-                      <Typography variant="caption" color="text.disabled">
-                        {t('proj_repo_count', { n: repoInfo.versions.length })}
-                      </Typography>
-                    )}
-                  </Stack>
-                  {repoLoading && !repoInfo ? (
-                    <Typography variant="caption" color="text.disabled">{t('proj_repo_loading')}</Typography>
-                  ) : (
-                    <Stack spacing={0.75}>
-                      {[...(repoInfo?.versions || [])].reverse().map((v) => {
-                        const isCur = v.tag === ver?.version;
-                        const d = v.diff || { added: [], modified: [], removed: [], changed: 0 };
-                        const files = [
-                          ...d.modified.map((f) => ({ f, kind: 'M' })),
-                          ...d.added.map((f) => ({ f, kind: 'A' })),
-                          ...d.removed.map((f) => ({ f, kind: 'D' })),
-                        ];
-                        return (
-                          <Box
-                            key={v.tag}
-                            sx={{
-                              p: 1.25,
-                              borderRadius: '8px',
-                              border: '1px solid',
-                              borderColor: isCur ? 'primary.main' : 'divider',
-                              bgcolor: isCur ? (th) => alpha(th.palette.primary.main, 0.05) : 'transparent',
-                            }}
-                          >
-                            <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: files.length ? 0.75 : 0 }}>
-                              <Typography variant="body2" sx={{ fontFamily: MONO_FAMILY, fontWeight: isCur ? 700 : 400 }}>
-                                {v.tag}
-                              </Typography>
-                              {v.commit && (
-                                <Tooltip title={t('proj_repo_commit')}>
-                                  <Typography variant="caption" color="text.disabled" sx={{ fontFamily: MONO_FAMILY }}>
-                                    {String(v.commit).slice(0, 8)}
-                                  </Typography>
-                                </Tooltip>
-                              )}
-                              {isCur && (
-                                <Chip size="small" label={t('proj_repo_current')} sx={{ height: 18, fontSize: 11 }} />
-                              )}
-                              <Box sx={{ flex: 1 }} />
-                              {d.changed > 0 ? (
-                                <Typography variant="caption" color="text.disabled">
-                                  {t('proj_repo_changed', { n: d.changed })}
-                                </Typography>
-                              ) : (
-                                <Typography variant="caption" color="text.disabled">{t('proj_repo_first')}</Typography>
-                              )}
-                            </Stack>
-                            {files.length > 0 && (
-                              <Stack spacing={0.25}>
-                                {files.slice(0, 6).map(({ f, kind }) => (
-                                  <Stack key={`${kind}:${f}`} direction="row" alignItems="center" spacing={0.75}>
-                                    <Typography
-                                      variant="caption"
-                                      sx={{
-                                        fontFamily: MONO_FAMILY, fontWeight: 700, width: 10,
-                                        color: kind === 'A' ? 'success.main' : (kind === 'D' ? 'error.main' : 'warning.main'),
-                                      }}
-                                    >
-                                      {kind}
-                                    </Typography>
-                                    <Typography variant="caption" color="text.secondary" noWrap sx={{ fontFamily: MONO_FAMILY }}>
-                                      {f.replace(/^src\/pages\//, '')}
-                                    </Typography>
-                                  </Stack>
-                                ))}
-                                {files.length > 6 && (
-                                  <Typography variant="caption" color="text.disabled">
-                                    {t('proj_repo_more', { n: files.length - 6 })}
-                                  </Typography>
-                                )}
-                              </Stack>
-                            )}
-                          </Box>
-                        );
-                      })}
-                    </Stack>
-                  )}
-                </Box>
-              )}
-
-              <Divider sx={{ my: 2 }} />
-
               {/* 项目描述（可编辑，跟随选中版本） */}
               <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1 }}>
                 <Typography variant="subtitle2" color="primary">{t('proj_desc_t')}</Typography>
@@ -1133,7 +1056,56 @@ export default function ProjectPage({
               {/* 交付物 */}
               <Typography variant="subtitle2" color="primary" sx={{ mb: 1 }}>{t('proj_deliverable')}</Typography>
               {ver.packageName ? (
-                <ArtifactRow name={ver.packageName} extra={artifactActions(ver)} />
+                <>
+                  {/* ① 运行预览（主入口，2026-10-27）：产物先在浏览器里跑起来，满意了再打包 */}
+                  <Paper variant="outlined" sx={{
+                    p: 1.5, borderRadius: '12px', mb: 1.5,
+                    borderColor: 'divider', bgcolor: 'transparent',
+                    display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap',
+                  }}>
+                    <Box sx={{
+                      width: 40, height: 40, borderRadius: '10px', flexShrink: 0,
+                      bgcolor: (th) => alpha(th.palette.primary.main, 0.1), color: 'primary.main',
+                      display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    }}>
+                      <PlayCircleOutlineRoundedIcon sx={{ fontSize: 22 }} />
+                    </Box>
+                    <Box sx={{ flex: 1, minWidth: 140 }}>
+                      <Typography sx={{ fontSize: 13.5, fontWeight: 700, lineHeight: 1.4 }}>{t('proj_run')}</Typography>
+                      <Typography variant="caption" color="text.secondary">{t('proj_run_hint')}</Typography>
+                    </Box>
+                    <Button
+                      size="small" variant="contained" disableElevation
+                      data-jai-run-preview
+                      startIcon={<PlayCircleOutlineRoundedIcon />}
+                      disabled={ver.flow === 'answer' || ver.runtime === 'node'}
+                      onClick={() => openPreview(ver)}
+                    >
+                      {t('proj_run')}
+                    </Button>
+                  </Paper>
+
+                  {/* ② 打包下载（第二步）：zip 过期时后端会从仓库 tag 现场重建 */}
+                  <ArtifactRow
+                    name={ver.packageName}
+                    extra={(
+                      <>
+                        <Button
+                          size="small" startIcon={pkgBusy ? <CircularProgress size={14} color="inherit" /> : <DownloadRoundedIcon />}
+                          disabled={pkgBusy}
+                          onClick={() => download(ver.taskId, ver.packageName)}
+                        >
+                          {t('proj_package_download')}
+                        </Button>
+                        {ver.flow !== 'answer' && ACTIVE.has(ver.status) && (
+                          <Button size="small" startIcon={<TimelineRoundedIcon />} onClick={() => onOpenBuild(ver.taskId)}>
+                            {t('proj_open_build')}
+                          </Button>
+                        )}
+                      </>
+                    )}
+                  />
+                </>
               ) : (
                 <Stack direction="row" alignItems="center" spacing={1.5} flexWrap="wrap" useFlexGap sx={{ py: 1 }}>
                   <Typography variant="body2" color="text.secondary">{t('proj_files_empty')}</Typography>
@@ -1312,6 +1284,20 @@ export default function ProjectPage({
         confirmLabel={t('proj_delete_confirm')}
         cancelLabel={t('proj_cancel')}
         onConfirm={doDeleteVersion}
+      />
+
+      {/* 产物在线运行（2026-10-27）：iframe 指向独立端口的预览服务，工具条给「打包下载」 */}
+      <PreviewDialog
+        open={prevOpen}
+        url={prevUrl}
+        loading={prevLoading}
+        error={prevErr}
+        downloading={pkgBusy}
+        title={prevVer ? `${proj?.name || ''} ${prevVer.version || ''}`.trim() : ''}
+        subtitle={prevUrl || ''}
+        onClose={closePreview}
+        onRetry={() => prevVer && openPreview(prevVer)}
+        onDownload={packageDownload}
       />
     </Box>
   );

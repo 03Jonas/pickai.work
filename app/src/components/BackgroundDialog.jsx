@@ -4,7 +4,7 @@
  *   默认背景   → 跟随中台品牌管理配置（清个人背景+透明度）
  *   自定义背景 → 上传个人图片 + 个人透明度滑杆（默认 15%，拖动结束提交）
  *   无背景     → 不使用背景图，界面纯主题色
- * 弹窗底部另有「栏位不透明度」：首页左栏（我的项目）/ 中栏（版本）的白底可各自调透明，
+ * 弹窗底部另有「栏位不透明度」：首页左栏（我的项目）/ 中栏（版本）/ 右栏（版本详情）的白底可各自调透明，
  * 默认 100%（不透明）；与背景图来源无关，故独立于三个选项卡，任何模式下都可调。
  */
 import React, { useEffect, useState } from 'react';
@@ -29,6 +29,7 @@ export default function BackgroundDialog({ open, user, defaultBg, onClose, onSav
   const [opacityDraft, setOpacityDraft] = useState(DEF_OPACITY); // 拖动中只改草稿，松手提交
   const [barDraft, setBarDraft] = useState(DEF_BAR_OPACITY);     // 我的项目栏
   const [versDraft, setVersDraft] = useState(DEF_BAR_OPACITY);   // 版本栏
+  const [detDraft, setDetDraft] = useState(DEF_BAR_OPACITY);     // 版本详情栏
   const [error, setError] = useState(null);
 
   // 打开时根据当前用户状态定位选项卡
@@ -39,9 +40,10 @@ export default function BackgroundDialog({ open, user, defaultBg, onClose, onSav
       setOpacityDraft(user?.bgOpacity != null && user.bgOpacity !== '' ? Number(user.bgOpacity) : DEF_OPACITY);
       setBarDraft(user?.barOpacity != null && user.barOpacity !== '' ? Number(user.barOpacity) : DEF_BAR_OPACITY);
       setVersDraft(user?.versOpacity != null && user.versOpacity !== '' ? Number(user.versOpacity) : DEF_BAR_OPACITY);
+      setDetDraft(user?.detailOpacity != null && user.detailOpacity !== '' ? Number(user.detailOpacity) : DEF_BAR_OPACITY);
       setError(null);
     }
-  }, [open, user?.bgNone, user?.backgroundUrl, user?.bgOpacity, user?.barOpacity, user?.versOpacity]);
+  }, [open, user?.bgNone, user?.backgroundUrl, user?.bgOpacity, user?.barOpacity, user?.versOpacity, user?.detailOpacity]);
 
   const close = () => { onClose(); };
 
@@ -71,6 +73,7 @@ export default function BackgroundDialog({ open, user, defaultBg, onClose, onSav
   const submitOpacity = (v) => applyChange(() => api.updateBgOpacity(v));
   const submitBarOpacity = (v) => applyChange(() => api.updateBarOpacity(v));
   const submitVersOpacity = (v) => applyChange(() => api.updateVersOpacity(v));
+  const submitDetOpacity = (v) => applyChange(() => api.updateDetailOpacity(v));
 
   // 选图（类型/体积校验与 dataUrl 读取由公共层 useImagePicker 统一处理）
   const bgPicker = useImagePicker({
@@ -153,6 +156,7 @@ export default function BackgroundDialog({ open, user, defaultBg, onClose, onSav
             {[
               { key: 'bar', label: t('profile_bar_opacity'), value: barDraft, set: setBarDraft, submit: submitBarOpacity, testid: 'bg-opacity-bar' },
               { key: 'vers', label: t('profile_vers_opacity'), value: versDraft, set: setVersDraft, submit: submitVersOpacity, testid: 'bg-opacity-vers' },
+              { key: 'detail', label: t('profile_detail_opacity'), value: detDraft, set: setDetDraft, submit: submitDetOpacity, testid: 'bg-opacity-detail' },
             ].map((row) => (
               <Stack key={row.key} direction="row" alignItems="center" spacing={1.5} sx={{ mt: row.key === 'bar' ? 1 : 0.5 }}>
                 <Typography variant="body2" noWrap sx={{ fontWeight: 600, flexShrink: 0, minWidth: 72 }}>

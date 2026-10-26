@@ -1784,6 +1784,105 @@ async function writeZipFromDir(dir, zipPath) {
   return files.length;
 }
 
+/**
+ * 按需重建交付 zip（2026-10-27）
+ *
+ * 场景：交付包带 72h TTL（gc.cjs），过期后点「下载」会 404；
+ * 而新主流程是「先预览运行 → 满意再打包下载」→ 下载随时可能发生在 TTL 之后，
+ * 所以下载入口必须在 zip 缺失时**现场重建**。
+ *
+ * 数据源与预览服务同口径：项目仓库里的 tag（纯 JS 读 blob），不依赖会被覆盖的磁盘 workdir。
+ * @param {Object} task 任务对象（需 projectId / version）
+ * @returns {Promise<{ok:boolean, path?:string, fileName?:string, rebuilt?:boolean, sizeKB?:number, error?:string}>}
+ */
+async function rebuildPackage(task) {
+  if (!task) return { ok: false, error: '任务不存在' };
+  if (task.packagePath && fs.existsSync(task.packagePath)) {
+    return {
+      ok: true,
+      path: task.packagePath,
+      fileName: task.packageName || path.basename(task.packagePath),
+      rebuilt: false,
+    };
+  }
+  if (!task.projectId || !task.version) {
+    return { ok: false, error: '该任务早于仓库化改造，产物无法重建，请重新生成一次' };
+  }
+  const files = await projectRepo.filesAtTag(task.projectId, task.version).catch(() => []);
+  if (!files.length) return { ok: false, error: '仓库中找不到该版本的产物，请重新生成一次' };
+
+  const root = path.join(DELIVER_ROOT, String(task.taskId));
+  fs.mkdirSync(root, { recursive: true });
+  const tmp = path.join(root, '_rebuild');
+  fs.rmSync(tmp, { recursive: true, force: true });
+  for (const f of files) {
+    const rel = String(f.path || '').replace(/\\/g, '/');
+    if (rel === '.gitignore' || rel.startsWith('.git/')) continue; // 仓库内部文件不进交付包
+    const out = path.join(tmp, ...rel.split('/'));
+    const chk = path.relative(tmp, out);
+    if (chk.startsWith('..') || path.isAbsolute(chk)) continue; // 防御：不许逃出目录
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    fs.writeFileSync(out, f.content);
+  }
+  // 补齐部署说明与版本清单：这两份不在 git 仓库里（打包时才生成），
+  // 但用户拿到 zip 需要它们 —— 否则只有一份 src/ 不知道从哪部署。
+  try {
+    fs.writeFileSync(path.join(tmp, 'DEPLOY.md'), [
+      `# ${task.projectName} · 交付说明`,
+      '',
+      `## 版本`,
+      `- ${task.version}`,
+      '',
+      '## 产物',
+      '- 入口: src/pages/home.html',
+      '- 资源: src/pages/assets/',
+      '',
+      '## 部署',
+      '1. 解压本包到任意目录',
+      '2. 把 `src/pages` 目录部署到任意静态服务器（Nginx / Apache / CDN / 对象存储 / 宝塔均可）',
+      '3. 默认首页设为 `home.html`',
+      '4. 详情见 README.md',
+      '',
+      '---',
+      `由 pickai.work 自动生成 · ${new Date().toISOString()}`,
+      '',
+    ].join('\n'), 'utf8');
+    const versions = await projectRepo.listVersions(task.projectId).catch(() => []);
+    if (versions.length) {
+      const rows = versions.map((v) => {
+        const when = v.timestamp ? new Date(v.timestamp).toISOString().replace('T', ' ').slice(0, 19) : '—';
+        return `| ${v.tag} | ${when} | \`${String(v.oid || '').slice(0, 8)}\` | ${String(v.message || '').replace(/\|/g, '\\|')} |`;
+      });
+      fs.writeFileSync(path.join(tmp, 'RELEASES.md'), [
+        `# ${task.projectName} · 版本清单`,
+        '',
+        '本包内的 `src/` 是本次交付的版本；历史版本可在平台「版本详情」里在线运行或按需下载。',
+        '',
+        '| 版本 | 提交时间 | commit | 说明 |',
+        '|---|---|---|---|',
+        ...rows,
+        '',
+        '---',
+        `由 pickai.work 自动生成 · ${new Date().toISOString()}`,
+        '',
+      ].join('\n'), 'utf8');
+    }
+  } catch { /* 附属文件写失败不影响交付主体 */ }
+
+  const fileName = task.packageName || `${sanitizeFileName(task.projectName)} ${task.version}.zip`;
+  const zipPath = path.join(root, fileName);
+  if (fs.existsSync(zipPath)) fs.unlinkSync(zipPath);
+  const n = await writeZipFromDir(tmp, zipPath);
+  fs.rmSync(tmp, { recursive: true, force: true });
+  if (!n || !fs.existsSync(zipPath)) return { ok: false, error: '重建交付包失败' };
+
+  task.packagePath = zipPath;
+  task.packageName = fileName;
+  db.saveTask(task);
+  log(task, `📦 交付包已按需重建：${fileName}（${n} 个文件）`);
+  return { ok: true, path: zipPath, fileName, rebuilt: true, sizeKB: Math.round(fs.statSync(zipPath).size / 1024 * 100) / 100 };
+}
+
 /** 主动停止 build（含沙箱） */
 function stopBuild(taskId) {
   const task = getTaskRaw(taskId);
@@ -2074,5 +2173,5 @@ async function sweepStalledTasks({ hours = STALLED_HOURS, onlyOrphan = false, lo
   return { ok: true, swept: items.length, items };
 }
 
-module.exports = { langLineOf, createQaTask, STATUS, STAGES, startBuild, restartTask, stopBuild, acceptBuild, getTask, saveTask, getTaskBySession, deleteProject, sweepStalledTasks, runPackage, computeVersion, sanitizeFileName, ITERATE_MODE, CHAT_MODE, baseModeOf, tasks, WORKFLOW_MODES: BUILTIN_MODES, BUILTIN_MODES, WORKFLOW_DEFAULTS, NODE_KEYS, WORKFLOW_FLOWS, DEFAULT_FLOW, flowOf, NODE_TOGGLES, MODE_TO_C2_TYPE, MODE_PAGES, MODE_TEMPLATE_SKILL, CONFIG_VERSION, normalizeWorkflowConfig, getWorkflowConfig, llmNodeExtras, allowsTemplateSkills, isBuiltinMode, isValidModeKey, normalizeModeKey, customModes, allModes, nextSortOrder, sortOrderOf, resolveBaseMode, modePages, c2TypeOf, pickRuntime,
+module.exports = { langLineOf, createQaTask, STATUS, STAGES, startBuild, restartTask, stopBuild, acceptBuild, getTask, saveTask, getTaskBySession, deleteProject, sweepStalledTasks, runPackage, rebuildPackage, computeVersion, sanitizeFileName, ITERATE_MODE, CHAT_MODE, baseModeOf, tasks, WORKFLOW_MODES: BUILTIN_MODES, BUILTIN_MODES, WORKFLOW_DEFAULTS, NODE_KEYS, WORKFLOW_FLOWS, DEFAULT_FLOW, flowOf, NODE_TOGGLES, MODE_TO_C2_TYPE, MODE_PAGES, MODE_TEMPLATE_SKILL, CONFIG_VERSION, normalizeWorkflowConfig, getWorkflowConfig, llmNodeExtras, allowsTemplateSkills, isBuiltinMode, isValidModeKey, normalizeModeKey, customModes, allModes, nextSortOrder, sortOrderOf, resolveBaseMode, modePages, c2TypeOf, pickRuntime,
   __setLlmCallerResolver: (fn) => { llmCallerResolver = fn; } };

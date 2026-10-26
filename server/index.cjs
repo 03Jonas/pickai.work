@@ -49,6 +49,7 @@ const license = require('./license.cjs'); // V2.0 M4：实例侧授权（验签 
 const perms = require('./perms.cjs'); // V2.0 套餐：动作权限守卫 + 三类配额（未挂套餐一律放行）
 const keyvault = require('./keyvault.cjs'); // 安全 N-1：工单附件 URL 签名校验
 const { buildVersionMap } = require('./version.cjs'); // 版本号补算（与打包命名 / 中台任务总览同口径）
+const preview = require('./preview.cjs'); // 产物预览服务（2026-10-27）：独立端口只读托管，票据鉴权
 
 const PORT = process.env.JAI_SERVER_PORT || 3101;
 
@@ -558,13 +559,14 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, { ok: true, user: db.publicUser(db.findUserById(a.user.id)) });
     }
 
-    // POST /api/me/background 自定义界面背景（登录；body: { dataUrl?, opacity?, barOpacity?, versOpacity?, none? })
+    // POST /api/me/background 自定义界面背景（登录；body: { dataUrl?, opacity?, barOpacity?, versOpacity?, detailOpacity?, none? })
     //   none=true：明确不使用背景图（存哨兵 'none'，优先级高于平台默认）
     //   dataUrl 字段存在：有值=上传新图，空串/null=清除背景（回平台默认）；字段不存在=背景不动
-    //   opacity / barOpacity / versOpacity 字段存在：0-100 数字/字符串（钳位存储），null=恢复默认；字段不存在=不动
-    //     · opacity     = 背景图本身的不透明度
-    //     · barOpacity  = 首页「我的项目」栏底色不透明度
-    //     · versOpacity = 首页「版本」栏底色不透明度（两者空 = 100 即不透明）
+    //   opacity / barOpacity / versOpacity / detailOpacity 字段存在：0-100 数字/字符串（钳位存储），null=恢复默认；字段不存在=不动
+    //     · opacity       = 背景图本身的不透明度
+    //     · barOpacity    = 首页「我的项目」栏底色不透明度
+    //     · versOpacity   = 首页「版本」栏底色不透明度（两者空 = 100 即不透明）
+    //     · detailOpacity = 首页右栏「版本详情 / 新建表单」底色不透明度（同上）
     if (p === '/me/background' && req.method === 'POST') {
       const a = guard(req, res, 'auth');
       if (!a.ok) return;
@@ -592,13 +594,15 @@ const server = http.createServer(async (req, res) => {
       const opR = readPct('opacity');
       const barR = readPct('barOpacity');
       const versR = readPct('versOpacity');
-      if (opR.bad || barR.bad || versR.bad) return sendJson(res, { error: '透明度格式不正确（0-100）' }, 400);
+      const detR = readPct('detailOpacity');
+      if (opR.bad || barR.bad || versR.bad || detR.bad) return sendJson(res, { error: '透明度格式不正确（0-100）' }, 400);
       db.saveUser({
         ...a.user,
         background: url,
         bg_opacity: opR.has ? opR.val : (a.user.bg_opacity || null),
         bar_opacity: barR.has ? barR.val : (a.user.bar_opacity || null),
         vers_opacity: versR.has ? versR.val : (a.user.vers_opacity || null),
+        detail_opacity: detR.has ? detR.val : (a.user.detail_opacity || null),
       });
       return sendJson(res, { ok: true, user: db.publicUser(db.findUserById(a.user.id)) });
     }
@@ -1004,6 +1008,46 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    // GET /api/build/:id/preview（产物「在线运行」：签发预览票据）
+    // 2026-10-27 交付主流程调整：默认入口从「一个 zip」改成「先跑起来看，满意再打包下载」。
+    //   返回 { url }，指向**独立端口**的预览服务 —— 端口不同即 origin 不同，
+    //   生成代码（AI 写的 JS）够不到主站的 localStorage / token。
+    //   票据 6h 有效、只读；?version=v1.1.0 可预览任意历史版本（默认当前任务版本）。
+    //   runtime=node 的项目不支持：静态托管跑不了 server.js（要跑得靠容器沙箱）。
+    const buildPrevMatch = /^\/build\/([^/]+)\/preview$/.exec(p);
+    if (buildPrevMatch && req.method === 'GET') {
+      const a = guard(req, res, 'auth');
+      if (!a.ok) return;
+      const task = build.getTask(buildPrevMatch[1]);
+      if (!task) return sendJson(res, { error: '任务不存在' }, 404);
+      if (!ownsTask(task, a.user) && !isAdminUser(a.user)) {
+        return sendJson(res, { error: '无权运行该项目的产物' }, 403);
+      }
+      if (task.runtime === 'node') {
+        return sendJson(res, { error: '带后端的项目暂不支持在线运行，请打包后按 DEPLOY.md 本地启动' }, 400);
+      }
+      const q = new URL(req.url, 'http://localhost').searchParams;
+      const version = String(q.get('version') || task.version || '').trim();
+      if (!task.projectId || !version) {
+        return sendJson(res, { error: '该任务没有可运行的静态产物（早于仓库化改造的历史任务）' }, 400);
+      }
+      try {
+        const dir = await preview.materialize(task.projectId, version);
+        if (!dir) return sendJson(res, { error: `版本 ${version} 的产物在项目仓库中不存在` }, 404);
+        const port = await preview.start();
+        // 主机名沿用浏览器当前访问的主机（本机 localhost / 实例 IP），端口换成预览端口。
+        // 生产挂在域名 + 反代后面时用 JAI_PREVIEW_PUBLIC_URL 覆盖成 https 地址 ——
+        // 否则 https 页面里嵌 http iframe 会被浏览器当混合内容拦掉。
+        const hostHeader = String(req.headers.host || '').replace(/:\d+$/, '');
+        const base = String(process.env.JAI_PREVIEW_PUBLIC_URL || '').trim()
+          || `http://${hostHeader || '127.0.0.1'}:${port}`;
+        const tk = preview.issueTicket({ projectId: task.projectId, version });
+        return sendJson(res, { ok: true, url: `${base.replace(/\/+$/, '')}/v/${tk}/home.html`, version, port });
+      } catch (e) {
+        return sendJson(res, { error: `准备预览失败：${e.message}` }, 500);
+      }
+    }
+
     // GET /api/build/:id/download（下载「项目文件」压缩包；需登录 + 归属校验）
     // 产物包内含演示账号等敏感信息，故区别于状态查询接口：强制鉴权 + 归属校验，
     // 仅任务归属用户本人或平台管理员可下载（防越权枚举 taskId 拿包）。
@@ -1016,11 +1060,12 @@ const server = http.createServer(async (req, res) => {
       if (!ownsTask(task, a.user) && !isAdminUser(a.user)) {
         return sendJson(res, { error: '无权下载该项目的文件' }, 403);
       }
-      if (!task.packagePath || !fs.existsSync(task.packagePath)) {
-        return sendJson(res, { error: '项目文件不存在或已被清理' }, 404);
-      }
-      const fileName = task.packageName || path.basename(task.packagePath);
-      const buf = fs.readFileSync(task.packagePath);
+      // 2026-10-27：交付包带 72h TTL（gc.cjs）→ 缺失时从项目仓库的 tag 现场重建再给。
+      // 这就是「先预览、满意再打包下载」里「打包」的落点：用户点下载那一刻才保证有包。
+      const pkg = await build.rebuildPackage(task).catch((e) => ({ ok: false, error: e.message }));
+      if (!pkg.ok) return sendJson(res, { error: pkg.error || '项目文件不存在或已被清理' }, 404);
+      const fileName = pkg.fileName || path.basename(pkg.path);
+      const buf = fs.readFileSync(pkg.path);
       // 非 ASCII 文件名：RFC 5987 用 filename* 传 UTF-8，另给 ASCII 回退
       const asciiName = fileName.replace(/[^\x20-\x7e]/g, '_').replace(/"/g, '');
       res.setHeader('Content-Type', 'application/zip');
@@ -3037,6 +3082,18 @@ if (require.main === module) {
     try { agent.start(); } catch (e) {
       logger.error('agent start failed', { err: String((e && e.message) || e) });
     }
+
+    // 产物预览服务（2026-10-27）：独立端口 + 只读托管 + 票据鉴权。
+    // 起来失败不阻断主服务（用户仍可下载交付包，只是不能在线运行）。
+    preview.start().catch((e) => {
+      logger.error('预览服务启动失败（不影响主服务）', {
+        err: String((e && e.message) || e), basePort: process.env.JAI_PREVIEW_PORT || 3103,
+      });
+    });
+    // 预览缓存定时清理：材料化目录会随版本累积，每小时扫一遍超过 2 小时的
+    setInterval(() => {
+      try { preview.sweep(); } catch { /* 清理失败不影响主流程 */ }
+    }, 3600 * 1000).unref?.();
   });
   if (!isLoopback) {
     logger.warn('服务监听在非回环地址', {
@@ -3053,6 +3110,7 @@ if (require.main === module) {
   // 优雅退出：停掉所有孤儿沙箱（SIGINT = Ctrl+C；SIGTERM = systemd stop / kill）
   const shutdown = (sig) => {
     logger.warn('shutting down', { signal: sig });
+    try { preview.stop(); } catch { /* 退出路径不阻断 */ }
     for (const t of build.tasks.values()) {
       if (t.c3Result?.pidHandle) {
         try { build.stopBuild(t.taskId); } catch { /* 退出路径不阻断 */ }

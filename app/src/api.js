@@ -101,6 +101,12 @@ export const api = {
     setUser(data.user);
     return data;
   },
+  // 仅调首页右栏「版本详情」底色不透明度（0-100；100 = 不透明，不动背景图）
+  async updateDetailOpacity(opacity) {
+    const data = await post('/me/background', { detailOpacity: opacity });
+    setUser(data.user);
+    return data;
+  },
   // 明确不使用背景图（存哨兵 'none'，优先级高于平台默认）
   async setBackgroundNone() {
     const data = await post('/me/background', { none: true });
@@ -247,6 +253,13 @@ export const api = {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
+  },
+
+  // GET /api/build/:id/preview?version=v1.1.0：拿产物「在线运行」的预览地址
+  // 2026-10-27：交付主流程改为「先运行预览 → 满意再打包下载」；url 指向独立端口的预览服务
+  async buildPreviewUrl(taskId, version) {
+    const q = version ? `?version=${encodeURIComponent(version)}` : '';
+    return get(`/build/${encodeURIComponent(taskId)}/preview${q}`);
   },
 
   // GET /api/build/:id/repo：项目的仓库版本线（2026-10-25 仓库化）

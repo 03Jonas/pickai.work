@@ -246,7 +246,14 @@ export default function WorkflowCards({ types = [], onPick, onBack = null }) {
                 }}
               >
                 {renderCover(tp, 68, 56, '12px')}
-                <Typography sx={{ mt: 1.75, fontWeight: 700, fontSize: 15.5, lineHeight: 1.4 }} noWrap>
+                {/* 标题：窄卡片放不下长名字（如「示例: 客户 Onboarding 自动提醒」）→ 最多两行自动换行，
+                    并用 minHeight 占住两行高度，卡片网格里每张卡的标题/标签/描述起始线仍对齐 */}
+                <Typography
+                  sx={{
+                    mt: 1.75, fontWeight: 700, fontSize: 15.5, lineHeight: 1.4,
+                    minHeight: '2.8em', width: '100%', ...ellipsisSx(2),
+                  }}
+                >
                   {tp.name}
                 </Typography>
                 {/* 工作形态标签：项目开发 / 单次任务 / 知识问答（服务端 flow 字段；未知形态不显示，不外露空框） */}
