@@ -125,8 +125,8 @@ function requireAuth(req) {
 
 /**
  * 种子管理员（仅当 users 表为空时创建）。
- * 口令可用环境变量覆盖（生产部署务必设置）：JAI_ADMIN_USER / JAI_ADMIN_PASS，
- * 默认 admin/<weak-default-pwd> 仅用于本地开发。
+ * 口令可用环境变量覆盖（生产部署务必设置）：JAI_ADMIN_USER / JAI_ADMIN_PASS；
+ * 未设有效口令（留空或占位符）时一律随机生成并打印，不保留弱默认口令。
  */
 /**
  * 出厂占位符口令（部署模板 `jai-work-server.service` 的默认值）。
@@ -143,26 +143,19 @@ function isPlaceholderPassword(v) {
 
 /**
  * 解析种子管理员口令（安全 P0 · H-6）。
- * 生产环境（NODE_ENV=production / JAI_PROD=1）**绝不回落**到 <weak-default-pwd>：
  * 未设 JAI_ADMIN_PASS、或设的是**占位符**（如 CHANGE_ME_STRONG_PASSWORD）→ 随机生成 20 位强口令；
- * 开发环境保留 <weak-default-pwd> 便于本地联调。
- * 抽成纯函数便于测试。
+ * 开发/生产行为一致，不再保留任何弱默认口令。
+ * 抽成纯函数便于测试（`isProd` 保留在签名里仅为兼容旧调用方，不影响结果）。
  * @param {{isProd?:boolean, envPass?:string}} args
  * @returns {{password:string, generated:boolean, placeholder:boolean}}
  */
-function resolveSeedPassword({ isProd = false, envPass = '' } = {}) {
+function resolveSeedPassword({ envPass = '' } = {}) {
   const given = String(envPass || '');
   const placeholder = isPlaceholderPassword(given);
   // ① 显式设置了**非占位符**口令 → 用它
   if (given && !placeholder) return { password: given, generated: false, placeholder: false };
-  // ② **占位符**（如部署模板的 `CHANGE_ME_STRONG_PASSWORD`）→ **一律随机生成**，绝不回落 <weak-default-pwd>。
-  //    安全复审 2026-10-11 H-A：原实现把占位符当作「未设置」后走 `isProd ? 随机 : <weak-default-pwd>`，
-  //    而部署模板**并未设置** `NODE_ENV`/`JAI_PROD` → isProd=false → 生产首次上线即 `admin/<weak-default-pwd>`
-  //    （仓库里公开已知的口令）。现在「占位符」不再依赖环境变量判定，任何环境都随机。
-  if (placeholder) return { password: crypto.randomBytes(15).toString('base64url'), generated: true, placeholder: true };
-  // ③ 完全未设置 → 生产随机；开发保留 <weak-default-pwd>（本地联调便利，且本机不对外）
-  if (isProd) return { password: crypto.randomBytes(15).toString('base64url'), generated: true, placeholder: false };
-  return { password: '<weak-default-pwd>', generated: false, placeholder: false };
+  // ② 占位符或完全未设置 → **一律随机生成**，绝不回落弱默认口令（与 NODE_ENV/JAI_PROD 无关）
+  return { password: crypto.randomBytes(15).toString('base64url'), generated: true, placeholder };
 }
 
 function ensureAdminSeed() {
@@ -191,8 +184,6 @@ function ensureAdminSeed() {
     console.log(`[auth]      密码：${password}`);
     console.log('[auth]    请立即登录中台修改，或在下次启动前设置 JAI_ADMIN_PASS。');
     console.log('[auth] ============================================================');
-  } else if (!process.env.JAI_ADMIN_PASS) {
-    console.log(`[auth] 已创建种子管理员 ${username}（开发默认密码 <weak-default-pwd>，生产务必设 JAI_ADMIN_PASS）`);
   } else {
     console.log(`[auth] 已创建种子管理员 ${username}`);
   }

@@ -22,7 +22,8 @@ function ok(cond, msg) {
 }
 
 const ADMIN_USER = process.env.JAI_TERM_ADMIN_USER || 'admin';
-const ADMIN_PASS = process.env.JAI_TERM_ADMIN_PASS || '<weak-default-pwd>';
+const ADMIN_PASS = process.env.JAI_TERM_ADMIN_PASS;
+if (!ADMIN_PASS) throw new Error('需设置 JAI_TERM_ADMIN_PASS（终端 admin 口令）后运行本测试');
 const TEST_USER = `qa_acct_${Date.now().toString(36).slice(-5)}`;
 const TEST_PASS = 'QaTest12345';
 

@@ -11,6 +11,10 @@
 
 const BASE = 'http://localhost:3200/api/term';
 
+// 终端管理员口令只从环境变量取（仓库内不再保留任何默认口令字面量）
+const ADMIN_PASS = process.env.JAI_TERM_ADMIN_PASS;
+if (!ADMIN_PASS) throw new Error('需设置 JAI_TERM_ADMIN_PASS（终端 admin 口令）后运行本测试');
+
 let fail = 0;
 const ok = (cond, msg) => { console.log((cond ? '  ✓ ' : '  ✗ ') + msg); if (!cond) fail += 1; };
 
@@ -30,7 +34,7 @@ async function req(method, path, body, token) {
 
 (async () => {
   console.log('【登录】');
-  const lg = await req('POST', '/auth/login', { username: 'admin', password: '<weak-default-pwd>' });
+  const lg = await req('POST', '/auth/login', { username: 'admin', password: ADMIN_PASS });
   const tk = lg.body.token;
   ok(!!tk, '登录取到 token');
   if (!tk) process.exit(1);

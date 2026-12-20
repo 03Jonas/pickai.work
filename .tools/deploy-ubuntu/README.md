@@ -46,7 +46,7 @@ cd console && npm run build && cd ..
 | 变量 | 建议值 | 说明 |
 |---|---|---|
 | `JAI_SERVER_PORT` | `3101` | 后端端口 |
-| `JAI_ADMIN_PASS` | 强密码 | 覆盖默认 `<weak-default-pwd>`（仅 users 表为空时生效） |
+| `JAI_ADMIN_PASS` | 强密码 | 种子管理员口令（仅 users 表为空时生效）；未设或占位符时随机生成 20 位并打印 |
 | `JAI_CORS_ORIGINS` | **同源部署留空**；多端分离域名才填 | 跨域白名单。⚠️ 本项目为「单端口 + 同源反代」形态（用户端 `/`、中台 `/jaios/`、接口 `/api/` 同 origin）→ **不需要跨域，留空即可**；**切勿留模板示例值 `example.com`**（会被当作可信来源） |
 | `JAI_DEMO_DELAY` | `0` | 关闭阶段间演示等待，提速交付 |
 | `JAI_MAX_CONCURRENT_BUILDS` | `2` | 并发构建上限（超出的排队），按 CPU/内存与 LLM 配额调 |

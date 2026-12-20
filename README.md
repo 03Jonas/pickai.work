@@ -159,7 +159,7 @@ node start-all.cjs
 #   --check                    只做前置检查并打印启动计划，不真正启动
 # 路径全部相对本文件，无绝对路径 → 多设备/多盘符直接可用
 
-# 只启动业务侧（后端 3101 / 用户端 5175 / 中台 5180，中台登录 admin / <weak-default-pwd>）
+# 只启动业务侧（后端 3101 / 用户端 5175 / 中台 5180，中台账号 admin，口令由 JAI_ADMIN_PASS 指定）
 node start-all.cjs --only=biz
 
 # 只启动终端侧（终端后端 3200 / 终端前端 5181）
@@ -215,9 +215,9 @@ node tools/clear-test-data.cjs --yes       # 确认清空
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `JAI_SERVER_PORT` | `3101` | 共享后端端口 |
-| **`NODE_ENV`** | 无 | **生产必须设 `production`**（等价 `JAI_PROD=1`）：① 种子口令不回落 `<weak-default-pwd>`；② CORS 不信 localhost；③ 3101 只绑回环。缺了它 = 生产按开发语义跑（安全复审 2026-10-11 H-A） |
+| **`NODE_ENV`** | 无 | **生产必须设 `production`**（等价 `JAI_PROD=1`）：① 种子口令不回落弱默认口令；② CORS 不信 localhost；③ 3101 只绑回环。缺了它 = 生产按开发语义跑（安全复审 2026-10-11 H-A） |
 | `JAI_BIND` | 生产 `127.0.0.1` / 开发 `0.0.0.0` | 后端监听地址；默认生产只绑回环，避免安全组误放行时绕过 Nginx |
-| `JAI_ADMIN_USER` / `JAI_ADMIN_PASS` | `admin` / `<weak-default-pwd>` | 种子管理员（仅 users 表为空时创建；生产部署务必覆盖。占位符或留空 → 随机生成并打印，**绝不回落 `<weak-default-pwd>`**） |
+| `JAI_ADMIN_USER` / `JAI_ADMIN_PASS` | `admin` / 未设则随机生成 | 种子管理员（仅 users 表为空时创建；生产部署务必覆盖。占位符或留空 → 随机生成 20 位强口令并打印，**不保留任何弱默认口令**） |
 | `JAI_CORS_ORIGINS` | 本地 5175/5180 | 额外允许的跨域来源，逗号分隔 |
 | `JAI_DEMO_DELAY` | 开 | 设为 `0` 关闭构建阶段间演示等待（测试/CI/真实交付提速） |
 | `JAI_MAX_CONCURRENT_BUILDS` | `2` | 并发构建上限，超出的任务排队（防打爆 CPU/内存/LLM 配额） |

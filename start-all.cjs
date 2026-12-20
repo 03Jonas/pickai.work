@@ -4,7 +4,7 @@
  * 一个产品 = 终端 + 中台 + 用户端 + 官网，一键拉起**共 6 个服务**：
  *   · 业务后端   3101
  *   · 用户端     5175
- *   · 中台       5180   （admin / <weak-default-pwd>）
+ *   · 中台       5180   （admin / 口令见 JAI_ADMIN_PASS）
  *   · 终端后端   3200
  *   · 终端前端   5181
  *   · 平台官网   5182   （site/，读终端公开接口渲染）
@@ -270,7 +270,7 @@ setTimeout(async () => {
   const bad = results.filter((r) => !r.ok);
   if (bad.length) {
     console.log('  → 失败项常见原因：端口被占用（处置提示见上方）/ 依赖未装（npm install）/ 首次启动 vite 优化依赖较慢（稍后重试）');
-    console.log('    中台默认登录：admin / <weak-default-pwd>');
+    console.log('    中台账号：admin（口令由 JAI_ADMIN_PASS 指定；未设时首次启动日志会随机打印）');
   }
   console.log(BANNER);
 }, 12000);

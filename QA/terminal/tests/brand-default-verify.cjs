@@ -16,6 +16,10 @@
  */
 const path = require('node:path');
 
+// 终端管理员口令只从环境变量取（仓库内不再保留任何默认口令字面量）
+const ADMIN_PASS = process.env.JAI_TERM_ADMIN_PASS;
+if (!ADMIN_PASS) throw new Error('需设置 JAI_TERM_ADMIN_PASS（终端 admin 口令）后运行本测试');
+
 const ROOT = path.resolve(__dirname, '..', '..', '..');
 const TERM_DIR = path.join(ROOT, 'term-server');
 const BASE = process.env.JAI_TERM_URL || 'http://127.0.0.1:3200';
@@ -32,7 +36,7 @@ function ok(cond, msg) {
 async function main() {
   const lg = await (await fetch(API + '/auth/login', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: 'admin', password: process.env.JAI_TERM_ADMIN_PASS || '<weak-default-pwd>' }),
+    body: JSON.stringify({ username: 'admin', password: ADMIN_PASS }),
   })).json();
   if (!lg.token) { console.error('终端登录失败：' + JSON.stringify(lg)); process.exit(1); }
   const H = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + lg.token };

@@ -9,7 +9,7 @@ User=www-data
 Group=www-data
 WorkingDirectory=/opt/jai-work/repo
 
-# 生产环境标记：NODE_ENV=production 会让「未设置管理员口令」时**随机生成**而不是回落 <weak-default-pwd>
+# 生产环境标记：NODE_ENV=production 会让「未设置管理员口令」时**随机生成**（开发环境同样随机，不保留弱默认口令）
 Environment=NODE_ENV=production
 Environment=TZ=Asia/Shanghai
 Environment=JAI_TERM_PORT=3200

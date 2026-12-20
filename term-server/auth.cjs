@@ -303,15 +303,13 @@ function isPlaceholderPassword(v) {
 
 /**
  * 解析种子口令（沿用 v1.0 H-6 口径）：
- *   非占位符的环境变量 → 用它；占位符 → 一律随机；完全未设 → 生产随机 / 开发 <weak-default-pwd>。
+ *   非占位符的环境变量 → 用它；占位符或完全未设 → 一律随机生成（开发/生产一致，不保留弱默认口令）。
  */
-function resolveSeedPassword({ isProd = false, envPass = '' } = {}) {
+function resolveSeedPassword({ envPass = '' } = {}) {
   const given = String(envPass || '');
   const placeholder = isPlaceholderPassword(given);
   if (given && !placeholder) return { password: given, generated: false, placeholder: false };
-  if (placeholder) return { password: crypto.randomBytes(15).toString('base64url'), generated: true, placeholder: true };
-  if (isProd) return { password: crypto.randomBytes(15).toString('base64url'), generated: true, placeholder: false };
-  return { password: '<weak-default-pwd>', generated: false, placeholder: false };
+  return { password: crypto.randomBytes(15).toString('base64url'), generated: true, placeholder };
 }
 
 function ensureAdminSeed() {
@@ -338,8 +336,6 @@ function ensureAdminSeed() {
     logger.warn(`  账号：${username}`);
     logger.warn(`  密码：${password}`);
     logger.warn('============================================================');
-  } else if (!process.env.JAI_TERM_ADMIN_PASS) {
-    logger.info(`已创建终端管理员 ${username}（开发默认密码 <weak-default-pwd>，生产务必设 JAI_TERM_ADMIN_PASS）`);
   } else {
     logger.info(`已创建终端管理员 ${username}`);
   }

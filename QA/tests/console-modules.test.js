@@ -16,6 +16,10 @@ const assert = require('node:assert');
 const { makeCaptchaLogin } = require('./helpers/captcha-login.cjs');
 const path = require('node:path');
 
+// 管理员口令只从环境变量取（仓库内不再保留任何默认口令字面量）
+const ADMIN_PASS = process.env.JAI_ADMIN_PASS;
+if (!ADMIN_PASS) throw new Error('需设置 JAI_ADMIN_PASS（中台 admin 口令）后运行本测试');
+
 const db = require(path.join(__dirname, '../../server/db.cjs'));
 const { server } = require(path.join(__dirname, '../../server/index.cjs'));
 const snap = require('./helpers/db-snapshot.cjs');
@@ -71,7 +75,7 @@ async function main() {
 
   // 1. 主 admin 登录（存量账号，menu_permissions NULL → 全部权限）
   const login = makeCaptchaLogin({ post, get });
-  const adminLogin = await login('admin', '<weak-default-pwd>');
+  const adminLogin = await login('admin', ADMIN_PASS);
   assert.strictEqual(adminLogin.status, 200, `admin 登录应成功: ${JSON.stringify(adminLogin.data)}`);
   const admin = adminLogin.data.token;
   assert.strictEqual(adminLogin.data.user.menuPermissions, null, '存量 admin 权限应为 null（全部）');

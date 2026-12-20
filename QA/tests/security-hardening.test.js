@@ -50,9 +50,9 @@ const createdFiles = [];
 
   // ---------------- H-6 ----------------
   console.log('== H-6 生产环境禁用默认口令 ==');
-  await check('生产模式未设 JAI_ADMIN_PASS → 随机强口令（非 <weak-default-pwd>）', () => {
+  await check('生产模式未设 JAI_ADMIN_PASS → 随机强口令', () => {
     const r = auth.resolveSeedPassword({ isProd: true });
-    assert.notStrictEqual(r.password, '<weak-default-pwd>');
+    assert.strictEqual(typeof r.password, 'string');
     assert.strictEqual(r.generated, true);
     assert.ok(r.password.length >= 16, `口令应足够长，实际 ${r.password.length}`);
   });
@@ -67,10 +67,11 @@ const createdFiles = [];
     assert.strictEqual(r.password, 'MyStrongPass123');
     assert.strictEqual(r.generated, false);
   });
-  await check('开发模式仍回落 <weak-default-pwd>（本地联调）', () => {
+  await check('开发模式未设口令 → 同样随机生成（不再回落弱默认口令）', () => {
     const r = auth.resolveSeedPassword({ isProd: false });
-    assert.strictEqual(r.password, '<weak-default-pwd>');
-    assert.strictEqual(r.generated, false);
+    assert.strictEqual(r.generated, true);
+    assert.ok(r.password.length >= 16, `口令应足够长，实际 ${r.password.length}`);
+    assert.notStrictEqual(r.password, auth.resolveSeedPassword({ isProd: false }).password);
   });
   // H-6 残留（2026-10-07 复审修复）：部署模板占位符口令必须当作「未设置」
   await check('生产模式 + 占位符口令 → 随机生成，绝不采信占位符', () => {
@@ -83,7 +84,7 @@ const createdFiles = [];
     for (const p of ['CHANGE_ME_STRONG_PASSWORD', 'changeme', '__PASSWORD__', '<your password>']) {
       assert.strictEqual(auth.isPlaceholderPassword(p), true, `${p} 应判为占位符`);
     }
-    for (const p of ['RealPass123', '<weak-default-pwd>', '']) {
+    for (const p of ['RealPass123', 'Passw0rd', '']) {
       assert.strictEqual(auth.isPlaceholderPassword(p), false, `${p} 不应判为占位符`);
     }
   });

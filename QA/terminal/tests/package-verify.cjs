@@ -17,6 +17,10 @@
  */
 const path = require('node:path');
 
+// 终端管理员口令只从环境变量取（仓库内不再保留任何默认口令字面量）
+const ADMIN_PASS = process.env.JAI_TERM_ADMIN_PASS;
+if (!ADMIN_PASS) throw new Error('需设置 JAI_TERM_ADMIN_PASS（终端 admin 口令）后运行本测试');
+
 const ROOT = path.resolve(__dirname, '../../..');
 const TERM_DIR = path.join(ROOT, 'term-server');
 const V1_DIR = path.join(ROOT);
@@ -79,7 +83,7 @@ async function restartInstance() {
 
 (async () => {
   console.log(`【准备】目标实例 ${INSTANCE_ID}（agent :${AGENT_PORT}）`);
-  const lg = await termReq('POST', '/auth/login', { username: 'admin', password: '<weak-default-pwd>' });
+  const lg = await termReq('POST', '/auth/login', { username: 'admin', password: ADMIN_PASS });
   termToken = lg.body.token;
   if (!termToken) { console.log('  ✗ 终端登录失败：' + JSON.stringify(lg.body)); process.exit(1); }
   ok(true, '终端已登录');

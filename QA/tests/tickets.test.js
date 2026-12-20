@@ -18,6 +18,10 @@ const { snapshot, restore } = require('./helpers/db-snapshot.cjs');
 
 const BASE = process.env.JAI_BASE || 'http://localhost:3101/api';
 
+// 管理员口令只从环境变量取（仓库内不再保留任何默认口令字面量）
+const ADMIN_PASS = process.env.JAI_ADMIN_PASS;
+if (!ADMIN_PASS) throw new Error('需设置 JAI_ADMIN_PASS（中台 admin 口令）后运行本测试');
+
 async function req(method, p, body, token) {
   const headers = { 'Content-Type': 'application/json' };
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -44,7 +48,7 @@ const post = (p, body, token) => req('POST', p, body, token);
   const login = makeCaptchaLogin({ post, get });
   try {
     // 1) admin 登录
-    const admin = await login('admin', '<weak-default-pwd>');
+    const admin = await login('admin', ADMIN_PASS);
     assert.strictEqual(admin.status, 200, 'admin 登录应 200');
     const adminToken = admin.body.token;
     console.log('1️⃣  admin 登录 ✓');

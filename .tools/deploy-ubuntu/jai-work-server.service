@@ -14,7 +14,7 @@ Environment=JAI_SERVER_PORT=3101
 # 注意：DB 里存的一律是 UTC ISO（前端按浏览器本地时区换算显示），本项只影响进程本地时间显示。
 Environment=TZ=Asia/Shanghai
 # ⚠️⚠️ 生产模式开关（**必设，勿删**）：安全复审 2026-10-11 H-A / M-A。
-# 它决定三件事：① 种子管理员口令不会回落 `<weak-default-pwd>`；② CORS 不再默认信任 localhost；
+# 它决定三件事：① 种子管理员口令不会回落弱默认口令；② CORS 不再默认信任 localhost；
 # ③ 3101 默认只绑回环（见下方 JAI_BIND）。缺了它 = 生产环境按开发语义运行。
 Environment=NODE_ENV=production
 # 监听地址：默认（生产）127.0.0.1 —— 只允许 Nginx 反代访问，避免安全组误放行时绕过 Nginx。
@@ -22,7 +22,7 @@ Environment=NODE_ENV=production
 # Environment=JAI_BIND=0.0.0.0
 # 务必改成强密码；仅在 users 表为空时作为种子管理员生效。
 # 安全 P0 · H-6：下面这行是**占位符** —— 后端识别为占位符后**一律随机生成 20 位口令**并在启动日志打印一次
-# （不再依赖 NODE_ENV，见 auth.resolveSeedPassword；2026-10-11 修正前会回落 <weak-default-pwd>）。
+# （占位符/未设一律随机，不再依赖 NODE_ENV，见 auth.resolveSeedPassword；2026-10-11 修正前会回落弱默认口令）。
 # 但请仍显式改成自己的强密码，便于运维掌控。
 Environment=JAI_ADMIN_PASS=CHANGE_ME_STRONG_PASSWORD
 # 跨域白名单（2026-10-11 更新 / 安全项 L-5）：本平台为「单端口 + 同源反代」部署，

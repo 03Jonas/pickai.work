@@ -7,6 +7,10 @@
 const assert = require('node:assert');
 const { makeCaptchaLogin } = require('./helpers/captcha-login.cjs');
 
+// 管理员口令只从环境变量取（仓库内不再保留任何默认口令字面量）
+const ADMIN_PASS = process.env.JAI_ADMIN_PASS;
+if (!ADMIN_PASS) throw new Error('需设置 JAI_ADMIN_PASS（中台 admin 口令）后运行本测试');
+
 
 const BASE = 'http://localhost:3101/api';
 
@@ -34,7 +38,7 @@ async function run() {
   console.log('— 中台 API 冒烟测试（server 3101）—\n');
 
   // 1) admin 登录
-  const login = await makeCaptchaLogin({ post, get })('admin', '<weak-default-pwd>');
+  const login = await makeCaptchaLogin({ post, get })('admin', ADMIN_PASS);
   assert.strictEqual(login.status, 200, 'admin 登录应 200');
   assert.strictEqual(login.body.ok, true, 'admin 登录应 ok');
   assert.strictEqual(login.body.user.role, 'admin', '应返回 admin 角色');

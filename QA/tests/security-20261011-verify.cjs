@@ -4,7 +4,7 @@
  * 运行：node QA/tests/security-20261011-verify.cjs
  *
  * 覆盖：
- *   H-A 种子管理员口令：占位符 → **一律随机**（不再回落 <weak-default-pwd>）；未设 + 生产 → 随机；未设 + 开发 → <weak-default-pwd>
+ *   H-A 种子管理员口令：占位符或未设 → **一律随机**（开发/生产一致，不保留弱默认口令）
  *   H-B 验证码：**生产未配 SMTP → 503 且不回传明文码**；开发未配 SMTP → 仍回 devCode（本地联调需要）
  *   M-B 监听地址：生产默认绑回环（`JAI_BIND` 可覆盖）
  *   M-C 忽略规则：`.secret` 与 `server/data*` 变体一律不入库
@@ -42,13 +42,14 @@ function runChild(script, env = {}) {
 }
 
 (async () => {
-  console.log('== H-A 种子管理员口令（占位符不再回落 <weak-default-pwd>）==');
+  console.log('== H-A 种子管理员口令（占位符/未设一律随机）==');
   const phDev = auth.resolveSeedPassword({ isProd: false, envPass: 'CHANGE_ME_STRONG_PASSWORD' });
   const phProd = auth.resolveSeedPassword({ isProd: true, envPass: 'CHANGE_ME_STRONG_PASSWORD' });
-  check('① 占位符 + 开发 → 随机生成（≠ <weak-default-pwd>）', phDev.generated === true && phDev.placeholder === true && phDev.password !== '<weak-default-pwd>');
-  check('② 占位符 + 生产 → 随机生成', phProd.generated === true && phProd.placeholder === true && phProd.password !== '<weak-default-pwd>');
+  check('① 占位符 + 开发 → 随机生成（强口令）', phDev.generated === true && phDev.placeholder === true && phDev.password.length >= 16);
+  check('② 占位符 + 生产 → 随机生成', phProd.generated === true && phProd.placeholder === true && phProd.password.length >= 16);
   check('③ 未设置 + 生产 → 随机生成', auth.resolveSeedPassword({ isProd: true, envPass: '' }).generated === true);
-  check('④ 未设置 + 开发 → 保留 <weak-default-pwd>（本地联调便利）', auth.resolveSeedPassword({ isProd: false, envPass: '' }).password === '<weak-default-pwd>');
+  const devUnset = auth.resolveSeedPassword({ isProd: false, envPass: '' });
+  check('④ 未设置 + 开发 → 随机生成（不保留弱默认口令）', devUnset.generated === true && devUnset.password.length >= 16);
   const explicit = auth.resolveSeedPassword({ isProd: true, envPass: 'MyStr0ngPass!' });
   check('⑤ 显式非占位符口令 → 原样使用', explicit.generated === false && explicit.password === 'MyStr0ngPass!');
 

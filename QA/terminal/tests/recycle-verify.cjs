@@ -16,6 +16,10 @@
 
 const path = require('node:path');
 
+// 终端管理员口令只从环境变量取（仓库内不再保留任何默认口令字面量）
+const ADMIN_PASS = process.env.JAI_TERM_ADMIN_PASS;
+if (!ADMIN_PASS) throw new Error('需设置 JAI_TERM_ADMIN_PASS（终端 admin 口令）后运行本测试');
+
 const BASE = 'http://localhost:3200/api/term';
 const ROOT = path.resolve(__dirname, '..', '..', '..');
 const TERM_DIR = path.join(ROOT, 'term-server');
@@ -40,7 +44,7 @@ async function req(method, p, body, token) {
   // 本机 QA 需 term-server 带 JAI_CAPTCHA_DEV=1 启动（captcha 接口下发 devText）
   const cap = await req('GET', '/auth/captcha');
   const lg = await req('POST', '/auth/login', {
-    username: 'admin', password: '<weak-default-pwd>', captchaId: cap.body.id, captcha: cap.body.devText,
+    username: 'admin', password: ADMIN_PASS, captchaId: cap.body.id, captcha: cap.body.devText,
   });
   const tk = lg.body.token;
   ok(!!tk, `登录取到 token${tk ? '' : '（error: ' + (lg.body.error || '') + '）'}`);

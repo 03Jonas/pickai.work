@@ -10,7 +10,7 @@ rem  One product = terminal (management platform) + console + user app + website
 rem  Starts 6 services (one window manages them all, Ctrl+C = stop all):
 rem      business API   3101
 rem      user app       5175
-rem      console        5180   (admin / <weak-default-pwd>)
+rem      console        5180   (admin / JAI_ADMIN_PASS)
 rem      terminal API   3200
 rem      terminal UI    5181
 rem      platform site  5182

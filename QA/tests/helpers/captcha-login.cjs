@@ -1,6 +1,6 @@
 /**
  * 测试辅助：适配强制图形验证码的 /auth/login
- * 用法：const login = makeCaptchaLogin({ post, get }); await login('admin', '<weak-default-pwd>');
+ * 用法：const login = makeCaptchaLogin({ post, get }); await login('admin', process.env.JAI_ADMIN_PASS);
  * 兼容 {status,data} 与 {status,body} 两种响应封装。
  */
 const path = require('node:path');
