@@ -105,6 +105,16 @@ server {
 `;
 }
 
+/**
+ * 产物预览端口（2026-10-27）：4400 + N，N 由 app_port 推导（与 4100/4200/4300 同段规则）。
+ * 预览服务（server/preview.cjs）必须跑在**与主站不同的 origin** 上 —— 生成代码是 AI 写的，
+ * 同源时它能读到主站的 localStorage / token。容器内固定监听 3103，宿主映射到本端口。
+ */
+function previewPortOf(inst) {
+  const n = (Number(inst.app_port) || 4100) - 4100;
+  return 4400 + (n > 0 ? n : 1);
+}
+
 function composeYml(inst) {
   const p = P.pathsOf(inst.id);
   // 容器以**终端进程自己的 uid/gid** 运行（Linux），两个目的：
@@ -117,6 +127,14 @@ function composeYml(inst) {
   const uid = typeof process.getuid === 'function' ? process.getuid() : null;
   const gid = typeof process.getgid === 'function' ? process.getgid() : null;
   const userLine = (uid !== null && gid !== null) ? `    user: "${uid}:${gid}"\n` : '';
+  const previewPort = previewPortOf(inst);
+  // 预览对外地址：宿主配 JAI_PREVIEW_PUBLIC_BASE（如 https://preview.pickai.work）时，
+  // 每个实例挂在自己的路径前缀下（/inst-0001/...），nginx 反代到本实例的 previewPort。
+  // 不配则不写该变量 → 实例侧回退 http://<当前host>:<port>（仅本机/无域名部署可用）。
+  const previewBase = String(process.env.JAI_PREVIEW_PUBLIC_BASE || '').replace(/\/+$/, '');
+  const previewPublicLine = previewBase
+    ? `      JAI_PREVIEW_PUBLIC_URL: "${previewBase}/${inst.id}"\n`
+    : '';
   return `# pickai.work V2.0 实例 ${inst.id}（${inst.name}）· 自动生成，请勿手工修改
 name: jai-${String(inst.id).replace(/[^a-z0-9_-]/gi, '').toLowerCase()}
 
@@ -144,7 +162,10 @@ ${userLine}    working_dir: /app/server
       JAI_TERMINAL_URL: "\${JAI_TERMINAL_URL}"
       JAI_INSTANCE_ID: "\${JAI_INSTANCE_ID}"
       JAI_CHANNEL_KEY: "\${JAI_CHANNEL_KEY}"
-      NODE_ENV: "production"
+      # 产物预览服务（2026-10-27）：容器内固定 3103，宿主映射到 ${previewPort}
+      #   独立 origin 是硬要求 —— 预览跑的是 AI 生成的代码，不能与主站同源
+      JAI_PREVIEW_PORT: "3103"
+${previewPublicLine}      NODE_ENV: "production"
       TZ: "Asia/Shanghai"
     # 容器内访问宿主上的终端平台（Linux 需 host-gateway；Docker Desktop 原生支持）
     extra_hosts:
@@ -155,6 +176,7 @@ ${userLine}    working_dir: /app/server
       - "${slash(path.join(p.dir, 'tmp'))}:/tmp/jai"
     ports:
       - "127.0.0.1:${inst.server_port}:${inst.server_port}"
+      - "127.0.0.1:${previewPort}:3103"
 
   web:
     image: nginx:alpine

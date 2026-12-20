@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   Table, TableHead, TableBody, TableRow, TableCell, Chip, Button, TextField, Stack,
   IconButton, Tooltip, MenuItem, Drawer, Typography, Divider, Alert, Box, CircularProgress, Checkbox,
-  Dialog, DialogTitle, DialogContent, DialogActions,
+  Dialog, DialogTitle, DialogContent, DialogActions, Autocomplete,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
@@ -26,6 +26,7 @@ import FilterChips from '@shared/components/FilterChips';
 import { useConfirm } from '@shared/components/ConfirmDialog';
 import { useCrudList } from '@shared/hooks/useCrudList';
 import { useT } from '../i18n';
+import { flowLabelKey, workflowFlowColor } from '../constants';
 import { fmtDateTime } from '@shared/utils/format';
 
 // AI 测试组的 id 与 server/db.cjs 的 AI_TEST_GROUP_ID 对应（系统内置分组，id 固定）
@@ -183,9 +184,25 @@ export default function AiTestPage() {
   }, [list.rows]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 工作流显示名：listModes 的名称在 meta.name（不是顶层 name）；拿不到才退回 key
+  const wfOf = (key) => modes.find((x) => (x.mode || x.key) === key);
   const wfName = (key) => {
-    const m = modes.find((x) => (x.mode || x.key) === key);
+    const m = wfOf(key);
     return (m && (m.meta?.name || m.name)) || key || '—';
+  };
+  // 工作形态（项目型 / 单次任务型 / 问答型）：配置缺省回落 full，与工作流列表页口径一致
+  const wfFlow = (key) => wfOf(key)?.config?.flow || 'full';
+  // 形态标签（Chip）：与工作流列表页同一套配色 + 词条，禁自造颜色
+  const flowChip = (flow) => (
+    <Chip size="small" variant="outlined" color={workflowFlowColor(flow)}
+      label={t(flowLabelKey(flow))}
+      sx={{ height: 20, fontSize: 11, flexShrink: 0, '& .MuiChip-label': { px: 0.75 } }} />
+  );
+  // 搜索匹配：名称 / 标识 / 形态文案（中文可直接搜「项目开发」「单次任务」「知识问答」）
+  const matchWorkflow = (o, input) => {
+    const q = String(input || '').trim().toLowerCase();
+    if (!q) return true;
+    return [o.meta?.name, o.name, o.mode, o.key, t(flowLabelKey(o.config?.flow || 'full'))]
+      .some((x) => String(x || '').toLowerCase().includes(q));
   };
 
   return (
@@ -248,13 +265,49 @@ export default function AiTestPage() {
                   <MenuItem key={u.id} value={u.id}>{u.username}</MenuItem>
                 ))}
               </TextField>
-              <TextField select label={t('ai_f_workflow')} size="small"
-                value={form.workflow} onChange={(e) => setForm({ ...form, workflow: e.target.value })}>
-                {modes.map((m) => {
-                  const k = m.mode || m.key;
-                  return <MenuItem key={k} value={k}>{m.meta?.name || m.name || k}</MenuItem>;
-                })}
-              </TextField>
+              {/* 被测工作流：可搜索下拉（工作流多起来后逐条翻不动）——按名称 / 标识 / 形态都能搜 */}
+              <Autocomplete
+                size="small"
+                options={modes}
+                value={wfOf(form.workflow) || null}
+                onChange={(_, v) => setForm((f) => ({ ...f, workflow: v ? (v.mode || v.key) : '' }))}
+                getOptionLabel={(o) => (o.meta?.name || o.name || o.mode || o.key || '')}
+                isOptionEqualToValue={(o, v) => (o.mode || o.key) === (v.mode || v.key)}
+                filterOptions={(opts, { inputValue }) => opts.filter((o) => matchWorkflow(o, inputValue))}
+                noOptionsText={t('no_match')}
+                placeholder={t('ai_wf_search_ph')}
+                slotProps={{ paper: { sx: { minWidth: 360 } } }}
+                renderOption={(props, o) => {
+                  const { key, ...rest } = props;
+                  return (
+                    <li key={key} {...rest}>
+                      <Stack direction="row" spacing={1} alignItems="center">
+                        {flowChip(o.config?.flow || 'full')}
+                        <span>{o.meta?.name || o.name || o.mode || o.key}</span>
+                      </Stack>
+                    </li>
+                  );
+                }}
+                renderInput={(params) => (
+                  <TextField
+                    {...params}
+                    label={t('ai_f_workflow')}
+                    size="small"
+                    // 选中态也带形态 Chip（放在输入区最前，搜索时清空不影响）
+                    InputProps={{
+                      ...params.InputProps,
+                      startAdornment: form.workflow ? (
+                        <>
+                          <Box component="span" sx={{ display: 'inline-flex', mr: 0.75 }}>
+                            {flowChip(wfFlow(form.workflow))}
+                          </Box>
+                          {params.InputProps.startAdornment}
+                        </>
+                      ) : params.InputProps.startAdornment,
+                    }}
+                  />
+                )}
+              />
               <Box>
                 <TextField label={t('ai_f_instruction')} size="small" multiline minRows={3} maxRows={8} fullWidth
                   placeholder={t('ai_f_instruction_ph')}
@@ -315,11 +368,7 @@ export default function AiTestPage() {
                 <TableCell sx={{ whiteSpace: 'nowrap' }}>
                   {batchMode ? (
                     <Checkbox size="small" sx={{ p: 0.5 }} checked={selected.has(row.id)}
-                      onChange={() => setSelected((s) => {
-                        const n = new Set(s);
-                        if (n.has(row.id)) n.delete(row.id); else n.add(row.id);
-                        return n;
-                      })} />
+                      onChange={() => toggleRow(row)} />
                   ) : (
                     <>
                       <Tooltip title={t('ai_tip_log')}>

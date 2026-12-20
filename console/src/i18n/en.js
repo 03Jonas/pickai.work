@@ -138,6 +138,7 @@ export default {
   ai_dialog_title: 'Start a test run',
   ai_f_account: 'Test account (AI test group member)',
   ai_f_workflow: 'Workflow under test',
+  ai_wf_search_ph: 'Search workflow name or type…',
   ai_f_instruction: 'Test instruction',
   ai_f_instruction_ph: 'e.g. Build a simple company homepage with intro and contact info',
   ai_f_instruction_lang_hint: 'Execution language = instruction language: the whole run (requirement chat → PRD → generation) follows the language of the instruction, independent of the test account language; if the language cannot be determined, the account language is used.',

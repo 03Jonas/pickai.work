@@ -1346,6 +1346,10 @@ function pubDispatchLog(r) {
     targetId: r.target_id,
     targetName: r.target_name,
     targetExists,
+    // 工作流的形态（full / result / answer）—— 分发记录单独展示一列（2026-10-26）；非工作流为空串
+    contentFlow: r.content_type === 'workflow'
+      ? ((() => { const w = getCWf.get(String(r.content_id)); return (w && w.flow) ? String(w.flow) : 'full'; })())
+      : '',
     // 对外地址码（slug）：仅**实例**目标有；分组没有 → 空串（前端显示 —）
     targetSlug: r.target_type === 'instance'
       ? (() => { const i = findInstance(r.target_id); return (i && !i.deleted_at && i.slug) ? String(i.slug) : ''; })()

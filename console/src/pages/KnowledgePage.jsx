@@ -254,7 +254,7 @@ function KnowledgeList({ onOpen }) {
             </>
           ) : (
             <Button variant="outlined" startIcon={<FolderOutlinedIcon />}
-              onClick={() => { setSel(new Map()); setMoveMode(true); }}>
+              onClick={() => { clear(); setMoveMode(true); }}>
               {t('kb_group_move')}
             </Button>
           )}
@@ -531,7 +531,7 @@ function KnowledgeDetail({ kb, onBack }) {
               </Button>
               <Button variant="outlined" color="error" startIcon={<DeleteSweepOutlinedIcon />}
                 disabled={crud.rows.length === 0}
-                onClick={() => { setBatchMode(true); setSelected(new Set()); }}>
+                onClick={() => { setBatchMode(true); clear(); }}>
                 {t('kb_batch_del')}
               </Button>
               <Button variant="text" size="small" startIcon={<HelpOutlineIcon />} onClick={() => setSpecOpen(true)}>

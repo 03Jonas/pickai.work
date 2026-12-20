@@ -177,20 +177,22 @@ function probePortFree(port) {
 }
 
 /**
- * 端口分配：序号 N → app 4100+N / console 4200+N / server 4300+N
+ * 端口分配：序号 N → app 4100+N / console 4200+N / server 4300+N / preview 4400+N
  * **双重判据**：① 台账未占用（`db.usedPorts`，已排除 deleted）② 宿主实际可绑定。
  * 只看台账不够——软删除期间的容器残留、外部进程占用都会让新实例部署时
  * 报 `Bind for 127.0.0.1:xxxx failed: port is already allocated`。
+ * preview（4400+N）不落表，只做实际占用探测 —— 由 app_port 推导，与实例一一对应。
  */
 async function allocatePorts() {
   const used = db.usedPorts();
   for (let n = 1; n <= 999; n += 1) {
-    const app = 4100 + n; const con = 4200 + n; const srv = 4300 + n;
+    const app = 4100 + n; const con = 4200 + n; const srv = 4300 + n; const prev = 4400 + n;
     if (used.has(app) || used.has(con) || used.has(srv)) continue;
     // 顺序探测，命中一个被占即跳过该序号（省掉多余的 listen 尝试）
     if (!(await probePortFree(app))) continue;
     if (!(await probePortFree(con))) continue;
     if (!(await probePortFree(srv))) continue;
+    if (!(await probePortFree(prev))) continue;
     return { seq: n, app_port: app, console_port: con, server_port: srv };
   }
   return null;

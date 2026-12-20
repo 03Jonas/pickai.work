@@ -137,13 +137,13 @@ export default function TicketsPage({ user, onPrefs }) {
   /** 提需求工单 → AI 自动建工作流（把用户第一段话交给兜底模型；生成后仅该用户可见） */
   const doAutoProcess = async (id) => {
     setAiBusy(true);
-    setError(null);
+    setErr('');
     try {
       const r = await api.autoProcessTicket(id);
       setNotice(t('tk_ai_ok', { name: r.name || r.mode || '' }));
       await load(true);
     } catch (e) {
-      setError(e.message);
+      setErr(e.message);
     } finally {
       setAiBusy(false);
     }

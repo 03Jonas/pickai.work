@@ -278,6 +278,7 @@ export default function PackagesPage() {
           />
         )}
         searchPlaceholder={t('pkg_search_ph')}
+        onRefresh={list.load}
       >
         <Table size="small" stickyHeader>
           <TableHead>

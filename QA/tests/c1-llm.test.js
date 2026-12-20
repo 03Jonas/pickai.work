@@ -19,7 +19,10 @@ const META = {
 // ---- 假 caller：按 prompt 特征分流返回 ----
 function fakeCaller(prompt) {
   if (prompt.includes('{"question"')) return JSON.stringify({ question: '除了课程介绍，你最想突出哪一个特色卖点？' });
-  if (prompt.includes('一句不超过 40 字的中文回执')) return '明白，我把这段补充记下来了';
+  // ⚠️ 匹配「回执确认收到」这个语义锚点，不要匹配「一句不超过 40 字的中文回执」这类会被改写的措辞
+  //   （实现侧给回执加了「与用户这段话相同语言」后，旧锚点失灵 → 假 caller 掉进兜底返回「垃圾输出」，
+  //     测试假红；锚点取语义特征才不会随提示词润色反复崩）
+  if (prompt.includes('回执确认收到')) return '明白，我把这段补充记下来了';
   if (prompt.includes('一句收尾话术')) return '好啦，需求我记全了，接下来给你整理方案！';
   return '垃圾输出'; // 润色类（不在此测）→ 交由 m8 校验兜底
 }

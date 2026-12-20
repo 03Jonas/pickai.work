@@ -10,7 +10,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Box, Stack, Button, Typography, IconButton, Tooltip, Table, TableHead, TableBody,
-  TableRow, TableCell, Chip, Alert, CircularProgress, Divider,
+  TableRow, TableCell, Chip, Alert, CircularProgress, Divider, Paper,
 } from '@mui/material';
 import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
@@ -100,14 +100,15 @@ export default function ReleasesPage() {
     <>
       <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 0.5 }}>{title}</Typography>
       <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1 }}>{hint}</Typography>
-      <Box sx={{ border: 1, borderColor: 'divider', borderRadius: 2, overflow: 'hidden' }}>
+      {/* 容器用 Paper outlined（2026-10-26：与套餐管理/内容库等列表页同一圆角 14px 与边框；
+          原先手写 Box + borderRadius:2 = 16px，比其它页多 2px） */}
+      <Paper variant="outlined" sx={{ overflow: 'hidden' }}>
         <Table size="small" stickyHeader sx={{
           bgcolor: '#fff',
-          // 2026-10-18 用户要求 + 设计规范 §6.2：
-          //   · 数据行纯白；**表头米黄**（与 PagedList 分页条同色 #FBFAF7）
-          //   · cell 有实色底会盖住 TableRow 的 hover → hover 一并下放
+          // 设计规范 §6.2：
+          //   · 数据行纯白；cell 有实色底会盖住 TableRow 的 hover → hover 一并下放
+          //   · **表头不在这里覆盖**（2026-10-26 用户要求：与套餐管理等页一致 → 用主题的米黄 #F8F2E5）
           '& .MuiTableCell-body': { bgcolor: '#fff' },
-          '& .MuiTableCell-head': { bgcolor: (th) => (th.palette.mode === 'dark' ? '#26231E' : '#FBFAF7') },
           '& .MuiTableRow-hover:hover .MuiTableCell-root': { bgcolor: (th) => (th.palette.mode === 'dark' ? '#2C2823' : 'grey.50') },
         }}>
           <TableHead>
@@ -156,7 +157,7 @@ export default function ReleasesPage() {
             ))}
           </TableBody>
         </Table>
-      </Box>
+      </Paper>
     </>
   );
 

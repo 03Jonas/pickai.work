@@ -139,6 +139,7 @@ export default {
   ai_dialog_title: 'Mulakan ujian',
   ai_f_account: 'Akaun ujian (ahli kumpulan ujian AI)',
   ai_f_workflow: 'Aliran kerja diuji',
+  ai_wf_search_ph: 'Cari nama atau jenis aliran kerja…',
   ai_f_instruction: 'Arahan ujian',
   ai_f_instruction_ph: 'cth.: bina laman utama syarikat dengan pengenalan dan maklumat hubungan',
   ai_f_instruction_lang_hint: 'Bahasa pelaksanaan = bahasa arahan: keseluruhan proses (perbualan keperluan → dokumen keperluan → penjanaan) mengikut bahasa arahan, tidak bergantung pada bahasa akaun ujian; jika bahasa tidak dapat ditentukan, bahasa akaun digunakan.',

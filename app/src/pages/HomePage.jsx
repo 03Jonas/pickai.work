@@ -170,7 +170,7 @@ export default function HomePage({ onOpenProject }) {
                     className="card-del"
                     size="small"
                     aria-label={t('proj_delete')}
-                    onClick={(e) => { e.stopPropagation(); setDelConfirmName(''); setDelTarget(p); }}
+                    onClick={(e) => { e.stopPropagation(); setDelTarget(p); }}
                     sx={{
                       position: 'absolute', top: 8, right: 8, opacity: 0, transition: 'opacity 0.15s ease',
                       color: dark ? '#9CA3AF' : '#98A2B3',

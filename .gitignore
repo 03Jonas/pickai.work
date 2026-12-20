@@ -64,3 +64,6 @@ backups/
 docs/outputs/**/.cache/
 docs/outputs/**/.slidep/
 docs/outputs/.slidep/
+
+# 本机部署单元：含真实管理员口令（JAI_TERM_ADMIN_PASS），绝不入库；模板见 tools/jai-term.service
+.tools/jai-term.service

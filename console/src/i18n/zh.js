@@ -139,6 +139,7 @@ export default {
   ai_dialog_title: '发起测试任务',
   ai_f_account: '测试账号（AI 测试组成员）',
   ai_f_workflow: '被测工作流',
+  ai_wf_search_ph: '搜索工作流名称或形态…',
   ai_f_instruction: '测试指令',
   ai_f_instruction_ph: '例：做一个公司官网首页，展示公司简介与联系方式',
   ai_f_instruction_lang_hint: '执行语言 = 指令语言：整条工作流（需求对话 → 需求书 → 生成）按指令使用的语言执行，与测试账号的语言无关；无法判定语言时回退账号语言。',

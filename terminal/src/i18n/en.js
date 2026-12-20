@@ -261,6 +261,7 @@ export default {
   hb_empty: 'No heartbeat yet (instance has not connected to the terminal platform)',
   hb_reset: 'Reset admin password',
   hb_reset_hint: 'A temporary password will be generated and pushed to the instance; the admin must change it on next login. Confirm to continue.',
+  hb_reset_copy_hint: 'Case-sensitive and ends with "!", use Copy instead of retyping',
   hb_reset_queued: 'Reset queued — takes effect on the next heartbeat (within ~1 min). Temporary password:',
   hb_pending_reset: 'Reset pending',
   hb_just_now: 'just now',

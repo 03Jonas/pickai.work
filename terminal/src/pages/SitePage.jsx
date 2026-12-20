@@ -211,6 +211,7 @@ export default function SitePage({ brand }) {
             />
           )}
           searchPlaceholder={t('site_search_ph')}
+          onRefresh={list.load}
         >
           <Table size="small" stickyHeader>
             <TableHead>

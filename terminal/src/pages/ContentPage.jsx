@@ -109,7 +109,7 @@ export default function ContentPage() {
     },
     searchFn: (kw) => (row) => (isLogs
       // 分发记录：按内容名 / 目标名 / 送达实例名搜
-      ? [row.contentName, row.targetName, (row.instanceIds || []).join(' ')]
+      ? [row.contentName, row.targetName, (row.instances || []).join(' ')]
       : [row.name, row.description, row.mode]
     ).some((s) => String(s || '').toLowerCase().includes(kw)),
   });
@@ -125,7 +125,7 @@ export default function ContentPage() {
     list.load();
     // 类型变了 → 已选 id 属于旧类型，必须清空（否则会拿旧 id 去删/推）
     setBatchMode(false);
-    setSel(new Set());
+    clear();
   }, [type]);   // 依赖只放 type：list 的 setFilter / setQ / load 都是 useCallback([]) 的稳定引用
 
   const groupItems = useMemo(() => toSidebarItems({
@@ -145,7 +145,7 @@ export default function ContentPage() {
   // 空态 colSpan：内容列表 = 操作 / # / 名称 / 更新时间（4）+ 形态（工作流）+ 市场（工作流）+ 条目（知识库）+ 分组（工作流 / Skill / 知识库）
   //            分发记录 = # / 时间 / 动作 / 内容 / 目标 / 送达实例 / 操作人（7）
   const colCount = isLogs
-    ? 9 // 分发记录：操作 / # / 时间 / 动作 / 内容 / 目标 / 对外地址码 / 实例 / 操作人
+    ? 8 // 分发记录：操作 / # / 时间 / 动作 / 形态 / 内容 / 实例 / 操作人
     : 4 + (type === 'workflow' ? 2 : 0) + (type === 'knowledge' ? 1 : 0) + (hasGroups ? 1 : 0);
 
   // ---- 批量：勾选范围为**当前页**（与中台工作流「调整分组」一致，避免跨页盲选）----
@@ -408,24 +408,20 @@ export default function ContentPage() {
               <Alert severity="info" sx={{ mb: 2, flexShrink: 0 }}>{t('content_batch_selected', { n: sel.size })}</Alert>
             ) : null}
             searchPlaceholder={isLogs ? t('content_log_search_ph') : t('content_search_ph')}
-            right={(
-              <Typography sx={{ fontSize: 12.5, color: 'text.secondary', whiteSpace: 'nowrap' }}>
-                {t('content_total', { n: list.total })}
-              </Typography>
-            )}
+            onRefresh={load}
           >
             {isLogs ? (
               /* 分发记录：只读流水（无操作列）—— 什么内容 · 何时 · 分发/撤回 · 给了哪个目标 · 实际落到哪些实例 */
-              <Table size="small" stickyHeader sx={{ minWidth: 1140 }}>
+              <Table size="small" stickyHeader sx={{ minWidth: 960 }}>
                 <TableHead>
                   <TableRow>
                     <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('col_op')}</TableCell>
                     <TableCell sx={{ width: 56 }}>#</TableCell>
                     <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('content_log_time')}</TableCell>
                     <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('content_log_action')}</TableCell>
+                    {/* 形态（工作流专有；其它内容类型显示 —）2026-10-26 用户要求：放内容列之前 */}
+                    <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('content_col_flow')}</TableCell>
                     <TableCell sx={{ minWidth: 200 }}>{t('content_log_content')}</TableCell>
-                    <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('content_log_target')}</TableCell>
-                    <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('content_log_slug')}</TableCell>
                     <TableCell sx={{ minWidth: 220 }}>{t('content_log_instances')}</TableCell>
                     <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('content_log_operator')}</TableCell>
                   </TableRow>
@@ -437,16 +433,18 @@ export default function ContentPage() {
                   {/* ⚠️ 行变量必须叫 row —— 叫 t 会遮蔽 i18n 的 t 函数（白屏根因） */}
                   {list.pagedRows.map((row, idx) => (
                     <TableRow key={row.id} hover>
-                      {/* 撤回：只有「分发」/「下载」记录可撤 —— 四元组最新动作仍是 assign|download，且**目标仍存在** */}
+                      {/* 撤回：**只有「分发」记录**给按钮（2026-10-26 用户定：按类型直接隐藏，不做灰态）
+                          · 市场「下载」是一次性动作（实例侧那份与终端脱钩），不给撤回入口
+                          · 「撤回」产生的记录、目标已删除的记录，同样不显示 */}
                       <TableCell sx={{ whiteSpace: 'nowrap' }}>
                         <RowActions actions={[
-                          ((row.action === 'assign' || row.action === 'download') && row.targetExists !== false
+                          (row.action === 'assign' && row.targetExists !== false
                             && revokeState.get(`${row.contentType}:${row.contentId}:${row.targetType}:${row.targetId}`) === row.action)
                             ? {
                                 icon: <UndoOutlinedIcon fontSize="small" />, title: t('content_revoke'),
                                 color: 'warning', disabled: busy, onClick: () => revokeLog(row),
                               }
-                            : { icon: <UndoOutlinedIcon fontSize="small" />, title: t('content_revoked_row'), disabled: true },
+                            : null,
                         ]} />
                       </TableCell>
                       <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>
@@ -457,25 +455,14 @@ export default function ContentPage() {
                         <Chip size="small" variant="outlined" color={LOG_ACTION_COLOR[row.action] || 'default'}
                           label={t(`content_log_action_${row.action}`)} />
                       </TableCell>
+                      {/* 形态：仅工作流有值（后端 contentFlow）；其它内容类型 — */}
+                      <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                        {row.contentFlow
+                          ? <Chip size="small" variant="outlined" label={t(`content_flow_${row.contentFlow}`)} />
+                          : '—'}
+                      </TableCell>
                       <TableCell sx={{ maxWidth: 280, ...ellipsis }}>
-                        <Typography component="span" sx={{ fontSize: 11.5, color: 'text.secondary', mr: 0.75 }}>
-                          {t(`content_type_${row.contentType}`)}
-                        </Typography>
                         <Box component="span" sx={{ fontWeight: 600 }}>{row.contentName}</Box>
-                      </TableCell>
-                      <TableCell sx={{ fontSize: 12.5, color: 'text.secondary', whiteSpace: 'nowrap' }}>
-                        {t(row.targetType === 'instance' ? 'content_log_target_instance' : 'content_log_target_group')}
-                        ：{row.targetName}
-                        {/* 目标已删除（实例管理里删了 / 分组删了）→ 标出来，且不给撤回（撤了也没对象） */}
-                        {row.targetExists === false && (
-                          <Typography component="span" sx={{ ml: 0.5, fontSize: 11.5, color: 'error.main' }}>
-                            {t('content_log_target_deleted')}
-                          </Typography>
-                        )}
-                      </TableCell>
-                      {/* 对外地址码（slug）：仅实例目标有；分组无 → — */}
-                      <TableCell sx={{ fontFamily: 'monospace', fontSize: 12, color: 'text.secondary', whiteSpace: 'nowrap' }}>
-                        {row.targetSlug || '—'}
                       </TableCell>
                       <TableCell sx={{ fontSize: 12.5, color: 'text.secondary', maxWidth: 320, ...ellipsis }}>
                         {(row.instances || []).length ? row.instances.map((x) => x.name).join('、') : '—'}

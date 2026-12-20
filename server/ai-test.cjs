@@ -259,7 +259,19 @@ async function runOne(run) {
 
   // 3) 需求书 → 确认
   setStep(run, '生成需求书');
-  await api('POST', '/prd', { sessionId: run.sessionId, edits: {} });
+  const prd = await api('POST', '/prd', { sessionId: run.sessionId, edits: {} });
+  // ⚠️ /prd 对「必填槽缺失」返回的是 **HTTP 200 + ok:false**（不是 4xx），不拦就会继续
+  //    /prd/confirm 拿 400「需求书未生成或生成失败」，真实缺口（如 func.F10）被这句通用文案吞掉，
+  //    表现为「所有测试任务都是同一个玄学失败」。必须在这里把缺口原文抛出来。
+  if (prd && prd.ok === false) {
+    const missing = Array.isArray(prd.missing) && prd.missing.length ? `缺必填项 ${prd.missing.join('、')}` : '';
+    throw new Error([
+      '需求书生成失败',
+      prd.step === 'required' ? '（C2 必填校验未过）' : '',
+      missing || prd.error || '原因未知',
+    ].filter(Boolean).join('：'));
+  }
+  if (prd && prd.aiError) log(run, `需求书 AI 摘要/正文未完全生成：${prd.aiError.message || prd.aiError.code}（按骨架继续）`);
   setStep(run, '确认需求书');
   await api('POST', '/prd/confirm', { sessionId: run.sessionId });
   log(run, '需求书已生成并确认');

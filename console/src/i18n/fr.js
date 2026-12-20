@@ -139,6 +139,7 @@ export default {
   ai_dialog_title: 'Lancer un test',
   ai_f_account: 'Compte de test (membre du groupe de test IA)',
   ai_f_workflow: 'Flux à tester',
+  ai_wf_search_ph: 'Rechercher un flux par nom ou type…',
   ai_f_instruction: 'Instruction de test',
   ai_f_instruction_ph: 'ex. : créer une page d’accueil d’entreprise avec présentation et contacts',
   ai_f_instruction_lang_hint: 'Langue d’exécution = langue de l’instruction : tout le processus (échange sur le besoin → cahier des charges → génération) suit la langue de l’instruction, indépendamment de la langue du compte de test ; si la langue ne peut être déterminée, celle du compte est utilisée.',

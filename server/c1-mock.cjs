@@ -43,17 +43,27 @@ function langRuleOf(session) {
   return llm.langRuleLine(parts.filter(Boolean).join('\n'), fallback);
 }
 
-function requiredSlots(type) {
+/**
+ * C2 口径的必填槽位清单（AI 出题的「填槽」目标）。
+ *
+ * ⚠️ 类型一律走 `build.c2TypeOf`（自定义工作流 key → 其基础形态 site/portal/tool），
+ *    **不能**直接拿 `meta.type` 查 REQUIRED_BY_TYPE：自定义工作流（如 html-tool-builder）
+ *    在表里查不到 → 追加必填（tool → F10「核心动作」）**永远不会被问**，
+ *    对话按 C1 口径「槽位已满」正常收敛，但 C2 按 tool 口径校验缺 F10 → 直接拒生成，
+ *    表现为「需求书未生成或生成失败，请先返回确认」（2026-10-27 修，实测三条测试任务同因）。
+ */
+function requiredSlots(type, baseMode) {
   const slots = [];
   for (const [sec, ids] of Object.entries(REQUIRED_FIELDS)) {
     if (sec === 'meta') continue;
     for (const id of ids) slots.push({ id, section: sec });
   }
-  for (const id of (REQUIRED_BY_TYPE[type] || [])) slots.push({ id, section: 'func' });
+  // 追加必填按 C2 归一后的类型取（C2 侧 index.cjs 送 PRD 前同样做过这层映射）
+  for (const id of (REQUIRED_BY_TYPE[build.c2TypeOf(type, baseMode)] || [])) slots.push({ id, section: 'func' });
   return slots;
 }
 function missingSlots(session) {
-  return requiredSlots(session.meta.type).filter(({ id, section }) => {
+  return requiredSlots(session.meta.type, session.meta.baseMode).filter(({ id, section }) => {
     const v = (session.answers[section] || {})[id];
     return !v || (!v.raw && !Array.isArray(v.value));
   });
@@ -442,9 +452,10 @@ function wrapQuestion(session, q, notices) {
 function progressOf(session) {
   // AI 出题模式：total = 必填槽总数，done = 已填槽数（题目数动态，进度按槽位算）
   if (session.aiMode) {
-    const total = requiredSlots(session.meta.type).length;
+    const slots = requiredSlots(session.meta.type, session.meta.baseMode);
+    const total = slots.length;
     let done = 0;
-    for (const { id, section } of requiredSlots(session.meta.type)) {
+    for (const { id, section } of slots) {
       const v = (session.answers[section] || {})[id];
       if (v && (v.raw || Array.isArray(v.value))) done += 1;
     }
@@ -676,10 +687,17 @@ function buildAnswerJson(session) {
   // 按题库选项填中性默认，保证 PRD 管线可跑；用户在对话中明确回答过的槽位不会被覆盖。
   const NEUTRAL_DEFAULTS = {
     F1: 'display', F3: 'home', F4: 'provide_once',
+    F10: 'form', // tool 类追加必填：漏答时按最通用的「表单提交」兜底（缺它 C2 直接拒生成）
     U1: 'customer', U2: 'tiny', U3: 'normal', U4: 'both', U5: 'simple',
     T1: 'hosted', T2: 'none', T4: 'asap', T5: 'none',
   };
-  for (const [sec, fields] of Object.entries(REQUIRED_FIELDS)) {
+  // 兜底范围 = 硬必填 + **C2 类型的追加必填**（tool → F10）。
+  // 只遍历 REQUIRED_FIELDS 会漏掉 F10 → AI 漏答时 C2 必填校验拒生成（见 requiredSlots 注释）。
+  const hardFields = { ...REQUIRED_FIELDS };
+  for (const f of (REQUIRED_BY_TYPE[build.c2TypeOf(session.meta.type, session.meta.baseMode)] || [])) {
+    hardFields.func = [...(hardFields.func || []), f];
+  }
+  for (const [sec, fields] of Object.entries(hardFields)) {
     if (sec === 'meta') continue;
     const target = sec === 'func' ? func : (session.answers[sec] || {});
     for (const f of fields) {

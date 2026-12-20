@@ -264,6 +264,7 @@ export default {
   hb_empty: '暂无心跳记录（实例尚未接入终端平台）',
   hb_reset: '重置管理员密码',
   hb_reset_hint: '将生成一个临时密码并下发到实例；实例管理员下次登录时必须修改。请确认后继续。',
+  hb_reset_copy_hint: '密码区分大小写、含结尾「!」，请点右侧复制，不要手抄',
   hb_reset_queued: '已下发重置指令，实例下次心跳（约 1 分钟内）生效。临时密码：',
   hb_pending_reset: '待下发重置',
   hb_just_now: '刚刚',

@@ -16,6 +16,7 @@ import AddIcon from '@mui/icons-material/Add';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
+import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import RestoreFromTrashOutlinedIcon from '@mui/icons-material/RestoreFromTrashOutlined';
 import DriveFileMoveOutlinedIcon from '@mui/icons-material/DriveFileMoveOutlined';
 import RefreshIcon from '@mui/icons-material/Refresh';
@@ -33,6 +34,7 @@ import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
 import CodeBlock from '@shared/components/CodeBlock';
 import useBatchSelect from '@shared/hooks/useBatchSelect';
+import useCopy from '@shared/hooks/useCopy';
 import { fmtDateTime, fmtDate } from '@shared/utils/format';
 import { InfoRow } from '@shared/components/InfoList';
 import PageLoading from '@shared/components/PageLoading';
@@ -99,6 +101,7 @@ export default function InstancesPage() {
 
   const [logDlg, setLogDlg] = useState(null);   // { inst, which, text, loading }
   const [hbDlg, setHbDlg] = useState(null);     // M3：{ inst, data, loading, resetBusy, resetPw }
+  const [copiedPw, copyPassword] = useCopy(2000); // 临时密码复制回显（公共 hook）
   // 回收站（2026-10-15）：{ loading, error, rows }（null = 未打开）
   const [trash, setTrash] = useState(null);
   // V2.1 · 交付（远程部署）：当前打开交付弹窗的实例（null = 未打开）
@@ -892,7 +895,20 @@ export default function InstancesPage() {
               {hbDlg.resetPw && (
                 <Alert severity="success">
                   {t('hb_reset_queued')}
-                  <Box sx={{ fontFamily: 'monospace', fontWeight: 700, mt: 0.5 }}>{hbDlg.resetPw}</Box>
+                  {/* 密码 + 复制按钮**同一行**（2026-10-26 用户要求：按钮跟在密码后面，不做右上角 action） */}
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 0.5, flexWrap: 'wrap' }}>
+                    <Box sx={{ fontFamily: 'monospace', fontWeight: 700, fontSize: 15 }}>{hbDlg.resetPw}</Box>
+                    <Button size="small" color="inherit" variant="outlined"
+                      startIcon={<ContentCopyIcon sx={{ fontSize: 15 }} />}
+                      onClick={() => copyPassword(hbDlg.resetPw)}
+                      sx={{ py: 0, minWidth: 0, fontSize: 12, whiteSpace: 'nowrap' }}>
+                      {copiedPw ? t('btn_copied') : t('btn_copy')}
+                    </Button>
+                  </Box>
+                  {/* 手抄易错（1/l、0/o 与结尾 !）→ 引导复制 */}
+                  <Typography variant="caption" sx={{ display: 'block', mt: 0.75 }}>
+                    {t('hb_reset_copy_hint')}
+                  </Typography>
                 </Alert>
               )}
               <Box>
