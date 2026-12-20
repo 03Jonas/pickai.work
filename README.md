@@ -1,137 +1,305 @@
 # pickai.work
 
-AI 软件开发与交付平台，由三部分组成，同属一个版本、随同一个 git tag 发布：
+**AI 原生组织操作系统 · 从一句中文想法到可交付的软件**
 
-| 组成 | 代码目录 | 职责 |
+> 个人全栈作品：产品设计、三端前端、后端、AI 生成管线、私有化部署、安全加固与自动化测试，独立完成。
+
+用户用中文说清楚想做什么，平台把需求整理成锁定的 PRD，随后自动开发、自动测试修复、在线运行预览，满意后一键打包交付（源码 + 部署文档 + 测试报告），并支持继续迭代出新版本。平台内建「终端管理平台」，可以批量生成、配置、授权并远程升级多个客户实例。
+
+| 维度 | 概况 |
+|---|---|
+| 已发布版本 | `v1.0.0` 双端闭环 → `v2.0.0` 三端平台化 → `v2.1.0` 远程交付与升级通道（2026-10-12 → 10-15，连续发布） |
+| 规模 | 673 个文件；约 7.6 万行业务代码 + 2.1 万行自动化测试（JS / JSX / Node 共 418 个源文件） |
+| 架构 | 用户端 + 中台 + 终端（管理平台）+ 平台官网，共用一套后端与 AI 生成引擎；npm workspaces 单仓库 |
+| 技术栈 | React 18 / MUI 5 / Vite 5 · Node.js ≥ 22 原生后端 · SQLite（`node:sqlite`，WAL）· Docker 沙箱 · 纯 JS git（isomorphic-git） |
+| 质量 | 121 个自动化回归 / 验证脚本；提交前自动跑语法、未定义引用、i18n 键对齐 / 重复键 / 占位符检查 |
+
+---
+
+## 界面截图
+
+<table>
+  <tr>
+    <td width="50%"><img src="QA/screenshots/iterate-4-wizard.png" alt="用户端 · 5 步向导选形态" /><br/><sub><b>用户端</b>：5 步向导 —— 选形态（官网 / 展示站 / 业务工具 / 上传文档 / 随便聊聊）</sub></td>
+    <td width="50%"><img src="QA/screenshots/proj-2-detail.png" alt="用户端 · 项目与版本记录" /><br/><sub><b>用户端</b>：项目详情 —— 交付物、版本历史、在线预览、继续迭代</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="QA/screenshots/qa-messages-page.png" alt="用户端 · 知识问答" /><br/><sub><b>用户端</b>：知识问答（依据挂载的知识库作答，答不上可一键转人工）</sub></td>
+    <td width="50%"><img src="QA/screenshots/console-tasks-zh.png" alt="中台 · 任务总览" /><br/><sub><b>中台</b>：任务总览 —— 状态筛选、失败任务、实时数据卡、左侧 14 个菜单</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="QA/screenshots/wf-settings-open.png" alt="中台 · 工作流配置" /><br/><sub><b>中台</b>：工作流设置 —— 三种工作形态、状态、可见范围（按分组 / 按用户）</sub></td>
+    <td width="50%"><img src="QA/screenshots/site-entry-1-home.png" alt="平台官网首页" /><br/><sub><b>官网</b>：平台官网首页（运行时读配置渲染）</sub></td>
+  </tr>
+</table>
+
+> 截图由自动化 QA 生成，部分为开发期界面（图中 JAI-work / JaiOS 为产品旧名，现名 pickai.work）。
+
+---
+
+## 一、产品是什么
+
+### 解决什么问题
+
+| 方案 | 门槛 | 产出 |
 |---|---|---|
-| 终端（管理平台） | `terminal/` `term-server/` | 实例台账、配置下发、授权与期限、发布包 |
-| 中台 | `console/` | 工作流 / Skill / 知识库 / 用户与分组 / 任务 / 工单 / 模型 / 敏感词 / 公告 |
-| 用户端 | `app/` | 对话 → PRD → 生成 → 交付 |
+| 自己开发 / 外包 | 要会写代码或付开发费 | 完整系统，但周期长 |
+| 通用低代码平台 | 要学拖拽与配置，能力受平台限制 | 平台内的应用 |
+| 通用 AI 写代码工具 | 只给代码片段，要自己会跑、会改、会部署 | 半成品代码 |
+| **pickai.work** | **中文说清需求，关键节点做确认与验收** | **可运行、可部署、可迭代的系统 + 部署文档 + 测试报告** |
 
-- 代码按职责平铺在仓库根；版本由 git tag 管理（最新 tag：`v2.1.0`）
-- `server/` 为共享后端（3101），`shared/` 为三端公共前端层，`engines/` 为生成引擎，`site/` 为平台官网（5182）
+核心判断：把「想法 → 可交付系统」之间的每一步（需求澄清、PRD、开发、测试、修复、打包、部署、迭代、多实例管理）全部产品化，而不是只做一次代码生成。
 
-## 目录结构
+### 三种工作形态
 
+| 形态 | 用户看到的 | 适合场景 |
+|---|---|---|
+| **全流程（项目型）** | 对话 → 需求书 → 开发 → 测试 → 预览 → 验收；交付后可持续迭代，每版可回溯 | 做一个官网、内部工具、业务系统 |
+| **单次任务（到出结果）** | 提交任务说明与素材 → 直接拿到结果并下载 | 批量生成表单 / 清单 / 汇报材料 |
+| **知识问答（到回答）** | 直接提问，AI 依据挂载的知识库回答；答不好可转人工 | 制度问答、流程查询、产品资料速查 |
+
+### 支持的交付产物
+
+网页应用（静态站 / 带 Node 后端的应用）、Word（.docx）、Excel（.xlsx）、PPT（.pptx）、Markdown、JSON、CSV、源码包。用户端全程五语界面（中 / 英 / 泰 / 马来 / 法），深浅色主题。
+
+---
+
+## 二、核心流程
+
+```mermaid
+flowchart TB
+    U["用户（非技术人群）<br/>中文描述想法 / 上传已有文档"]
+    subgraph W["用户端 · 5 步闭环"]
+        S1["① 告诉我想做什么<br/>选形态 · 传资料（Word/PDF/Excel/Markdown）"]
+        S2["② 和 AI 理清需求<br/>AI 主动出题，可补充 / 跳过 / 回退"]
+        S3["③ 确认需求摘要"]
+        S4["④ 查看需求书并确认<br/>确认后锁定"]
+        S5["⑤ 自动开发交付<br/>进度 + 实时日志 + 在线预览"]
+    end
+    subgraph E["生成引擎 · 自动管线"]
+        C1["C1 需求对话"] --> C2["C2 PRD"]
+        C2 --> C3["C3 构建编排"]
+        C3 --> C4["C4 沙箱 / 容器"]
+        C4 --> C5["C5 代码生成"]
+        C5 --> T["自动测试 · 试跑探测 · 失败自修复 · 安全扫描"]
+        T --> D["打包交付<br/>源码 + 部署文档 + 测试报告"]
+    end
+    subgraph P["管理与治理"]
+        M["中台 · 14 个菜单<br/>工作流 / Skill / 知识库 / 用户分组 / 模型 / 敏感词 / 工单 / 公告 / 邮件 / 品牌"]
+        TM["终端管理平台 · 母体<br/>实例台账 / 套餐配额 / 配置下发 / 授权期限 / 远程部署 / 升级回滚"]
+    end
+    U --> W --> E
+    M -->|"配置工作流 · 提示词 · 知识库 · 敏感词"| E
+    TM -->|"心跳对账下发配置 / 授权 / 套餐"| W
+    D --> I["继续迭代：基于上一版真实代码做增量<br/>每次交付 = 新版本"]
+    I --> E
 ```
-仓库根/
-├── terminal/                      # 终端前端（管理平台，5181）：实例 / 分组 / 套餐 / 品牌 / 账号 / 邮件
-├── term-server/                   # 终端后端（3200）：实例台账 / 配置下发 / 授权签发 / 通知
-│   ├── drivers/                   #   驱动层：container 优先 / process 回退
-│   └── assets/                    #   内置默认图片（品牌 logo / 壁纸）
-├── console/                       # 中台前端（5180）：工作流 / Skill / 知识库 / 用户与分组 / 任务 / 模型 / 敏感词 / 工单 / 公告
-├── app/                           # 用户端前端（5175）：向导 / 对话 / PRD 确认 / 构建进度 / 我的项目
-├── server/                        # 后端（3101）：C1 对话 / build 编排 / SQLite / 鉴权 / 中台 API / Agent / 授权守卫
-├── shared/                        # 前端公共层（app / console / terminal 共用）：i18n / theme / api 工厂 + 组件 + hooks
-│   └── site/                      #   官网专用：schema + 渲染器 + 三栏编辑器
-├── engines/                       # 生成引擎：c2-prd / c3-build / c4-docker / c5-generate / artifacts / security-scan
-│   └── sandbox/                   #   统一沙箱接口：Docker 可用走容器，否则自动降级简式沙箱
-├── site/                          # 平台官网前端（5182）
-├── bg/                            # 内置图片（logo / 壁纸 / banner）
-├── tools/                         # 运维与部署脚本
-├── QA/                            # 回归测试（tests/ 业务、terminal/tests/ 终端、tools/ 检查脚本）
-├── .tools/                        # 公共层 · 运行工具与配置（deploy-ubuntu/ 生产部署包）
-├── common/                        # 公共层 · 跨部分共享的模板与配置
-├── start-all.cjs / .bat           # 一键启动（6 个服务；--only=biz|term|site / --open / --check）
-├── CHANGELOG.md                   # 变更记录（按 tag 分节，发布时追加）
-├── .gitignore
-└── README.md
-```
 
-> ⚠️ 运行态与密钥目录不入库：`term-server/keys/`（Ed25519 签发主私钥）、`term-server/instances/`（实例数据）、`server/data*/`、`**/.secret`、`term-server/releases/` 等均已在 `.gitignore` 中。
+---
 
-## 常用命令
+## 三、三端职责
+
+| 端 | 目录 | 给谁用 | 核心能力 |
+|---|---|---|---|
+| **用户端** | `app/`（5175） | 业务用户 | 邀请码注册 + 邮箱验证码；BYOK（填 Key 后**真实调一次**验证才可用）；项目三栏（我的项目 / 版本列表 / 版本详情）；5 步向导；对话理需求；需求书锁定；自动开发实时日志 + 在线预览；测试报告与验收；继续迭代；版本评论、消息中心、工单、个人设置 |
+| **中台** | `console/`（5180） | 管理员 | 14 个菜单：工作台 · 任务总览（筛选 / 失败重试）· 用户与分组树 · 工单三栏受理 · 公告（富文本 + 定向推送）· 邀请码 · 模型管理 · 敏感词库（分级 + 导入导出 + 双向拦截）· 工作流（固定 7 节点编辑器、AI 生成草稿 / 优化 / 批量创建、试跑、配置自检）· Skill 仓库 · 知识库（库 + 条目两级）· 中台账号（菜单级权限）· 邮件服务（SMTP 脱敏回显、试发、品牌样式）· 品牌管理 |
+| **终端** | `terminal/`（5181）+ `term-server/`（3200，零依赖自包含） | 平台运营者 | 实例台账（本地 / 远程部署）；套餐与配额（菜单开关 + 单功能 + 四类配额）；配置下发（Agent 出站心跳 + 期望态对账，≤ 60 秒送达）；授权与期限（Ed25519 签发 / 验签、四态状态机 + 防时钟回拨、登录双拦、到期邮件、续期即时恢复）；对外地址码 slug + Nginx 映射自动生成；品牌 / 邮件模板；远程部署（一次性引导令牌）；发布包管理；升级通道（宿主 Agent + 健康检查 + 失败自动回滚） |
+| **官网** | `site/`（5182） | 访客 | 平台官网单页，运行时读取公开配置，改内容无需重新构建 |
+
+---
+
+## 四、三个版本的迭代情况
+
+| 版本 | 发布日期 | 主题 | 一句话 |
+|---|---|---|---|
+| `v1.0.0` | 2026-10-12 | **双端闭环** | 从 0 到 1 打通「中文对话 → PRD → 开发 → 测试 → 打包 → 验收」 |
+| `v2.0.0` | 2026-10-14 | **三端平台化** | 加入终端管理平台，从单实例系统升级为「平台 + 多实例」 |
+| `v2.1.0` | 2026-10-15 | **远程交付与升级** | 实例可以装到客户自己的机器上，并能持续升级、失败自动回滚 |
+
+### v1.0.0 · 双端闭环（2026-10-12）
+
+- **用户端全流程跑通**：中文对话（真实 LLM）→ PRD 需求书 → 确认锁定 → 生成 → 试跑探测 → 自修复 → 打包 zip → 下载 / 验收
+- **中台 14 个菜单起步**：工作流 / Skill / 知识库 / 用户与用户分组 / 任务 / 模型 / 敏感词 / 公告 / 工单 / 中台账号 / 品牌 / 邮件服务 / 存储 / 统计
+- **可配置工作流框架**：固定骨架 + 四个配置面（输入方式 / 提示词 / Skill / 产出物形态）；需求澄清可配置
+- **权限与知识**：用户分组树 + 按分组授权（向下穿透）；知识库（「依据什么」）与 Skill（「怎么做」）两条挂载维度；AI 辅助配置（工作流优化、Skill 草稿、批量创建工作流）
+- **增量迭代**：`iterate` 工作流 + 迭代题组 + 版本历史
+- **工单与通知**：工单系统（自动回复、摘要邮件）、公告（富文本 + 定向 + 撤回）、SSE 实时推送、邮件模板多语言 + 品牌样式
+- **安全与可靠性基线**：凭证 AES-256-GCM 加密落库、端点限流、构建并发闸门、Token 滑动续期、CSP、富文本清洗、产物安全扫描、僵尸任务自检、失败重试、产物 72h 自动回收
+- 首次生产上线 2026-10-04：单端口部署（用户端 `/`、中台 `/jaios/`、后端仅内网）
+
+### v2.0.0 · 三端平台化（2026-10-14）
+
+> 架构由「单实例系统」变为「平台 + 多实例」——终端是母体，中台与用户端是它生成出来并管到期的实例，因此是 MAJOR 版本。
+
+- **终端平台 M1–M4 全部落地**
+  - **M1 平台骨架**：终端独立账号体系 + 限流、两级分组、实例台账 + 端口分配、母品牌管理、终端前端、部署资产（systemd + Nginx + 备份脚本）
+  - **M2 实例生成与部署**：实例创建 → 生命周期（启停 / 重启 / 重建）→ 状态采集 → 操作审计 → 驱动层（容器优先 / 进程回退）→ 启动自愈；支持指定初始管理员账号与密码
+  - **M3 配置下发**：Agent **出站**通道（注册 / 心跳 / 拉配置 / 回执，HMAC + 时间戳 + nonce 防重放）、期望态对账、菜单下发（实例侧只读）、品牌「只做默认」、心跳健康看板
+  - **M4 授权与期限**：Ed25519 签发 / 验签（主私钥离线，不进库 / 不进 git / 不进镜像）、四态状态机 + 防时钟回拨、三态横幅、到期邮件通知（去重 + 漏发补偿）、续期即时恢复、物理删除需逐字输入实例名确认
+- **附加能力**：套餐（菜单开关 + 3 个单功能 + 四类配额）、对外地址 slug（8 位 Base32 + Nginx map 自动生成）、邮件品牌样式、品牌「设为默认」固化、终端账号管理
+- **兼容性**：未接终端时，实例行为与 v1.0.0 完全一致（Agent 不启动、菜单全量、配额不限）
+- **回归脚本 8 套**（M3 26 项 / M4 34 项 / 套餐 44 项 / 套餐占用 19 项 / slug 36 项 / 终端账号 25 项 / 邮件品牌 15 项 / 品牌固化 14 项）
+
+### v2.1.0 · 远程交付与升级通道（2026-10-15）
+
+> 终端能把实例装到别人的机器上，并且一直管得住：授权、升级、回滚。
+
+- **远程部署**：一次性引导令牌（7 天有效、库中只存哈希、用后即废、重签即让旧令牌失效）→ 目标机执行一行命令 → **出站**反向注册换身份（实例 ID + 通道密钥 + 授权 + 公钥 + 发布包地址）→ 走既有心跳通道；平台不持有目标机 SSH 或密码
+- **发布包**：`code` 包（约 1 MB，每次升级传）与 `deps` 包（按 lock 哈希命名，不变则复用），各带 sha256 校验；打包后强制校验包内不含任何密钥或业务库；下载支持流式与防路径穿越
+- **安装脚本**：检查依赖 → 令牌换身份 → 下载并校验发布包 → 解压 → `current` 软链切换 → 生成 compose 与 Nginx → 启动容器 → 安装宿主 Agent
+- **升级通道**：宿主 Agent（纯 bash + systemd，60 秒心跳；目标机只要求 Docker，不额外要求 Node）→ 下载 / 校验 / 解压 / 切软链 / 重启 / 健康检查（最长 60 秒）→ 失败**自动回滚**到上一版本；校验失败绝不切版本；依赖未变只传代码包；升级不动业务数据（`data/` 与代码分离）
+- **终端界面**：交付入口（生成 / 撤销令牌、一键复制安装命令、展示有效期与公钥指纹）、台账（目标版本 / 实际版本、升级记录与回滚原因）
+- **回归脚本 12 套**（新增 `bootstrap-verify` 26 项、`upgrade-verify` 8 项）
+
+### v2.1.0 之后（main 持续演进，尚未打 tag）
+
+- **项目仓库化**：一个项目 = 一个 git 仓库，多版本 = 多 tag（纯 JS `isomorphic-git`，容器无 git 二进制也能跑）；迭代改为**真增量**——把上一版真实代码喂给模型，只改指定部分
+- **交付物在线运行预览**：项目版本直接生成可在浏览器运行的预览（独立端口 origin 隔离、HMAC 票据鉴权）
+- **对外地址统一**：中台 `/admin/`、用户端 `/u/`、实例入口页 `/`、后端 `/api/` 四段恒定；slug 子域名与统一登录入口
+- **平台官网与官网配置**：多页面官网、终端配置区块与三栏编辑器、主域统一入口
+- **内容分发与工作流市场**：中台「上传到终端」打包自包含内容；终端内容库（工作流 / Skill / 知识库）可管、可推、可撤回；实例可从市场浏览 / 下载工作流（下载后可本地全量修改）
+
+完整逐条变更见 [`CHANGELOG.md`](CHANGELOG.md)。
+
+---
+
+## 五、工程亮点
+
+1. **端到端 AI 生成管线（不是 Prompt 外壳）**
+   - `engines/` 多个可独立迭代的引擎：`c2-prd`（需求书）/ `c3-build`（构建编排）/ `c4-docker`（容器化）/ `c5-generate`（代码生成）/ `artifacts`（8 种产物生成与校验）/ `security-scan`（产物安全扫描）
+   - 可配置工作流框架：固定 7 节点骨架 + 输入 / 提示词 / Skill / 产出物四配置面；支持 AI 生成草稿、AI 优化、批量创建、试跑、配置自检
+   - 生成失败自动修复循环；纯 JS 打包（无外部 `zip` 二进制）；产物自带 `DEPLOY.md`、测试报告与演示账号
+2. **多实例平台治理（终端）**
+   - 端口自动分配 + 宿主端口探测 + 台账校验；实例序号由 `app_port` 推导
+   - 期望态下发：Agent 出站心跳拉配置（HMAC + 时间戳 + nonce），≤ 60 秒收敛、离线不丢；「空菜单清单」按未接管处理，避免全站被锁死
+   - 授权：Ed25519 离线签发 + 状态机 + 防时钟回拨；引导令牌 / 升级令牌只存 sha256、升级目标版本锁定
+   - 远程升级：sha256 强校验、软链切换、健康检查、失败回滚；数据与代码彻底分离
+   - 多实例隔离：通过 `JAI_DATA_DIR` / `JAI_GEN_ROOT` / `JAI_DELIVER_ROOT` 等环境注入隔离数据、产物与交付包
+3. **安全设计（多次按真实问题反推加固）**
+   - 凭证加密：BYOK Key 与 SMTP 授权码 AES-256-GCM 加密落库，`.secret` 主密钥 `0600`、绝不入库
+   - 口令策略：至少 8 位含字母数字；生产模式禁用弱默认口令，未设或占位符启动时随机生成并打印；改密后旧 Token 立即失效
+   - 网络与浏览器：CSP、`nosniff`、`X-Frame-Options`、`Referrer-Policy`；富文本清理 fail-closed；工单附件签名 URL
+   - 预览隔离：用户生成的应用运行在独立端口（独立 origin），读不到主站 Token / localStorage，iframe + CSP 双保险
+   - SSRF 守卫（默认禁止 BYOK 指向内网地址）；登录 / 注册 / 发码 / 绑 Key / 触发构建分级限流；构建并发闸门；请求体上限 8 MB
+   - 产物安全扫描 + 敏感词双向拦截（输入拦 + 产物拦）
+4. **零外部二进制依赖，容器 / 跨平台一致**
+   - 后端为 **Node.js 原生 `node:http`**（零 Web 框架依赖）+ `node:sqlite`（WAL）；依赖极少、启动快
+   - 后端使用纯 JS `isomorphic-git` 做版本仓库、纯 JS 生成 zip / docx / xlsx / pptx，容器镜像无需安装 git / zip
+   - 容器不可用时自动降级进程模式运行实例；一键启动 `node start-all.cjs`（6 个服务）
+5. **工程质量**
+   - `QA/` 下 121 个自动化回归 / 验证脚本（约 2.1 万行），覆盖接口、端到端流程、模型 Mock 链路、安全项、i18n
+   - 提交前自动检查：`node --check` 语法、JSX 未定义引用扫描、i18n 三端键对齐 / 重复键 / 占位符一致
+   - i18n：中台 / 用户端 5 语（zh / en / th / ms / fr），终端 2 语（zh / en），全部键与占位符对齐
+6. **私有化部署友好**
+   - `.tools/deploy-ubuntu/` 提供 Ubuntu 生产部署包（Nginx + systemd + 证书守卫 + 备份）
+   - SQLite 单库（WAL），无 MySQL / Redis 依赖；数据、密钥、上传三类独立备份
+   - 产物 72 小时自动回收 + 单用户存储配额，磁盘不会随历史产物失控
+
+---
+
+## 六、技术栈
+
+| 层 | 技术 |
+|---|---|
+| 前端（用户端 / 中台 / 终端 / 官网） | React 18 · MUI 5 · Vite 5 · Emotion · Hash 路由 · 自研 i18n · SSE |
+| 共享层 | `shared/`：i18n、主题、API 客户端工厂、列表 / 表单 / 状态组件、hooks；`shared/site/`：官网 schema + 渲染器 |
+| 后端 | Node.js ≥ 22.5 · `node:http` 原生服务 · `node:sqlite`（WAL）· 自研路由 / 鉴权 / 限流 / 加密 |
+| 终端平台 | `term-server/`：零第三方依赖、自包含；容器驱动（docker compose）+ 进程回退；Nginx 映射生成；Ed25519 授权 |
+| 生成引擎 | Node.js ESM 管线（`engines/`）：LLM 调用、需求书、代码生成、容器模板、产物生成（docx / xlsx / pptx / zip）、安全扫描 |
+| 文档处理 | `html-to-docx` · `mammoth` · `pdf-parse` · `pptxgenjs` · `xlsx` · `isomorphic-git` |
+| 存储 | SQLite（`node:sqlite`，WAL）+ 本地文件系统（上传 / 产物 / 仓库） |
+| 部署 | Ubuntu · Nginx 反向代理 · systemd · Docker / Compose · 宿主 Agent（bash） |
+| 测试与工具 | 自研 QA 脚本（121 个）· `node --check` · 自研 i18n / 引用扫描 · 一键启动 `start-all.cjs` |
+
+---
+
+## 七、工程数据
+
+| 项 | 数值 |
+|---|---|
+| 仓库文件 | 673 个（418 个 JS / JSX / Node 源文件） |
+| 代码规模 | 业务代码约 7.6 万行 + 自动化测试约 2.1 万行 |
+| 模块 | `app/` 用户端 · `console/` 中台 · `terminal/` 终端前端 · `site/` 官网 · `server/` 后端 · `term-server/` 终端后端 · `engines/` 生成引擎 · `shared/` 公共层 · `QA/` 测试 |
+| 自动化测试 | 121 个回归 / 验证脚本（业务侧 47 个 test 文件 + 终端侧 17 项回归等） |
+| 已发布版本 | `v1.0.0` · `v2.0.0` · `v2.1.0`（详见 `CHANGELOG.md`） |
+| 界面语言 | 中台 / 用户端 5 语 · 终端 2 语 |
+
+---
+
+## 八、快速开始
 
 ```bash
-# 一键启动整个项目（仓库根，共 6 个服务；Ctrl+C 全部停止）
+# 环境：Node.js ≥ 22.5（仓库根执行 npm install 即可，workspaces 统一装依赖）
+npm install
+
+# 一键启动 6 个服务（Ctrl+C 全部停止）
 node start-all.cjs
-# 或直接双击 start-all.bat
-#   --only=biz / --only=term / --only=site   只起业务侧 / 终端侧 / 平台官网
-#   --open                     起完自动打开浏览器
-#   --check                    只做前置检查并打印启动计划，不真正启动
-# 路径全部相对本文件，无绝对路径 → 多设备/多盘符直接可用
+#   --only=biz    只起业务侧：后端 3101 + 用户端 5175 + 中台 5180
+#   --only=term   只起终端侧：终端后端 3200 + 终端前端 5181
+#   --only=site   只起平台官网 5182
+#   --check       只做前置检查并打印启动计划
+#   --open        起完自动打开浏览器
 
-# 只启动业务侧（后端 3101 / 用户端 5175 / 中台 5180，中台账号 admin，口令由 JAI_ADMIN_PASS 指定）
-node start-all.cjs --only=biz
+# 默认账号 admin；首次启动若未设置 JAI_ADMIN_PASS，会随机生成管理员口令并打印在启动日志里
 
-# 只启动终端侧（终端后端 3200 / 终端前端 5181）
-node start-all.cjs --only=term
+# 提交前检查（语法 / i18n 键 / 未定义引用）
+npm run check
 
-# 只启动平台官网（5182）
-node start-all.cjs --only=site
+# 业务侧测试示例（需先启动后端；管理员口令通过环境变量传入）
+JAI_ADMIN_PASS=<口令> node QA/tests/knowledge.test.js
+JAI_ADMIN_PASS=<口令> node QA/tests/c5-pipeline.test.js
 
-# 终端侧回归（纯终端侧、秒级可复跑；含真机端到端）
-node QA/terminal/tests/m3-agent-verify.cjs        # M3 配置下发（26 项）
-node QA/terminal/tests/m4-license-verify.cjs      # M4 授权与期限（34 项）
-node QA/terminal/tests/package-verify.cjs         # 套餐权限与配额（44 项）
-node QA/terminal/tests/pkg-instances-verify.cjs   # 套餐占用 / 停用守卫（19 项）
-node QA/terminal/tests/slug-verify.cjs            # slug 规则（36 项）
-node QA/terminal/tests/term-accounts-verify.cjs   # 终端账号管理（25 项）
-node QA/terminal/tests/mail-brand-verify.cjs      # 邮件品牌样式（15 项）
-node QA/terminal/tests/brand-default-verify.cjs   # 品牌默认固化（14 项）
-node QA/terminal/tests/grace-readonly-verify.cjs  # 宽限只读覆盖（V2-M4-12，14 项）
-node QA/terminal/tests/recycle-verify.cjs         # 实例回收站（软删除 / 恢复）
-# V2.1 · 远程部署与升级通道
-node QA/terminal/tests/bootstrap-verify.cjs       # 引导令牌 + 换身份 + 发布包下载（26 项）
-bash QA/terminal/tests/upgrade-verify.sh          # 升级 / 校验失败不切版本 / 健康检查失败自动回滚（8 项）
+# 终端侧回归（需先启动终端后端；管理员口令通过环境变量传入）
+JAI_TERM_ADMIN_PASS=<口令> node QA/terminal/tests/m3-agent-verify.cjs
+JAI_TERM_ADMIN_PASS=<口令> node QA/terminal/tests/m4-license-verify.cjs
+JAI_TERM_ADMIN_PASS=<口令> node QA/terminal/tests/package-verify.cjs
 
-# 业务侧测试（模块级，独立可跑）
-node QA/tests/knowledge.test.js     # 知识库（B13）
-node QA/tests/c5-pipeline.test.js   # LLM 生成闭环
-
-# i18n key 对齐校验（四类：语法 / key 对齐 / 重复 key / 占位符；自动发现语言文件）
-node QA/tools/check-i18n.mjs
-
-# 前端构建校验（改完前端跑一遍，三处各自 build）
-# 依赖说明（2026-10-14 起）：server / app / console 走 npm workspaces，依赖统一装在仓库根 node_modules
-#   → 根目录跑一次 `npm install` 即可；`terminal` 独立安装，需在 terminal/ 目录单独 `npm install`
-#   → 新增依赖用 `npm install <pkg> -w app`，勿在 app / console 目录内直接 npm install
+# 前端构建
 cd console && npm run build
 cd app && npm run build
 cd terminal && npm run build
-
-# 清测试/演示数据（备份 + dry-run + 不碰配置表；执行后需重启 3101）
-node tools/clear-test-data.cjs --dry-run   # 先预览
-node tools/clear-test-data.cjs --yes       # 确认清空
-
-# 生产部署（Ubuntu）：配置实体在 .tools/deploy-ubuntu/（Nginx + systemd + certbot HTTPS）
 ```
 
-### 环境变量（部署时按需设置，均有本地开发默认值）
-
-| 变量 | 默认 | 说明 |
-|---|---|---|
-| `JAI_SERVER_PORT` | `3101` | 共享后端端口 |
-| **`NODE_ENV`** | 无 | **生产必须设 `production`**（等价 `JAI_PROD=1`）：① 种子口令不回落弱默认口令；② CORS 不信 localhost；③ 3101 只绑回环。缺了它 = 生产按开发语义跑 |
-| `JAI_BIND` | 生产 `127.0.0.1` / 开发 `0.0.0.0` | 后端监听地址；默认生产只绑回环，避免安全组误放行时绕过 Nginx |
-| `JAI_ADMIN_USER` / `JAI_ADMIN_PASS` | `admin` / 未设则随机生成 | 种子管理员（仅 users 表为空时创建；生产部署务必覆盖。占位符或留空 → 随机生成 20 位强口令并打印，**不保留任何弱默认口令**） |
-| `JAI_CORS_ORIGINS` | 本地 5175/5180 | 额外允许的跨域来源，逗号分隔 |
-| `JAI_DEMO_DELAY` | 开 | 设为 `0` 关闭构建阶段间演示等待（测试/CI/真实交付提速） |
-| `JAI_MAX_CONCURRENT_BUILDS` | `2` | 并发构建上限，超出的任务排队（防打爆 CPU/内存/LLM 配额） |
-| `JAI_TRUST_PROXY` | 关 | 走 Nginx 反代时设 `1`，按真实客户端 IP 限流；直连务必保持关闭（防伪造 XFF 绕过限流） |
-| `JAI_PROD` | 关 | 设 `1` 等价生产模式（见上，与 `NODE_ENV=production` 二者其一必设） |
-| `JAI_ALLOW_PRIVATE_LLM` | 关 | 设 `1` 允许 BYOK 的 API 地址指向内网（默认关闭以防 SSRF）；仅自建内网网关时开启 |
-
-**V2.0 · 终端平台侧**（`term-server`，生产在 systemd 单元里设）
-
-| 变量 | 默认 | 说明 |
-|---|---|---|
-| `JAI_TERM_PORT` | `3200` | 终端后端端口 |
-| `JAI_TERM_PUBLIC_URL` | `http://127.0.0.1:3200` | 终端平台自身对外地址（供实例 Agent 心跳与品牌图绝对地址使用；生产务必设为 `https://os.<域名>`） |
-| `JAI_PUBLIC_DOMAIN` | 无 | **对外地址方案的业务域名**（如 `example.com`）→ 实例对外地址 = `https://<slug>.<域名>`；未设置则终端不生成 nginx 映射、界面提示「未配置域名」 |
-
-**V2.0 · 实例侧**（由终端平台在部署时注入，**无需手工设置**）
+核心环境变量（完整列表见代码与 `.env` 示例）：
 
 | 变量 | 说明 |
 |---|---|
-| `JAI_DATA_DIR` | 实例数据根目录（库 / 上传 / `.secret`）；**不设时行为与改造前完全一致**（仍是 `server/data`）→ 对既有部署零影响 |
-| `JAI_DELIVER_ROOT` / `JAI_GEN_ROOT` | 沙箱与交付产物根目录；多实例部署必须由终端注入隔离路径（否则同名任务互相覆盖产物） |
-| `JAI_TERMINAL_URL` / `JAI_INSTANCE_ID` / `JAI_CHANNEL_KEY` | Agent 出站通道（注册 / 心跳 / 拉配置）；**未设 `JAI_TERMINAL_URL` 则 Agent 不启动** → 独立部署零影响 |
-| `JAI_ADMIN_USER` / `JAI_ADMIN_PASS` | 实例初始管理员（终端新建实例时填写并注入，**不落盘**；实例侧仅在账号表为空时播种） |
+| `JAI_SERVER_PORT` | 共享后端端口，默认 `3101` |
+| `NODE_ENV=production`（或 `JAI_PROD=1`） | 生产模式：种子口令不回落弱默认口令、CORS 不信任 localhost、后端默认只绑回环 |
+| `JAI_ADMIN_USER` / `JAI_ADMIN_PASS` | 种子管理员账号 / 口令；未设时启动随机生成并打印 |
+| `JAI_DATA_DIR` / `JAI_GEN_ROOT` / `JAI_DELIVER_ROOT` | 实例数据 / 产物 / 交付包目录（多实例部署必须注入隔离） |
+| `JAI_TERM_PORT` / `JAI_TERM_PUBLIC_URL` / `JAI_PUBLIC_DOMAIN` | 终端平台端口、对外地址、实例域名 |
+| `TIANDITU_KEY` / BYOK | 地图服务 Key（可选）；模型调用使用用户自带 API Key（BYOK） |
 
-## 版本管理
+---
 
-- 在 `main` 上开发，发布时打 tag（`v1.0.0` / `v2.0.0` / `v2.1.0` …），部署按 tag 切
-- 线上修复：从对应 tag 拉临时 `hotfix/*` 分支 → 修完打 patch tag → 合回 `main`
-- 本机并行两版：`git worktree add ../old v1.0.0`
-- 每次发布在 `CHANGELOG.md` 追加一条
+## 九、仓库结构（节选）
+
+```
+pickai.work/
+├── app/                    # 用户端（5175）：向导 / 对话 / PRD 确认 / 构建进度 / 项目与版本
+├── console/                # 中台（5180）：工作流 / Skill / 知识库 / 用户与分组 / 任务 / 模型 / 敏感词 / 工单 / 公告 / 品牌 / 邮件
+├── terminal/               # 终端前端（5181）：实例 / 分组 / 套餐 / 品牌 / 账号 / 邮件 / 内容库
+├── site/                   # 平台官网（5182）
+├── server/                 # 共享后端（3101）：对话 / build 编排 / SQLite / 鉴权 / 中台 API / Agent / 授权守卫
+├── term-server/            # 终端后端（3200）：实例台账 / 配置下发 / 授权签发 / 远程部署 / 升级通道（零依赖）
+├── engines/                # AI 生成引擎：c2-prd / c3-build / c4-docker / c5-generate / artifacts / sandbox / security-scan
+├── shared/                 # 三端公共层：i18n / 主题 / API 工厂 / 组件 / hooks；site/ 官网渲染器
+├── QA/                     # 自动化回归与验证脚本、界面截图
+├── tools/                  # 部署与运维脚本（发布包、清理测试数据等）
+├── .tools/                 # 运行工具与 Ubuntu 部署包
+├── bg/                     # 内置图片资源
+├── start-all.cjs           # 一键启动（6 个服务；--only=biz|term|site）
+├── CHANGELOG.md            # 版本变更记录（按 tag 分节）
+└── README.md
+```
+
+> 运行态数据、密钥目录（`**/.secret`、`server/data*/`、`term-server/keys/`、`term-server/instances/`、`term-server/releases/`）不入库。
+
+---
+
+## 说明
+
+- 本仓库为个人作品集仓库：以上为对外产品介绍、版本迭代与工程实现概要；逐条变更见 [`CHANGELOG.md`](CHANGELOG.md)。
+- 模型调用采用 BYOK（用户自带 API Key），平台不内置共享 Key；截图中的账号、项目与数据均为测试数据。
+- 界面截图取自 `QA/screenshots/`，为开发期自动化截图（部分界面品牌名为旧名 JAI-work / JaiOS）。
